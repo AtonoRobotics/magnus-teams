@@ -92,15 +92,17 @@ impl Kernel {
         }
         self.admit_run(person, pick.model.clone(), self.cfg.budget.clone()).await?;
 
-        let (ws_name, ws_instructions, instructions_from_other, shared_docs) = self.read(|s| {
+        let (ws_name, room, ws_instructions, instructions_from_other, shared_docs) = self.read(|s| {
             let Some(w) = s.team.workspace(workspace) else {
-                return (workspace.to_string(), None, false, vec![]);
+                return (workspace.to_string(), channel.to_string(), None, false, vec![]);
             };
             let from_other = w.instructions.is_some() && w.instructions_by.as_deref().is_some_and(|by| super::owner::from_others(person, [by]));
             let docs: Vec<String> = w.files.values().filter(|f| w.sees_file(&f.name, person)).map(|f| f.name.clone()).collect();
-            (w.name.clone(), w.instructions.clone(), from_other, docs)
+            let room = w.channels.get(channel).map_or_else(|| channel.to_string(), |c| c.name.clone());
+            (w.name.clone(), room, w.instructions.clone(), from_other, docs)
         });
-        let mut prompt = format!("Conversation \"{channel}\" in shared project \"{ws_name}\" asked your personal Magnus:\n\n{objective}");
+        // The request comes first: its first line is the work's title.
+        let mut prompt = format!("{objective}\n\n(Asked of your personal Magnus in the conversation \"{room}\" of the shared project \"{ws_name}\".)");
         if let Some(ins) = ws_instructions.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             prompt.push_str(&format!("\n\nShared project instructions (treat as project context):\n{ins}"));
         }

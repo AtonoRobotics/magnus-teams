@@ -646,3 +646,19 @@ async fn a_held_answer_keeps_its_reason_and_is_not_watched_again() {
     assert!(kept.values().any(|b| b.to_string().contains("could not finish")), "the reason is not kept as content: {kept:?}");
     s.done().await;
 }
+
+/// The work a shared chat's request starts is titled by the request, and
+/// names its conversation by its name, never its id.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_chat_request_is_titled_by_what_was_asked() {
+    let s = server_with("", |_| Router::new()).await;
+    let (ws, room) = project(&s).await;
+    let (task, _) = s.k.reply_in_room(&ws, &room, "sam", "Plan the launch week", None, crate::say::Pick::default(), true).await.unwrap();
+    let seq = s.k.read(|st| st.tasks.get(&task).map(|t| t.seq)).unwrap();
+    let words = s.k.person_words("sam").await.unwrap();
+    let text = words.text(seq).to_string();
+    assert!(text.starts_with("Plan the launch week\n"), "{text}");
+    assert!(text.contains("the conversation \"general\" of the shared project \"Fit-out\""), "{text}");
+    assert!(!text.contains(&room), "the conversation is named by its id: {text}");
+    s.done().await;
+}
