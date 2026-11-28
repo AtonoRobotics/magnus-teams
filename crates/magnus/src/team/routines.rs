@@ -276,6 +276,8 @@ impl Kernel {
 
 /// Checks each minute for routines that are due.
 pub fn schedule(k: Arc<Kernel>) {
+    // Answers that were on their way when the server stopped.
+    k.resume_answer_watchers();
     tokio::spawn(async move {
         let mut t = tokio::time::interval(ROUTINE_TICK_SECS);
         loop {

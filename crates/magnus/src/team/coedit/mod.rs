@@ -41,6 +41,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+/// What a shared chat ask's edits wait under in place of a mission; the
+/// ask's task is their lane. They land with its answer.
+pub(crate) const ASK_LANE: &str = "ask";
 /// Who an erased member's versions name instead (owner, 2026-11-23).
 pub const FORMER_MEMBER: &str = "a former member";
 /// How long a check-out holds a binary file for its editor: a working day.

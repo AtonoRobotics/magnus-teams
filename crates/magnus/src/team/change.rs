@@ -156,6 +156,20 @@ pub enum Change {
         workspace: String,
         task: String,
     },
+    /// A shared chat's answer posts itself once its run ends and the checks
+    /// let it, rather than waiting for its asker: what is resumed after the
+    /// server starts again.
+    AnswerAwaited {
+        workspace: String,
+        task: String,
+    },
+    /// A shared chat's answer stayed with its asker, and why.
+    AnswerHeld {
+        workspace: String,
+        task: String,
+        #[serde(default)]
+        why: String,
+    },
     Routine {
         workspace: String,
         id: String,

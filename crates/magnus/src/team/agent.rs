@@ -31,6 +31,8 @@ pub(crate) enum TeamOp {
     ReadFile,
     /// Proposing an edit to a co-edited file, with a lane's result.
     ProposeEdit,
+    /// Making a new file for the project, with a lane's result or an answer.
+    CreateFile,
 }
 
 /// The workspace's tools, as `tool_registry` declares them.
@@ -226,9 +228,11 @@ impl Kernel {
                     "\n({left_out} more {noun} in its base, from outside sources or other people; read them with team_read_knowledge, workspace \"{workspace}\"{scope}.)"
                 ));
             }
-            if w.files.values().any(|f| w.sees_file(&f.name, &run.person)) {
-                text.push_str(&format!("\nIts shared files are yours to read: team_files lists them and team_read_file opens one, workspace \"{workspace}\"."));
-            }
+            // The project's documents are made here, not in the person's own
+            // apps, where its members could not open them.
+            text.push_str(&format!(
+                "\nIts files are its members': team_read_file opens one; team_create_file makes a new one every member can open and edit; team_propose_edit changes a co-edited one, made on the version you read. What you make or change goes into the project with your answer. Keep the project's documents here, never in your person's own apps. Use workspace \"{workspace}\"."
+            ));
             Some(text)
         })
     }
@@ -252,6 +256,7 @@ impl Kernel {
             TeamOp::ReadKnowledge => self.team_read_knowledge(a),
             TeamOp::ReadFile => self.team_read_file(a).await,
             TeamOp::ProposeEdit => self.team_propose_edit(a).await,
+            TeamOp::CreateFile => self.team_create_file(a).await,
         }
     }
 

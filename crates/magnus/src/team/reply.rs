@@ -7,6 +7,12 @@
 //! (`lane_release::checked_send`: scrubber, taint, outgoing classifier, Auto
 //! Review). If clean, it posts directly to the conversation; if held, it stays
 //! private to the asker inline in the chat with a Share / Not now control.
+//!
+//! That an answer posts itself, and why one was held, are events
+//! (`Change::AnswerAwaited`, `Change::AnswerHeld`), so a server that starts
+//! again watches the answers still to come instead of leaving them private.
+//! Files the agent made or changed in the project wait with the answer and
+//! land with it (`coedit::ASK_LANE`).
 
 use super::lane_release::{Gate, Send, RELEASE_TOOL};
 use super::routes::new_id;
@@ -18,8 +24,7 @@ use crate::state::Status;
 use crate::tools::{Audience, Label};
 use anyhow::Result;
 use serde_json::json;
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Maximum length of a single room prompt passed to the asker's personal agent.
@@ -33,25 +38,6 @@ const REPLY_WATCH_FAST_SECS: Duration = Duration::from_secs(15 * 60);
 const REPLY_WATCH_SLOW_POLL_SECS: Duration = Duration::from_secs(5);
 /// Audience description passed to Auto Review for a post into a shared chat.
 const ROOM_AUDIENCE: &str = "it is posted into a shared conversation, where its other members, who are other people, read it";
-
-/// Why a reply that would have posted itself was held privately for its asker.
-static HELD_REASONS: LazyLock<RwLock<HashMap<String, String>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
-
-pub(super) fn set_held_reason(task: &str, why: String) {
-    if let Ok(mut map) = HELD_REASONS.write() {
-        map.insert(task.to_string(), why);
-    }
-}
-
-pub(super) fn held_reason(task: &str) -> Option<String> {
-    HELD_REASONS.read().ok().and_then(|map| map.get(task).cloned())
-}
-
-pub(super) fn clear_held_reason(task: &str) {
-    if let Ok(mut map) = HELD_REASONS.write() {
-        map.remove(task);
-    }
-}
 
 impl Kernel {
     /// Runs `person`'s own personal Magnus for a shared conversation ask.
@@ -144,11 +130,67 @@ impl Kernel {
             self.emit(actor, Ev::Team(Change::RoutineRan { workspace: workspace.to_string(), id: routine_id, task: task.clone(), at })).await?;
         }
 
+        if !hold {
+            self.emit(actor, Ev::Team(Change::AnswerAwaited { workspace: workspace.to_string(), task: task.clone() })).await?;
+        }
         self.wake(&run);
         if !hold {
             self.spawn_reply_watcher(workspace.to_string(), channel.to_string(), person.to_string(), task.clone(), run.clone(), thread);
         }
         Ok((task, run))
+    }
+
+    /// Watch again every answer that posts itself and has neither posted
+    /// nor been held: the server stopped while it was on its way.
+    pub(crate) fn resume_answer_watchers(self: &Arc<Self>) {
+        let waiting: Vec<(String, String, String, String, String, Option<String>)> = self.read(|s| {
+            s.team
+                .awaiting_answers()
+                .into_iter()
+                .filter_map(|w| {
+                    let run = s.tasks.get(&w.task)?.run_id.clone();
+                    Some((w.workspace.clone(), w.channel.clone(), w.owner.clone(), w.task.clone(), run, w.thread.clone()))
+                })
+                .collect()
+        });
+        for (workspace, channel, person, task, run, thread) in waiting {
+            self.spawn_reply_watcher(workspace, channel, person, task, run, thread);
+        }
+    }
+
+    /// Record why `task`'s answer stayed with its asker.
+    async fn hold_answer(&self, workspace: &str, person: &str, task: &str, why: String) {
+        tracing::info!("shared chat reply {task} held for {person}: {why}");
+        if let Err(e) = self.emit(&format!("person:{person}"), Ev::Team(Change::AnswerHeld { workspace: workspace.into(), task: task.into(), why })).await {
+            tracing::warn!("shared chat reply {task}: recording why it was held: {e:#}");
+        }
+    }
+
+    /// Post `task`'s answer as its asker's own Magnus, after landing the
+    /// files it made or changed in the project. `Err` says why it could not
+    /// go: a file it made or changed conflicts with what landed since.
+    pub(super) async fn post_answer(
+        &self,
+        workspace: &str,
+        channel: &str,
+        person: &str,
+        task: &str,
+        thread: Option<String>,
+        text: String,
+    ) -> Result<std::result::Result<String, String>> {
+        let actor = format!("person:{person}");
+        match self.coedit_land_lane(&actor, workspace, super::coedit::ASK_LANE, task).await? {
+            Ok(_) => {}
+            Err(stuck) => {
+                let names: Vec<String> = stuck.into_iter().map(|(_, name, _)| name).collect();
+                return Ok(Err(format!("{} changed or was added since your Magnus wrote it: open the file and ask again", names.join(", "))));
+            }
+        }
+        let message = Message { id: new_id(), sender: crate::agent_id::of(person), text, thread, at: chrono::Utc::now() };
+        let id = message.id.clone();
+        self.emit(&actor, Ev::Team(Change::Message { workspace: workspace.into(), channel: channel.into(), message })).await?;
+        self.emit(&actor, Ev::Team(Change::WhisperShared { workspace: workspace.into(), task: task.into() })).await?;
+        Ok(Ok(id))
     }
 
     fn spawn_reply_watcher(self: &Arc<Self>, workspace: String, channel: String, person: String, task: String, run_id: String, thread: Option<String>) {
@@ -160,10 +202,13 @@ impl Kernel {
                     return;
                 };
                 if r.status.terminal() {
+                    if k.read(|s| s.team.whisper_of(&task).is_none_or(|w| w.shared || w.held.is_some())) {
+                        return;
+                    }
                     if r.status != Status::Completed {
                         // Said to the asker on their private answer, never
                         // dropped without a word.
-                        set_held_reason(&task, stopped_reason(&r));
+                        k.hold_answer(&workspace, &person, &task, stopped_reason(&r)).await;
                         return;
                     }
                     let summary = reply_summary(&r);
@@ -173,17 +218,13 @@ impl Kernel {
                             if !super::routes::has_channel(&k, &workspace, &channel, &person) {
                                 return;
                             }
-                            let message = Message { id: new_id(), sender: format!("agent:{person}"), text: summary, thread, at: chrono::Utc::now() };
-                            let actor = format!("person:{person}");
-                            if k.emit(&actor, Ev::Team(Change::Message { workspace: workspace.clone(), channel, message })).await.is_ok() {
-                                let _ = k.emit(&actor, Ev::Team(Change::WhisperShared { workspace, task: task.clone() })).await;
-                                clear_held_reason(&task);
+                            match k.post_answer(&workspace, &channel, &person, &task, thread, summary).await {
+                                Ok(Ok(_)) => {}
+                                Ok(Err(why)) => k.hold_answer(&workspace, &person, &task, why).await,
+                                Err(e) => k.hold_answer(&workspace, &person, &task, format!("it could not be posted ({e:#}); share it yourself")).await,
                             }
                         }
-                        Gate::Hold { why, .. } => {
-                            tracing::info!("shared chat reply {task} held for {person}: {why}");
-                            set_held_reason(&task, why);
-                        }
+                        Gate::Hold { why, .. } => k.hold_answer(&workspace, &person, &task, why).await,
                     }
                     return;
                 }
@@ -203,6 +244,17 @@ impl Kernel {
         let Some((ws_name, room_name, readers)) = place else {
             return Gate::Hold { why: "its conversation could not be found".into(), scrub_flagged: false };
         };
+        // The files it made or changed in the project go out with it, and
+        // are judged with it.
+        let content: Vec<(String, String)> = self.read(|s| {
+            s.team
+                .workspace(workspace)
+                .map(|w| w.coedit.of_lane(super::coedit::ASK_LANE, task).into_iter().map(|o| (o.name.clone(), super::coedit::shown(&o.diff))).collect())
+                .unwrap_or_default()
+        });
+        if let Some((name, reason)) = content.iter().find_map(|(name, text)| scrub_check(text).map(|r| (name, r))) {
+            return Gate::Hold { why: format!("the scrubber flagged what your Magnus wrote in {name}: {reason}"), scrub_flagged: true };
+        }
         let send = Send {
             run,
             call_id: format!("reply:{task}"),
@@ -212,7 +264,7 @@ impl Kernel {
             input: json!({ "workspace": ws_name, "room": room_name, "text": summary }),
             readers: ("room_members", readers),
             text: summary,
-            content: vec![],
+            content,
             to: "the conversation",
             covered: false,
             within: Some(workspace),
@@ -233,7 +285,7 @@ fn stopped_reason(r: &crate::state::Run) -> String {
     }
 }
 
-fn reply_summary(r: &crate::state::Run) -> String {
+pub(super) fn reply_summary(r: &crate::state::Run) -> String {
     let deliverable = r.outcome_view.as_ref().map(crate::sub_agents::render_deliverable).unwrap_or_default();
     let raw_summary = r.summary.clone().or_else(|| r.replies.last().map(|m| m.text().to_string())).unwrap_or_default();
     if !deliverable.is_empty() {

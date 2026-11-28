@@ -77,24 +77,103 @@ impl Kernel {
     /// The events that share `bytes` as a co-edited file of `ws`: the file,
     /// the project's from now on, and its first version, `person`'s.
     pub(in crate::team) fn coedit_share(&self, ws: &str, person: &str, name: &str, bytes: &[u8]) -> std::result::Result<Vec<Ev>, String> {
-        if let Some(why) = Format::of(name).refusal(name, bytes) {
-            return Err(why);
-        }
-        let file = File { name: name.into(), size: bytes.len() as u64, by: String::new(), coedit: true };
-        let first = Version {
-            name: name.into(),
-            number: 1,
-            base: 0,
-            author: Author { person: person.into(), run: None },
-            at: Utc::now(),
-            data_b64: B64.encode(bytes),
-            diff: vec![],
-            sha256: hex::encode(Sha256::digest(bytes)),
-            size: bytes.len() as u64,
-        };
-        Ok(vec![Ev::Team(Change::File { workspace: ws.into(), file }), coedit(ws, Step::Version(first))])
+        first_version(ws, &Author { person: person.into(), run: None }, name, bytes)
     }
 
+    /// An agent's new file, as `team_create_file` makes it: kept with its
+    /// lane's result, or its shared chat ask's answer, and shared as a
+    /// co-edited file of the project when that goes out. An earlier one of
+    /// the same name in the lane gives way to it.
+    pub(in crate::team) async fn coedit_propose_new(&self, actor: &str, c: Draft<'_>, mission: &str, lane: &str) -> Result<Landed> {
+        let _held = WRITES.lock().await;
+        let format = Format::of(c.name);
+        if !format.merges() {
+            return Ok(Landed::Refused(format!(
+                "{} would be a binary file; an agent makes text files (.md, .txt, .csv, .json, .html) that every member can open and edit",
+                c.name
+            )));
+        }
+        if let Some(why) = format.refusal(c.name, c.mine) {
+            return Ok(Landed::Refused(why));
+        }
+        if self.read(|s| s.team.workspace(c.ws).is_some_and(|w| w.files.contains_key(c.name))) {
+            return Ok(Landed::Refused(format!(
+                "{} is already in the project: read it with team_read_file and propose a change with team_propose_edit, or pick another name",
+                c.name
+            )));
+        }
+        let earlier: Vec<String> = self
+            .read(|s| s.team.workspace(c.ws).map(|w| w.coedit.of_lane(mission, lane).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());
+        let id = new_id("edit");
+        let p = Proposal {
+            id: id.clone(),
+            name: c.name.into(),
+            base: 0,
+            author: c.author.clone(),
+            at: Utc::now(),
+            data_b64: B64.encode(c.mine),
+            diff: merge::diff(format, &[], c.mine),
+            mission: Some(mission.into()),
+            lane: Some(lane.into()),
+            conflicts: vec![],
+        };
+        let mut evs: Vec<(&str, Ev)> = earlier.into_iter().map(|id| (actor, coedit(c.ws, Step::Settled { id, version: None }))).collect();
+        evs.push((actor, coedit(c.ws, Step::Proposed(p))));
+        self.emit_all(evs).await?;
+        Ok(Landed::Proposed(id))
+    }
+
+    /// A new file waiting with its result goes into the project as version 1,
+    /// its author's agent's. `None` when the name was taken since.
+    async fn land_new(&self, actor: &str, ws: &str, open: &Open) -> Result<Option<u32>> {
+        let member = self.read(|s| s.team.workspace(ws).map(|w| (w.members.contains_key(&open.author.person), w.files.contains_key(&open.name))));
+        let Some((true, taken)) = member else {
+            self.emit(actor, coedit(ws, Step::Settled { id: open.id.clone(), version: None })).await?;
+            return Ok(Some(0));
+        };
+        if taken {
+            return Ok(None);
+        }
+        let bytes = self.step_bytes(open.seq).await?.context("the new file's content is gone")?;
+        let mut evs: Vec<(&str, Ev)> = match first_version(ws, &open.author, &open.name, &bytes) {
+            Ok(evs) => evs.into_iter().map(|e| (actor, e)).collect(),
+            Err(why) => {
+                tracing::info!("a new file {} waiting with its result cannot land: {why}", open.name);
+                vec![]
+            }
+        };
+        let landed = !evs.is_empty();
+        evs.push((actor, coedit(ws, Step::Settled { id: open.id.clone(), version: landed.then_some(1) })));
+        self.emit_all(evs).await?;
+        if landed {
+            self.write_working_copy(ws, &open.name, &bytes).await;
+        }
+        Ok(Some(u32::from(landed)))
+    }
+}
+
+/// The events that make `name` a co-edited file of `ws`, the project's from
+/// now on, with `bytes` as its first version by `author`.
+fn first_version(ws: &str, author: &Author, name: &str, bytes: &[u8]) -> std::result::Result<Vec<Ev>, String> {
+    if let Some(why) = Format::of(name).refusal(name, bytes) {
+        return Err(why);
+    }
+    let file = File { name: name.into(), size: bytes.len() as u64, by: String::new(), coedit: true };
+    let first = Version {
+        name: name.into(),
+        number: 1,
+        base: 0,
+        author: author.clone(),
+        at: Utc::now(),
+        data_b64: B64.encode(bytes),
+        diff: vec![],
+        sha256: hex::encode(Sha256::digest(bytes)),
+        size: bytes.len() as u64,
+    };
+    Ok(vec![Ev::Team(Change::File { workspace: ws.into(), file }), coedit(ws, Step::Version(first))])
+}
+
+impl Kernel {
     /// A person's change to a co-edited file, made on version `base`.
     pub(in crate::team) async fn coedit_write(&self, actor: &str, c: Draft<'_>) -> Result<Landed> {
         let _held = WRITES.lock().await;
@@ -301,6 +380,13 @@ impl Kernel {
         let waiting: Vec<Open> = self.read(|s| s.team.workspace(ws).map(|w| w.coedit.of_lane(mission, lane).into_iter().cloned().collect()).unwrap_or_default());
         let (mut landed, mut stuck) = (vec![], vec![]);
         for open in waiting {
+            if open.base == 0 {
+                match self.land_new(actor, ws, &open).await? {
+                    Some(n) => landed.push(n),
+                    None => stuck.push((open.id.clone(), open.name.clone(), vec![])),
+                }
+                continue;
+            }
             // An edit whose person no longer sees its file never lands, and
             // its conflicts (the file as it is now) are not shown to them.
             if !self.sees(ws, &open.name, &open.author.person) {

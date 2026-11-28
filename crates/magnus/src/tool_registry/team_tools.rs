@@ -3,9 +3,10 @@
 //! (`in_team`). The team agent's own tools went with its runs
 //! (2026-11-22-retire-team-agent-runs); what is left is reading a base,
 //! which a person's own agent may do for a base its owner may read, and a
-//! shared project's files: reading one, and proposing an edit to a
-//! co-edited one, which is its person's own draft until its lane's result
-//! is released (`team::coedit`), so it changes nothing anyone sees.
+//! shared project's files: reading one, making a new one, and proposing an
+//! edit to a co-edited one. What it makes or changes is its person's own
+//! draft until its lane's result or its shared chat ask's answer goes out
+//! (`team::coedit`), so it changes nothing anyone sees before then.
 use super::{Class, Decl, Exec, Offer, Taint};
 use crate::team::TeamOp;
 use crate::tools::{obj, Audience, Label, Risk};
@@ -41,4 +42,13 @@ pub(super) static DECLS: &[Decl] = &[
     )
     .taint(Taint::Returned)
     .doing("Proposing an edit to a shared file"),
+    Decl::tool(
+        "team_create_file",
+        Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
+        Exec::Team(TeamOp::CreateFile),
+        Offer::Team,
+        |_| obj(json!({ "workspace": { "type": "string" }, "name": { "type": "string" }, "content": { "type": "string" } }), &["workspace", "name", "content"]),
+    )
+    .taint(Taint::Returned)
+    .doing("Making a file for the project"),
 ];

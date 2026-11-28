@@ -375,7 +375,7 @@ async fn reading_a_coedited_file_taints_the_run_when_anyone_else_wrote_part_of_i
     assert_eq!(read(sams).await, json!(true), "mo's words were trusted in sam's run");
     // An edit is made only in a lane.
     let (said, failed) = propose(&s.k, &mos, &ws, "sow.md", 2, SOW).await;
-    assert!(failed && said.contains("request in its project's room"), "{said}");
+    assert!(failed && said.contains("request in that project"), "{said}");
     s.done().await;
 }
 
@@ -567,5 +567,82 @@ async fn after_an_erasure_a_files_size_is_still_its_heads() {
     assert_eq!(write(&s, "sam", &ws, "sow.md", 1, longer.as_bytes()).await.0, 200);
     s.k.erase_person("person:sam", "bob").await.unwrap();
     assert_eq!(s.k.read(|st| st.team.workspace(&ws).unwrap().files["sow.md"].size), longer.len() as u64);
+    s.done().await;
+}
+
+/// A shared chat ask of sam's own Magnus, which posts itself when it ends:
+/// its task and run, as `reply_in_room` records them.
+async fn ask(k: &Arc<Kernel>, ws: &str, room: &str) -> (String, String) {
+    let (task, run) = k
+        .create_run("person:sam", "sam", "make a test document all members can open and edit".into(), vec![], NewRun { label: Some(PRIVATE), ..Default::default() })
+        .await
+        .unwrap();
+    let whisper = Change::Whisper { workspace: ws.into(), channel: room.into(), thread: None, task: task.clone(), owner: "sam".into(), history: String::new() };
+    k.emit("person:sam", Ev::Team(whisper)).await.unwrap();
+    k.emit("person:sam", Ev::Team(Change::AnswerAwaited { workspace: ws.into(), task: task.clone() })).await.unwrap();
+    (task, run)
+}
+
+/// What the owner asked for in a shared chat: Magnus makes the document in
+/// the project, where every member opens and edits it, not in its person's
+/// own apps. It lands with the answer, which posts as sam's Magnus, even
+/// when the server started again while the answer was on its way.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_a_shared_chat_magnus_makes_a_project_file_that_lands_with_its_answer() {
+    let s = server_with("", |_| Router::new()).await;
+    serve_checks(&s.k, Says::ALLOWING).await;
+    let (ws, room) = project(&s).await;
+    let (task, run) = ask(&s.k, &ws, &room).await;
+    let made = json!({ "workspace": ws, "name": "test.md", "content": "# Test\n\nEveryone can edit this.\n" });
+    let (said, failed, _) = tool(&s.k, &run, "team_create_file", made.clone()).await;
+    assert!(!failed, "{said}");
+    assert!(!s.k.read(|st| st.team.workspace(&ws).unwrap().files.contains_key("test.md")), "the file reached the project before the answer did");
+    // Outside a request in the project, the agent makes nothing there.
+    let (_, elsewhere) = s.k.create_run("person:mo", "mo", "x".into(), vec![], NewRun { label: Some(PRIVATE), ..Default::default() }).await.unwrap();
+    assert!(tool(&s.k, &elsewhere, "team_create_file", made.clone()).await.1, "a run on no request in the project made a file there");
+    // The server starts again: the answer still to come is watched again.
+    s.k.resume_answer_watchers();
+    s.k.emit("kernel", Ev::Completed { run: run.clone(), summary: "Made test.md for everyone.".into(), view: None, spoken: None }).await.unwrap();
+    for _ in 0..WAIT_TICKS {
+        if s.k.read(|st| st.team.whisper_of(&task).is_some_and(|w| w.shared || w.held.is_some())) {
+            break;
+        }
+        tokio::time::sleep(WAIT_TICK).await;
+    }
+    let w = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
+    assert!(w.shared, "the answer did not post: {:?}", w.held);
+    assert_eq!(head(&s.k, &ws, "test.md").await, (1, "# Test\n\nEveryone can edit this.\n".to_string()));
+    let posted = s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&room].messages.iter().any(|m| m.sender == "agent:sam" && m.text.contains("test.md")));
+    assert!(posted, "the answer is not sam's Magnus's in the chat");
+    // Every member edits it.
+    let (st, v) = write(&s, "mo", &ws, "test.md", 1, b"# Test\n\nMo edited this.\n").await;
+    assert_eq!(st, 200, "{v}");
+    s.done().await;
+}
+
+/// An answer that could not finish says so, and keeps saying so after the
+/// server starts again: why it was held is recorded, not kept in memory.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_answer_keeps_its_reason_and_is_not_watched_again() {
+    let s = server_with("", |_| Router::new()).await;
+    let (ws, room) = project(&s).await;
+    let (task, run) = ask(&s.k, &ws, &room).await;
+    assert_eq!(s.k.read(|st| st.team.awaiting_answers().len()), 1);
+    s.k.resume_answer_watchers();
+    s.k.emit("kernel", Ev::Failed { run, reason: "the model was down".into(), by: "kernel".into() }).await.unwrap();
+    for _ in 0..WAIT_TICKS {
+        if s.k.read(|st| st.team.whisper_of(&task).is_some_and(|w| w.held.is_some())) {
+            break;
+        }
+        tokio::time::sleep(WAIT_TICK).await;
+    }
+    let w = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
+    assert!(!w.shared && w.held.as_deref().is_some_and(|why| why.contains("could not finish")), "{w:?}");
+    assert!(s.k.read(|st| st.team.awaiting_answers().is_empty()), "a held answer would be watched again");
+    let rows = s.k.log.of_kinds(&["team"], 1000).await.unwrap();
+    let held: Vec<i64> = rows.iter().filter(|(_, _, _, b)| b["change"] == "answer_held" && b["task"] == task.as_str()).map(|(seq, _, _, _)| *seq).collect();
+    assert_eq!(held.len(), 1, "why it was held is not in the record");
+    let kept = s.k.log.contents(&held).await.unwrap();
+    assert!(kept.values().any(|b| b.to_string().contains("could not finish")), "the reason is not kept as content: {kept:?}");
     s.done().await;
 }

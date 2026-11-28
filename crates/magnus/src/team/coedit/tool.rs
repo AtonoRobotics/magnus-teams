@@ -1,12 +1,14 @@
 //! A person's own agent and a shared project's files: it reads one
-//! (`team_read_file`), and proposes an edit to a co-edited one
-//! (`team_propose_edit`) as part of its lane's result.
+//! (`team_read_file`), makes a new one (`team_create_file`) and proposes an
+//! edit to a co-edited one (`team_propose_edit`), each going out with its
+//! lane's result or its shared chat ask's answer.
 //!
 //! Reading taints the run when anyone else wrote part of the file, the way
-//! another member's channel message does (`owner::from_others`). An edit
-//! is made only in a lane, a request in the project's room: it releases the
-//! person's work to the project, so it goes with the lane's result through
-//! the release gate (`lane_release`) and lands only when that is released.
+//! another member's channel message does (`owner::from_others`). A new file
+//! or an edit is made only while working on a request in the project: a
+//! lane, or a shared chat ask. It releases the person's work to the project,
+//! so it goes with the result through the release gate (`lane_release`,
+//! `reply`) and lands only when that goes out.
 
 use super::commit::Draft;
 use super::{merge, Author, Landed};
@@ -20,7 +22,7 @@ use serde_json::{json, Value};
 /// How much of a file one read returns.
 const MAX_READ_CHARS: usize = 100_000;
 /// Why an edit outside a lane is refused.
-const NOT_IN_A_LANE: &str = "an agent edits a co-edited file only while working on a request in its project's room, where the edit goes with the request's result for release";
+const NOT_IN_A_LANE: &str = "an agent makes or edits a project's files only while working on a request in that project, where they go with its answer";
 
 /// What a read result says of a co-edited file it returned.
 const READ_KEY: &str = "coedit";
@@ -92,12 +94,37 @@ impl Kernel {
         Ok((said, true, None))
     }
 
+    /// `team_create_file`: a new file for the project, every member's to
+    /// open and edit once it goes out with the result.
+    pub(crate) async fn team_create_file(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
+        let run = self.read(|s| s.runs.get(&a.run).cloned()).context("no such run")?;
+        let (ws, name) = (a.input["workspace"].as_str().unwrap_or_default(), a.input["name"].as_str().unwrap_or_default());
+        let Some(content) = a.input["content"].as_str() else { return Ok(("content (the whole file) is required".into(), true, None)) };
+        if !crate::team::fit_name(name) {
+            return Ok(("name the file plainly, such as notes.md, with no folders".into(), true, None));
+        }
+        let Some((mission, lane)) = self.lane_of(&run, ws) else { return Ok((NOT_IN_A_LANE.into(), true, None)) };
+        let author = Author { person: run.person.clone(), run: Some(run.id.clone()) };
+        let draft = Draft { ws, name, base: 0, mine: content.as_bytes(), author: &author };
+        match self.coedit_propose_new(&format!("person:{}", run.person), draft, &mission, &lane).await? {
+            Landed::Proposed(id) => {
+                let text = format!("Made {name} as {id}. It goes into the project's files with your answer, for every member to open and edit; until then nobody else sees it.");
+                Ok((text, false, Some(json!({ "untrusted": false, "private": true }))))
+            }
+            Landed::Refused(why) => Ok((why, true, None)),
+            Landed::Rejected { .. } | Landed::Version(_) => Ok((format!("{name} could not be made"), true, None)),
+        }
+    }
+
     /// The mission and lane this run (or the run it is a sub-agent of) works
-    /// on for its person, in `ws`.
+    /// on for its person, in `ws`: a shared chat ask is a lane of its own.
     fn lane_of(&self, run: &Run, ws: &str) -> Option<(String, String)> {
         self.read(|s| {
             let top = s.sub_agents.top(&run.id).unwrap_or_else(|| run.id.clone());
             let task = s.runs.get(&top)?.task.clone();
+            if s.team.whisper_of(&task).is_some_and(|w| w.workspace == ws && w.owner == run.person && !w.shared) {
+                return Some((super::ASK_LANE.to_string(), task));
+            }
             let m = s.missions.of_member_lane(&task).filter(|m| m.workspace == ws)?;
             let l = m.lanes.values().find(|l| l.child_task.as_deref() == Some(task.as_str()) && l.owner.as_deref() == Some(run.person.as_str()))?;
             Some((m.id.clone(), l.id.clone()))

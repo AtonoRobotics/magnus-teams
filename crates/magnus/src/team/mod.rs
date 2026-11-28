@@ -217,13 +217,25 @@ impl Ledger {
             return;
         }
         if let Change::Whisper { workspace, channel, thread, task, owner, .. } = c {
-            let w = Whisper { workspace: workspace.clone(), channel: channel.clone(), thread: thread.clone(), task: task.clone(), owner: owner.clone(), shared: false };
+            let w = Whisper { workspace: workspace.clone(), channel: channel.clone(), thread: thread.clone(), task: task.clone(), owner: owner.clone(), ..Default::default() };
             self.whispers.insert(task.clone(), w);
             return;
         }
         if let Change::WhisperShared { task, .. } = c {
             if let Some(w) = self.whispers.get_mut(task) {
-                w.shared = true;
+                (w.shared, w.held) = (true, None);
+            }
+            return;
+        }
+        if let Change::AnswerAwaited { task, .. } = c {
+            if let Some(w) = self.whispers.get_mut(task) {
+                w.awaited = true;
+            }
+            return;
+        }
+        if let Change::AnswerHeld { task, why, .. } = c {
+            if let Some(w) = self.whispers.get_mut(task) {
+                w.held = Some(why.clone());
             }
             return;
         }
@@ -383,6 +395,8 @@ impl Ledger {
             | Change::Note { .. }
             | Change::Whisper { .. }
             | Change::WhisperShared { .. }
+            | Change::AnswerAwaited { .. }
+            | Change::AnswerHeld { .. }
             | Change::TeamAdmin { .. }
             | Change::TeamAdminsSeeded { .. }
             | Change::Coedit { .. } => {}
@@ -437,6 +451,11 @@ impl Ledger {
     /// A task's notes expired with it.
     pub fn drop_notes(&mut self, task: &str) {
         self.notes.remove(task);
+    }
+
+    /// The answers that post themselves and have neither posted nor been held.
+    pub fn awaiting_answers(&self) -> Vec<&Whisper> {
+        self.whispers.values().filter(|w| w.awaited && !w.shared && w.held.is_none()).collect()
     }
 
     pub fn whisper_of(&self, task: &str) -> Option<&Whisper> {

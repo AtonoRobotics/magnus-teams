@@ -23,7 +23,7 @@ use std::sync::Arc;
 /// The most messages of its thread a whisper is shown.
 pub(super) const HISTORY_MESSAGES: usize = 40;
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Whisper {
     pub workspace: String,
     pub channel: String,
@@ -31,6 +31,12 @@ pub struct Whisper {
     pub task: String,
     pub owner: String,
     pub shared: bool,
+    /// It posts itself when its run ends (`Change::AnswerAwaited`).
+    #[serde(default)]
+    pub awaited: bool,
+    /// Why it stayed with its owner instead (`Change::AnswerHeld`).
+    #[serde(default)]
+    pub held: Option<String>,
 }
 
 pub fn router() -> Router<Arc<Kernel>> {
@@ -86,7 +92,7 @@ async fn mine(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws
                     "shared": w.shared,
                     "done": run.is_some_and(|r| r.status.terminal()),
                     "text": run.and_then(|r| r.summary.clone()),
-                    "held_because": super::reply::held_reason(&w.task),
+                    "held_because": w.held,
                 })
             })
             .collect()
@@ -104,14 +110,14 @@ async fn share(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((
     if !super::routes::has_channel(&k, &ws, &w.channel, &p.id) {
         return refuse(StatusCode::FORBIDDEN, "you are no longer in this conversation");
     }
-    let text = k.read(|s| s.tasks.get(&task).and_then(|t| s.runs.get(&t.run_id)).filter(|r| r.status.terminal()).and_then(|r| r.summary.clone()));
+    let text = k.read(|s| s.tasks.get(&task).and_then(|t| s.runs.get(&t.run_id)).filter(|r| r.status.terminal()).map(super::reply::reply_summary));
     let Some(text) = text else { return refuse(StatusCode::CONFLICT, "it has not finished") };
-    let message = Message { id: new_id(), sender: p.id.clone(), text, thread: w.thread.clone(), at: chrono::Utc::now() };
-    let id = message.id.clone();
-    send(&k, &p, Change::Message { workspace: ws.clone(), channel: w.channel.clone(), message }).await?;
-    send(&k, &p, Change::WhisperShared { workspace: ws, task: task.clone() }).await?;
-    super::reply::clear_held_reason(&task);
-    Ok(Json(json!({ "id": id })).into_response())
+    // It goes as their Magnus's answer, with the files it made or changed.
+    match k.post_answer(&ws, &w.channel, &p.id, &task, w.thread.clone(), text).await {
+        Ok(Ok(id)) => Ok(Json(json!({ "id": id })).into_response()),
+        Ok(Err(why)) => refuse(StatusCode::CONFLICT, why),
+        Err(e) => refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
+    }
 }
 
 /// The requester's explicit share of a team answer that only they could
