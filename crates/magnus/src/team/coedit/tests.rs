@@ -612,8 +612,8 @@ async fn in_a_shared_chat_magnus_makes_a_project_file_that_lands_with_its_answer
     let w = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
     assert!(w.shared, "the answer did not post: {:?}", w.held);
     assert_eq!(head(&s.k, &ws, "test.md").await, (1, "# Test\n\nEveryone can edit this.\n".to_string()));
-    let posted = s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&room].messages.iter().any(|m| m.sender == "agent:sam" && m.text.contains("test.md")));
-    assert!(posted, "the answer is not sam's Magnus's in the chat");
+    let posted = s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&room].messages.iter().any(|m| m.sender == "agent:sam" && m.text.ends_with("for everyone.\n📎 test.md")));
+    assert!(posted, "the answer is not sam's Magnus's in the chat, with the file it made to open");
     // Every member edits it.
     let (st, v) = write(&s, "mo", &ws, "test.md", 1, b"# Test\n\nMo edited this.\n").await;
     assert_eq!(st, 200, "{v}");

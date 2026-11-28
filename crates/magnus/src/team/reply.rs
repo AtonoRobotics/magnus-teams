@@ -179,6 +179,8 @@ impl Kernel {
         text: String,
     ) -> Result<std::result::Result<String, String>> {
         let actor = format!("person:{person}");
+        let made: std::collections::BTreeSet<String> =
+            self.read(|s| s.team.workspace(workspace).map(|w| w.coedit.of_lane(super::coedit::ASK_LANE, task).into_iter().map(|o| o.name.clone()).collect()).unwrap_or_default());
         match self.coedit_land_lane(&actor, workspace, super::coedit::ASK_LANE, task).await? {
             Ok(_) => {}
             Err(stuck) => {
@@ -186,6 +188,10 @@ impl Kernel {
                 return Ok(Err(format!("{} changed or was added since your Magnus wrote it: open the file and ask again", names.join(", "))));
             }
         }
+        // The files it made or changed go with it, each one to open from the answer.
+        let shown = super::items::attached(&text);
+        let clips: String = made.iter().filter(|n| !shown.contains(n)).map(|n| format!("\n📎 {n}")).collect();
+        let text = format!("{}{clips}", text.trim_end());
         let message = Message { id: new_id(), sender: crate::agent_id::of(person), text, thread, at: chrono::Utc::now() };
         let id = message.id.clone();
         self.emit(&actor, Ev::Team(Change::Message { workspace: workspace.into(), channel: channel.into(), message })).await?;

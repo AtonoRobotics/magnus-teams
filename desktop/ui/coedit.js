@@ -57,7 +57,25 @@ const Coedit = (() => {
       ? lease?.person === me ? `<button class="link" data-coedit-checkin>Check in</button>` : lease ? "" : `<button class="link" data-coedit-checkout>Check out</button>`
       : "";
     const open = c.open_changes ? `<button class="link" data-coedit-changes>${c.open_changes === 1 ? "1 change of yours waits" : `${c.open_changes} changes of yours wait`}</button>` : "";
-    return `<span class="coedit-badge" title="Co-edited: the project's file, changed by versions">Co-edited · v${c.version}</span>${held}<button class="link" data-coedit-history>History</button>${binary}${open}`;
+    const write = c.format !== "binary" && edit ? `<button class="link" data-coedit-edit>Edit</button>` : "";
+    return `<span class="coedit-badge" title="Co-edited: the project's file, changed by versions">Co-edited · v${c.version}</span>${held}${write}<button class="link" data-coedit-history>History</button>${binary}${open}`;
+  }
+
+  /** Edit a co-edited file in the app: its last version opens in the editor,
+   * and each Save is a change on the version it was opened at (a conflict
+   * with one that landed since opens both, as an upload's does).
+   * @param {string} ws @param {string} name */
+  async function editFile(ws, name) {
+    const url = `/v1/workspaces/${enc(ws)}/files/${enc(name)}`;
+    let base = (await Server.workspaces.coedit(ws, name)).version;
+    const content = decodeText(await Magnus.dataUrl(url, "text/plain"));
+    SplitCoedit.open({
+      title: name, content, companion: false,
+      onSave: async (/** @type {string} */ text) => {
+        try { await Magnus.putBytes(`${url}?base=${base}`, new TextEncoder().encode(text)); } catch (err) { if (!(await resolve(ws, name))) throw err; }
+        base = (await Server.workspaces.coedit(ws, name)).version;
+      },
+    });
   }
 
   const shown = (/** @type {?string|undefined} */ s) => s == null || s === "" ? `<em class="faint">(none)</em>` : esc(s);
@@ -147,8 +165,9 @@ const Coedit = (() => {
   async function click(e, ws, edit, redraw) {
     const t = /** @type {HTMLElement} */ (e.target);
     const name = /** @type {?HTMLElement} */ (t.closest("[data-team-file]"))?.dataset.teamFile;
-    if (!name || !t.closest("[data-coedit-checkout],[data-coedit-checkin],[data-coedit-history],[data-coedit-changes]")) return false;
+    if (!name || !t.closest("[data-coedit-edit],[data-coedit-checkout],[data-coedit-checkin],[data-coedit-history],[data-coedit-changes]")) return false;
     try {
+      if (t.closest("[data-coedit-edit]")) { await editFile(ws, name); return true; }
       if (t.closest("[data-coedit-checkout]")) { await Server.workspaces.checkOut(ws, name); toast(`${name} is checked out to you. Others read the last version until you check it in.`); }
       if (t.closest("[data-coedit-checkin]")) await Server.workspaces.checkIn(ws, name);
       if (t.closest("[data-coedit-history]") && !(await history(ws, name, edit))) return true;
@@ -166,5 +185,5 @@ const Coedit = (() => {
     return `<div class="coedit-lane"><div class="small">Its edits to shared files go with it:</div>${edits.map(c => `<details><summary class="small">${esc(c.name)}, on version ${esc(c.base)}${c.conflicts?.length ? ` · <span class="bad">conflicts with a later version</span>` : ""}</summary>${c.diff.map(d => `<div class="small coedit-diff"><b>${esc(d.at)}</b> ${d.after == null ? "removed" : esc(d.after)}</div>`).join("")}</details>`).join("")}</div>`;
   }
 
-  return { SHARE_AS, choice, path, upload, badge, click, resolve, decide, history, laneEdits, conflictsHtml, choices };
+  return { SHARE_AS, choice, path, upload, badge, editFile, click, resolve, decide, history, laneEdits, conflictsHtml, choices };
 })();

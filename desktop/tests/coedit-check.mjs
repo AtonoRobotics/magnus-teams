@@ -95,13 +95,38 @@ assert.equal(await Coedit.click(clickOn("data-coedit-checkout"), "w", true, () =
 assert.ok(calls.some(c => c[0] === "checkout" && c[2] === "a.dwg"));
 assert.equal(await Coedit.click({ target: { closest: s => s === "[data-team-file]" ? li("a.dwg") : null } }, "w", true, () => {}), false, "a plain click is the list's own");
 
-// 5. Coedit.laneEdits escapes agent edits safely.
+// 5. A member edits a co-edited text file in the app: it opens at its last
+//    version, and each Save is a change on the version it was opened at.
+assert.match(text, /data-coedit-edit/, "a text file has no Edit");
+assert.doesNotMatch(Coedit.badge(files[0], "sam", false), /data-coedit-edit/, "a guest edits nothing");
+assert.doesNotMatch(Coedit.badge(drawing, "sam", true), /data-coedit-edit/, "a binary file is checked out, not edited here");
+let editor = null, version = 6;
+ctx.Server.workspaces.coedit = async (w, n) => ({ version });
+ctx.Magnus.dataUrl = async path => { calls.push(["GET", path]); return `data:text/plain;base64,${Buffer.from("# Plan\n").toString("base64")}`; };
+ctx.decodeText = u => Buffer.from(u.slice(u.indexOf(",") + 1), "base64").toString();
+ctx.SplitCoedit = { open: o => { editor = o; } };
+ctx.TextEncoder = TextEncoder;
+const edited = { target: { closest: s => s === "[data-team-file]" ? li("plan.md") : s.includes("data-coedit-edit") ? {} : null } };
+assert.equal(await Coedit.click(edited, "w", true, () => {}), true);
+assert.equal(editor?.content, "# Plan\n", "it did not open at its last version");
+assert.equal(editor.companion, false);
+version = 7; // what the first Save makes
+await editor.onSave("# Plan\n\nMo's line.\n");
+assert.ok(calls.some(c => c[0] === "PUT" && c[1] === "/v1/workspaces/w/files/plan.md?base=6"), JSON.stringify(calls));
+await editor.onSave("# Plan\n\nMo's lines.\n");
+assert.ok(calls.some(c => c[0] === "PUT" && c[1] === "/v1/workspaces/w/files/plan.md?base=7"), "a second Save is not made on the version the first one made");
+
+// 6. The shared project's page lists them with the same controls.
+assert.match(read("projects.js"), /Coedit\.badge\(f, home\.me, edit\)/);
+assert.match(read("projects.js"), /Coedit\.click\(e, wsId/);
+
+// 7. Coedit.laneEdits escapes agent edits safely.
 const edit = { id: "e2", name: "quote.json", base: 1, author: { person: "bob", run: "r1" }, at: "", mission: "m1", lane: "l2", conflicts: [], diff: [{ at: "notes", before: null, after: "<b>net 30</b>" }] };
 const bobs = Coedit.laneEdits({ edits: [edit] });
 assert.match(bobs, /quote\.json, on version 1/);
 assert.match(bobs, /&#60;b&#62;net 30&#60;\/b&#62;/, "an edit is shown escaped");
 
-// 6. The page loads it before the team's scripts, and the server serves it.
+// 8. The page loads it before the team's scripts, and the server serves it.
 const page = read("index.html");
 assert.ok(page.indexOf('src="coedit.js"') > 0 && page.indexOf('src="coedit.js"') < page.indexOf('src="team-panel.js"'));
 assert.match(readFileSync(join(here, "../../crates/magnus/src/ui/assets.rs"), "utf8"), /"coedit\.js"/);

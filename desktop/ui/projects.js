@@ -315,7 +315,7 @@ const Projects = (() => {
       acts: admin ? `<button type="button" class="icon-btn" data-shared-project-delete="${esc(ws)}" data-shared-project-name="${esc(home.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>` : "",
       chats: chats.map(c => ({ href: `#/team/${enc(ws)}/c/${enc(c.id)}`, title: c.name, note: c.unread ? `${c.unread} new` : "" })),
       addFiles: edit ? `<label class="button">${icon("file")}<span>Add files</span><input type="file" multiple data-shared-upload hidden></label>` : "",
-      files: files.length ? `<ul class="flist">${files.map(f => `<li data-shared-file="${esc(f.name)}"><span class="fchip"><span>${esc(f.name)}</span> <button type="button" class="link small" data-shared-file-dl="${esc(f.name)}">Download</button>${edit ? ` <button type="button" class="link small" data-shared-file-del="${esc(f.name)}">Delete</button>` : ""}</span> <span class="small faint">${esc(f.by_name || "")}${f.size ? ` · ${esc(kb(f.size))}` : ""}</span></li>`).join("")}</ul>` : "",
+      files: files.length ? `<ul class="flist">${files.map(f => `<li data-shared-file="${esc(f.name)}" data-team-file="${esc(f.name)}"><span class="fchip"><span>${esc(f.name)}</span> ${typeof Coedit !== "undefined" ? Coedit.badge(f, home.me, edit) : ""} <button type="button" class="link small" data-shared-file-dl="${esc(f.name)}">Download</button>${edit ? ` <button type="button" class="link small" data-shared-file-del="${esc(f.name)}">Delete</button>` : ""}</span> <span class="small faint">${esc(f.by_name || "")}${f.size ? ` · ${esc(kb(f.size))}` : ""}</span></li>`).join("")}</ul>` : "",
       ins: { id: "spin", draft: `spin-${ws}`, text: home.instructions || "", save: edit ? `data-shared-save-ins="${esc(ws)}"` : "" },
       side: `<section class="project-sec">
             <div class="spread"><h2>People</h2>${edit ? `<button type="button" class="link small" data-open="shared:settings">Add people</button>` : ""}</div>
@@ -423,6 +423,7 @@ const Projects = (() => {
     };
     main.onclick = async e => {
       const t = /** @type {HTMLElement} */ (e.target);
+      if (typeof Coedit !== "undefined" && await Coedit.click(e, wsId, App.shared?.home?.role !== "guest", draw)) return;
       if (t.closest?.("[data-shared-save-ins]")) {
         try {
           const val = /** @type {?HTMLTextAreaElement} */ ($("#spin", main))?.value || "";

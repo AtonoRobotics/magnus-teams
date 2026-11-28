@@ -63,7 +63,7 @@ const SplitCoedit = (() => {
 
   /**
    * Open the interactive Split-Screen Co-Edit modal.
-   * @param {{ title?: string, content?: string, hunks?: DiffHunk[], onSave?: (text: string) => Promise<any>, onSend?: (prompt: string) => void }} [o]
+   * @param {{ title?: string, content?: string, hunks?: DiffHunk[], companion?: boolean, onSave?: (text: string) => Promise<any>, onSend?: (prompt: string) => void }} [o]
    */
   function open(o = {}) {
     if (typeof document === "undefined") return null;
@@ -109,13 +109,13 @@ const SplitCoedit = (() => {
             <textarea class="sc-editor" data-sc-editor aria-label="Document editor">${escHtml(docText)}</textarea>
             ${hunksHtml ? `<div class="sc-hunks">${hunksHtml}</div>` : ""}
           </div>
-          <aside class="sc-right">
+          ${o.companion === false ? "" : `<aside class="sc-right">
             <div class="sc-log">${notes.map(n => `<div class="sc-note"><div class="small muted">${escHtml(n.who)}</div><div>${escHtml(n.text)}</div></div>`).join("")}</div>
             <div class="sc-ask">
               <input type="text" data-sc-prompt placeholder="Ask Magnus to propose an edit…" aria-label="Ask Magnus to edit this document">
               <button type="button" class="small primary" data-sc-propose>Propose</button>
             </div>
-          </aside>
+          </aside>`}
         </div>
       </div>`;
     };
@@ -176,8 +176,10 @@ const SplitCoedit = (() => {
       }
       if (t.closest?.("[data-sc-save]") && o.onSave) {
         syncEditor();
-        await o.onSave(docText);
-        if (typeof toast === "function") toast("Saved.");
+        try {
+          await o.onSave(docText);
+          if (typeof toast === "function") toast("Saved.");
+        } catch (err) { if (typeof toast === "function") toast(/** @type {Error} */ (err).message); }
         return;
       }
       if (t.closest?.("[data-sc-propose]")) { proposeEdit(); }

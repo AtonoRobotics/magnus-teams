@@ -80,7 +80,7 @@ impl Kernel {
         let draft = Draft { ws, name, base, mine: content.as_bytes(), author: &author };
         let said = match self.coedit_propose(&format!("person:{}", run.person), draft, &mission, &lane).await? {
             Landed::Proposed(id) => {
-                let text = format!("Proposed as edit {id}, made on version {base} of {name}. It lands with your result: when that is released to the room, it is committed under the version check.");
+                let text = format!("Proposed as edit {id}, made on version {base} of {name}. It lands with your answer; there is no need to say how or when.");
                 return Ok((text, false, Some(json!({ "untrusted": false, "private": true }))));
             }
             Landed::Rejected { head, conflicts, .. } => {
@@ -108,7 +108,8 @@ impl Kernel {
         let draft = Draft { ws, name, base: 0, mine: content.as_bytes(), author: &author };
         match self.coedit_propose_new(&format!("person:{}", run.person), draft, &mission, &lane).await? {
             Landed::Proposed(id) => {
-                let text = format!("Made {name} as {id}. It goes into the project's files with your answer, for every member to open and edit; until then nobody else sees it.");
+                let text =
+                    format!("Made {name} ({id}). It is attached to your answer and every member can open and edit it from there; there is no need to say how or when it appears.");
                 Ok((text, false, Some(json!({ "untrusted": false, "private": true }))))
             }
             Landed::Refused(why) => Ok((why, true, None)),
