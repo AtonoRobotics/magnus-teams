@@ -9,13 +9,15 @@ pub(crate) fn file_path(path: &str) -> Res<()> {
     let named = |i: usize| parts.get(i).is_some_and(|p| !p.is_empty());
     let output = parts.len() == 5 && parts[1] == "tasks" && parts[3] == "outputs";
     let library = parts.len() == 3 && parts[1] == "files" && named(2);
+    // A shared project's file: to save, or to open in the app's editor.
+    let project_file = parts.len() == 5 && parts[1] == "workspaces" && named(2) && parts[3] == "files" && named(4);
     let export = parts.len() == 6 && parts[1] == "chat" && parts[3] == "entries" && parts[5] == "export";
     // A cloud computer's file, or many of its files in one archive.
     let computer_file = parts.len() == 5 && parts[1] == "computers" && named(2) && parts[3] == "files" && parts[4] == "raw";
     let computer_export = parts.len() == 4 && parts[1] == "computers" && named(2) && parts[3] == "export";
     // A file Magnus made on one of the person's own computers.
     let local_file = parts.len() == 6 && parts[1] == "local" && parts[2] == "computers" && named(3) && parts[4] == "files" && parts[5] == "raw";
-    if !(output || library || export || computer_file || computer_export || local_file) {
+    if !(output || library || project_file || export || computer_file || computer_export || local_file) {
         return Err("not a file".into());
     }
     Ok(())
@@ -34,6 +36,11 @@ mod tests {
         assert!(file_path("/v1/tasks/t1").is_err());
         assert!(file_path("/v1/files").is_err());
         assert!(file_path("/v1/files/file_1/info").is_err());
+        assert!(file_path("/v1/workspaces/w1/files/plan.md").is_ok(), "a shared project's file");
+        assert!(file_path("/v1/workspaces/w1/files/plan.md?base=2").is_ok());
+        assert!(file_path("/v1/workspaces/w1/files").is_err());
+        assert!(file_path("/v1/workspaces/w1/files/").is_err());
+        assert!(file_path("/v1/workspaces/w1/coedit/plan.md").is_err());
     }
 
     #[test]

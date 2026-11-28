@@ -29,3 +29,11 @@ project's files. Three things still fell short of "open and edit":
   when it appears needs no saying.
 - The editor opened for a co-edited file has no companion pane: its
   "propose" there is a local stand-in, not a request to Magnus.
+
+## Found in the installed app (test.441)
+
+Edit said "not a file", and so did Download on the shared project's page: the
+app fetches bytes only from addresses it knows to be files
+(`desktop/src-tauri/src/files.rs`), and a shared project's file
+(`/v1/workspaces/{ws}/files/{name}`) was not one of them. It is now. The
+badge's controls are spaced apart.

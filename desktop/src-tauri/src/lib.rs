@@ -363,7 +363,7 @@ async fn api(app: State<'_, App>, method: String, path: String, body: Option<Val
     Ok(json!({ "status": status, "body": body, "etag": resp_etag }))
 }
 
-/// Bytes come only from a file: a task's delivered output, a library file,
+/// Bytes come only from a file: a task's delivered output, a library or shared project file,
 /// or a chat message exported as one.
 async fn file_response(app: &App, path: &str) -> Res<reqwest::Response> {
     file_path(path)?;

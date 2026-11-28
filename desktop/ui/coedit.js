@@ -58,7 +58,7 @@ const Coedit = (() => {
       : "";
     const open = c.open_changes ? `<button class="link" data-coedit-changes>${c.open_changes === 1 ? "1 change of yours waits" : `${c.open_changes} changes of yours wait`}</button>` : "";
     const write = c.format !== "binary" && edit ? `<button class="link" data-coedit-edit>Edit</button>` : "";
-    return `<span class="coedit-badge" title="Co-edited: the project's file, changed by versions">Co-edited · v${c.version}</span>${held}${write}<button class="link" data-coedit-history>History</button>${binary}${open}`;
+    return [`<span class="coedit-badge" title="Co-edited: the project's file, changed by versions">Co-edited · v${c.version}</span>`, held, write, `<button class="link" data-coedit-history>History</button>`, binary, open].filter(Boolean).join(" ");
   }
 
   /** Edit a co-edited file in the app: its last version opens in the editor,
