@@ -142,11 +142,15 @@ function navigationTree() {
     const toggle=`<button type="button" class="icon-btn nav-project-toggle" data-nav-project="${esc(key)}" aria-expanded="${shown}" aria-controls="nav-chats-${esc(key)}" aria-label="${shown ? "Hide" : "Show"} the chats in ${esc(name)}">${icon("chev")}</button>`;
     return {name,html:`<div class="nav-project${shown ? " open" : ""}"><div class="nav-project-head">${toggle}${row(href,name,{lead:icon("folder"),...extra},remove)}</div>${kids}</div>`};
   };
+  // A chat of the person in a project; in one shared in place, its chats
+  // from before are still theirs alone, and say so.
+  const ownChat=(t,only)=>{const ttl=displayTitle(t.title);const label=only ? ttl+" (only you see this chat)" : ttl;const on=t.thread===App.thread;return {at:at(t.updated_at || t.created_at,0),on,html:()=>`<a class="conv${on ? " on" : ""}" href="#/chat/${enc(t.thread)}" ${on ? 'aria-current="page"' : ""} title="${esc(label)}">${dot(t)}<span class="ttl">${esc(ttl)}</span>${only ? '<span class="small faint">only you</span>' : ""}</a>`};};
   const projects=[
     ...(App.projects || []).map(p=>project(`p:${p.id}`,`#/project/${enc(p.id)}`,p.name,{},del("data-nav-del-project",p.id,p.name),
-      (App.threads || []).filter(t=>t.project?.id===p.id).map(t=>{const ttl=displayTitle(t.title);const on=t.thread===App.thread;return {at:at(t.updated_at || t.created_at,0),on,html:()=>`<a class="conv${on ? " on" : ""}" href="#/chat/${enc(t.thread)}" ${on ? 'aria-current="page"' : ""} title="${esc(ttl)}">${dot(t)}<span class="ttl">${esc(ttl)}</span></a>`};}))),
+      (App.threads || []).filter(t=>t.project?.id===p.id).map(t=>ownChat(t,false)))),
     ...(App.workspaces || []).map(w=>{const home=homes[w.id];return project(`w:${w.id}`,`#/team/${enc(w.id)}`,w.name,{tail:`${shared}${teamBadge(w)}`},(w.role==="owner" || w.role==="admin") ? del("data-nav-del-shared",w.id,w.name) : "",
-      home ? (home.channels || []).filter(c=>!c.archived && !c.deleted && !c.direct).map(c=>sharedChat(w,home,c)) : []);}),
+      [...(home ? (home.channels || []).filter(c=>!c.archived && !c.deleted && !c.direct).map(c=>sharedChat(w,home,c)) : []),
+        ...(App.threads || []).filter(t=>t.project?.shared_as===w.id).map(t=>ownChat(t,true))]);}),
   ].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>x.html).join("");
   // Recents: the chats in no project, newest first, and the direct ones
   // with people.

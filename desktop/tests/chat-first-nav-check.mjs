@@ -112,6 +112,14 @@ assert.ok(seq.every((v, i) => v >= 0 && (!i || seq[i - 1] < v)), `Recents is new
 const more = side.slice(side.indexOf('class="nav-more"'), side.indexOf('class="foot"'));
 for (const href of ["#/inbox", "#/briefing", "#/explore", "#/library", "#/trash"]) assert.match(more, new RegExp(`href="${href}"`), `${href} is in the row at the foot`);
 assert.match(more, /class="nav-inbox-count"[^>]*>1</, "the waiting decisions are counted on their icon");
+// A chat from before its project was shared in place is under the shared
+// project, as the person's alone, and not in Recents
+// (decisions/2026-11-28-sharing-in-place-step-2.md).
+navCtx.App.threads.push({ thread: "t9", title: "Launch notes", updated_at: newer, project: { id: "p9", name: "Launch", shared_as: "w1" } });
+const withOld = vm.runInContext("nav()", navCtx);
+assert.match(section(withOld, 'data-nav-project="w:w1"', 'aria-label="Recents"'), /href="#\/chat\/t9"[^>]*>.*Launch notes.*only you/s, "an old chat is not under the shared project it became");
+assert.doesNotMatch(section(withOld, 'aria-label="Recents"', 'class="nav-more"'), /chat\/t9"/, "an old chat of a shared project is listed in Recents");
+navCtx.App.threads.pop();
 
 // 2. Asking Magnus in a project sends the message as the chat's first.
 const showNewChat = extractFn(app, "async function showNewChat(main, project)");
@@ -162,7 +170,7 @@ assert.equal(await PS.share("p1", ["mo"], ["a@b.co", "new@c.io"]), "#/team/w9");
 assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 3))), [["share", "p1", ["mo"]], ["invite", "w9", "a@b.co"], ["invite", "w9", "new@c.io"]]);
 assert.match(calls[3]?.[1] || "", /send new@c.io https:\/\/s\/j\/x/, "a link no email carried is given to send");
 const server = read("server.js");
-assert.match(server, /share: \(id, people\) => post\(`\/v1\/projects\/\$\{enc\(id\)\}\/share`, \{ people \}\)/, "Server.projects.share posts the people");
+assert.match(server, /share: \(id, people, into\) => post\(`\/v1\/projects\/\$\{enc\(id\)\}\/share`, into \? \{ people, into \} : \{ people \}\)/, "Server.projects.share posts the people, and the shared project it becomes when named");
 assert.match(server, /rename: \([^)]*\) => patch\(ws\(w\), \{ name \}\)/, "Server.workspaces.rename patches the name");
 assert.match(app, /data-project-share[\s\S]{0,200}ProjectShare\.open\(/, "Add people opens the one-step share");
 

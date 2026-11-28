@@ -159,11 +159,12 @@ const Projects = (() => {
    * instructions, and what only one kind has (tasks and routines; people).
    * @param {{ root: string, name: string, rename: string, ask: string, acts: string,
    *   chats: Array<{ href: string, title: string, note: string }>, addFiles: string, files: string,
-   *   ins: { id: string, draft: string, text: string, save: string }, side: string }} h
+   *   ins: { id: string, draft: string, text: string, save: string }, side: string, notice?: string }} h
    */
   function homeHtml(h) {
     const ins = (h.ins.text || "").trim();
     return `<div class="project-page" ${h.root}>
+      ${h.notice || ""}
       <header class="project-page-head">
         <div class="project-title-wrap">
           <a class="small muted project-crumb" href="#/projects">Projects</a>
@@ -202,10 +203,20 @@ const Projects = (() => {
     </div>`;
   }
 
+  /** A shared project of the person's with this project's name: one it was
+   * shared as before sharing was in place, which it can become. */
+  function sameNamed(p) {
+    const name = String(p.name || "").trim().toLowerCase();
+    return ((typeof App !== "undefined" && App.workspaces) || []).find(w => w.role === "owner" && String(w.name || "").trim().toLowerCase() === name) || null;
+  }
+
   /** A personal project's home. */
   function pageHtml(p) {
     const title = t => typeof displayTitle === "function" ? displayTitle(t) : String(t || "");
+    const twin = sameNamed(p);
+    const offer = twin ? `<div class="banner" data-project-twin><span>You also have a shared project named ${esc(twin.name)}. Make this project that one: its files move there, and its chats stay yours, shown with it.</span> <button type="button" class="primary" data-project-into="${esc(twin.id)}">Make it ${esc(twin.name)}</button></div>` : "";
     return homeHtml({
+      notice: offer,
       root: `data-project-page="${esc(p.id)}"`,
       name: p.name,
       rename: `data-project-rename="${esc(p.id)}"`,
@@ -238,6 +249,8 @@ const Projects = (() => {
       try {
         const p = await Server.projects.get(id);
         if (location.hash !== `#/project/${enc(id)}`) return;
+        // Shared in place, it is the shared project now.
+        if (p.shared_as) { location.replace(`#/team/${enc(p.shared_as)}`); return; }
         paint(main, pageHtml(p));
       } catch (err) {
         paint(main, `<div class="project-page"><div class="banner bad">${esc(err.status === 404 ? "This project was deleted or does not exist." : err.message)}</div><p><a href="#/projects">Back to Projects</a></p></div>`);
@@ -288,6 +301,15 @@ const Projects = (() => {
         } catch (err) { toast(err.message); }
         return;
       }
+      const into = t.closest?.("[data-project-into]");
+      if (into) {
+        try {
+          const { workspace } = await Server.projects.share(id, [], into.dataset.projectInto);
+          await refresh();
+          location.hash = `#/team/${enc(workspace)}`;
+        } catch (err) { toast(err.message); }
+        return;
+      }
       const del = t.closest?.("[data-project-delete]");
       if (del) {
         await deletePersonal(del.dataset.projectDelete, del.dataset.projectName);
@@ -313,7 +335,11 @@ const Projects = (() => {
       rename: edit ? `data-shared-rename="${esc(ws)}"` : "",
       ask: edit ? `data-shared-project-ask="${esc(ws)}"` : "",
       acts: admin ? `<button type="button" class="icon-btn" data-shared-project-delete="${esc(ws)}" data-shared-project-name="${esc(home.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>` : "",
-      chats: chats.map(c => ({ href: `#/team/${enc(ws)}/c/${enc(c.id)}`, title: c.name, note: c.unread ? `${c.unread} new` : "" })),
+      chats: [
+        ...chats.map(c => ({ href: `#/team/${enc(ws)}/c/${enc(c.id)}`, title: c.name, note: c.unread ? `${c.unread} new` : "" })),
+        // This person's own chats from before it was shared: still theirs alone.
+        ...(App.threads || []).filter(t => t.project?.shared_as === ws).map(t => ({ href: `#/chat/${enc(t.thread)}`, title: typeof displayTitle === "function" ? displayTitle(t.title) : String(t.title || ""), note: "only you" })),
+      ],
       addFiles: edit ? `<label class="button">${icon("file")}<span>Add files</span><input type="file" multiple data-shared-upload hidden></label>` : "",
       files: files.length ? `<ul class="flist">${files.map(f => `<li data-shared-file="${esc(f.name)}" data-team-file="${esc(f.name)}"><span class="fchip"><span>${esc(f.name)}</span> ${typeof Coedit !== "undefined" ? Coedit.badge(f, home.me, edit) : ""} <button type="button" class="link small" data-shared-file-dl="${esc(f.name)}">Download</button>${edit ? ` <button type="button" class="link small" data-shared-file-del="${esc(f.name)}">Delete</button>` : ""}</span> <span class="small faint">${esc(f.by_name || "")}${f.size ? ` · ${esc(kb(f.size))}` : ""}</span></li>`).join("")}</ul>` : "",
       ins: { id: "spin", draft: `spin-${ws}`, text: home.instructions || "", save: edit ? `data-shared-save-ins="${esc(ws)}"` : "" },

@@ -44,6 +44,9 @@ pub struct Project {
     pub name: String,
     pub instructions: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// The shared project it became (`Ev::ProjectShared`). It is that one
+    /// only while its person is in it: see `State::shared_as`.
+    pub shared_as: Option<String>,
 }
 
 /// A knowledge entry's record. What it says (its text, source, evidence
@@ -204,8 +207,13 @@ impl Library {
                 self.files.insert(id.clone(), f);
             }
             Ev::ProjectSet(crate::events::ProjectSetPayload { id, person, name, instructions }) => {
-                let created_at = self.projects.get(id).map_or(e.at, |p| p.created_at);
-                self.projects.insert(id.clone(), Project { id: id.clone(), person: person.clone(), name: name.clone(), instructions: instructions.clone(), created_at });
+                let (created_at, shared_as) = self.projects.get(id).map_or((e.at, None), |p| (p.created_at, p.shared_as.clone()));
+                self.projects.insert(id.clone(), Project { id: id.clone(), person: person.clone(), name: name.clone(), instructions: instructions.clone(), created_at, shared_as });
+            }
+            Ev::ProjectShared { id, person, workspace } => {
+                if let Some(p) = self.projects.get_mut(id).filter(|p| &p.person == person) {
+                    p.shared_as = Some(workspace.clone());
+                }
             }
             Ev::Moved { item, project } => {
                 self.moved.insert(item.clone(), project.clone());

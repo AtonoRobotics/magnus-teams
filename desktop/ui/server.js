@@ -172,10 +172,12 @@ const Server = (() => {
       /** @param {{name: string, instructions: string}} body */
       create: body => post("/v1/projects", body),
       update: (/** @type {Id} */ id, /** @type {any} */ body) => put(`/v1/projects/${enc(id)}`, body),
-      /** Make a shared project from this one (its name, instructions and
-       * files) with these people in it. @param {Id} id @param {Id[]} people
+      /** Share this project in place: it becomes a shared project (its
+       * name, instructions and files) with these people in it, or `into`
+       * becomes the shared project of the person's named. Sharing it again
+       * is the same one. @param {Id} id @param {Id[]} people @param {Id} [into]
        * @returns {Promise<{workspace: Id}>} */
-      share: (id, people) => post(`/v1/projects/${enc(id)}/share`, { people }),
+      share: (id, people, into) => post(`/v1/projects/${enc(id)}/share`, into ? { people, into } : { people }),
     },
 
     /** The models the person's agent runs on, and their providers' sign-ins. */

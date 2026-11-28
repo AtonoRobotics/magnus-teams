@@ -71,9 +71,23 @@ fn origin(s: &St, f: &LibFile, w: &crate::recall::Words) -> Value {
     json!({ "kind": "library" })
 }
 
+/// The project an item is in, and the shared project it became, if it did:
+/// its chats from before are shown with that one.
 pub(crate) fn project_ref(s: &St, item: &str) -> Value {
-    s.project_of(item).and_then(|p| s.library.projects().get(&p)).map_or(Value::Null, |p| json!({ "id": p.id, "name": p.name }))
+    s.project_of(item).and_then(|p| s.library.projects().get(&p)).map_or(Value::Null, |p| json!({ "id": p.id, "name": p.name, "shared_as": s.shared_as(&p.id) }))
 }
+
+/// Why nothing new may go into a project of the person's: it is not theirs,
+/// or it was shared in place, and new chats and files go to the shared one.
+fn refuses_new(s: &St, p: &Person, id: &str) -> Option<(StatusCode, &'static str)> {
+    match s.library.projects().get(id).filter(|x| x.person == p.id) {
+        None => Some((StatusCode::NOT_FOUND, "no such project")),
+        Some(_) if s.shared_as(id).is_some() => Some((StatusCode::CONFLICT, SHARED_NOW)),
+        Some(_) => None,
+    }
+}
+
+const SHARED_NOW: &str = "this project is shared now: start its chats and add its files in the shared project";
 
 /// `w` holds the recalled words of the file's person's tasks
 /// (`Kernel::person_words`), for where it came from.
@@ -147,8 +161,8 @@ async fn upload(State(k): K, Caller(p): Caller, Json(b): Json<Value>) -> Respons
     }
     let project = b["project"].as_str().map(String::from);
     if let Some(id) = &project {
-        if !k.read(|s| s.library.projects().get(id).is_some_and(|x| x.person == p.id)) {
-            return err(StatusCode::NOT_FOUND, "no such project");
+        if let Some((code, why)) = k.read(|s| refuses_new(s, &p, id)) {
+            return err(code, why);
         }
     }
     match add_file(&k, &p, &b, thread).await {
@@ -212,10 +226,9 @@ pub(crate) fn given_files(k: &Kernel, p: &Person, b: &Value) -> crate::api_error
 /// A project of the person's named in a request (`project`), if any.
 pub(crate) fn chosen_project(k: &Kernel, p: &Person, b: &Value) -> crate::api_error::ApiResult<Option<String>> {
     let Some(id) = b["project"].as_str() else { return Ok(None) };
-    if k.read(|s| s.library.projects().get(id).is_some_and(|x| x.person == p.id)) {
-        Ok(Some(id.into()))
-    } else {
-        crate::api_error::refuse(StatusCode::NOT_FOUND, "no such project")
+    match k.read(|s| refuses_new(s, p, id)) {
+        None => Ok(Some(id.into())),
+        Some((code, why)) => crate::api_error::refuse(code, why),
     }
 }
 
@@ -274,7 +287,7 @@ pub fn attachment(name: &str, media_type: &str, bytes: Vec<u8>) -> Response {
 fn project_json(s: &St, p: &crate::state::Project) -> Value {
     let inside = |item: &str| s.project_of(item).as_deref() == Some(p.id.as_str());
     json!({
-        "id": p.id, "name": p.name, "instructions": p.instructions, "created_at": p.created_at,
+        "id": p.id, "name": p.name, "instructions": p.instructions, "created_at": p.created_at, "shared_as": s.shared_as(&p.id),
         "counts": {
             "tasks": s.tasks.values().filter(|t| t.person == p.person && s.listed(t) && inside(&t.task_id)).count(),
             "files": s.library.files().values().filter(|f| f.person == p.person && inside(&f.id)).count(),
@@ -288,7 +301,8 @@ async fn projects(State(k): K, Caller(p): Caller, h: axum::http::HeaderMap) -> R
     if let Some(r) = crate::api::not_modified(&h, &etag) {
         return r;
     }
-    let v: Vec<Value> = k.read(|s| s.library.projects().values().filter(|x| x.person == p.id).map(|x| project_json(s, x)).collect());
+    // One shared in place is listed as the shared project it became.
+    let v: Vec<Value> = k.read(|s| s.library.projects().values().filter(|x| x.person == p.id && s.shared_as(&x.id).is_none()).map(|x| project_json(s, x)).collect());
     crate::api::with_etag(Json(json!({ "projects": v })).into_response(), &etag)
 }
 
@@ -368,8 +382,11 @@ async fn set_project(State(k): K, Caller(p): Caller, Path(id): Path<String>, Jso
 async fn move_item(State(k): K, Caller(p): Caller, Json(b): Json<Value>) -> Response {
     let item = b["item"].as_str().unwrap_or_default().to_string();
     let project = match b["project"].as_str() {
-        Some(id) if !k.read(|s| s.library.projects().get(id).is_some_and(|x| x.person == p.id)) => return err(StatusCode::NOT_FOUND, "no such project"),
-        x => x.map(String::from),
+        Some(id) => match k.read(|s| refuses_new(s, &p, id)) {
+            Some((code, why)) => return err(code, why),
+            None => Some(id.to_string()),
+        },
+        None => None,
     };
     let mine = k.read(|s| {
         s.tasks.get(&item).is_some_and(|t| t.person == p.id && !t.is_chat_turn())

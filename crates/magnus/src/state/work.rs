@@ -645,6 +645,13 @@ impl State {
         runs.get(run).cloned().or_else(|| self.runs.get(run).map(|r| r.person.clone()))
     }
 
+    /// The shared project a personal one became, while its person is in it.
+    /// Out of it, the project is theirs alone again, chats and all.
+    pub fn shared_as(&self, project: &str) -> Option<String> {
+        let p = self.library.projects().get(project)?;
+        p.shared_as.clone().filter(|ws| self.team.workspace(ws).is_some_and(|w| w.members.contains_key(&p.person)))
+    }
+
     /// The project an item is in: where the person moved it, else where it
     /// began. A task begins in the project it started in; a thread in its
     /// first message's; a delivered file in its task's; a file uploaded in

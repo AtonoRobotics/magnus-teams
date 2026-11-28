@@ -1,8 +1,9 @@
 // Add people to a personal project: one step. The person picks people from
 // the server's directory, or types the email of someone not on it, and
-// presses Share. The server makes the shared project from the project (its
-// name, instructions and files) with them in it (POST /v1/projects/{id}/share);
-// an email is then invited to it. Then the shared project opens.
+// presses Share. The project becomes a shared project in place (its name,
+// instructions and files) with them in it (POST /v1/projects/{id}/share,
+// decisions/2026-11-28-sharing-in-place.md); its chats from before stay the
+// person's own. An email is then invited to it. Then the shared project opens.
 "use strict";
 
 const ProjectShare = (() => {

@@ -493,6 +493,14 @@ pub enum Ev {
         #[serde(default)]
         project: Option<String>,
     },
+    /// The person shared a project of theirs in place: from now it is the
+    /// shared project `workspace` while they are in it, and its chats from
+    /// before stay theirs alone, shown with it (2026-11-28-sharing-in-place).
+    ProjectShared {
+        id: String,
+        person: String,
+        workspace: String,
+    },
     ModelCall {
         run: String,
         step: u32,

@@ -282,6 +282,7 @@ impl State {
             Ev::FileUploaded(_)
             | Ev::ProjectSet(_)
             | Ev::Moved { .. }
+            | Ev::ProjectShared { .. }
             | Ev::KnowledgeAdded { .. }
             | Ev::KnowledgeShared { .. }
             | Ev::KnowledgeEndorsed { .. }

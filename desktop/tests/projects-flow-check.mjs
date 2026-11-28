@@ -195,4 +195,21 @@ const archived = { ...ownerHome, channels: [{ id: "c9", name: "general", archive
 assert.equal(await Projects.askShared("ws_1", archived, "status?"), "#/team/ws_1/c/c9", "the default channel the server made");
 assert.deepEqual(calls.map(c => c[0]), ["POST"]);
 
+// 12. Sharing in place (decisions/2026-11-28-sharing-in-place.md): a personal
+//     project with the name of a shared one of the person's offers to become
+//     it; the shared page lists the person's own chats from before as theirs
+//     alone; the personal address of one shared goes to the shared one.
+const twinHtml = Projects.pageHtml({ id: "proj_2", name: "launch", instructions: "", files: [], threads: [], tasks: [], schedules: [] });
+assert.match(twinHtml, /data-project-into="ws_1"/, "a same-named copy is not offered to become the shared project");
+assert.doesNotMatch(emptyProjHtml, /data-project-into/, "a project with no shared twin offers to become one");
+ctx.App.threads = [{ thread: "t1", title: "Old plan", project: { id: "proj_2", name: "Launch", shared_as: "ws_1" } }];
+const withOld = Projects.sharedPageHtml(ownerHome, { files: [] });
+assert.match(withOld, /href="#\/chat\/t1"[\s\S]*only you/, "the person's own chats from before are not with the shared project");
+ctx.App.threads = [];
+ctx.Server.projects.get = async id => ({ id, name: "Launch", shared_as: "ws_1", files: [], threads: [], tasks: [], schedules: [] });
+let replaced = null;
+ctx.location = { hash: "#/project/proj_2", origin: "https://server", replace: h => { replaced = h; } };
+await Projects.show({ set onsubmit(f) {}, set onchange(f) {}, set onclick(f) {} }, "proj_2");
+assert.equal(replaced, "#/team/ws_1", "a project shared in place still opens as the personal one");
+
 console.log("projects flow check passed");
