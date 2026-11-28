@@ -224,7 +224,8 @@ async fn a_restart_follows_the_lanes_it_left_working() {
     assert_eq!(ended(&k, "m1", "none").await.status, LaneStatus::Failed, "a lane with no worker stayed working");
     assert_eq!(lane(&k, "m1", "live").status, LaneStatus::Working);
     k.emit("kernel", Ev::Completed { run: live, summary: "Done after the restart.".into(), view: None, spoken: None }).await.unwrap();
-    assert_eq!(ended(&k, "m1", "live").await.status, LaneStatus::Released, "a lane still running at the restart was not followed");
+    let released = ended(&k, "m1", "live").await;
+    assert_eq!(released.status, LaneStatus::Released, "a lane still running at the restart was not released: {:?}", released.held_because);
     // The release is written before its room post: wait for the post.
     let messages = || k.read(|st| st.team.workspace(&ws).unwrap().channels[&channel].messages.clone());
     let in_thread = |m: &super::Message| m.text == "Done after the restart." && m.thread.as_deref() == Some("msg_root");

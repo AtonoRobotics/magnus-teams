@@ -253,7 +253,7 @@ impl Kernel {
         let mut rules = self.policy_texts(&run.person, Some(&run.task));
         rules.extend(self.rule_texts(&run.person));
         let version = hex::encode(Sha256::digest(rules.join("\n").as_bytes()));
-        let request = self.review_request_context(run).await?;
+        let request = self.review_request_context(run).await;
         let fingerprint = serde_json::to_string(&request)?;
         let key = cache_key(&run.person, &a.tool, &destination, content_hash, (run.untrusted, run.private), &version, standing, &fingerprint);
         if let Some(hit) = cached(&key) {
@@ -283,17 +283,18 @@ impl Kernel {
         })
     }
 
-    async fn review_request_context(&self, run: &Run) -> Result<RequestContext> {
-        let what_the_person_asked = self.run_words(run).await?.asked_text(ASKED_BY);
+    async fn review_request_context(&self, run: &Run) -> RequestContext {
+        // Recorded standing authority can cover work without a recalled message.
+        let what_the_person_asked = self.run_words(run).await.unwrap_or_default().asked_text(ASKED_BY);
         let mut earlier_conversation = Vec::new();
         if !what_the_person_asked.is_empty() {
             let task = self.read(|s| s.authority(&run.id).filter(|t| t.person == run.person).cloned());
             if let Some(task) = task {
-                let mut history = self.recent_thread_history(&task, run).await?;
+                let mut history = self.recent_thread_history(&task, run).await.unwrap_or_default();
                 earlier_conversation = history.split_off(history.len().saturating_sub(REVIEW_HISTORY_ENTRIES));
             }
         }
-        Ok(RequestContext { what_the_person_asked, earlier_conversation })
+        RequestContext { what_the_person_asked, earlier_conversation }
     }
 }
 
