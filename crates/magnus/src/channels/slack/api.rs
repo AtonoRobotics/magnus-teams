@@ -1,9 +1,10 @@
 //! Slack's Web API, at the address the config names (`[slack_bot]
-//! api_url`, Slack's own by default): installing (`oauth.v2.access`), who
-//! a user is (`users.info`), reading the thread Magnus was mentioned in
-//! (`conversations.replies`), the person's direct messages
-//! (`conversations.open`), and posting, posting to one person, and
-//! updating a message. A bot token is never in an error from here.
+//! api_url`, Slack's own by default): installing (`oauth.v2.access`), what
+//! a pasted bot token is for (`auth.test`), a Socket Mode address
+//! (`apps.connections.open`), who a user is (`users.info`), reading the
+//! thread Magnus was mentioned in (`conversations.replies`), the person's
+//! direct messages (`conversations.open`), and posting, posting to one
+//! person, and updating a message. A token is never in an error from here.
 
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
@@ -96,6 +97,27 @@ impl Web {
             return Err(anyhow!("Slack's install gave no workspace or bot token"));
         }
         Ok(i)
+    }
+
+    /// The workspace, bot user and app a bot token is for, as an install
+    /// (`auth.test`, then `bots.info` for the app): an admin pastes the
+    /// token when the server has no public address for Slack's OAuth.
+    pub async fn installed_as(&self, bot_token: &str) -> Result<Install> {
+        let v = self.form(Some(bot_token), "auth.test", &[]).await?;
+        let s = |v: &Value, p: &str| v.pointer(p).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (bot_id, bot_user) = (s(&v, "/bot_id"), s(&v, "/user_id"));
+        if bot_id.is_empty() || bot_user.is_empty() {
+            return Err(anyhow!("that is not a bot token: it starts with xoxb-"));
+        }
+        let app = self.form(Some(bot_token), "bots.info", &[("bot", &bot_id)]).await.map(|b| s(&b, "/bot/app_id")).unwrap_or_default();
+        Ok(Install { workspace: s(&v, "/team_id"), name: s(&v, "/team"), bot_token: bot_token.to_string(), bot_user, app })
+    }
+
+    /// The address of a new Socket Mode connection (`apps.connections.open`,
+    /// with the app-level token).
+    pub async fn open_socket(&self, app_token: &str) -> Result<String> {
+        let v = self.form(Some(app_token), "apps.connections.open", &[]).await?;
+        v["url"].as_str().map(String::from).ok_or_else(|| anyhow!("Slack gave no Socket Mode address"))
     }
 
     /// Who `user` is.

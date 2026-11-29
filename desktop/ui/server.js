@@ -207,6 +207,8 @@ const Server = (() => {
     slack: {
       status: () => get("/v1/slack"),
       install: () => post("/v1/slack/install"),
+      add: (/** @type {string} */ botToken) => post("/v1/slack/workspaces", { bot_token: botToken }),
+      manifest: () => get("/v1/slack/manifest"),
       remove: (/** @type {string} */ id) => del(`/v1/slack/workspaces/${enc(id)}`),
     },
 

@@ -10,7 +10,10 @@
 //! - **Arriving**: the Events API and interactivity post to the server's
 //!   public address (`events`). Each request is checked against the signing
 //!   secret and refused when older than `REQUEST_MAX_AGE_SECS`; Slack is
-//!   answered at once and the work is done after.
+//!   answered at once and the work is done after. With `socket_mode` the
+//!   same events come over a connection Magnus opens to Slack with the
+//!   app-level token (`socket`), so the server needs no public address, and
+//!   nothing is taken at the public paths.
 //! - **Who is asking**: a Slack user is bound to the person with the same
 //!   email Slack has confirmed, else they are sent a one-time link to claim
 //!   in the app (`inbound::who`). Never by display name.
@@ -27,6 +30,7 @@
 //! ```toml
 //! [slack_bot]
 //! enabled = true
+//! socket_mode = true   # optional: Slack's events over a connection Magnus opens
 //! ```
 
 pub mod api;
@@ -35,6 +39,7 @@ pub mod inbound;
 pub mod install;
 pub mod linking;
 pub mod mention;
+pub mod socket;
 pub mod verify;
 
 use super::{Ask, Binding, Outbound};
@@ -49,6 +54,9 @@ use std::sync::Arc;
 pub const CHANNEL: &str = "slack";
 /// The vault entry holding the Slack app's signing secret.
 pub const SIGNING_SECRET: &str = "slack_signing_secret";
+/// The vault entry holding the app-level token Socket Mode connects with
+/// (`xapp-`, scope `connections:write`).
+pub const APP_TOKEN: &str = "slack_app_token";
 /// The vault entry of a workspace's install is this and its id.
 pub const INSTALL_SECRET_PREFIX: &str = "slack_bot_";
 /// The registration whose client the app installs with (`catalog/registrations.toml`).
@@ -56,6 +64,8 @@ pub const REGISTRATION: &str = "slack";
 /// What the bot may do in a workspace. The thread history scopes let it read
 /// the thread it was mentioned in; `commands` carries the message shortcut.
 pub const BOT_SCOPES: &str = "app_mentions:read,chat:write,im:history,im:write,users:read,users:read.email,channels:history,groups:history,mpim:history,commands";
+/// The bot events the app subscribes to.
+pub const BOT_EVENTS: [&str; 3] = ["app_mention", "message.im", "app_uninstalled"];
 /// The paths Slack posts to, and where its install comes back.
 pub const EVENTS_PATH: &str = "/slack/events";
 pub const INTERACTIVITY_PATH: &str = "/slack/interactivity";
@@ -86,6 +96,10 @@ fn default_authorize() -> String {
 pub struct Settings {
     #[serde(default)]
     pub enabled: bool,
+    /// Slack's events and presses come over a connection Magnus opens, not
+    /// to the public address (`socket`).
+    #[serde(default)]
+    pub socket_mode: bool,
     #[serde(default = "default_api")]
     pub api_url: String,
     #[serde(default = "default_authorize")]
@@ -114,16 +128,31 @@ pub fn signing_secret(k: &Kernel) -> Option<String> {
     k.vault.get(SIGNING_SECRET).ok().flatten().map(|s| s.expose().trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// The app-level token from the vault, when it is there.
+pub fn app_token(k: &Kernel) -> Option<String> {
+    k.vault.get(APP_TOKEN).ok().flatten().map(|s| s.expose().trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Whether Magnus can take what Slack sends: in Socket Mode with the
+/// app-level token, else with the signing secret that checks each post.
+pub fn can_hear(k: &Kernel) -> bool {
+    match settings(k) {
+        Some(s) if s.socket_mode => app_token(k).is_some(),
+        Some(_) => signing_secret(k).is_some(),
+        None => false,
+    }
+}
+
 /// A workspace's install from the vault.
 pub fn install_of(k: &Kernel, workspace: &str) -> Option<Install> {
     let raw = k.vault.get(&format!("{INSTALL_SECRET_PREFIX}{workspace}")).ok().flatten()?;
     serde_json::from_str(raw.expose()).ok()
 }
 
-/// Whether people can reach Magnus in Slack: it is on, it can check what
+/// Whether people can reach Magnus in Slack: it is on, it can take what
 /// Slack sends, and it is in at least one workspace.
 pub fn available(k: &Kernel) -> bool {
-    settings(k).is_some() && signing_secret(k).is_some() && !k.read(|s| s.channels.installs(CHANNEL)).is_empty()
+    can_hear(k) && !k.read(|s| s.channels.installs(CHANNEL)).is_empty()
 }
 
 /// An account's id on this channel: Slack's user ids are a workspace's.
@@ -214,10 +243,12 @@ pub fn router() -> axum::Router<Arc<Kernel>> {
 }
 
 /// What goes out, while `[slack_bot]` is on: replies and asks in each
-/// linked person's DM, and the answers to mentions.
+/// linked person's DM, and the answers to mentions. In Socket Mode, the
+/// connection that brings what Slack sends.
 pub fn schedule(k: Arc<Kernel>) {
-    if settings(&k).is_none() {
-        return;
+    let Some(s) = settings(&k) else { return };
+    if s.socket_mode {
+        tokio::spawn(socket::run(k.clone()));
     }
     tokio::spawn(async move {
         let mut seen = super::deliver::Seen::default();

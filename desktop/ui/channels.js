@@ -2,13 +2,14 @@
 // Slack). The Settings card shows each channel the server offers, with
 // Connect or Link, or Unlink, and `Channels` is what the onboarding screen
 // calls too. Admin's Connectors section shows Magnus's Slack app, with Add
-// to Slack (`Channels.slackAdmin`).
+// to Slack, or in Socket Mode a place to paste its bot token
+// (`Channels.slackAdmin`).
 "use strict";
 
 /** @typedef {{id: string, configured: boolean, available: boolean, linked: boolean, account?: string}} ChannelRow */
 /** @typedef {{linked: boolean, account?: string, url?: string}} SlackLink */
 /** @typedef {{id: string, name: string, by: string, at: string}} SlackWorkspace */
-/** @typedef {{enabled: boolean, public: boolean, signing_secret: boolean, client_secret: boolean, workspaces: SlackWorkspace[], urls?: {events: string, interactivity: string, redirect: string}}} SlackAdmin */
+/** @typedef {{enabled: boolean, socket: boolean, app_token: boolean, public: boolean, signing_secret: boolean, client_secret: boolean, workspaces: SlackWorkspace[], urls?: {events: string, interactivity: string, redirect: string}}} SlackAdmin */
 
 /** A channel's name and what the person reads about it before connecting. */
 const CHANNEL_TEXT = {
@@ -77,23 +78,30 @@ const Channels = {
   },
 
   /** Admin › Connectors: Magnus's Slack app, with Add to Slack and the
-   * addresses to give Slack. Nothing shows while it is off.
+   * addresses to give Slack. In Socket Mode Magnus connects to Slack itself
+   * and needs no public address: the admin pastes the bot token instead.
+   * Nothing shows while it is off.
    * @param {HTMLElement} el */
   async slackAdmin(el) {
     /** @type {?SlackAdmin} */
     let v = null;
     try { v = await Server.slack.status(); } catch { v = null; }
     if (!v || !v.enabled) { el.innerHTML = ""; return; }
-    const missing = [!v.public && "a public address", !v.signing_secret && "the signing secret (slack_signing_secret)", !v.client_secret && "the Slack client secret"].filter(Boolean);
+    const missing = (v.socket ? [!v.app_token && "the app-level token (slack_app_token)"]
+      : [!v.public && "a public address", !v.signing_secret && "the signing secret (slack_signing_secret)", !v.client_secret && "the Slack client secret"]).filter(Boolean);
     const rows = v.workspaces.map(w => `<div class="row" data-slack-workspace="${esc(w.id)}"><span>${esc(w.name)}
       <span class="small muted" style="display:block">Added by ${esc(w.by || "someone no longer here")}</span></span>
       <button type="button" class="small" data-slack-remove="${esc(w.id)}">Remove</button></div>`).join("");
-    const urls = v.urls ? `<p class="small muted">Slack posts to ${esc(v.urls.events)} (events) and ${esc(v.urls.interactivity)} (interactivity), and comes back to ${esc(v.urls.redirect)}.</p>` : "";
+    const urls = v.urls && !v.socket ? `<p class="small muted">Slack posts to ${esc(v.urls.events)} (events) and ${esc(v.urls.interactivity)} (interactivity), and comes back to ${esc(v.urls.redirect)}.</p>` : "";
     paint(el, `<h2>Magnus in Slack</h2>
       <p class="small muted">People DM Magnus or @mention it in a thread; each request runs as the person who asked.</p>
       ${missing.length ? `<p class="small">Still needed: ${esc(missing.join(", "))}.</p>` : ""}
       ${rows ? `<div class="card">${rows}</div>` : ""}${urls}
-      <button type="button" data-slack-add${missing.length ? " disabled" : ""}>Add to Slack</button>`);
+      ${v.socket ? `<p class="small muted">Magnus connects to Slack itself (Socket Mode). Create your company's Magnus app at api.slack.com/apps from this manifest, install it to your workspace, then paste its Bot User OAuth Token here.</p>
+      <button type="button" class="small" data-slack-manifest>Copy the app manifest</button>
+      <div class="row"><input type="password" autocomplete="off" placeholder="xoxb-…" aria-label="Bot User OAuth Token" data-slack-token>
+      <button type="button" data-slack-paste${missing.length ? " disabled" : ""}>Add workspace</button></div>`
+      : `<button type="button" data-slack-add${missing.length ? " disabled" : ""}>Add to Slack</button>`}`);
     el.onclick = async e => {
       const t = /** @type {HTMLElement} */ (e.target);
       const remove = /** @type {?HTMLElement} */ (t.closest("[data-slack-remove]"));
@@ -102,6 +110,17 @@ const Channels = {
           const r = await Server.slack.install();
           await Magnus.openExternal(r.url);
           toast("Finish in Slack, then come back here.");
+        } else if (t.closest("[data-slack-manifest]")) {
+          const m = await Server.slack.manifest();
+          await navigator.clipboard.writeText(JSON.stringify(m, null, 2));
+          toast("Copied. In Slack, choose Create New App, then From a manifest.");
+        } else if (t.closest("[data-slack-paste]")) {
+          const input = /** @type {?HTMLInputElement} */ (el.querySelector("[data-slack-token]"));
+          const token = (input?.value || "").trim();
+          if (!token) { toast("Paste the Bot User OAuth Token first."); return; }
+          await Server.slack.add(token);
+          toast("Magnus is in that workspace now.");
+          await Channels.slackAdmin(el);
         } else if (remove) {
           await Server.slack.remove(remove.dataset.slackRemove || "");
           toast("Magnus is out of that workspace.");

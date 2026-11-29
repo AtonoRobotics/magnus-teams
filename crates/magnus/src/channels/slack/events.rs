@@ -1,7 +1,8 @@
 //! Where Slack posts: the Events API (`EVENTS_PATH`) and interactivity
 //! (`INTERACTIVITY_PATH`). Each request's signature and age are checked
 //! first (`verify`); Slack's URL check is answered; anything else is
-//! answered at once, inside Slack's three seconds, and handled after.
+//! answered at once, inside Slack's three seconds, and handled after. In
+//! Socket Mode Slack posts nothing here, and these paths answer 404.
 
 use super::{inbound, settings, signing_secret, verify, EVENTS_PATH, INTERACTIVITY_PATH};
 use crate::kernel::Kernel;
@@ -21,10 +22,10 @@ pub fn router() -> Router<Arc<Kernel>> {
 }
 
 /// How the request is refused, unless it is Slack's: while Slack is off
-/// here, without a signing secret, or when its signature or age does not
-/// check out.
+/// here or comes over Socket Mode, without a signing secret, or when its
+/// signature or age does not check out.
 fn refusal(k: &Kernel, headers: &HeaderMap, body: &[u8]) -> Option<StatusCode> {
-    if settings(k).is_none() {
+    if settings(k).is_none_or(|s| s.socket_mode) {
         return Some(StatusCode::NOT_FOUND);
     }
     let Some(secret) = signing_secret(k) else { return Some(StatusCode::SERVICE_UNAVAILABLE) };

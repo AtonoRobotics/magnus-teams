@@ -5,11 +5,24 @@
 //! secret of the Slack registration), keeps it in the vault, and records
 //! the install. Taking Magnus out of a workspace drops its token.
 //!
-//! `POST /v1/slack/install` and `DELETE /v1/slack/workspaces/{id}` are
-//! admin changes (`admin_app::settings_gate`): stepped up and audited.
+//! In Socket Mode the server may have no public address for Slack to send
+//! the browser back to, so the admin pastes the bot token Slack shows once
+//! the app is installed from its own settings (`POST /v1/slack/workspaces`);
+//! Slack says which workspace it is for (`auth.test`).
+//!
+//! Such a company makes its own Slack app from the manifest Admin copies
+//! (`GET /v1/slack/manifest`, `manifest`): Socket Mode on, and the same
+//! bot user, scopes, events and shortcut as Magnus's own app.
+//!
+//! `POST /v1/slack/install`, `POST /v1/slack/workspaces` and
+//! `DELETE /v1/slack/workspaces/{id}` are admin changes
+//! (`admin_app::settings_gate`): stepped up and audited.
 
-use super::api::Web;
-use super::{settings, signing_secret, BOT_SCOPES, CHANNEL, EVENTS_PATH, INSTALL_RETURN_PATH, INSTALL_SECRET_PREFIX, INTERACTIVITY_PATH, REGISTRATION};
+use super::api::{Install, Web};
+use super::{
+    app_token, settings, signing_secret, BOT_EVENTS, BOT_SCOPES, CHANNEL, EVENTS_PATH, INSTALL_RETURN_PATH, INSTALL_SECRET_PREFIX, INTERACTIVITY_PATH, REGISTRATION,
+    SHORTCUT_CALLBACK,
+};
 use crate::api_error::{refuse, ApiResult};
 use crate::channels::Change;
 use crate::events::Ev;
@@ -23,7 +36,7 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -62,6 +75,11 @@ impl Started {
 pub struct SlackAdmin {
     /// `[slack_bot]` is on.
     pub enabled: bool,
+    /// Slack's events come over a connection Magnus opens (`socket_mode`),
+    /// not to a public address.
+    pub socket: bool,
+    /// The app-level token Socket Mode connects with is in the vault.
+    pub app_token: bool,
     /// The server has a public address, where Slack posts.
     pub public: bool,
     /// The signing secret is in the vault.
@@ -89,6 +107,12 @@ pub struct Urls {
     pub redirect: String,
 }
 
+/// `POST /v1/slack/workspaces`: a workspace's bot token, as Slack shows it.
+#[derive(Deserialize)]
+pub struct Pasted {
+    pub bot_token: String,
+}
+
 /// `POST /v1/slack/install`: where the admin's browser goes to add Magnus.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct InstallLink {
@@ -99,6 +123,8 @@ pub fn router() -> Router<Arc<Kernel>> {
     Router::new()
         .route("/v1/slack", get(status))
         .route("/v1/slack/install", post(start))
+        .route("/v1/slack/workspaces", post(paste))
+        .route("/v1/slack/manifest", get(manifest_for_admin))
         .route("/v1/slack/workspaces/{id}", delete(remove))
         .route(INSTALL_RETURN_PATH, get(returned))
 }
@@ -112,7 +138,17 @@ pub fn admin_view(k: &Kernel) -> SlackAdmin {
     let workspaces = k.read(|s| s.channels.installs(CHANNEL)).into_iter().map(|(id, i)| Workspace { id, name: i.name, by: i.by, at: i.at }).collect();
     let urls = k.cfg.server.public_url.as_ref().map(|u| Urls { events: u.join(EVENTS_PATH), interactivity: u.join(INTERACTIVITY_PATH), redirect: u.join(INSTALL_RETURN_PATH) });
     let client_secret = crate::registrations::client(&k.vault, REGISTRATION).is_ok_and(|(_, s)| s.is_some());
-    SlackAdmin { enabled: settings(k).is_some(), public: urls.is_some(), signing_secret: signing_secret(k).is_some(), client_secret, workspaces, urls }
+    let socket = settings(k).is_some_and(|s| s.socket_mode);
+    SlackAdmin {
+        enabled: settings(k).is_some(),
+        socket,
+        app_token: app_token(k).is_some(),
+        public: urls.is_some(),
+        signing_secret: signing_secret(k).is_some(),
+        client_secret,
+        workspaces,
+        urls,
+    }
 }
 
 async fn status(State(k): K, Caller(p): Caller) -> ApiResult {
@@ -136,6 +172,52 @@ async fn start(State(k): K, Caller(p): Caller) -> ApiResult {
     let mut q = url::form_urlencoded::Serializer::new(String::new());
     q.append_pair("client_id", &client_id).append_pair("scope", BOT_SCOPES).append_pair("redirect_uri", &back).append_pair("state", &state);
     Ok(Json(InstallLink { url: format!("{}?{}", s.authorize_url, q.finish()) }).into_response())
+}
+
+/// The Slack app manifest a company pastes at api.slack.com/apps to make its
+/// own Magnus app for Socket Mode.
+pub fn manifest() -> serde_json::Value {
+    serde_json::json!({
+        "display_information": { "name": "Magnus", "description": "Your Magnus, in Slack: DM it, @mention it in a thread, or send it a message." },
+        "features": {
+            "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
+            "bot_user": { "display_name": "Magnus", "always_online": true },
+            "shortcuts": [{ "name": "Send to Magnus", "type": "message", "callback_id": SHORTCUT_CALLBACK, "description": "Hand this message and its thread to your Magnus" }],
+        },
+        "oauth_config": { "scopes": { "bot": BOT_SCOPES.split(',').collect::<Vec<_>>() } },
+        "settings": {
+            "event_subscriptions": { "bot_events": BOT_EVENTS },
+            "interactivity": { "is_enabled": true },
+            "org_deploy_enabled": false,
+            "socket_mode_enabled": true,
+            "token_rotation_enabled": false,
+        },
+    })
+}
+
+async fn manifest_for_admin(Caller(p): Caller) -> ApiResult {
+    if !rights(&p).manages_shared_apps() {
+        return refuse(StatusCode::FORBIDDEN, "only an admin sees this");
+    }
+    Ok(Json(manifest()).into_response())
+}
+
+async fn paste(State(k): K, Caller(p): Caller, Json(b): Json<Pasted>) -> ApiResult {
+    if !rights(&p).manages_shared_apps() {
+        return refuse(StatusCode::FORBIDDEN, "only an admin adds Magnus to Slack");
+    }
+    let Some(s) = settings(&k) else { return refuse(StatusCode::CONFLICT, "Slack is not set up on this server: it needs [slack_bot]") };
+    let token = b.bot_token.trim();
+    if !token.starts_with("xoxb-") {
+        return refuse(StatusCode::BAD_REQUEST, "paste the Bot User OAuth Token: it starts with xoxb-");
+    }
+    let i = match Web::new(&s.api_url)?.installed_as(token).await {
+        Ok(i) if !i.workspace.is_empty() => i,
+        Ok(_) => return refuse(StatusCode::BAD_REQUEST, "Slack did not say which workspace that token is for"),
+        Err(e) => return refuse(StatusCode::BAD_REQUEST, &format!("{e:#}")),
+    };
+    keep(&k, &p.id, i).await?;
+    Ok(Json(admin_view(&k)).into_response())
 }
 
 async fn remove(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> ApiResult {
@@ -205,6 +287,11 @@ async fn finish(k: &Kernel, by: &str, code: &str) -> Result<String> {
     let (client_id, secret) = crate::registrations::client(&k.vault, REGISTRATION)?;
     let secret = secret.ok_or_else(|| anyhow::anyhow!("no Slack client secret here"))?;
     let i = Web::new(&s.api_url)?.install(&client_id, &secret, code, &back).await?;
+    keep(k, by, i).await
+}
+
+/// Keep a workspace's install: its token in the vault, the install recorded.
+async fn keep(k: &Kernel, by: &str, i: Install) -> Result<String> {
     k.vault.put(&format!("{INSTALL_SECRET_PREFIX}{}", i.workspace), &serde_json::to_string(&i)?)?;
     let c = Change::Installed { channel: CHANNEL.into(), workspace: i.workspace.clone(), name: i.name.clone(), by: by.into(), at: Utc::now() };
     k.emit(&format!("person:{by}"), Ev::Channel(c)).await?;

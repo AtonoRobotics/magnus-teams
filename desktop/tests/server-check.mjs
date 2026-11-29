@@ -244,6 +244,8 @@ const table = [
   ["reach.unlink", ["slack"], "DELETE", "/v1/channels/slack", undefined],
   ["slack.status", [], "GET", "/v1/slack", undefined],
   ["slack.install", [], "POST", "/v1/slack/install", {}],
+  ["slack.add", ["xoxb-1"], "POST", "/v1/slack/workspaces", { bot_token: "xoxb-1" }],
+  ["slack.manifest", [], "GET", "/v1/slack/manifest", undefined],
   ["slack.remove", ["T 1"], "DELETE", "/v1/slack/workspaces/T%201", undefined],
   ["channels.view", [W, C], "GET", `${c}/view`, undefined],
   ["channels.whispers", [W, C], "GET", `${c}/whispers`, undefined],

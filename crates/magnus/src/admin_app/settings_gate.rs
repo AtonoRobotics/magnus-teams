@@ -52,6 +52,7 @@ pub const ADMIN_CHANGES: &[(&str, &str, &str)] = &[
     ("POST", "/v1/updates/check", "update_installed"),
     ("POST", "/v1/updates/rollback", "update_rolled_back"),
     ("POST", "/v1/slack/install", "slack_install_started"),
+    ("POST", "/v1/slack/workspaces", "slack_workspace_added"),
     ("DELETE", "/v1/slack/workspaces/*", "slack_workspace_removed"),
 ];
 

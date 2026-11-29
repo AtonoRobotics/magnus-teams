@@ -121,9 +121,7 @@ secret, provisioned), `slack_bot_<workspace id>` (written by Add to Slack).
 
 ## Left
 
-- **Socket Mode** for servers without a public address (the company's own
-  app from a shipped manifest, its tokens in the vault). The Events API
-  needs the public address meanwhile.
+- ~~Socket Mode~~: built, `2026-11-29-slack-socket-mode.md`.
 - **A report channel** an admin picks for the company's routines. It
   waits for the company's Magnus and its routines (C2).
 - Files and voice notes sent in a Slack DM are not fetched yet (text only).

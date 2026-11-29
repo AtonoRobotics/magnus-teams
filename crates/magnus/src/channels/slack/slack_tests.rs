@@ -3,7 +3,9 @@
 //! stale request refused, binding by confirmed email and by the fallback
 //! link, a DM run as the person, a mention answered in its thread with
 //! shared scope, the shortcut making a task, a button deciding an ask
-//! once, and an admin adding Magnus to a workspace.
+//! once, and an admin adding Magnus to a workspace. In Socket Mode, the
+//! same events over a stand-in for Slack's WebSocket, with no public
+//! address, and a workspace added by pasting its bot token.
 
 use super::api::{Install, Said};
 use super::inbound::{LINKED_BY_EMAIL, OFFER, SENT};
@@ -16,9 +18,11 @@ use crate::channels::telegram::tests::{approval, midday, serve_model, ANSWER, WA
 use crate::channels::{Account, Change};
 use crate::events::Ev;
 use axum::body::Bytes;
+use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::routing::post;
+use axum::response::Response;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -35,6 +39,7 @@ fn on_big_stacks(f: impl std::future::Future<Output = ()> + Send + 'static) {
 
 const SECRET: &str = "test-signing-secret";
 const BOT_TOKEN: &str = "xoxb-test";
+const SOCKET_TOKEN: &str = "xapp-test";
 const WORKSPACE: &str = "T1";
 const BOT_USER: &str = "UBOT";
 const PUBLIC: &str = "https://magnus.example.com";
@@ -46,11 +51,30 @@ struct Fake {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     thread: Arc<Mutex<Vec<Value>>>,
     next_ts: Arc<Mutex<u64>>,
+    /// Where the stand-in is served, for the Socket Mode address it gives.
+    base: Arc<Mutex<String>>,
+    /// Each Socket Mode connection Magnus opened, to send it messages.
+    sockets: Arc<Mutex<Vec<tokio::sync::mpsc::UnboundedSender<String>>>>,
+    /// The envelope ids Magnus acknowledged.
+    acks: Arc<Mutex<Vec<String>>>,
 }
 
 impl Fake {
     fn calls(&self, method: &str) -> Vec<Value> {
         self.calls.lock().unwrap().iter().filter(|(m, _)| m == method).map(|(_, b)| b.clone()).collect()
+    }
+
+    fn connections(&self) -> usize {
+        self.sockets.lock().unwrap().len()
+    }
+
+    fn acks(&self) -> Vec<String> {
+        self.acks.lock().unwrap().clone()
+    }
+
+    /// Send `text` on the newest Socket Mode connection.
+    fn send(&self, text: String) {
+        self.sockets.lock().unwrap().last().expect("connected").send(text).unwrap();
     }
 
     /// What was posted in `channel`: in `thread`, or outside threads.
@@ -77,8 +101,14 @@ async fn api(State(f): State<Fake>, Path(method): Path<String>, headers: HeaderM
     } else {
         Value::Object(url::form_urlencoded::parse(&body).map(|(k, v)| (k.into_owned(), Value::String(v.into_owned()))).collect())
     };
-    let authed = headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(format!("Bearer {BOT_TOKEN}").as_str());
+    let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let authed = bearer == format!("Bearer {BOT_TOKEN}");
     f.calls.lock().unwrap().push((method.clone(), b.clone()));
+    // Only the app-level token opens a connection, and it does nothing else.
+    if method == "apps.connections.open" {
+        let opened = json!({ "ok": true, "url": format!("{}/socket?ticket=t1", f.base.lock().unwrap().replace("http://", "ws://")) });
+        return Json(if bearer == format!("Bearer {SOCKET_TOKEN}") { opened } else { json!({ "ok": false, "error": "invalid_auth" }) });
+    }
     if method != "oauth.v2.access" && !authed {
         return Json(json!({ "ok": false, "error": "invalid_auth" }));
     }
@@ -92,6 +122,8 @@ async fn api(State(f): State<Fake>, Path(method): Path<String>, headers: HeaderM
             Some("mo@acme.test") => json!({ "ok": true, "user": user("U_MO") }),
             _ => json!({ "ok": false, "error": "users_not_found" }),
         },
+        "auth.test" => json!({ "ok": true, "team_id": "T3", "team": "Gamma Ltd", "user_id": "UBOT3", "bot_id": "B3" }),
+        "bots.info" if b["bot"] == "B3" => json!({ "ok": true, "bot": { "id": "B3", "app_id": "A3", "user_id": "UBOT3" } }),
         "conversations.open" => json!({ "ok": true, "channel": { "id": format!("D{}", b["users"].as_str().unwrap_or_default()) } }),
         "conversations.replies" => json!({ "ok": true, "messages": f.thread.lock().unwrap().clone() }),
         "chat.postMessage" => {
@@ -103,18 +135,64 @@ async fn api(State(f): State<Fake>, Path(method): Path<String>, headers: HeaderM
     })
 }
 
+/// The stand-in for Slack's Socket Mode: hello first, then whatever the
+/// test sends; each acknowledgement is kept.
+async fn socket(State(f): State<Fake>, up: WebSocketUpgrade) -> Response {
+    up.on_upgrade(move |ws| connected(f, ws))
+}
+
+async fn connected(f: Fake, mut ws: WebSocket) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    f.sockets.lock().unwrap().push(tx);
+    let hello = json!({ "type": "hello", "num_connections": 1 }).to_string();
+    if ws.send(WsMessage::text(hello)).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            out = rx.recv() => match out {
+                Some(text) => if ws.send(WsMessage::text(text)).await.is_err() { return },
+                None => return,
+            },
+            got = ws.recv() => match got {
+                Some(Ok(WsMessage::Text(t))) => {
+                    let v: Value = serde_json::from_str(t.as_str()).unwrap_or_default();
+                    if let Some(id) = v["envelope_id"].as_str() {
+                        f.acks.lock().unwrap().push(id.to_string());
+                    }
+                }
+                Some(Ok(_)) => {}
+                _ => return,
+            },
+        }
+    }
+}
+
+/// An envelope as Socket Mode sends one.
+fn envelope(id: &str, kind: &str, payload: Value) -> String {
+    json!({ "envelope_id": id, "type": kind, "payload": payload, "accepts_response_payload": false }).to_string()
+}
+
 /// A server with Magnus's Slack app on and pointed at the stand-in, its
 /// signing secret in the vault and Mo's email on file; in workspace T1
 /// when `installed`.
 async fn server(installed: bool) -> (Server, Fake) {
+    server_as(installed, false).await
+}
+
+/// As `server`; with `socket`, in Socket Mode instead: no public address,
+/// and the app-level token in the vault in place of the signing secret.
+async fn server_as(installed: bool, socket_mode: bool) -> (Server, Fake) {
     let f = Fake::default();
-    let app = Router::new().route("/api/{method}", post(api)).with_state(f.clone());
+    let app = Router::new().route("/api/{method}", post(api)).route("/socket", get(socket)).with_state(f.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
+    *f.base.lock().unwrap() = base.clone();
     tokio::spawn(async move { axum::serve(l, app).await });
-    let more = format!("[slack_bot]\nenabled = true\napi_url = \"{base}/api\"\nauthorize_url = \"{base}/authorize\"\n");
-    let s = server_with_lines(&format!("public_url = \"{PUBLIC}\""), &more, |_| Router::new()).await;
-    s.k.vault.put(SIGNING_SECRET, SECRET).unwrap();
+    let more = format!("[slack_bot]\nenabled = true\nsocket_mode = {socket_mode}\napi_url = \"{base}/api\"\nauthorize_url = \"{base}/authorize\"\n");
+    let public = if socket_mode { String::new() } else { format!("public_url = \"{PUBLIC}\"") };
+    let s = server_with_lines(&public, &more, |_| Router::new()).await;
+    s.k.vault.put(if socket_mode { APP_TOKEN } else { SIGNING_SECRET }, if socket_mode { SOCKET_TOKEN } else { SECRET }).unwrap();
     s.k.accounts.set_email("mo", "Mo", Some("mo@acme.test")).await.unwrap();
     if installed {
         let i = Install { workspace: WORKSPACE.into(), name: "Acme".into(), bot_token: BOT_TOKEN.into(), bot_user: BOT_USER.into(), app: "A1".into() };
@@ -484,4 +562,106 @@ fn an_admin_adds_magnus_to_a_workspace() {
         assert!(install_of(&s.k, "T2").is_none(), "its token stayed");
         s.done().await;
     });
+}
+
+#[test]
+fn over_socket_mode_slack_needs_no_public_address() {
+    on_big_stacks(async {
+        let (s, f) = server_as(true, true).await;
+        serve_model(&s).await;
+        tokio::spawn(socket::run(s.k.clone()));
+        until("connected", || f.connections() == 1).await;
+        let mo = s.token("mo").await;
+        let (_, v) = s.get(&mo, "/v1/channels").await;
+        assert_eq!(v["channels"][1], json!({ "id": "slack", "configured": true, "available": true, "linked": false }));
+        // Nothing is taken at the public paths, signed or not.
+        let check = json!({ "type": "url_verification", "challenge": "c-1" }).to_string();
+        assert_eq!(signed(&s, EVENTS_PATH, &check, false, SECRET, Utc::now().timestamp()).await.0, 404);
+        assert_eq!(interact(&s, json!({})).await, 404);
+
+        let callback = json!({ "type": "event_callback", "team_id": WORKSPACE, "event_id": "Ev1", "event": dm("U_MO", "Plan my trip to Lisbon") });
+        f.send(envelope("E1", "events_api", callback.clone()));
+        until("acknowledged", || f.acks() == ["E1"]).await;
+        until("mo's Slack conversation", || s.k.read(|st| st.channels.thread_of("mo", CHANNEL).is_some())).await;
+        assert!(f.posted("DU_MO", None).iter().any(|b| b["text"] == LINKED_BY_EMAIL), "told they are linked");
+        let thread = s.k.read(|st| st.channels.thread_of("mo", CHANNEL).map(String::from)).unwrap();
+        let turns = || s.k.read(|st| st.tasks.values().filter(|t| t.person == "mo" && t.chat.as_ref().is_some_and(|c| c.thread == thread && c.turn)).count());
+        assert_eq!(turns(), 1);
+        // Slack sends it again in a new envelope: acknowledged, run once.
+        f.send(envelope("E2", "events_api", callback));
+        until("acknowledged again", || f.acks() == ["E1", "E2"]).await;
+        assert_eq!(turns(), 1, "the event ran twice");
+
+        // A shortcut comes over the socket too.
+        let shortcut = json!({ "type": "message_action", "callback_id": SHORTCUT_CALLBACK, "team": { "id": WORKSPACE }, "user": { "id": "U_MO" }, "channel": { "id": "C1" }, "message": { "user": "U_ANA", "text": "Can you invoice Acme for March?", "ts": "100.3" } });
+        f.send(envelope("E3", "interactive", shortcut));
+        until("mo told", || f.posted("DU_MO", None).iter().any(|b| b["text"] == SENT)).await;
+        assert_eq!(f.acks(), ["E1", "E2", "E3"]);
+
+        // Slack ends the connection: Magnus opens another.
+        f.send(json!({ "type": "disconnect", "reason": "refresh_requested" }).to_string());
+        until("connected again", || f.connections() == 2).await;
+        let opened: Vec<Value> = f.calls("apps.connections.open");
+        assert_eq!(opened.len(), 2);
+
+        let sam = s.token("sam").await;
+        let (_, v) = s.get(&sam, "/v1/slack").await;
+        assert_eq!((v["socket"].clone(), v["app_token"].clone(), v["public"].clone()), (json!(true), json!(true), json!(false)), "{v}");
+        s.done().await;
+    });
+}
+
+#[test]
+fn without_a_public_address_an_admin_pastes_the_bot_token() {
+    on_big_stacks(async {
+        let (s, f) = server_as(false, true).await;
+        let mo = s.token("mo").await;
+        assert_eq!(s.post(&mo, "/v1/slack/workspaces", json!({ "bot_token": BOT_TOKEN })).await.0, 403);
+        let sam = s.token("sam").await;
+        let (st, v) = s.post(&sam, "/v1/slack/workspaces", json!({ "bot_token": BOT_TOKEN })).await;
+        assert_eq!((st, v["error"].as_str()), (403, Some("step_up")), "{v}");
+        crate::admin_app::guard::mark(&sam, Utc::now());
+        let (st, v) = s.post(&sam, "/v1/slack/workspaces", json!({ "bot_token": SOCKET_TOKEN })).await;
+        assert_eq!(st, 400, "an app-level token is not a bot token: {v}");
+        let (st, v) = s.post(&sam, "/v1/slack/workspaces", json!({ "bot_token": "xoxb-wrong" })).await;
+        assert_eq!(st, 400, "Slack refused it: {v}");
+        assert!(!v.to_string().contains("xoxb-wrong"), "the token is not said back: {v}");
+        let (st, v) = s.post(&sam, "/v1/slack/workspaces", json!({ "bot_token": format!(" {BOT_TOKEN}\n") })).await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!((v["workspaces"][0]["id"].clone(), v["workspaces"][0]["name"].clone(), v["workspaces"][0]["by"].clone()), (json!("T3"), json!("Gamma Ltd"), json!("sam")));
+        let i = install_of(&s.k, "T3").expect("kept in the vault");
+        assert_eq!((i.bot_token.as_str(), i.bot_user.as_str(), i.app.as_str()), (BOT_TOKEN, "UBOT3", "A3"));
+        assert_eq!(f.calls("bots.info")[0]["bot"], "B3");
+        let (_, v) = s.get(&mo, "/v1/channels").await;
+        assert_eq!(v["channels"][1]["available"], true);
+        assert_eq!(s.get(&mo, "/v1/slack/manifest").await.0, 403);
+        let (st, v) = s.get(&sam, "/v1/slack/manifest").await;
+        assert_eq!((st, v["settings"]["socket_mode_enabled"].clone()), (200, json!(true)));
+        s.done().await;
+    });
+}
+
+#[test]
+fn the_manifest_makes_the_app_this_code_answers() {
+    let m = install::manifest();
+    assert_eq!(m["settings"]["socket_mode_enabled"], true);
+    assert_eq!(m["settings"]["event_subscriptions"]["bot_events"], json!(BOT_EVENTS));
+    assert_eq!(m["features"]["shortcuts"][0]["callback_id"], SHORTCUT_CALLBACK);
+    let scopes: Vec<&str> = m["oauth_config"]["scopes"]["bot"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(scopes.join(","), BOT_SCOPES);
+    assert!(m["features"]["shortcuts"][0]["description"].as_str().unwrap().chars().count() <= 80, "Slack takes 80 characters");
+}
+
+#[test]
+fn socket_mode_takes_only_slacks_secure_addresses_and_backs_off() {
+    assert!(socket::checked("wss://wss-primary.slack.com/link/?ticket=1").is_ok());
+    assert!(socket::checked("ws://127.0.0.1:9/socket").is_ok());
+    assert!(socket::checked("ws://wss-primary.slack.com/link/").is_err(), "not encrypted");
+    assert!(socket::checked("https://slack.com").is_err());
+    let mut wait = socket::RECONNECT_FIRST_SECS;
+    for _ in 0..10 {
+        wait = socket::next_wait(wait, false);
+    }
+    assert_eq!(wait, socket::RECONNECT_MAX_SECS);
+    assert_eq!(socket::next_wait(wait, true), socket::RECONNECT_FIRST_SECS);
 }
