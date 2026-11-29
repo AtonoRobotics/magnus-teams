@@ -85,6 +85,7 @@ for f in desktop/tests/*-check.mjs; do
   check node "$f"
 done
 check sh ci/ratchet.sh size
+check sh ci/ratchet.sh retired
 check sh ci/ratchet.sh clippy
 check cargo test --workspace --lib --bins
 if [ "$part" = all ]; then

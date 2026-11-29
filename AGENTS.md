@@ -24,7 +24,7 @@ When you must ask, ask once with your recommendation, and keep working on what d
 `magnus-server` is the production server. Nothing is built or tested on it: no `cargo build`, `test`, `check` or `clippy`, no `cargo tauri build`, no invariant or scratch suite, no test VM. Every build and test runs on Strix Beta through `ci/on-strix-beta.sh NAME COMMAND...`, which copies the checkout there and runs the command. Use a NAME of your own for each change. A hook (`ci/production-guard.sh`) refuses these commands on the server. When you brief a subagent, repeat this rule in the brief.
 
 ## Commands
-- `cargo fmt --all --check` and `ci/ratchet.sh size` (light, fine anywhere)
+- `cargo fmt --all --check`, `ci/ratchet.sh size` and `ci/ratchet.sh retired` (light, fine anywhere)
 - `ci/on-strix-beta.sh NAME ci/ratchet.sh clippy`
 - `ci/on-strix-beta.sh NAME cargo test --workspace --lib --bins` (Strix Beta has the test Postgres)
 
@@ -37,6 +37,7 @@ When you must ask, ask once with your recommendation, and keep working on what d
 - The wire types are defined once in Rust. The UI is plain JavaScript with no build step, and its types come from JSDoc.
 - Styles live in one sheet per area, and a property is set for a selector in one place (`docs/ui-styles.md`, checked by `desktop/tests/stylesheet-check.mjs`).
 - An event kind is never edited or deleted. A retired kind keeps a reader that translates it to the current form.
+- Replaced means removed. A change that replaces something deletes the old one in the same commit: its code, routes, tools, styles, tests, file and module names, and the words users see. The old one is never kept beside the new one, updated in place under its old name, or merged into it. The only thing that stays is an event kind's reader (rule above). A retired name goes in `ci/retired.txt`, and `ci/ratchet.sh retired` holds its count at `ci/retired-baseline` until it reaches zero: a push that adds one fails.
 
 The reasons for each rule are in the Magnus Code Standard.
 

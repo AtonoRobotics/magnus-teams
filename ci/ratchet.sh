@@ -9,6 +9,10 @@
 #                          the same for the desktop app (desktop/src-tauri), a Cargo workspace of its
 #                          own, against ci/clippy-baseline-desktop; it needs Tauri's Linux libraries
 #                          (ci/desktop-libs.sh), so the fast tier runs it in its desktop part
+#   ci/ratchet.sh retired  every retired concept in ci/retired.txt is counted in the source (each line and each
+#                          file path that names it) and must equal its count in ci/retired-baseline: adding one
+#                          fails, and removing one is recorded by lowering the baseline in the same commit, so
+#                          the count only falls, to zero (decisions/2026-11-28-replaced-means-removed.md)
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -49,6 +53,38 @@ clippy() {
   [ "$count" -le "$base" ] || { echo "clippy warnings rose above the baseline" >&2; exit 1; }
 }
 
+# Each retired concept's count against its baseline. The record of why
+# (decisions/, docs/, DECISIONS.md, PROGRESS.md), the invariant tests (the
+# owner's) and these lists are not counted. A term's exempt paths are the
+# event readers its retired kinds keep (event kinds are never deleted).
+retired() {
+  files=$(mktemp)
+  out=$(mktemp)
+  { git ls-files; git ls-files --others --exclude-standard; } | sort -u \
+    | grep -Ev '^(decisions/|docs/|DECISIONS\.md$|PROGRESS\.md$|ci/retired|tests/invariants/)' \
+    | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done > "$files"
+  # Fields are split on " | " (a pattern's own | has no spaces round it) and
+  # passed on split by the unit separator, which no field holds.
+  us=$(printf '\037')
+  grep -Ev '^[[:space:]]*(#|$)' ci/retired.txt | awk -F ' [|] ' -v us="$us" '{ print $1 us $2 us $3 }' \
+    | while IFS=$us read -r name pattern exempt; do
+    list=$files
+    if [ "$exempt" != "-" ]; then
+      list=$(mktemp)
+      grep -Ev "$exempt" "$files" > "$list" || true
+    fi
+    lines=$(tr '\n' '\0' < "$list" | xargs -0 grep -IPHc -- "$pattern" 2>/dev/null | awk -F: '{ n += $NF } END { print n + 0 }')
+    paths=$(grep -Pc -- "$pattern" "$list" || true)
+    printf '%s %s\n' "$name" $((lines + paths)) >> "$out"
+  done
+  awk 'FILENAME == ARGV[1] { base[$1] = $2; next }
+       !($1 in base) { printf "retired %s: %d left and no baseline: add \"%s %d\" to ci/retired-baseline\n", $1, $2, $1, $2; bad = 1; next }
+       $2 > base[$1] { printf "retired %s rose to %d (baseline %d): something new uses a retired name; remove it, do not add to it (ci/retired.txt says what replaced it)\n", $1, $2, base[$1]; bad = 1; next }
+       $2 < base[$1] { printf "retired %s fell to %d (baseline %d): lower ci/retired-baseline to %d in this commit\n", $1, $2, base[$1], $2; bad = 1; next }
+       { printf "retired %s: %d left\n", $1, $2 }
+       END { exit bad }' ci/retired-baseline "$out"
+}
+
 case "${1:-}" in
 size)
   limit=800
@@ -70,8 +106,11 @@ clippy)
 clippy-desktop)
   clippy ci/clippy-baseline-desktop --manifest-path desktop/src-tauri/Cargo.toml
   ;;
+retired)
+  retired
+  ;;
 *)
-  echo "usage: ci/ratchet.sh size|clippy|clippy-desktop" >&2
+  echo "usage: ci/ratchet.sh size|clippy|clippy-desktop|retired" >&2
   exit 2
   ;;
 esac

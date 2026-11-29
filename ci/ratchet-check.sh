@@ -75,5 +75,40 @@ size fail "a listed file that grew" "crates/a/src/lib.rs:901" "crates/a/src/lib.
 "
 size pass "a test file over the limit" "desktop/src-tauri/src/lib_tests.rs:2000 crates/a/tests/t.rs:2000" ""
 
+# retired: a throwaway repository with one retired name, "widget", replaced
+# by "gadget"; its event reader is exempt. FILES is "path=text ...".
+retired() {
+  want=$1 name=$2 files=$3 baseline=$4
+  repo=$fake/retired
+  rm -rf "$repo"
+  mkdir -p "$repo/ci"
+  cp "$root/ci/ratchet.sh" "$repo/ci/"
+  printf 'widget | (?<![-\\w])[Ww]idgets?\\b | ^src/events_old\\.rs$ | gadget\n' > "$repo/ci/retired.txt"
+  printf '%s' "$baseline" > "$repo/ci/retired-baseline"
+  for f in $files; do
+    path=${f%%=*} text=${f#*=}
+    mkdir -p "$repo/$(dirname "$path")"
+    printf '%s\n' "$text" > "$repo/$path"
+  done
+  git -C "$repo" init -q
+  if sh "$repo/ci/ratchet.sh" retired > "$fake/out" 2>&1; then got=pass; else got=fail; fi
+  if [ "$got" != "$want" ]; then echo "FAIL: retired $name: want $want, got $got" >&2; cat "$fake/out" >&2; fail=1; fi
+}
+retired pass "at its baseline" "src/a.rs=widget src/b.rs=gadget" "widget 1
+"
+retired fail "a new use" "src/a.rs=widget src/c.rs=Widget" "widget 1
+"
+retired fail "a file named for it" "src/a.rs=widget src/widgets.js=x" "widget 1
+"
+retired fail "removed, baseline not lowered" "src/b.rs=gadget" "widget 1
+"
+retired pass "removed, baseline lowered" "src/b.rs=gadget" "widget 0
+"
+retired pass "its event reader" "src/events_old.rs=widget" "widget 0
+"
+retired pass "its decision" "decisions/x.md=widget src/b.rs=gadget" "widget 0
+"
+retired fail "no baseline" "src/a.rs=widget" ""
+
 [ $fail = 0 ] && echo "ratchet: ok"
 exit $fail
