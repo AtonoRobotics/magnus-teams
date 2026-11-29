@@ -6,7 +6,7 @@
 //! session it replaces the password of.
 #![allow(clippy::unwrap_used)] // a test file: its helpers are tests too
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use magnus_scratch::mail;
 use serde_json::{json, Value};
@@ -15,8 +15,8 @@ use std::io::Write;
 const OLD: &str = "carol-old-password";
 const NEW: &str = "carol-new-password";
 
-fn set_password(app: &Appliance, person: &str, pw: &str) {
-    let mut c = std::process::Command::new(bin("magnus-appliance"))
+fn set_password(app: &TestServer, person: &str, pw: &str) {
+    let mut c = std::process::Command::new(bin("magnus-test-server"))
         .args(["password", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--person", person])
@@ -29,7 +29,7 @@ fn set_password(app: &Appliance, person: &str, pw: &str) {
     assert!(c.wait().unwrap().success());
 }
 
-async fn signed_in(app: &Appliance, person: &str, pw: &str) -> Api {
+async fn signed_in(app: &TestServer, person: &str, pw: &str) -> Api {
     let r = reqwest::Client::new()
         .post(format!("{}/v1/sign-in", app.base))
         .header("x-magnus-app", "0.5.0")
@@ -51,7 +51,7 @@ fn change(current: &str, new: &str) -> Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_is_changed_in_settings_with_the_current_one() {
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     set_password(&app, "carol", OLD);
     let laptop = signed_in(&app, "carol", OLD).await;
     let phone = signed_in(&app, "carol", OLD).await;
@@ -95,7 +95,7 @@ async fn a_password_is_changed_in_settings_with_the_current_one() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_keeps_this_device_and_signs_out_the_others() {
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     set_password(&app, "carol", OLD);
     let laptop = signed_in(&app, "carol", OLD).await;
     let phone = signed_in(&app, "carol", OLD).await;
@@ -127,13 +127,13 @@ async fn a_change_keeps_this_device_and_signs_out_the_others() {
 async fn the_recovery_link_points_at_the_public_address() {
     let sink = mail::Inbox::start_local().await;
     let m = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": sink.addr.port(), "tls": "none", "from": "magnus@example.com" })), &m).await;
+    let mut app = TestServer::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": sink.addr.port(), "tls": "none", "from": "magnus@example.com" })), &m).await;
     let path = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    cfg["appliance"].as_table_mut().unwrap().insert("public_url".into(), "https://teams.example".into());
+    cfg["server"].as_table_mut().unwrap().insert("public_url".into(), "https://teams.example".into());
     std::fs::write(&path, toml::to_string(&cfg).unwrap()).unwrap();
     app.restart().await;
-    let out = std::process::Command::new(bin("magnus-appliance"))
+    let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["person-add", "--person", "dave", "--name", "Dave", "--email", "dave@example.com", "--config"])
         .arg(&path)
         .output()

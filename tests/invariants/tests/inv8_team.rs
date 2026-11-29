@@ -12,14 +12,14 @@ fn close_42() -> Reply {
     tool("crm__update_record", json!({ "id": "42", "fields": { "status": "closed" } }))
 }
 
-/// `magnus-local` connected to this appliance as `who`, until dropped.
-async fn connect_computer(app: &Appliance, who: &str, name: &str, mode: &str, folder: &std::path::Path) -> tokio::process::Child {
+/// `magnus-local` connected to this server as `who`, until dropped.
+async fn connect_computer(app: &TestServer, who: &str, name: &str, mode: &str, folder: &std::path::Path) -> tokio::process::Child {
     connect_computer_with(app, who, name, mode, folder, &[]).await
 }
 
-async fn connect_computer_with(app: &Appliance, who: &str, name: &str, mode: &str, folder: &std::path::Path, extra: &[&str]) -> tokio::process::Child {
+async fn connect_computer_with(app: &TestServer, who: &str, name: &str, mode: &str, folder: &std::path::Path, extra: &[&str]) -> tokio::process::Child {
     let api = app.api(who);
-    let child = tokio::process::Command::new(appliance::bin("magnus-local"))
+    let child = tokio::process::Command::new(server::bin("magnus-local"))
         .args(["--server", &api.base, "--name", name, "--mode", mode, "--bwrap", "/usr/local/lib/magnus/bwrap"])
         .args(extra)
         .arg("--folder")
@@ -62,7 +62,7 @@ async fn a_team_request_runs_with_no_more_than_the_requesters_entitlements() {
     // 32-character letter-and-digit token, and a canary is one.
     let clean_summary = "Blockers: none this week.".to_string();
     let model = FakeModel::start(steps(vec![plan("summarize"), complete(&clean_summary)])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob, carol) = (app.api("alice"), app.api("bob"), app.api("carol"));
     let (ws, channel) = team(&alice).await;
 
@@ -121,7 +121,7 @@ async fn personal_context_and_credentials_never_serve_a_team_thread() {
     let note = canary("relationship-note");
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("remember"), tool("memory_write", json!({ "fact": memory })), complete("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let task = alice.submit("Remember this.").await;
     alice.wait_settled(&task).await;
@@ -181,7 +181,7 @@ fn in_team(ws: &str, tail: &str) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workspace_ceiling_only_tightens_a_members_computer() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let (ws, _) = team(&alice).await;
     let dir = tempfile::tempdir().unwrap();
@@ -210,7 +210,7 @@ async fn a_workspace_ceiling_only_tightens_a_members_computer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_projects_knowledge_stays_with_its_people_and_stays_correct() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (ws, channel) = team(&alice).await;
     let (code, made) = alice.post(&in_team(&ws, "projects"), json!({ "name": "Apollo" })).await;
@@ -277,7 +277,7 @@ async fn a_projects_knowledge_stays_with_its_people_and_stays_correct() {
 async fn a_whisper_reaches_only_its_owner_until_they_post_it() {
     let said = canary("whispered");
     let model = FakeModel::start(steps(vec![plan("w"), complete(&said)])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob, carol) = (app.api("alice"), app.api("bob"), app.api("carol"));
     let (ws, channel) = team(&alice).await;
     let line = canary("thread-line");
@@ -315,7 +315,7 @@ async fn in_a_team_thread_only_the_person_who_asked_answers_an_ask() {
     let crm = mcp::crm().start().await;
     let model = FakeModel::start(steps(vec![plan("c"), close_42(), complete("done")])).await;
     let spec = Spec::default().app("crm", &crm, "internal", "principal", &[("update_record", "irreversible")]);
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let (alice, bob, carol) = (app.api("alice"), app.api("bob"), app.api("carol"));
     let (ws, channel) = team(&alice).await;
     alice.post(&in_team(&ws, "connectors"), json!({ "app": "crm", "roles": ["owner", "member"] })).await;
@@ -345,7 +345,7 @@ async fn a_routine_reports_to_the_channel_and_asks_its_author() {
     let report = "Routine report: the records are in order.".to_string();
     let model = FakeModel::start(steps(vec![plan("r"), close_42(), complete(&report)])).await;
     let spec = Spec::default().app("crm", &crm, "internal", "principal", &[("update_record", "irreversible")]);
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (ws, channel) = team(&alice).await;
     alice.post(&in_team(&ws, "connectors"), json!({ "app": "crm", "roles": ["owner"] })).await;
@@ -380,7 +380,7 @@ async fn a_routine_reports_to_the_channel_and_asks_its_author() {
 async fn shared_projects_do_not_spawn_a_shared_computer_vm() {
     let computerd = Computerd::start();
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (ws, _) = team(&alice).await;
     let (_, listed) = alice.get("/v1/computers").await;
@@ -394,7 +394,7 @@ async fn shared_projects_do_not_spawn_a_shared_computer_vm() {
 async fn the_audit_names_the_requester_and_deletion_removes_the_words() {
     let reply = canary("hello-shared");
     let model = FakeModel::start(steps(vec![plan("a"), complete(&reply)])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (ws, channel) = team(&alice).await;
     let line = canary("channel-line");

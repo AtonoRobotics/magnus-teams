@@ -10,7 +10,7 @@ fn workspace_root() -> std::path::PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn nova_pages_have_the_mockups_top_bar() {
     let model = FakeModel::start(script(|_| async move { Reply::Text("Recorded.".into()) })).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     for text in ["**Plan** the offsite", "Draft the budget note", "Check the venue list"] {
         let (status, chat) = alice.post("/v1/chat", json!({ "text": text })).await;

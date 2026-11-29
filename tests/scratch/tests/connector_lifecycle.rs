@@ -32,7 +32,7 @@ async fn card(api: &Api, app: &str) -> Value {
     v
 }
 
-async fn logged(app: &Appliance, kind: &str) -> Vec<Value> {
+async fn logged(app: &TestServer, kind: &str) -> Vec<Value> {
     let db = app.db.admin().await;
     db.query("SELECT body FROM public.events WHERE kind = $1 ORDER BY seq", &[&kind]).await.unwrap().iter().map(|r| r.get(0)).collect()
 }
@@ -41,7 +41,7 @@ async fn logged(app: &Appliance, kind: &str) -> Vec<Value> {
 async fn disconnect_revokes_at_the_app_first_and_both_ends_of_a_connection_are_in_the_log() {
     let cal = FakeOAuthApp::start(3600).await;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let name = add(&alice, &cal.url).await;
     connect(&alice, &name).await;
@@ -72,7 +72,7 @@ async fn an_app_that_cannot_revoke_is_disconnected_here_and_the_person_is_told()
     let cal = FakeOAuthApp::start(3600).await;
     cal.state.lock().unwrap().no_revocation = true;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let name = add(&alice, &cal.url).await;
     connect(&alice, &name).await;
@@ -91,7 +91,7 @@ async fn a_sign_in_ended_at_the_app_asks_the_person_to_sign_in_again() {
     // Tokens last 30 s, inside the minute Magnus refreshes ahead: every use refreshes.
     let cal = FakeOAuthApp::start(30).await;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let name = add(&alice, &cal.url).await;
     connect(&alice, &name).await;
@@ -113,7 +113,7 @@ async fn a_sign_in_ended_at_the_app_asks_the_person_to_sign_in_again() {
 async fn an_app_turned_off_still_has_its_sign_ins_ended_by_disconnect_and_the_kill_switch() {
     let cal = FakeOAuthApp::start(3600).await;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
     let name = add(&alice, &cal.url).await;
     connect(&alice, &name).await;
@@ -143,7 +143,7 @@ async fn a_throttled_first_registration_is_retried_and_the_sign_in_succeeds() {
     let cal = FakeOAuthApp::start(3600).await;
     cal.state.lock().unwrap().throttle_registrations = 1;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let name = add(&alice, &cal.url).await;
     connect(&alice, &name).await;

@@ -9,7 +9,7 @@ use serde_json::json;
 #[tokio::test(flavor = "multi_thread")]
 async fn no_one_reads_a_persons_data_and_no_switch_opens_it() {
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
     let task = carol.submit("Draft the quarterly letter.").await;
     carol.wait_settled(&task).await;
@@ -45,7 +45,7 @@ async fn the_owners_list_of_everyones_tasks_in_conversation_carries_no_ones_word
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let task = bob.submit("Note my raise.").await;
     bob.wait_settled(&task).await;

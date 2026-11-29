@@ -27,17 +27,17 @@ fn query(v: &Value) -> HashMap<String, String> {
 }
 
 fn catalog_id(provider: &str) -> String {
-    let r: toml::Table = std::fs::read_to_string(appliance::workspace_root().join("catalog/registrations.toml")).unwrap().parse().unwrap();
+    let r: toml::Table = std::fs::read_to_string(server::workspace_root().join("catalog/registrations.toml")).unwrap().parse().unwrap();
     r[provider]["client_id"].as_str().unwrap().to_string()
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn registered_apps_connect_from_a_browser_through_the_clients_that_list_the_server() {
     let m = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let config = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = toml::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
-    cfg["appliance"].as_table_mut().unwrap().insert("public_url".into(), PUBLIC.into());
+    cfg["server"].as_table_mut().unwrap().insert("public_url".into(), PUBLIC.into());
     std::fs::write(&config, toml::to_string(&cfg).unwrap()).unwrap();
     app.restart().await;
     let carol = app.api("carol");
@@ -50,7 +50,7 @@ async fn registered_apps_connect_from_a_browser_through_the_clients_that_list_th
 
     // The release's own script provisions the clients (stand-ins: these
     // sign-ins never reach a token exchange).
-    let mut script = std::process::Command::new(appliance::workspace_root().join("release/provision-registrations.sh"));
+    let mut script = std::process::Command::new(server::workspace_root().join("release/provision-registrations.sh"));
     script.arg(&config);
     for (k, v) in [
         ("GOOGLE_DESKTOP_CLIENT_SECRET", "stand-in"),

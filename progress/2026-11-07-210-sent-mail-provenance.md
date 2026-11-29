@@ -12,7 +12,7 @@
   `destinations()` unchanged; `mailed_before` runs the sent search;
   the gate waives recipients mailed before.
 - `crates/magnus/src/connectors.rs`: new-connector literal.
-- `tests/invariants/src/appliance.rs`: `Spec.sent()` for tests.
+- `tests/invariants/src/server.rs`: `Spec.sent()` for tests.
 - Test `tests/scratch/tests/sent_provenance.rs`: an address found only
   in sent mail passes under both taints with no card, naming nothing in
   the person's words; an unmailed one asks with its address on the card.

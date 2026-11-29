@@ -3,7 +3,7 @@
 //! every row of content records whose it is, and the per-person reader
 //! role sees only that person's rows, whatever query it runs.
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::json;
 use tokio_postgres::Client;
@@ -40,7 +40,7 @@ async fn as_reader(kernel: &mut Client, role: &str, person: Option<&str>, sql: &
 #[tokio::test(flavor = "multi_thread")]
 async fn each_persons_content_is_walled_from_everyone_else_in_the_database() {
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
     let (alices, carols) = (canary("alice-words"), canary("carol-words"));
     let a = alice.submit(&format!("Draft the board letter. {alices}")).await;
@@ -76,7 +76,7 @@ async fn each_persons_content_is_walled_from_everyone_else_in_the_database() {
 
     // Rows written before the column existed are filled by `migrate`.
     admin.batch_execute("UPDATE public.content SET person = NULL").await.unwrap();
-    let out = std::process::Command::new(bin("magnus-appliance"))
+    let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["migrate", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--admin-url", &app.db.admin_url()])
@@ -93,7 +93,7 @@ async fn each_persons_content_is_walled_from_everyone_else_in_the_database() {
     drop(kernel);
     admin.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
-    let out = std::process::Command::new(bin("magnus-appliance"))
+    let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["restore", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--admin-url", &app.db.admin_url(), "--from"])
@@ -124,7 +124,7 @@ async fn the_owner_reads_a_persons_memory_recalled_through_their_wall() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let carol = app.api("carol");
     let (st, v) = carol.post("/v1/chat", json!({ "text": "Remember that my code name matters." })).await;
     assert_eq!(st.as_u16(), 201, "{v}");
@@ -166,7 +166,7 @@ async fn a_persons_memory_is_recalled_from_the_content_store_for_them() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let carol = app.api("carol");
     let chat = |text: &'static str| {
         let carol = carol.clone();
@@ -219,7 +219,7 @@ async fn a_persons_files_are_recalled_from_the_content_store_for_them() {
     use base64::Engine;
     let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let carol = app.api("carol");
     let (old, new) = (canary("old-words").to_lowercase(), canary("new-words").to_lowercase());
     let (st, v) = carol.post("/v1/files", json!({ "name": "notes.txt", "media_type": "text/plain", "data_b64": b64(&format!("plan: {old}")) })).await;
@@ -264,7 +264,7 @@ async fn a_persons_files_are_recalled_from_the_content_store_for_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_requests_are_recalled_from_the_content_store_for_them() {
     let m = FakeModel::start(steps(vec![fail("nothing to do"), fail("nothing to do")])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let carol = app.api("carol");
     let (said, edited) = (canary("said"), canary("edited"));
     let task = carol.submit(&format!("Plan the offsite. {said}")).await;

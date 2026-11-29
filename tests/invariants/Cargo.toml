@@ -1,16 +1,16 @@
 [package]
 name = "magnus-invariants"
-description = "The eight product invariants, tested from outside the appliance. Changes need the owner's approval."
+description = "The eight product invariants, tested from outside the server. Changes need the owner's approval."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# The appliance under test, built from the kernel library so that tests can
+# The server under test, built from the kernel library so that tests can
 # start, kill and restart it as a real process.
 [[bin]]
-name = "magnus-appliance"
-path = "src/bin/appliance.rs"
+name = "magnus-test-server"
+path = "src/bin/test_server.rs"
 
 [dependencies]
 magnus = { path = "../../crates/magnus" }

@@ -78,7 +78,7 @@ async fn each_person_has_their_own_microvm_called_with_their_current_token_reach
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     // Every call's token is a fresh one: each lasts a minute, and is
     // refreshed a minute before it ends.
     let provider = FakeOAuthApp::provider_api(60).await;
@@ -168,7 +168,7 @@ async fn a_connector_sends_its_token_only_over_tls_it_has_checked() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let provider = FakeOAuthApp::provider_api(3600).await;
     let image = image("magnus-brokered-test");
     // The server trusts a CA, but not the one `untrusted` was given.
@@ -206,7 +206,7 @@ async fn disconnecting_erasing_and_the_kill_switch_stop_the_persons_microvm() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     kc.add_person("carol").await;
     kc.configure(&mut app).await;
@@ -254,7 +254,7 @@ async fn disconnecting_erasing_and_the_kill_switch_stop_the_persons_microvm() {
 /// happened: its outcome is unknown, as after a crash. It is never failed as
 /// if nothing happened: the person is told to check, no one is asked (spec
 /// rev 140), and the model's identical retry never reaches the provider.
-async fn a_write_whose_answer_breaks_its_schema(tool: &'static str, write: &'static str) -> (Appliance, Vec<(String, String)>) {
+async fn a_write_whose_answer_breaks_its_schema(tool: &'static str, write: &'static str) -> (TestServer, Vec<(String, String)>) {
     let api = ProviderApi::start().await;
     let host = api.host.clone();
     let m = FakeModel::start(script(move |c| {
@@ -272,7 +272,7 @@ async fn a_write_whose_answer_breaks_its_schema(tool: &'static str, write: &'sta
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let provider = FakeOAuthApp::provider_api(3600).await;
     let image = image("magnus-brokered-test");
     reconfigure(&mut app, |cfg| {

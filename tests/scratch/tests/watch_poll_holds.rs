@@ -20,7 +20,7 @@ async fn no_poll_while(presses: &[&str]) {
     let m = FakeModel::start(script(|_| async move { tool("task_fail", json!({ "reason": "no tasks in this test" })) })).await;
     // Boot with the loop off, so nothing polls before the switch is on.
     let mut app =
-        Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]).watch_poll("mail", "list_inbox", "/messages", "subject", 1), &m).await;
+        TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]).watch_poll("mail", "list_inbox", "/messages", "subject", 1), &m).await;
     let alice = app.api("alice");
     for press in presses {
         let (st, v) = alice.post(press, json!({})).await;

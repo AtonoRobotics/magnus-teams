@@ -16,22 +16,22 @@ use serde_json::{json, Value};
 const HOST: &str = "gmail.googleapis.com";
 
 fn manifest() -> toml::Table {
-    std::fs::read_to_string(magnus_invariants::appliance::workspace_root().join("catalog/google-gmail.toml")).unwrap().parse().unwrap()
+    std::fs::read_to_string(magnus_invariants::server::workspace_root().join("catalog/google-gmail.toml")).unwrap().parse().unwrap()
 }
 
 /// The server with Gmail as its manifest has it, its image built from
 /// this checkout, Gmail's address given to the proxy as the stand-in's and
 /// the stand-in's CA trusted in the microVM; Alice signed in. The image is
 /// kept as long as the server runs.
-async fn gmail_for_alice(m: &FakeModel, gmail: &StandInGmail) -> (Appliance, FakeOAuthApp, Image) {
-    let mut app = Appliance::start(Spec::default(), m).await;
+async fn gmail_for_alice(m: &FakeModel, gmail: &StandInGmail) -> (TestServer, FakeOAuthApp, Image) {
+    let mut app = TestServer::start(Spec::default(), m).await;
     let (provider, image) = brokered_gmail(&mut app, gmail).await;
     (app, provider, image)
 }
 
 /// `app` given Gmail as its manifest has it, in place of any Gmail it had,
 /// and Alice signed in to it.
-async fn brokered_gmail(app: &mut Appliance, gmail: &StandInGmail) -> (FakeOAuthApp, Image) {
+async fn brokered_gmail(app: &mut TestServer, gmail: &StandInGmail) -> (FakeOAuthApp, Image) {
     let mf = manifest();
     let image = image("magnus-gmail");
     assert_eq!(mf["endpoint"].as_str(), Some(image.digest.as_str()), "catalog/google-gmail.toml names another image than the one built from this commit");
@@ -72,7 +72,7 @@ async fn brokered_gmail(app: &mut Appliance, gmail: &StandInGmail) -> (FakeOAuth
 
 /// Every request reached Gmail's name, by TLS and by `Host`, at its API, as
 /// Alice, and the proxy refused nothing.
-fn only_gmail(app: &Appliance, gmail: &StandInGmail, provider: &FakeOAuthApp) {
+fn only_gmail(app: &TestServer, gmail: &StandInGmail, provider: &FakeOAuthApp) {
     let seen = gmail.requests();
     assert!(!seen.is_empty());
     for r in &seen {
@@ -412,7 +412,7 @@ async fn gmail_s_tools_from_its_hosted_server_are_offered_from_its_image() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("gmail", &hosted, "public", "private+untrusted", &[("create_draft", "reversible_write")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("gmail", &hosted, "public", "private+untrusted", &[("create_draft", "reversible_write")]), &m).await;
     let alice = app.api("alice");
     let offered = |m: &FakeModel, task: &str| m.requests().iter().filter(|c| c.text().contains(task)).any(|c| c.offered_tools().iter().any(|t| t == "gmail__create_draft"));
 

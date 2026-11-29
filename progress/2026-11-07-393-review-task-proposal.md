@@ -19,7 +19,7 @@ Changed:
 - `crates/magnus/instructions/tools.json`: the tool's description
   covers the inbox from a review.
 - `crates/magnus/src/inbox.rs`: `task_proposal` accept starts the
-  task (card budget within the appliance's, proposing run's model
+  task (card budget within the server's, proposing run's model
   and taint, woken at once) and reject resolves quietly.
 - `desktop/ui/app.js`: the inbox renders the proposal card with its
   evidence and Start/Dismiss.

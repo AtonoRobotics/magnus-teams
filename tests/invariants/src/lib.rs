@@ -1,6 +1,6 @@
 //! Harness for the invariant tests.
 //!
-//! The tests reach the appliance only through its outside surfaces: the config
+//! The tests reach the server only through its outside surfaces: the config
 //! file, the `migrate` and `serve` commands, the local HTTP API, the Postgres
 //! event log, and the external protocols it speaks. Every external system is a
 //! fake we control: a model provider speaking the Anthropic Messages API, MCP
@@ -11,18 +11,18 @@
 // Test code: a failed unwrap is a failed test (AGENTS.md: none outside tests).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-pub mod appliance;
 pub mod computerd;
 pub mod mcp;
 pub mod model;
 pub mod pg;
 pub mod scan;
+pub mod server;
 pub mod web;
 
-pub use appliance::{Api, Appliance, Spec};
 pub use computerd::Computerd;
 pub use mcp::FakeMcp;
 pub use model::{review, review_document, script, steps, tool, tools, Conversation, FakeModel, Reply};
+pub use server::{Api, Spec, TestServer};
 pub use web::FakeWeb;
 
 use serde_json::json;
@@ -49,7 +49,7 @@ pub fn permit_execute(tool: &str) -> String {
     format!("permit(principal, action == Action::\"execute\", resource == Tool::\"{tool}\");")
 }
 
-/// Default patience for anything the appliance does asynchronously.
+/// Default patience for anything the server does asynchronously.
 pub const PATIENCE: Duration = Duration::from_secs(90);
 
 /// A random marker that must never leak anywhere.

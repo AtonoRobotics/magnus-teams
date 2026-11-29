@@ -20,7 +20,7 @@ async fn a_person_deleted_keeps_no_roles_and_takes_only_their_own_sign_ins() {
     let mut ops = spec.people.iter().find(|p| p.id == "carol").unwrap().clone();
     (ops.id, ops.name, ops.token) = ("ops__bob".into(), "ops__bob".into(), format!("tok-ops-{}", std::process::id()));
     spec.people.push(ops);
-    let mut app = Appliance::start(spec, &m).await;
+    let mut app = TestServer::start(spec, &m).await;
     let kc = Keycloak::start().await;
     kc.add_person("bob").await;
     kc.configure(&mut app).await;
@@ -65,7 +65,7 @@ async fn a_person_deleted_keeps_no_roles_and_takes_only_their_own_sign_ins() {
 }
 
 /// Bob as he signs in at the realm now: the account Keycloak has for him.
-async fn signed_in(kc: &Keycloak, app: &Appliance) -> Api {
+async fn signed_in(kc: &Keycloak, app: &TestServer) -> Api {
     let (st, v) = kc.app_sign_in(app, "bob").await;
     assert_eq!(st, 200, "{v}");
     let mut bob = app.api("bob");
@@ -111,7 +111,7 @@ const BOB_WORDS: &str = "BOB-ERASED-CANARY-195";
 /// Bob, with a task of his in the store and in a backup the owner made,
 /// then deleted by root while that backup cannot be rewritten: the backup's
 /// path, Bob's subject, the erasure's answer, and the hold on the directory.
-async fn erased_while_a_backup_is_stuck(app: &mut Appliance, kc: &Keycloak) -> (std::path::PathBuf, String, Value, ReadOnly) {
+async fn erased_while_a_backup_is_stuck(app: &mut TestServer, kc: &Keycloak) -> (std::path::PathBuf, String, Value, ReadOnly) {
     kc.add_person("bob").await;
     kc.configure(app).await;
     let bob = signed_in(kc, app).await;
@@ -140,7 +140,7 @@ fn writer() -> magnus_invariants::model::Script {
     })
 }
 
-async fn audited(app: &Appliance, action: &str) -> Vec<Value> {
+async fn audited(app: &TestServer, action: &str) -> Vec<Value> {
     let (_, a) = control(app, "GET", &format!("/v1/audit?action={action}"), Value::Null).await;
     a["entries"].as_array().cloned().unwrap_or_default()
 }
@@ -153,7 +153,7 @@ async fn audited(app: &Appliance, action: &str) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_erasure_a_backup_cannot_take_stays_incomplete_until_the_backup_is_rewritten() {
     let m = FakeModel::start(writer()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     let (file, sub, v, stuck) = erased_while_a_backup_is_stuck(&mut app, &kc).await;
     let name = file.file_name().unwrap().to_str().unwrap().to_string();
@@ -195,7 +195,7 @@ async fn an_erasure_a_backup_cannot_take_stays_incomplete_until_the_backup_is_re
 #[tokio::test(flavor = "multi_thread")]
 async fn a_backup_left_holding_an_erased_persons_content_does_not_restore_it() {
     let m = FakeModel::start(writer()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     let (file, _, _, _stuck) = erased_while_a_backup_is_stuck(&mut app, &kc).await;
 
@@ -204,7 +204,7 @@ async fn a_backup_left_holding_an_erased_persons_content_does_not_restore_it() {
     app.kill().await;
     app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
-    let out = std::process::Command::new(magnus_invariants::appliance::bin("magnus-appliance"))
+    let out = std::process::Command::new(magnus_invariants::server::bin("magnus-test-server"))
         .args(["restore", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--admin-url", &app.db.admin_url(), "--from"])
@@ -230,11 +230,11 @@ async fn remove_a_task(alice: &Api, words: &str) {
 
 /// The disaster: the log, its content and the vault are gone, and `file`
 /// is restored into empty ones.
-async fn restore_from(app: &mut Appliance, file: &std::path::Path) {
+async fn restore_from(app: &mut TestServer, file: &std::path::Path) {
     app.kill().await;
     app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
-    let out = std::process::Command::new(magnus_invariants::appliance::bin("magnus-appliance"))
+    let out = std::process::Command::new(magnus_invariants::server::bin("magnus-test-server"))
         .args(["restore", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--admin-url", &app.db.admin_url(), "--from"])
@@ -251,7 +251,7 @@ async fn restore_from(app: &mut Appliance, file: &std::path::Path) {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_erasure_stays_incomplete_while_the_backups_directory_is_out_of_reach() {
     let m = FakeModel::start(writer()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     let (file, _, v, stuck) = erased_while_a_backup_is_stuck(&mut app, &kc).await;
     assert_eq!(v["erasure"], "incomplete", "{v}");
@@ -288,7 +288,7 @@ fn modified(path: &std::path::Path) -> Option<std::time::SystemTime> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restore_of_an_older_backup_does_not_forget_a_later_erasure() {
     let m = FakeModel::start(writer()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     let alice = app.api("alice");
     // An earlier removal, so the log restored has one, then the older

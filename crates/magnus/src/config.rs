@@ -16,10 +16,6 @@ pub use crate::mail_config::Mail;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Config {
-    /// `[server]`, still read under its old name `[appliance]` until
-    /// production's config is renamed. A config with both is refused as a
-    /// duplicate.
-    #[serde(alias = "appliance")]
     pub server: ServerSection,
     /// `[admin]`, the retired console's (spec rev 141): still read, so a deployed config loads, and ignored.
     #[serde(default)]

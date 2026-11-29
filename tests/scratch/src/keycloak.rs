@@ -10,7 +10,7 @@
 //! account may only view users. People sign in on Keycloak's own pages in a
 //! real Chromium (`tests/scratch/sign-in-browser.mjs`).
 
-use magnus_invariants::appliance::{workspace_root, Appliance};
+use magnus_invariants::server::{workspace_root, TestServer};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -395,7 +395,7 @@ impl Keycloak {
     /// Sign in as the app does: a loopback address on this computer, the
     /// server's sign-in page in the person's browser, back to the loopback
     /// with a code, which the server exchanges. The server's answer.
-    pub async fn app_sign_in(&self, app: &Appliance, username: &str) -> (u16, Value) {
+    pub async fn app_sign_in(&self, app: &TestServer, username: &str) -> (u16, Value) {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let redirect = format!("http://127.0.0.1:{}/callback", l.local_addr().unwrap().port());
         let http = http();
@@ -420,7 +420,7 @@ impl Keycloak {
 
     /// A username and password typed in the app, and the code if given. The
     /// server's answer.
-    pub async fn app_password(&self, app: &Appliance, username: &str, password: &str, code: Option<&str>) -> (u16, Value) {
+    pub async fn app_password(&self, app: &TestServer, username: &str, password: &str, code: Option<&str>) -> (u16, Value) {
         let r = http()
             .post(format!("{}/v1/sign-in", app.base))
             .header("x-magnus-app", "0.5.0")
@@ -434,7 +434,7 @@ impl Keycloak {
     /// Point the server at this realm, with more `[sign_in.oidc]`
     /// settings, and restart it. The status client's secret goes into the
     /// server's vault, as the owner puts it there.
-    pub async fn configure_with(&self, app: &mut Appliance, more: &[(&str, &str)]) {
+    pub async fn configure_with(&self, app: &mut TestServer, more: &[(&str, &str)]) {
         let mut more: Vec<(String, String)> = more.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         for (k, v) in [("status_client", STATUS_CLIENT), ("status_credential", STATUS_CREDENTIAL)] {
             if !more.iter().any(|(m, _)| m == k) {
@@ -458,7 +458,7 @@ impl Keycloak {
     }
 
     /// Point the server at this realm and restart it.
-    pub async fn configure(&self, app: &mut Appliance) {
+    pub async fn configure(&self, app: &mut TestServer) {
         self.configure_with(app, &[]).await
     }
 }

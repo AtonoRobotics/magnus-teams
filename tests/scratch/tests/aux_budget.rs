@@ -2,7 +2,7 @@
 //! verifier, the memory pass, knowledge extraction and spoken scripts run
 //! whole or not at all, and never suspend the run for going without (#319).
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -133,7 +133,7 @@ impl BillableChat {
 }
 
 /// The billable adapter on the server: chat API, $2/$10 test prices.
-async fn add_billable(app: &mut Appliance, chat: &BillableChat) {
+async fn add_billable(app: &mut TestServer, chat: &BillableChat) {
     let alice = app.api("alice");
     assert!(alice.put_secret("oa_credential", "test-key").await.is_success());
     let path = app.dir.path().join("magnus.toml");
@@ -159,7 +159,7 @@ async fn a_verifier_with_no_dollars_left_judges_nothing() {
     }))
     .await;
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let mut app = Appliance::start(Spec { max_usd: 1.0, verifier: true, ..Spec::default() }, &m).await;
+    let mut app = TestServer::start(Spec { max_usd: 1.0, verifier: true, ..Spec::default() }, &m).await;
     add_billable(&mut app, &chat).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/tasks", json!({ "text": "Do the work.", "model": { "adapter": "oa", "model": "glm-test" } })).await;
@@ -181,7 +181,7 @@ async fn a_memory_pass_with_no_dollars_left_files_nothing() {
     }))
     .await;
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let mut app = Appliance::start(Spec { max_usd: 1.0, ..Spec::default() }, &m).await;
+    let mut app = TestServer::start(Spec { max_usd: 1.0, ..Spec::default() }, &m).await;
     add_billable(&mut app, &chat).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/tasks", json!({ "text": "Do the work.", "model": { "adapter": "oa", "model": "glm-test" } })).await;
@@ -215,7 +215,7 @@ async fn an_extraction_with_no_dollars_left_reads_nothing() {
     }))
     .await;
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let mut app = Appliance::start(Spec { max_usd: 1.0, ..Spec::default() }, &m).await;
+    let mut app = TestServer::start(Spec { max_usd: 1.0, ..Spec::default() }, &m).await;
     add_billable(&mut app, &chat).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/tasks", json!({ "text": "File the figures.", "model": { "adapter": "oa", "model": "glm-test" } })).await;
@@ -241,7 +241,7 @@ async fn read_aloud_with_no_dollars_left_reads_the_answer_itself() {
     // One text turn: the answer, spending all but the auxiliary change.
     let chat = BillableChat::start(Arc::new(|_, _| text_spending("Revenue rose every quarter."))).await;
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let mut app = Appliance::start(Spec { max_usd: 1.0, ..Spec::default() }, &m).await;
+    let mut app = TestServer::start(Spec { max_usd: 1.0, ..Spec::default() }, &m).await;
     add_billable(&mut app, &chat).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/chat", json!({ "text": "How did revenue go?", "model": { "adapter": "oa", "model": "glm-test" } })).await;

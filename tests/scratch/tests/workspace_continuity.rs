@@ -16,7 +16,7 @@ fn drafts_live_in_memory_one_per_conversation_and_never_on_the_device() {
 #[tokio::test(flavor = "multi_thread")]
 async fn drafts_uploads_and_uncertain_sends_survive_navigation_without_resending() {
     let m = FakeModel::start(script(|_| async { Reply::Text("Recorded.".into()) })).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     assert!(set_password(&app, "alice", PASSWORD));
     assert!(set_password(&app, "bob", PASSWORD));
     let out = tokio::process::Command::new("node")

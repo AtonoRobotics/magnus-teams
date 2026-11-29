@@ -31,7 +31,7 @@ async fn a_tasks_own_layer_forbids_what_it_names_for_that_task_alone() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
 
     let fenced = carol.submit("Read the page.").await;

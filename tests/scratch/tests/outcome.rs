@@ -5,7 +5,7 @@
 //! (2026-10-28): its itinerary was only in a delivered file, and the page
 //! showed a price, a chart and three check lines.
 
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::json;
@@ -40,7 +40,7 @@ fn trip() -> Vec<Reply> {
 async fn the_outcome_page_leads_with_the_full_deliverable() {
     let mut m = FakeModel::start(steps(trip())).await;
     m.url = provider(&m).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     assert!(set_password(&app, PERSON, PASSWORD));
     let alice = app.api(PERSON);
     let id = alice.submit("Plan a 3-day trip to San Diego for two under $1,000 and deliver an itinerary.").await;
@@ -91,7 +91,7 @@ async fn a_completion_with_an_empty_deliverable_is_refused() {
     ]))
     .await;
     m.url = provider(&m).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api(PERSON);
     let id = alice.submit("Close ticket 42.").await;
     let t = alice.wait_status(&id, &["completed", "failed"]).await;

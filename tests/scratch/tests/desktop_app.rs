@@ -303,7 +303,7 @@ impl Driver {
 const REALM_PEOPLE: [&str; 2] = [PERSON, "carol"];
 
 /// A Keycloak realm with the test's people, which the server signs in through.
-async fn keycloak(app: &mut magnus_invariants::Appliance) -> Keycloak {
+async fn keycloak(app: &mut magnus_invariants::TestServer) -> Keycloak {
     let kc = Keycloak::start().await;
     for p in REALM_PEOPLE {
         kc.add_person(p).await;

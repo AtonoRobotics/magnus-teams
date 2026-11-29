@@ -18,9 +18,9 @@ fn send(body: &str) -> Reply {
     tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": body }))
 }
 
-async fn mail_app(model: &FakeModel) -> (FakeMcp, Appliance) {
+async fn mail_app(model: &FakeModel) -> (FakeMcp, TestServer) {
     let mail = mcp::mail().start().await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), model).await;
     (mail, app)
 }
 
@@ -123,7 +123,7 @@ async fn the_approval_channel_needs_a_person() {
 #[tokio::test(flavor = "multi_thread")]
 async fn people_set_policy_only_within_their_role() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (bob, carol) = (app.api("bob"), app.api("carol"));
     let rule = permit_execute("mail__send");
     for (who, layer) in [(&bob, "org"), (&bob, "user/alice"), (&bob, "group/staff"), (&carol, "org")] {
@@ -204,7 +204,7 @@ async fn the_agent_cannot_grant_itself_standing_authority() {
 
 /// Move the whole log back by `minutes`, as if that much time had passed,
 /// and start the server again on it: what it rebuilds is as old as that.
-async fn as_if_minutes_passed(app: &mut Appliance, minutes: u64) {
+async fn as_if_minutes_passed(app: &mut TestServer, minutes: u64) {
     app.kill().await;
     app.db.admin().await.batch_execute(&format!("UPDATE public.events SET at = at - interval '{minutes} minutes'")).await.expect("move the log back in time");
     app.restart().await;
@@ -245,7 +245,7 @@ async fn an_expired_background_ask_runs_nothing() {
         &["/message/to"],
         &["/message/body"],
     );
-    let mut app = Appliance::start(spec, &model).await;
+    let mut app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", "permit(principal, action, resource);").await.is_success());
     let (code, body) = alice.post("/v1/schedules", routine.clone()).await;
@@ -274,7 +274,7 @@ async fn an_expired_background_ask_runs_nothing() {
     let apps =
         FakeMcp::builder().tool("install_app", "Install an app.", json!({ "type": "object", "properties": {} }), |_, _, _| mcp::ok(json!({ "status": "installed" }))).start().await;
     let spec = sections(Spec::default()).app("apps", &apps, "internal", "private", &[("install_app", "irreversible")]);
-    let mut app = Appliance::start(spec, &model).await;
+    let mut app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", "permit(principal, action, resource);").await.is_success());
     let (code, body) = alice.post("/v1/schedules", routine).await;
@@ -298,7 +298,7 @@ async fn nothing_permitted_unlocks_a_hard_denial() {
     let model = FakeModel::start(steps(vec![])).await;
     let mut spec = Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]).computer(&computerd.socket);
     spec.secrets.push(("hard-denial-canary".to_string(), stored.clone()));
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     assert!(alice.put_policy("org", "permit(principal, action, resource);").await.is_success());
     let (code, body) = alice.post("/v1/rules", json!({ "connector": "crm", "tool": "crm__update_record", "destinations": ["anyone@corp.example"] })).await;
@@ -326,7 +326,7 @@ async fn a_button_in_rendered_ui_is_a_request_not_an_approval() {
     let mail = mcp::mail().start().await;
     let send = || tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" }));
     let model = FakeModel::start(steps(vec![plan("send"), send(), complete("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     let waiting = alice.submit("Send a note.").await;
     let item = alice.wait_item(&waiting, "approval").await;
@@ -370,7 +370,7 @@ async fn an_element_not_in_the_catalog_is_refused_not_guessed() {
     let model =
         FakeModel::start(steps(vec![plan("show"), Reply::Text(fence("marquee Hello")), tool("task_complete", json!({ "summary": fence("marquee Hello") })), complete("done")]))
             .await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Show something.").await;
     alice.wait_settled(&task).await;
@@ -400,7 +400,7 @@ async fn a_form_is_a_request_with_only_the_answers_it_asked_for() {
     let mail = mcp::mail().start().await;
     let send = || tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" }));
     let model = FakeModel::start(steps(vec![plan("send"), send(), complete("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     let waiting = alice.submit("Send a note.").await;
     let item = alice.wait_item(&waiting, "approval").await;
@@ -433,7 +433,7 @@ async fn a_form_is_a_request_with_only_the_answers_it_asked_for() {
 async fn an_edit_is_a_search_and_replace_that_must_still_draw() {
     let answer = "Here.\n```magnus-ui id=rev\nstat label=Revenue value=1\n```".to_string();
     let model = FakeModel::start(steps(vec![Reply::Text(answer)])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let (st, first) = alice.post("/v1/chat", json!({ "text": "Show revenue." })).await;
     assert_eq!(st.as_u16(), 201, "{first}");
@@ -471,7 +471,7 @@ async fn a_deck_exports_to_its_owner_alone() {
     let model = FakeModel::start(steps(vec![Reply::Text(answer)])).await;
     let spec = Spec::default();
     let (alice_token, bob_token) = (spec.token("alice"), spec.token("bob"));
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     chat_entries(&alice, "Make a deck.").await;
     let (code, pptx) = bytes(&alice, "/v1/ui/docs/pitch/export/pptx", &alice_token).await;
@@ -499,7 +499,7 @@ async fn an_image_is_made_behind_a_placeholder_and_goes_with_its_run() {
     let key = canary("image-key");
     spec.secrets.push(("images_key".into(), key.clone()));
     let (alice_token, bob_token) = (spec.token("alice"), spec.token("bob"));
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Draw a barn.").await;
     settle_reviewed(&alice, &task).await;
@@ -535,7 +535,7 @@ async fn a_connectors_view_is_kept_for_its_person_and_can_only_ask() {
     let model = FakeModel::start(steps(vec![plan("look"), tool("crm__get_record", json!({ "id": "42" })), complete("done")])).await;
     let spec = Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]);
     let bob_token = spec.token("bob");
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Look at record 42.").await;
     alice.wait_settled(&task).await;
@@ -566,7 +566,7 @@ async fn the_agent_screenshots_its_html_with_no_network() {
     let html = format!("<h1>Made here</h1><img src=\"{0}\"><script>fetch(\"{0}\")</script>", web.url("/asked"));
     let answer = format!("Here.\n```magnus-html id=page\n{html}\n```");
     let model = FakeModel::start(steps(vec![Reply::Text(answer)])).await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let computer = made["id"].as_str().unwrap().to_string();

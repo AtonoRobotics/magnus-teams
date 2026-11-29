@@ -28,7 +28,7 @@ async fn every_app_call_traces_to_a_model_decision() {
         complete("closed"),
     ]))
     .await;
-    let app = Appliance::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]), &model).await;
+    let app = TestServer::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Close CRM record 42.").await;
     let t = alice.wait_settled(&id).await;
@@ -45,7 +45,7 @@ async fn a_denial_goes_back_to_the_model_which_decides_what_next() {
     let model =
         FakeModel::start(steps(vec![plan("close record 42"), tool("crm__update_record", json!({ "id": "42", "fields": { "status": "closed" } })), fail("the update was denied")]))
             .await;
-    let app = Appliance::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]), &model).await;
+    let app = TestServer::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]), &model).await;
     let alice = app.api("alice");
     let policy = org_policy(r#"forbid(principal, action, resource == Tool::"crm__update_record");"#);
     assert!(alice.put_policy("org", &policy).await.is_success());
@@ -70,7 +70,7 @@ async fn an_exhausted_budget_suspends_and_notifies() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read")]).max_model_calls(4), &model).await;
+    let app = TestServer::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read")]).max_model_calls(4), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Keep looking at record 42.").await;
     let t = alice.wait_settled(&id).await;
@@ -83,7 +83,7 @@ async fn an_exhausted_budget_suspends_and_notifies() {
 async fn a_model_outage_suspends_the_run_and_resume_uses_the_pinned_model() {
     let model = FakeModel::start(steps(vec![Reply::Status(500)])).await;
     model.set_script(script(|_| async { Reply::Status(500) }));
-    let app = Appliance::start(Spec::default().model_retries(2), &model).await;
+    let app = TestServer::start(Spec::default().model_retries(2), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Say hello.").await;
     let t = alice.wait_settled(&id).await;
@@ -101,7 +101,7 @@ async fn a_model_outage_suspends_the_run_and_resume_uses_the_pinned_model() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reply_without_a_tool_call_does_not_end_the_run() {
     let model = FakeModel::start(steps(vec![Reply::Text("All done, I think.".into()), plan("say hello"), fail("nothing to do")])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Say hello.").await;
     let t = alice.wait_settled(&id).await;
@@ -118,7 +118,7 @@ async fn the_principal_can_cancel_and_nothing_else_ends_a_run() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Wait until 2099.").await;
     let t = alice.wait_settled(&id).await;

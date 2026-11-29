@@ -78,8 +78,8 @@ fn model() -> model::Script {
 }
 
 /// A server with openers on, whatever the test harness's default.
-async fn start(m: &FakeModel) -> Appliance {
-    let mut app = Appliance::start(Spec::default(), m).await;
+async fn start(m: &FakeModel) -> TestServer {
+    let mut app = TestServer::start(Spec::default(), m).await;
     reconfigure(&mut app, |t| {
         t.insert("proposals".into(), toml::Value::Table([("openers".to_string(), toml::Value::Boolean(true))].into_iter().collect()));
     })
@@ -87,7 +87,7 @@ async fn start(m: &FakeModel) -> Appliance {
     app
 }
 
-async fn sign_in(app: &Appliance, who: &str) {
+async fn sign_in(app: &TestServer, who: &str) {
     let r = reqwest::Client::new().post(format!("{}/v1/sign-in", app.base)).json(&json!({ "person": who, "password": PASSWORD })).send().await.unwrap();
     assert_eq!(r.status(), 200, "{who} could not sign in: {}", r.text().await.unwrap_or_default());
 }

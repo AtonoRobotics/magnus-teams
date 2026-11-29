@@ -28,7 +28,7 @@ async fn a_tool_the_app_no_longer_lists_leaves_the_agent_at_once() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "private", "label": "private+untrusted" })).await;
     assert!(st.is_success(), "{v}");

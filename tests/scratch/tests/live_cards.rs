@@ -6,7 +6,7 @@
 //! what they asked. `desktop/tests/live-cards.mjs` drives the cards in a
 //! real browser.
 
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::json;
@@ -47,7 +47,7 @@ async fn tasks_and_schedules_are_live_cards_in_their_conversation() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let say = |text: &'static str, thread: Option<String>| {
         let alice = &alice;

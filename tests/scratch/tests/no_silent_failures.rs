@@ -41,7 +41,7 @@ async fn failures_reach_the_inbox_and_every_schedule_firing_shows() {
         tool("task_fail", json!({ "reason": "the report site was down (HTTP 503)" }))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
 
     // The empty field is no longer read as a second timing.
@@ -86,7 +86,7 @@ async fn failures_reach_the_inbox_and_every_schedule_firing_shows() {
 /// Each notice in the log with the event just before it: (that event's
 /// kind, its actor, whether both have one time, the notice's actor). One
 /// statement gives its rows one time, so the same time means one write.
-async fn notices_with_what_they_tell(app: &Appliance) -> Vec<(String, String, bool, String)> {
+async fn notices_with_what_they_tell(app: &TestServer) -> Vec<(String, String, bool, String)> {
     let rows = app.db.admin().await.query("SELECT kind, actor, at::text, body->>'item_kind' FROM public.events ORDER BY seq", &[]).await.unwrap();
     let rows: Vec<(String, String, String, Option<String>)> = rows.iter().map(|r| (r.get(0), r.get(1), r.get(2), r.get(3))).collect();
     rows.windows(2).filter(|w| w[1].0 == "item" && w[1].3.as_deref() == Some("notice")).map(|w| (w[0].0.clone(), w[0].1.clone(), w[0].2 == w[1].2, w[1].1.clone())).collect()
@@ -107,7 +107,7 @@ async fn a_run_that_ends_badly_and_its_notice_are_one_write() {
         tool("task_fail", json!({ "reason": "the report site was down (HTTP 503)" }))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Download this month's report.").await;
     assert_eq!(alice.wait_settled(&t).await["status"], "failed");

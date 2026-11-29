@@ -59,7 +59,7 @@ impl Held {
 }
 
 /// The owner confirms their password, so a release goes through.
-async fn stepped_up(app: &Appliance, admin: &Api) {
+async fn stepped_up(app: &TestServer, admin: &Api) {
     assert!(set_password(app, "alice", PASSWORD));
     let (st, v) = admin.post("/v1/admin/step-up", json!({ "password": PASSWORD })).await;
     assert!(st.is_success(), "step-up: {v}");
@@ -75,7 +75,7 @@ fn stops(v: &Value) -> Vec<(String, String)> {
 /// step-up, and released, bob continues his task to the end.
 async fn a_level_holds_bob(level: &str, target: &str, reason: &str) {
     let h = held_model(None).await;
-    let app = Appliance::start(Spec::default(), &h.model).await;
+    let app = TestServer::start(Spec::default(), &h.model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let id = bob.submit("HOLD: write a note.").await;
     h.in_call().await;
@@ -140,7 +140,7 @@ async fn one_agents_switch_stops_its_running_work_at_once_and_refuses_its_new_wo
 #[tokio::test(flavor = "multi_thread")]
 async fn the_servers_switch_from_the_top_bar_stops_everything_at_once() {
     let h = held_model(None).await;
-    let app = Appliance::start(Spec::default(), &h.model).await;
+    let app = TestServer::start(Spec::default(), &h.model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let id = bob.submit("HOLD: write a note.").await;
     h.in_call().await;
@@ -171,7 +171,7 @@ async fn the_servers_switch_from_the_top_bar_stops_everything_at_once() {
 async fn one_connectors_switch_takes_it_from_every_agent_and_stops_the_work_that_needs_it() {
     let mail = mcp::mail().start().await;
     let h = held_model(Some(tool("mail__list_inbox", json!({})))).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("send", "irreversible")]), &h.model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("send", "irreversible")]), &h.model).await;
     let alice = app.api("alice");
     let id = alice.submit("HOLD: read my inbox.").await;
     h.in_call().await;
@@ -237,7 +237,7 @@ async fn a_call_to_a_switched_off_connector_is_refused_and_stops_its_run() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let id = alice.submit("Email bob a hello.").await;

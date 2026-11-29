@@ -8,7 +8,7 @@
 //!   their projects.
 
 use base64::Engine;
-use magnus_invariants::appliance::Person;
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 
@@ -17,7 +17,7 @@ const CHAT: &str = "talking with the person you work for in a chat";
 #[tokio::test(flavor = "multi_thread")]
 async fn any_file_name_downloads() {
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let http = reqwest::Client::new();
     for name in ["Résumé 2026.txt", "two\nlines.txt", "q\"uote.txt"] {
@@ -50,7 +50,7 @@ async fn the_owner_judges_trials_and_sees_others_tasks_but_not_their_chats() {
     .await;
     let mut s = Spec::default();
     s.people.push(Person { id: "dana".into(), name: "Dana".into(), token: "tok-dana-library-review".into(), groups: vec!["staff".into()], roles: vec!["developer".into()] });
-    let app = Appliance::start(s, &m).await;
+    let app = TestServer::start(s, &m).await;
     let (alice, dana, carol) = (app.api("alice"), app.api("dana"), app.api("carol"));
 
     // A trial runs as dana; the owner gives its verdict.

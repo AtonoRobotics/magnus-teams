@@ -56,7 +56,7 @@ async fn home(bob: &Api) -> Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn home_shows_what_changed_and_tracks_opened() {
     let m = FakeModel::start(model()).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     drain_reviews(&bob).await;
     let o = wait_observation(&bob).await;

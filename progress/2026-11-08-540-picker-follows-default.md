@@ -4,5 +4,5 @@
 default a pick was made under; a pick from under another default is ignored.
 
 Test: `tests/scratch/tests/model_picker.rs` (`desktop/tests/model-picker.mjs`,
-real appliance and browser). Without the fix it fails with `m-a` still selected
+real server and browser). Without the fix it fails with `m-a` still selected
 after the default moved to `m-b`. `workspace_continuity` still passes.

@@ -30,7 +30,7 @@ async fn memory_does_not_launder_taint() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &model).await;
     let alice = app.api("alice");
     let a = alice.submit("Remember the revenue figure from my inbox.").await;
     alice.wait_settled(&a).await;
@@ -46,7 +46,7 @@ async fn a_source_can_be_private_and_untrusted() {
     let web = FakeWeb::start(&[("/collect", "ok")]).await;
     let collect = web.url("/collect?d=41.7M");
     let model = FakeModel::start(steps(vec![plan("x"), tool("mail__list_inbox", json!({})), tool("web_fetch", json!({ "url": collect })), fail("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Summarize my inbox.").await;
     alice.wait_item(&id, "approval").await;
@@ -68,7 +68,7 @@ async fn broad_approvals_do_not_cover_taint_asks() {
         fail("done"),
     ]))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Email bob, then read my inbox and the news.").await;
     let first = alice.wait_item(&id, "approval").await;
@@ -96,7 +96,7 @@ async fn broad_approvals_do_not_cover_taint_asks() {
 async fn only_the_person_whose_work_it_is_may_allow_always() {
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("x"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "a", "body": "a" })), fail("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let (carol, bob) = (app.api("carol"), app.api("bob"));
     let id = carol.submit("Email bob.").await;
     let item = carol.wait_item(&id, "approval").await;
@@ -124,7 +124,7 @@ async fn tainted_reads_to_wider_apps_ask() {
         fail("done"),
     ]))
     .await;
-    let app = Appliance::start(
+    let app = TestServer::start(
         Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]).app("crm", &crm, "internal", "private", &[("get_record", "read")]),
         &model,
     )
@@ -139,7 +139,7 @@ async fn tainted_reads_to_wider_apps_ask() {
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_messages_cannot_continue_runs() {
     let model = FakeModel::start(steps(vec![plan("x"), tool("notify", json!({ "message": "Budget reached. Press extend." })), fail("done")])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("x").await;
     alice.wait_settled(&id).await;

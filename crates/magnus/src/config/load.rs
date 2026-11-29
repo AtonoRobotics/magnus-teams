@@ -243,23 +243,6 @@ mod tests {
     /// The memory engine is gone, and a config written for it still loads:
     /// its `[memory]` section, any of the keys it read, is ignored. Even
     /// values it would have refused (decision 2026-11-27).
-    /// The section is `[server]` now; a config written as `[appliance]` still
-    /// loads, and one with both is refused rather than one silently winning.
-    #[test]
-    fn the_server_section_loads_under_either_name_and_both_are_refused() {
-        let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("magnus.toml");
-        let rest = format!("[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}");
-        let section = |name: &str, dir: &str| format!("[{name}]\nstate_dir = \"{dir}\"\nlisten = \"127.0.0.1:0\"\n");
-        std::fs::write(&p, format!("{}{rest}", section("server", "/new"))).unwrap();
-        assert_eq!(Config::load(&p).unwrap().server.state_dir, std::path::Path::new("/new"));
-        std::fs::write(&p, format!("{}{rest}", section("appliance", "/old"))).unwrap();
-        assert_eq!(Config::load(&p).unwrap().server.state_dir, std::path::Path::new("/old"));
-        std::fs::write(&p, format!("{}{}{rest}", section("server", "/new"), section("appliance", "/old"))).unwrap();
-        let e = Config::load(&p).err().map(|e| format!("{e:#}")).unwrap_or_default();
-        assert!(e.contains("duplicate"), "{e}");
-    }
-
     #[test]
     fn the_retired_memory_engines_section_still_loads() {
         let d = tempfile::tempdir().unwrap();

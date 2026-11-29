@@ -26,7 +26,7 @@ async fn the_personal_chat_and_a_team_channel_draw_alike() {
         Reply::Text("Here is the plan: **three** steps.\n\n1. Draft\n2. Review\n3. Ship".into())
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let (code, made) = alice.post("/v1/workspaces", json!({ "name": "Launch" })).await;
     assert_eq!(code, 200, "{made}");

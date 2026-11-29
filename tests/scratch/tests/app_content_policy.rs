@@ -49,7 +49,7 @@ async fn filing_an_apps_private_content_in_the_knowledge_base_is_decided_by_poli
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", POLICY).await.is_success());
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "private", "label": "private+untrusted" })).await;

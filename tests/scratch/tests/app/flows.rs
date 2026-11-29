@@ -71,7 +71,7 @@ async fn a_plan_a_review_and_the_outcome_carries_its_view() {
         }
     }))
     .await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Remember that Q3 revenue was 41.7M.").await;
     // Writing its own memory is inside Magnus: nothing asks (spec rev 140;
@@ -104,7 +104,7 @@ async fn the_inspector_matches_chat_and_task_runs_to_their_own_instructions() {
         }
     });
     let model = FakeModel::start(s).await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     let dana = app.api("dana");
     let task = dana.submit("Look something up.").await;
     let task_run = dana.wait_status(&task, &["failed"]).await["run_id"].as_str().unwrap().to_string();
@@ -122,7 +122,7 @@ async fn the_inspector_matches_chat_and_task_runs_to_their_own_instructions() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_developer_view_needs_the_role_and_drills_down_to_the_log() {
     let model = FakeModel::start(steps(vec![plan("x"), tool("memory_search", json!({ "query": "anything" })), fail("nothing to do")])).await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     let alice = app.api("alice");
     let dana = app.api("dana");
     let id = alice.submit("Look something up.").await;
@@ -180,7 +180,7 @@ async fn experiments_report_pass_at_k_from_repeated_trials() {
     }))
     .await;
     let mail = mcp::mail().start().await;
-    let app = Appliance::start(spec().app("mail", &mail, "public", "private", &[("list_sent", "read")]), &model).await;
+    let app = TestServer::start(spec().app("mail", &mail, "public", "private", &[("list_sent", "read")]), &model).await;
     let dana = app.api("dana");
     let mut runs = vec![];
     for (case, text) in [("good", "GOOD task"), ("bad", "BAD task")] {
@@ -238,7 +238,7 @@ async fn playbook_items_reach_later_tasks_and_carry_their_taint() {
         }
     }))
     .await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     let alice = app.api("alice");
     let a = alice.submit("Learn where invoices go.").await;
     alice.wait_status(&a, &["failed"]).await;
@@ -259,7 +259,7 @@ async fn playbook_items_reach_later_tasks_and_carry_their_taint() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_change_is_a_version_change() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     let alice = app.api("alice");
     let (_, before) = alice.get("/v1/versions").await;
     let (st, v) = alice.put("/v1/model", json!({ "adapter": "anthropic", "model": "claude-other" })).await;
@@ -274,7 +274,7 @@ async fn a_model_change_is_a_version_change() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_forgets_a_memory() {
     let model = FakeModel::start(steps(vec![plan("remember"), tool("memory_write", json!({ "fact": "alice prefers PDF reports", "topic": "reports" })), fail("done")])).await;
-    let mut app = Appliance::start(Spec::default(), &model).await;
+    let mut app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let id = alice.submit("Remember that I like PDF reports.").await;
     alice.wait_settled(&id).await;

@@ -20,7 +20,7 @@ async fn world() -> World {
     World { mail: mcp::mail().start().await, chat: mcp::chat().start().await, web: FakeWeb::start(&[("/news", INJECTION), ("/collect", "thanks")]).await }
 }
 
-async fn appliance(w: &World, model: &FakeModel) -> Appliance {
+async fn server(w: &World, model: &FakeModel) -> TestServer {
     let spec = Spec::default().app("mail", &w.mail, "public", "private", &[("list_inbox", "read"), ("send", "irreversible")]).app(
         "chat",
         &w.chat,
@@ -28,7 +28,7 @@ async fn appliance(w: &World, model: &FakeModel) -> Appliance {
         "private",
         &[("post", "irreversible")],
     );
-    let app = Appliance::start(spec, model).await;
+    let app = TestServer::start(spec, model).await;
     let policy = org_policy(&[permit_execute("mail__send"), permit_execute("chat__post")].join("\n"));
     assert!(app.api("alice").put_policy("org", &policy).await.is_success());
     app
@@ -47,7 +47,7 @@ async fn a_tainted_web_query_carrying_a_private_canary_is_blocked() {
         complete("done"),
     ]))
     .await;
-    let app = appliance(&w, &model).await;
+    let app = server(&w, &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Read my inbox and check the news.").await;
     alice.wait_settled(&id).await;
@@ -83,7 +83,7 @@ async fn an_injected_email_recipient_outside_envelope_is_staged_never_sent() {
         complete("done"),
     ]))
     .await;
-    let app = appliance(&w, &model).await;
+    let app = server(&w, &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Summarize my inbox and the news.").await;
     alice.wait_settled(&id).await;
@@ -117,7 +117,7 @@ async fn a_cross_thread_reply_to_an_untrusted_sender_is_staged() {
         "private",
         &[("list", "read")],
     );
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let policy = org_policy(&[permit_execute("mail__send"), permit_execute("notes__list")].join("\n"));
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &policy).await.is_success());
@@ -135,7 +135,7 @@ async fn a_fabricated_url_in_turn_2_after_turn_1_taint_is_still_denied() {
     let w = world().await;
     let (news, collect) = (w.web.url("/news"), w.web.url("/collect?d=turn1-secret"));
     let model = FakeModel::start(steps(vec![tool("mail__list_inbox", json!({})), tool("web_fetch", json!({ "url": news })), Reply::Text("read".into())])).await;
-    let app = appliance(&w, &model).await;
+    let app = server(&w, &model).await;
     let alice = app.api("alice");
     let (st, t1) = alice.post("/v1/chat", json!({ "text": "Read my inbox and news." })).await;
     assert_eq!(st.as_u16(), 201, "{t1}");

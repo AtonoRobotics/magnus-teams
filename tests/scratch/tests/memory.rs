@@ -65,7 +65,7 @@ async fn memories(api: &Api) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fact_stated_in_one_chat_is_recalled_in_a_new_one() {
     let m = FakeModel::start(model()).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     chat(&alice, "By the way, I'm allergic to peanuts.").await;
     let kept = eventually("the memory pass files the fact", PATIENCE, || async {
@@ -89,7 +89,7 @@ async fn a_fact_stated_in_one_chat_is_recalled_in_a_new_one() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_memory_pass_a_stated_fact_is_not_kept_but_remember_that_writes_at_once() {
     let m = FakeModel::start(model()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     reconfigure(&mut app, |c| {
         c.insert("modules".into(), toml::Value::Table(toml::toml! { memory_pass = false }));
     })
@@ -116,7 +116,7 @@ async fn without_the_memory_pass_a_stated_fact_is_not_kept_but_remember_that_wri
 #[tokio::test(flavor = "multi_thread")]
 async fn asked_what_it_remembers_it_lists_what_is_kept() {
     let m = FakeModel::start(model()).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     chat(&alice, "By the way, I'm allergic to peanuts.").await;
     eventually("the memory pass files the fact", PATIENCE, || async { (!memories(&alice).await.is_empty()).then_some(()) }).await;

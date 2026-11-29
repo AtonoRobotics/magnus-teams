@@ -5,7 +5,7 @@
 //! the backups' disk, and the Library after a sign-out.
 
 use base64::Engine;
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::json;
@@ -26,7 +26,7 @@ async fn the_workspace_keeps_typing_sends_once_nests_warns_and_forgets_the_last_
     }))
     .await;
     m.url = provider(&m).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
 
     // The owner's card for an app's new tools that change or send, as

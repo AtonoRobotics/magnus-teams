@@ -63,10 +63,10 @@ fn model() -> Script {
     })
 }
 
-async fn start() -> (FakeModel, Appliance) {
+async fn start() -> (FakeModel, TestServer) {
     let mut m = FakeModel::start(model()).await;
     m.url = magnus_scratch::provider(&m).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     (m, app)
 }
 
@@ -164,7 +164,7 @@ async fn read_aloud_uses_a_script_written_for_listening() {
 async fn read_aloud_at_the_call_cap_reads_the_answer_itself() {
     let mut m = FakeModel::start(model()).await;
     m.url = magnus_scratch::provider(&m).await;
-    let app = Appliance::start(Spec::default().max_model_calls(1), &m).await;
+    let app = TestServer::start(Spec::default().max_model_calls(1), &m).await;
     let alice = app.api("alice");
     let (thread, a) = ask(&alice, "Who are you?", None).await;
     let path = format!("/v1/chat/{thread}/entries/{}/spoken", a["id"].as_str().unwrap());

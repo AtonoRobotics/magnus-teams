@@ -65,7 +65,7 @@ async fn shown(api: &Api, threads: &[&str]) -> String {
     all
 }
 
-async fn store(app: &Appliance) -> String {
+async fn store(app: &TestServer) -> String {
     let rows = app.db.admin().await.query("SELECT body::text FROM public.content", &[]).await.unwrap();
     rows.iter().map(|r| r.get::<_, String>(0)).collect::<Vec<_>>().join("\n")
 }
@@ -77,7 +77,7 @@ async fn trash(api: &Api, item: &str) -> u16 {
 #[tokio::test(flavor = "multi_thread")]
 async fn each_kind_of_item_goes_to_the_trash_comes_back_and_is_removed() {
     let m = FakeModel::start(model()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
 
     let task = alice.submit("Remember that I like ferret reports.").await;
@@ -153,7 +153,7 @@ async fn each_kind_of_item_goes_to_the_trash_comes_back_and_is_removed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_reaches_only_their_own_trash() {
     let m = FakeModel::start(model()).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob, carol) = (app.api("alice"), app.api("bob"), app.api("carol"));
     let task = alice.submit("Plan the offsite.").await;
     alice.wait_settled(&task).await;
@@ -174,7 +174,7 @@ async fn a_person_reaches_only_their_own_trash() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_trash_empties_itself_after_its_keeping_time() {
     let m = FakeModel::start(model()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let task = alice.submit("Plan the narwhal survey.").await;
     alice.wait_settled(&task).await;

@@ -21,7 +21,7 @@ fn fake_speak(dir: &std::path::Path) -> std::path::PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_reads_text_aloud_in_its_own_voice() {
     let m = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/speak", json!({ "text": TEXT })).await;
     assert_eq!(st, 503, "no voice is installed, yet: {v}");

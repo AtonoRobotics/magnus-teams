@@ -34,8 +34,8 @@ fn crm() -> mcp::Builder {
         .tool("claim_status", "Set a record's status.", schema, |_, a, _| mcp::ok(json!({ "id": a["id"], "status": a["status"] })))
 }
 
-async fn started(crm: &FakeMcp, model: &FakeModel) -> Appliance {
-    let app = Appliance::start(crm_spec(crm), model).await;
+async fn started(crm: &FakeMcp, model: &FakeModel) -> TestServer {
+    let app = TestServer::start(crm_spec(crm), model).await;
     let policy = org_policy(&format!("{}\n{}", permit_execute("crm__set_status"), permit_execute("crm__claim_status")));
     assert!(app.api("alice").put_policy("org", &policy).await.is_success());
     app
@@ -106,7 +106,7 @@ async fn read_backs_may_only_read() {
     let writer = crm_spec(&crm).read_back("crm", "set_status", "claim_status", &[("id", "/input/id")], &[]);
     let model = FakeModel::start(steps(vec![fail("unexpected turn")])).await;
     let started =
-        tokio::time::timeout(Duration::from_secs(60), tokio::spawn(async move { Appliance::start(writer, &model).await })).await.expect("the server neither started nor refused");
+        tokio::time::timeout(Duration::from_secs(60), tokio::spawn(async move { TestServer::start(writer, &model).await })).await.expect("the server neither started nor refused");
     assert!(started.is_err(), "the server started with a read-back that writes");
 }
 
@@ -148,7 +148,7 @@ async fn a_sent_email_ends_with_a_receipt_and_a_read_back_and_no_contract() {
         &[("message_id", "/result/message_id")],
         &[("/input/to", "/to"), ("/input/subject", "/subject")],
     );
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let id = alice.submit("Email Bob the Q3 numbers.").await;

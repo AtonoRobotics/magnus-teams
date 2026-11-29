@@ -17,7 +17,7 @@
 //! - a proposed schedule runs on the server's per-task budget with the
 //!   taint of the run that proposed it.
 
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 use magnus_invariants::{mcp, *};
 use magnus_scratch::{chromium, reconfigure, set_password, shots, PASSWORD};
 use serde_json::{json, Value};
@@ -50,7 +50,7 @@ fn done(summary: &str) -> Reply {
 }
 
 /// Schedules may repeat every minute, and pause after `failures` in a row.
-async fn every_minute(app: &mut Appliance, failures: u32) {
+async fn every_minute(app: &mut TestServer, failures: u32) {
     reconfigure(app, |c| {
         let mut t = toml::Table::new();
         t.insert("min_every_minutes".into(), 1.into());
@@ -88,7 +88,7 @@ async fn notice(api: &Api, starts: &str, schedule: &str) -> Value {
 /// both have one time. One statement gives its rows one time, so the same
 /// time means one write (K24): no crash between them leaves a schedule
 /// ended or paused untold, and nobody sees it so before its notice.
-async fn written_with(app: &Appliance, n: &Value) -> (String, bool) {
+async fn written_with(app: &TestServer, n: &Value) -> (String, bool) {
     let rows = app.db.admin().await.query("SELECT kind, at::text, body->>'id' FROM public.events ORDER BY seq", &[]).await.unwrap();
     let rows: Vec<(String, String, Option<String>)> = rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
     let w = rows.windows(2).find(|w| w[1].0 == "item" && w[1].2.as_deref() == n["id"].as_str()).unwrap_or_else(|| panic!("no event for notice {n}"));
@@ -126,7 +126,7 @@ async fn a_scheduled_run_cannot_set_up_a_schedule_and_its_schedule_waits_for_it(
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/schedules", json!({ "text": "Sweep the mailbox.", "every_minutes": 1 })).await;
     assert_eq!(st.as_u16(), 400, "every minute was allowed by default: {v}");
@@ -184,7 +184,7 @@ async fn a_schedule_ends_after_its_runs_at_its_time_or_by_its_own_run() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 3).await;
     let alice = app.api("alice");
 
@@ -253,7 +253,7 @@ async fn a_schedule_ends_after_its_runs_at_its_time_or_by_its_own_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_schedule_that_keeps_failing_pauses_until_its_person_resumes_it() {
     let m = FakeModel::start(script(|_| async move { tool("task_fail", json!({ "reason": "the report site was down (HTTP 503)" })) })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 2).await;
     let alice = app.api("alice");
     let id = add(&alice, json!({ "title": "Report", "text": "Fetch the report.", "every_minutes": 1 })).await;
@@ -311,7 +311,7 @@ async fn deleting_an_ended_schedule_leaves_its_last_run_going() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 3).await;
     let alice = app.api("alice");
     let once = add(&alice, json!({ "text": "Fetch it once.", "every_minutes": 1, "max_runs": 1 })).await;
@@ -349,7 +349,7 @@ async fn a_suggested_schedule_runs_on_the_servers_budget_with_the_suggesters_tai
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
     every_minute(&mut app, 3).await;
     let alice = app.api("alice");
     let t = alice.submit("Watch the inbox.").await;
@@ -401,7 +401,7 @@ async fn evidence_naming_a_tool_with_an_empty_task_is_accepted() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Watch the inbox.").await;
     let item = alice.wait_item(&t, "suggestion").await;
@@ -414,18 +414,18 @@ const SETTLE: Duration = Duration::from_secs(30);
 
 /// Arm the sweep gate, so the next firing waits at the recheck before
 /// its run is created.
-fn arm_gate(app: &Appliance) {
+fn arm_gate(app: &TestServer) {
     std::fs::write(app.state_dir.join("sweep-gate"), "").unwrap();
 }
 
 /// The firing the gate holds, once it arrives. A gate that never trips
 /// fails the wait: it cannot pass vacuously.
-async fn gated(app: &Appliance, id: &str) {
+async fn gated(app: &TestServer, id: &str) {
     eventually(&format!("the sweep holds {id} at the gate"), MINUTE, || async { std::fs::read_to_string(app.state_dir.join("sweep-gated")).ok().filter(|s| s == id).map(|_| ()) })
         .await;
 }
 
-fn lift_gate(app: &Appliance) {
+fn lift_gate(app: &TestServer) {
     std::fs::remove_file(app.state_dir.join("sweep-gate")).unwrap();
 }
 
@@ -442,7 +442,7 @@ async fn a_schedule_cancelled_while_starting_gets_no_run() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 0).await;
     arm_gate(&app);
     let alice = app.api("alice");
@@ -467,7 +467,7 @@ async fn a_schedule_paused_while_starting_gets_no_run_until_resumed() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 0).await;
     arm_gate(&app);
     let alice = app.api("alice");
@@ -505,7 +505,7 @@ async fn a_person_can_pause_a_schedule_held_on_them_and_it_stays_paused() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 0).await;
     let alice = app.api("alice");
     let id = add(&alice, json!({ "text": "Watch the gate.", "every_minutes": 1 })).await;
@@ -547,7 +547,7 @@ async fn a_pause_after_the_release_snapshot_is_not_released() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 0).await;
     let alice = app.api("alice");
     let id = add(&alice, json!({ "text": "Watch the door.", "every_minutes": 1 })).await;
@@ -605,7 +605,7 @@ async fn a_task_sets_up_a_finite_schedule_and_its_runs_set_up_none() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     every_minute(&mut app, 3).await;
     let alice = app.api("alice");
     let t = alice.submit("Check back on the order.").await;

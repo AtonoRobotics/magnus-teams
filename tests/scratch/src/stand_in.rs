@@ -80,7 +80,7 @@ impl StandIn {
 
 /// The catalog's manifest `id`.
 pub fn manifest(id: &str) -> toml::Table {
-    std::fs::read_to_string(appliance::workspace_root().join(format!("catalog/{id}.toml"))).unwrap().parse().unwrap()
+    std::fs::read_to_string(server::workspace_root().join(format!("catalog/{id}.toml"))).unwrap().parse().unwrap()
 }
 
 /// The server with the manifest `id` as the connector `name`, its image
@@ -88,12 +88,12 @@ pub fn manifest(id: &str) -> toml::Table {
 /// the proxy as the stand-in's and the stand-in's CA trusted in the
 /// microVM; Alice signed in. The image is kept as long as the server
 /// runs.
-pub async fn signed_in(m: &FakeModel, api: &StandIn, id: &str, package: &str, name: &str) -> (Appliance, FakeOAuthApp, Image) {
+pub async fn signed_in(m: &FakeModel, api: &StandIn, id: &str, package: &str, name: &str) -> (TestServer, FakeOAuthApp, Image) {
     signed_in_at(m, &[api], id, package, name).await
 }
 
 /// The same setup for a connector that also needs a provider identity host.
-pub async fn signed_in_at(m: &FakeModel, apis: &[&StandIn], id: &str, package: &str, name: &str) -> (Appliance, FakeOAuthApp, Image) {
+pub async fn signed_in_at(m: &FakeModel, apis: &[&StandIn], id: &str, package: &str, name: &str) -> (TestServer, FakeOAuthApp, Image) {
     let mf = manifest(id);
     let image = image(package);
     assert_eq!(mf["endpoint"].as_str(), Some(image.digest.as_str()), "catalog/{id}.toml names another image than the one built from this commit");
@@ -102,7 +102,7 @@ pub async fn signed_in_at(m: &FakeModel, apis: &[&StandIn], id: &str, package: &
     let classes: Vec<(String, String)> = mf["tools"].as_table().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
     let tools: Vec<(&str, &str)> = classes.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let provider = FakeOAuthApp::provider_api(3600).await;
-    let mut app = Appliance::start(Spec::default(), m).await;
+    let mut app = TestServer::start(Spec::default(), m).await;
     reconfigure(&mut app, |cfg| {
         configure(cfg, &image, 300, name, &hosts, &provider.base, &tools);
         let b = cfg["brokered"].as_table_mut().unwrap();
@@ -127,7 +127,7 @@ pub async fn signed_in_at(m: &FakeModel, apis: &[&StandIn], id: &str, package: &
 
 /// Every request reached the API's name, by TLS and by `Host`, under
 /// `base`, as Alice, and the proxy refused nothing.
-pub fn only_the_api(app: &Appliance, api: &StandIn, provider: &FakeOAuthApp, base: &str) {
+pub fn only_the_api(app: &TestServer, api: &StandIn, provider: &FakeOAuthApp, base: &str) {
     let seen = api.requests();
     assert!(!seen.is_empty());
     for r in &seen {

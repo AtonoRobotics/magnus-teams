@@ -23,7 +23,7 @@ async fn signed_in(alice: &Api, cal: &FakeOAuthApp) {
 async fn a_sign_in_answered_by_another_server_is_refused() {
     let cal = FakeOAuthApp::start(3600).await;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     assert_eq!(alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "private", "label": "private" })).await.0, 201);
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -39,7 +39,7 @@ async fn a_sign_in_answered_by_another_server_is_refused() {
 async fn an_app_names_its_label_and_one_without_a_sign_in_is_used_without_a_credential() {
     let mail = mcp::mail().start().await;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, _) = alice.post("/v1/connectors", json!({ "name": "inbox", "url": mail.url, "audience": "private" })).await;
     assert_eq!(st.as_u16(), 400, "an app without a label was added, its results tainting nothing");
@@ -56,7 +56,7 @@ async fn a_refresh_without_expires_in_keeps_the_token_refreshing() {
     // Tokens last 30 s, inside the minute Magnus refreshes ahead: every use refreshes.
     let cal = FakeOAuthApp::start(30).await;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     signed_in(&alice, &cal).await;
     cal.state.lock().unwrap().refresh_without_expiry = true;

@@ -74,7 +74,7 @@ async fn magnus_finds_an_unconnected_app_by_what_is_wanted_and_offers_its_card_w
     let plan = Arc::new(Mutex::new(vec![]));
     let seen: Seen = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(plan.clone(), seen.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let carol = app.api("carol");
     assert!(magnus_scratch::set_password(&app, "carol", magnus_scratch::PASSWORD));
     // The organisation's calendar, added by its address: ready to connect.
@@ -116,7 +116,7 @@ async fn magnus_finds_an_unconnected_app_by_what_is_wanted_and_offers_its_card_w
 
     // The card in the app, in every look and at phone width.
     let out = tokio::process::Command::new("node")
-        .arg(magnus_invariants::appliance::workspace_root().join("desktop/tests/chat-app-card.mjs"))
+        .arg(magnus_invariants::server::workspace_root().join("desktop/tests/chat-app-card.mjs"))
         .env("MAGNUS_URL", &app.base)
         .env("MAGNUS_PERSON", "carol")
         .env("MAGNUS_PASSWORD", magnus_scratch::PASSWORD)
@@ -136,7 +136,7 @@ async fn magnus_cannot_offer_an_app_outside_the_persons_library() {
     let plan = Arc::new(Mutex::new(vec![]));
     let seen: Seen = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(plan.clone(), seen.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     // Gmail is blocked for finance; Bob is in finance.
     let mut s = tokio::net::UnixStream::connect(app.state_dir.join("control.sock")).await.unwrap();
     {
@@ -191,7 +191,7 @@ async fn a_task_that_needs_an_app_shows_its_card_with_why() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (st, v) = app.api("alice").post("/v1/connectors", json!({ "url": cal.url, "audience": "public", "label": "private+untrusted" })).await;
     assert!(st.is_success(), "{v}");
     *name.lock().unwrap() = v["name"].as_str().unwrap().to_string();
@@ -216,7 +216,7 @@ async fn a_sign_in_the_app_refused_is_offered_again_as_a_card_and_its_tools_wait
     let plan = Arc::new(Mutex::new(vec![]));
     let seen: Seen = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(plan.clone(), seen.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     // 30-second tokens: every use refreshes, so a refused refresh shows at once.
     let cal = magnus_scratch::FakeOAuthApp::start(30).await;
     let (st, v) = app.api("alice").post("/v1/connectors", json!({ "url": cal.url, "audience": "public", "label": "private+untrusted" })).await;
@@ -265,7 +265,7 @@ async fn a_call_that_needs_more_access_asks_for_it_with_a_card_and_goes_through_
     let plan = Arc::new(Mutex::new(vec![]));
     let seen: Seen = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(plan.clone(), seen.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let cal = magnus_scratch::FakeOAuthApp::start(3600).await;
     cal.state.lock().unwrap().share_scope = Some("calendar.share".into());
     let alice = app.api("alice");
@@ -302,7 +302,7 @@ async fn an_app_that_refuses_magnus_its_tools_is_said_to_refuse_from_the_first_s
     let plan = Arc::new(Mutex::new(vec![]));
     let seen: Seen = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(plan.clone(), seen.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let cal = magnus_scratch::FakeOAuthApp::start(3600).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "url": cal.url, "audience": "public", "label": "private+untrusted" })).await;

@@ -8,7 +8,7 @@ use serde_json::json;
 
 /// Drafts the person can update and send, sends read at the gate as
 /// Gmail's are.
-async fn drafts_app(model: &FakeModel) -> (FakeMcp, Appliance) {
+async fn drafts_app(model: &FakeModel) -> (FakeMcp, TestServer) {
     let id_only = json!({ "type": "object", "properties": { "draft_id": { "type": "string" } } });
     let edit = json!({ "type": "object", "properties": { "draft_id": { "type": "string" }, "subject": { "type": "string" } } });
     let mcp = FakeMcp::builder()
@@ -37,7 +37,7 @@ async fn drafts_app(model: &FakeModel) -> (FakeMcp, Appliance) {
     let spec = Spec::default()
         .app("drafts", &mcp, "public", "private", &[("get_draft", "read"), ("update_draft", "reversible_write"), ("send_draft", "irreversible")])
         .destinations("drafts", "send_draft", "get_draft", "draft_id", &["/message/to"], &["/message/subject", "/message/body"]);
-    let app = Appliance::start(spec, model).await;
+    let app = TestServer::start(spec, model).await;
     let policy = format!("{}\n{}", permit_execute("drafts__send_draft"), permit_execute("drafts__update_draft"));
     assert!(app.api("alice").put_policy("org", &org_policy(&policy)).await.is_success());
     (mcp, app)

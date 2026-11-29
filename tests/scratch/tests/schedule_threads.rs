@@ -14,7 +14,7 @@ const CHAT: &str = "talking with the person you work for in a chat";
 const SWEEP: &str = "Sweep the shared mailbox for invoices.";
 
 /// Every run fails with nothing found; a chat turn sets up the schedule.
-async fn sweeping() -> (FakeModel, Appliance) {
+async fn sweeping() -> (FakeModel, TestServer) {
     let m = FakeModel::start(script(|c| async move {
         if c.body["system"].to_string().contains(CHAT) {
             let first = c.messages().first().cloned().unwrap_or_default();
@@ -27,7 +27,7 @@ async fn sweeping() -> (FakeModel, Appliance) {
         tool("task_fail", json!({ "reason": "No invoices today." }))
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     reconfigure(&mut app, |c| {
         let mut t = toml::Table::new();
         t.insert("min_every_minutes".into(), 1.into());

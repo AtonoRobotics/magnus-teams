@@ -58,7 +58,7 @@ async fn a_watch_with_an_interval_polls_without_reads() {
         }
     }))
     .await;
-    let app = Appliance::start(
+    let app = TestServer::start(
         Spec::default().proactive(json!({ "on": true, "arrival_gather_minutes": 0 })).app("mail", &mail, "public", "private", &[("list_inbox", "read")]).watch_poll(
             "mail",
             "list_inbox",
@@ -109,7 +109,7 @@ async fn watches_the_person_cannot_use_are_not_polled() {
     }))
     .await;
     // Boot with the loop off, so nothing polls before cal2 is off.
-    let mut app = Appliance::start(
+    let mut app = TestServer::start(
         Spec::default()
             .app("mail", &mail, "public", "private", &[("list_inbox", "read")])
             .watch_poll("mail", "list_inbox", "/messages", "subject", 1)
@@ -170,7 +170,7 @@ async fn a_poll_with_a_transient_read_error_retries_quietly() {
         }
     }))
     .await;
-    let app = Appliance::start(
+    let app = TestServer::start(
         Spec::default().proactive(json!({ "on": true, "arrival_gather_minutes": 0 })).app("mail", &mail, "public", "private", &[("list_inbox", "read")]).watch_poll(
             "mail",
             "list_inbox",
@@ -224,7 +224,7 @@ async fn a_task_read_postpones_the_next_poll() {
         tool("task_fail", json!({ "reason": "checked the inbox" }))
     }))
     .await;
-    let app = Appliance::start(
+    let app = TestServer::start(
         Spec::default().proactive(json!({ "on": true, "arrival_gather_minutes": 0 })).app("mail", &mail, "public", "private", &[("list_inbox", "read")]).watch_poll(
             "mail",
             "list_inbox",
@@ -271,7 +271,7 @@ async fn a_due_watch_polls_exactly_once() {
     .await;
     // Boot with the loop off, so the first polls come from due sweeps.
     let mut app =
-        Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]).watch_poll("mail", "list_inbox", "/messages", "subject", 1), &m).await;
+        TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]).watch_poll("mail", "list_inbox", "/messages", "subject", 1), &m).await;
     reconfigure(&mut app, |cfg| {
         cfg["proactive"].as_table_mut().unwrap().insert("on".into(), toml::Value::Boolean(true));
     })

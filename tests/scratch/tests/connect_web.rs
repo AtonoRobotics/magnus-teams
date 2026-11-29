@@ -11,7 +11,7 @@ fn workspace_root() -> std::path::PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_app_connects_from_a_web_browser() {
     let model = FakeModel::start(script(|_| async move { Reply::Text("Recorded.".into()) })).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let cal = FakeOAuthApp::start(3600).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "private", "label": "private+untrusted" })).await;

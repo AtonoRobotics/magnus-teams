@@ -289,7 +289,7 @@ async fn a_chat_request_is_done_in_the_chat_with_no_task_and_no_approval() {
         "private",
         &[("save", "reversible_write"), ("list", "read")],
     );
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     let b = before(&alice).await;
     let (thread, turn) = chat(&alice, ASK).await;
@@ -345,7 +345,7 @@ async fn a_schedule_fires_with_nobody_present_and_posts_its_first_result() {
     }))
     .await;
     let mail = mcp::mail().start().await;
-    let app = Appliance::start(proactive_on().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
+    let app = TestServer::start(proactive_on().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
     let alice = app.api("alice");
     let b = before(&alice).await;
     let origin = schedule_in_chat(&alice, ASK).await;
@@ -451,7 +451,7 @@ async fn a_failing_task_wakes_its_agent_which_retries_and_reports() {
     .await;
     let crm = mcp::crm().start().await;
     let spec = proactive_on().app("crm", &crm, "private", "principal", &[("get_record", "read"), ("update_record", "reversible_write")]);
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &permits).await.is_success());
     let b = before(&alice).await;
@@ -500,7 +500,7 @@ async fn a_failing_task_wakes_its_agent_which_retries_and_reports() {
 }
 
 /// The person's address for an app's pushes.
-async fn push_address(app: &Appliance, api: &Api, connector: &str) -> String {
+async fn push_address(app: &TestServer, api: &Api, connector: &str) -> String {
     let (st, v) = api.get(&format!("/v1/connectors/{connector}/push")).await;
     assert!(st.is_success(), "{v}");
     let path = v["path"].as_str().unwrap_or_default();
@@ -553,7 +553,7 @@ async fn an_event_from_a_connected_app_leads_to_a_suggestion() {
         .app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")])
         .watch("mail", "list_inbox", "/messages", "subject")
         .access("mail", &["finance"]);
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let bob = app.api("bob");
     let b = before(&bob).await;
 
@@ -624,7 +624,7 @@ async fn a_review_proposes_work_from_what_it_read() {
         .start()
         .await;
     let spec = proactive_on().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]).access("mail", &["finance"]);
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let bob = app.api("bob");
 
     // The scenario starts with the server: its first review is the one under test.
@@ -679,7 +679,7 @@ async fn connecting_an_app_needs_no_further_approval_to_use_it() {
     }))
     .await;
     let cal = magnus_scratch::FakeOAuthApp::start(3600).await;
-    let app = Appliance::start(proactive_on(), &m).await;
+    let app = TestServer::start(proactive_on(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "private", "label": "private" })).await;
     assert!(st.is_success(), "{v}");

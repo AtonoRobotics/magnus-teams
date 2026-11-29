@@ -27,7 +27,7 @@ async fn an_approval_for_an_apps_action_carries_the_apps_card_as_the_person_stan
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "public", "label": "private+untrusted" })).await;
     assert!(st.is_success(), "{v}");
@@ -62,7 +62,7 @@ async fn an_approval_for_an_apps_action_carries_the_apps_card_as_the_person_stan
     assert_eq!((decider["can_respond"].as_bool(), decider["app"]["state"].as_str()), (Some(true), Some("needs_attention")), "{decider}");
     for (who, decides) in [("carol", false), ("alice", true)] {
         let mut run = tokio::process::Command::new("node");
-        run.arg(magnus_invariants::appliance::workspace_root().join("desktop/tests/approval-app-card.mjs"))
+        run.arg(magnus_invariants::server::workspace_root().join("desktop/tests/approval-app-card.mjs"))
             .env("MAGNUS_URL", &app.base)
             .env("MAGNUS_PERSON", who)
             .env("MAGNUS_PASSWORD", magnus_scratch::PASSWORD)

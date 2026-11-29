@@ -2,15 +2,15 @@
 //! owner's view of people and their roles, each person's own notification
 //! and privacy choices, and requests to delete a person's data.
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::io::Write;
 
 const PASSWORD: &str = "correct horse battery";
 
-fn set_password(app: &Appliance, person: &str) {
-    let mut c = std::process::Command::new(bin("magnus-appliance"))
+fn set_password(app: &TestServer, person: &str) {
+    let mut c = std::process::Command::new(bin("magnus-test-server"))
         .args(["password", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--person", person])
@@ -24,7 +24,7 @@ fn set_password(app: &Appliance, person: &str) {
 }
 
 /// Sign in from an app; an API client acting with that session.
-async fn signed_in(app: &Appliance, person: &str) -> Api {
+async fn signed_in(app: &TestServer, person: &str) -> Api {
     let r = reqwest::Client::new()
         .post(format!("{}/v1/sign-in", app.base))
         .header("x-magnus-app", "0.5.0")
@@ -39,9 +39,9 @@ async fn signed_in(app: &Appliance, person: &str) -> Api {
     a
 }
 
-async fn start() -> (FakeModel, Appliance) {
+async fn start() -> (FakeModel, TestServer) {
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     (m, app)
 }
 

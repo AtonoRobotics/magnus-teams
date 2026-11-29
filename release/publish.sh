@@ -53,16 +53,6 @@ pr=${MAGNUS_PR:-}
 if [ "$commit" != "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD^1); else base=$commit; fi
 [ -r "$key" ] || { echo "no release key at $key" >&2; exit 1; }
 
-# The server's releases were published under appliance/ before 2026-11-28.
-# The first publish since moves them to server/ and leaves appliance as a link
-# to it, because a server running an older release, and computerd (whose
-# folder install-computerd.sh wrote into /etc/magnus/computerd-update.toml),
-# still look there. The link goes once computerd is reinstalled with server/.
-if [ -d "$updates/appliance" ] && [ ! -L "$updates/appliance" ] && [ ! -e "$updates/server" ]; then
-  mv "$updates/appliance" "$updates/server"
-  ln -s server "$updates/appliance"
-fi
-
 # Signs with the release key file only: a key a build step left in the
 # environment made the signer refuse, and its signature used to be published
 # empty. Callers assign the result first, so `set -e` stops the publish.

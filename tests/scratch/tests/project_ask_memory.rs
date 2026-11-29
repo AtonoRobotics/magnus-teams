@@ -30,7 +30,7 @@ async fn memories(api: &Api) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_in_a_projects_channel_files_nothing_into_personal_memory() {
     let m = FakeModel::start(model()).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (_, made) = alice.post("/v1/workspaces", json!({ "name": "Team" })).await;
     let ws = made["id"].as_str().unwrap().to_string();

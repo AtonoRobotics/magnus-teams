@@ -6,7 +6,7 @@
 
 use axum::{extract::State, http::HeaderMap, http::Uri, routing::post, Json, Router};
 use base64::Engine;
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -79,7 +79,7 @@ async fn an_adapter_with_its_own_sign_in_makes_the_picture_behind_a_placeholder(
     let stale = json!({ "access_token": "stale-access-token", "refresh_token": "refresh-1", "expires_at": 0 }).to_string();
     spec.secrets.push(("codex_oauth".into(), stale));
     let (alice_token, bob_token) = (spec.token("alice"), spec.token("bob"));
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Draw two barns.").await;
     assert_eq!(alice.wait_settled(&task).await["status"], "completed");

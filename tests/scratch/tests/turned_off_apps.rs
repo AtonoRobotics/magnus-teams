@@ -13,7 +13,7 @@ use serde_json::json;
 use std::time::Duration;
 
 /// Carol, signed in to the app through Keycloak.
-async fn signed_in(kc: &Keycloak, app: &Appliance) -> Api {
+async fn signed_in(kc: &Keycloak, app: &TestServer) -> Api {
     let (st, v) = kc.app_sign_in(app, "carol").await;
     assert_eq!(st, 200, "{v}");
     let mut carol = app.api("carol");
@@ -31,7 +31,7 @@ async fn a_person_turned_off_has_no_apps_until_they_are_back() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     kc.add_person("carol").await;
     kc.configure(&mut app).await;

@@ -7,7 +7,7 @@
 //! nothing goes out, a stale session cookie does not block the form, and
 //! the answer never waits for the mail server.
 
-use magnus_invariants::appliance::{bin, Appliance, Spec};
+use magnus_invariants::server::{bin, Spec, TestServer};
 use magnus_invariants::*;
 use magnus_scratch::mail;
 use magnus_scratch::*;
@@ -19,8 +19,8 @@ const OLD: &str = "dave-old-password";
 const NEW: &str = "dave-new-password";
 const LINK_BASE: &str = "https://recovery.example";
 
-fn cli(app: &Appliance, args: &[&str]) -> std::process::Output {
-    std::process::Command::new(bin("magnus-appliance")).args(args).arg("--config").arg(app.dir.path().join("magnus.toml")).output().unwrap()
+fn cli(app: &TestServer, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(bin("magnus-test-server")).args(args).arg("--config").arg(app.dir.path().join("magnus.toml")).output().unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -28,7 +28,7 @@ async fn a_forgotten_password_is_recovered_by_email() {
     let sink = mail::Inbox::start_local().await;
     let m = FakeModel::start(steps(vec![])).await;
     let app =
-        Appliance::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": sink.addr.port(), "tls": "none", "from": "magnus@example.com", "link_base": LINK_BASE })), &m)
+        TestServer::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": sink.addr.port(), "tls": "none", "from": "magnus@example.com", "link_base": LINK_BASE })), &m)
             .await;
     let out = cli(&app, &["person-add", "--person", "dave", "--name", "Dave", "--email", DAVE]);
     assert!(out.status.success(), "magnus person-add: {}", String::from_utf8_lossy(&out.stderr));
@@ -124,7 +124,7 @@ async fn a_forgotten_password_is_recovered_by_email() {
 async fn recovery_sends_nothing_without_a_trusted_base() {
     let sink = mail::Inbox::start_local().await;
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": sink.addr.port(), "tls": "none", "from": "magnus@example.com" })), &m).await;
+    let app = TestServer::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": sink.addr.port(), "tls": "none", "from": "magnus@example.com" })), &m).await;
     let out = cli(&app, &["person-add", "--person", "dave", "--name", "Dave", "--email", DAVE]);
     assert!(out.status.success(), "magnus person-add: {}", String::from_utf8_lossy(&out.stderr));
     assert!(set_password(&app, "dave", OLD), "magnus password for dave");
@@ -159,7 +159,7 @@ async fn recovery_answers_before_the_mail_server_does() {
     });
     let m = FakeModel::start(steps(vec![])).await;
     let app =
-        Appliance::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": hole_port, "tls": "none", "from": "magnus@example.com", "link_base": LINK_BASE })), &m).await;
+        TestServer::start(Spec::default().mail(json!({ "host": "127.0.0.1", "port": hole_port, "tls": "none", "from": "magnus@example.com", "link_base": LINK_BASE })), &m).await;
     let out = cli(&app, &["person-add", "--person", "dave", "--name", "Dave", "--email", DAVE]);
     assert!(out.status.success(), "magnus person-add: {}", String::from_utf8_lossy(&out.stderr));
     assert!(set_password(&app, "dave", OLD), "magnus password for dave");

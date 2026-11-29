@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 const HOST: &str = "slack.com";
 
 fn manifest() -> toml::Table {
-    std::fs::read_to_string(magnus_invariants::appliance::workspace_root().join("catalog/slack.toml")).unwrap().parse().unwrap()
+    std::fs::read_to_string(magnus_invariants::server::workspace_root().join("catalog/slack.toml")).unwrap().parse().unwrap()
 }
 
 fn redirect() -> String {
@@ -32,7 +32,7 @@ fn answer(r: &stand_in::Request, _: &[stand_in::Request]) -> (u16, String, Strin
     }
 }
 
-async fn slack_for_alice(m: &FakeModel, slack: &StandIn) -> (Appliance, FakeOAuthApp, Image) {
+async fn slack_for_alice(m: &FakeModel, slack: &StandIn) -> (TestServer, FakeOAuthApp, Image) {
     let mf = manifest();
     let image = image("magnus-slack");
     assert_eq!(mf["endpoint"].as_str(), Some(image.digest.as_str()), "catalog/slack.toml names another image than the one built from this commit");
@@ -41,7 +41,7 @@ async fn slack_for_alice(m: &FakeModel, slack: &StandIn) -> (Appliance, FakeOAut
     let classes: Vec<(String, String)> = mf["tools"].as_table().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
     let tools: Vec<(&str, &str)> = classes.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let provider = FakeOAuthApp::provider_api(3600).await;
-    let mut app = Appliance::start(Spec::default(), m).await;
+    let mut app = TestServer::start(Spec::default(), m).await;
     let (addr, root) = (slack.addr.clone(), slack.root.clone());
     reconfigure(&mut app, |cfg| {
         configure(cfg, &image, 300, "slack", &hosts, &provider.base, &tools);
@@ -109,12 +109,12 @@ async fn slack_posts_as_alice_only_once_she_approves_reaching_only_slack() {
 /// Slack is asked.
 #[tokio::test(flavor = "multi_thread")]
 async fn slack_signs_in_at_slacks_page_through_its_registered_address_without_pkce() {
-    let path = magnus_invariants::appliance::workspace_root().join("catalog/registrations.toml");
+    let path = magnus_invariants::server::workspace_root().join("catalog/registrations.toml");
     let r: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
     let id = r["slack"]["client_id"].as_str().unwrap().to_string();
     let secret = "not-used-before-the-token-exchange";
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
     let (_, list) = carol.get("/v1/connectors").await;
     let card = list["connectors"].as_array().unwrap().iter().find(|c| c["name"] == "slack").cloned().unwrap_or_else(|| panic!("slack is not in the Library: {list}"));

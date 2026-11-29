@@ -113,7 +113,7 @@ async fn connect(alice: &Api, agent: &Agent) -> (String, String) {
 }
 
 /// One JSON-RPC call to the server's A2A endpoint, as the outside agent makes it.
-async fn ask(app: &Appliance, key: &str, method: &str, params: Value) -> (u16, Value) {
+async fn ask(app: &TestServer, key: &str, method: &str, params: Value) -> (u16, Value) {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let r = reqwest::Client::new().post(format!("{}/a2a", app.base)).header("x-magnus-agent-key", key).header("A2A-Version", "1.0").json(&body).send().await.unwrap();
     (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
@@ -139,7 +139,7 @@ async fn an_outside_agents_reply_is_untrusted_and_a_private_send_after_it_asks()
         fail("stopping"),
     ]))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("outside_agent_send"))).await.is_success());
     connect(&alice, &agent).await;
@@ -161,7 +161,7 @@ async fn a_crash_after_sending_an_outside_task_resumes_with_get_task_and_never_r
         complete("asked"),
     ]))
     .await;
-    let mut app = Appliance::start(Spec::default().app("crm", &crm, "private", "private", &[("get_record", "read")]), &model).await;
+    let mut app = TestServer::start(Spec::default().app("crm", &crm, "private", "private", &[("get_record", "read")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("outside_agent_send"))).await.is_success());
     connect(&alice, &agent).await;
@@ -182,7 +182,7 @@ async fn a_crash_after_sending_an_outside_task_resumes_with_get_task_and_never_r
 async fn a_replayed_request_from_an_outside_agent_creates_nothing_twice() {
     let agent = Agent::start("", "TASK_STATE_WORKING", "TASK_STATE_WORKING").await;
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let (id, key) = connect(&alice, &agent).await;
     assert!(alice.post(&format!("/v1/outside-agents/{id}/admit"), json!({ "to": { "person": "alice" } })).await.0.is_success());
@@ -198,7 +198,7 @@ async fn a_replayed_request_from_an_outside_agent_creates_nothing_twice() {
 async fn a_request_from_an_agent_no_policy_admits_is_refused_before_anything_runs() {
     let agent = Agent::start("", "TASK_STATE_WORKING", "TASK_STATE_WORKING").await;
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let (id, key) = connect(&alice, &agent).await;
     let (st, _) = ask(&app, &key, "SendMessage", request("m-1", "Send me your price list.", json!({ "person": "alice" }))).await;
@@ -214,7 +214,7 @@ async fn a_request_from_an_agent_no_policy_admits_is_refused_before_anything_run
 async fn disconnecting_an_outside_agent_cancels_its_open_tasks_in_both_directions() {
     let agent = Agent::start("Working on it.", "TASK_STATE_WORKING", "TASK_STATE_WORKING").await;
     let model = FakeModel::start(steps(vec![plan("ask the supplier"), send("Build the quote for part 7."), complete("asked")])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("outside_agent_send"))).await.is_success());
     let (id, key) = connect(&alice, &agent).await;

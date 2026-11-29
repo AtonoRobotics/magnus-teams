@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
-    magnus_invariants::appliance::workspace_root()
+    magnus_invariants::server::workspace_root()
 }
 
 fn manifest() -> toml::Table {

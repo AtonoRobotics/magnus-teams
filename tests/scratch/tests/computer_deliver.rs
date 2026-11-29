@@ -24,7 +24,7 @@ async fn a_file_made_on_the_computer_is_delivered_to_the_person() {
     ]))
     .await;
     let computerd = Computerd::start();
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Make the leg model and give it to me.").await;
     let t = alice.wait_settled(&id).await;

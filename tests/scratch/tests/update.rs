@@ -11,7 +11,7 @@
 //! is told to update.
 
 use base64::Engine;
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -79,7 +79,7 @@ struct Installed {
 impl Installed {
     async fn start(inst: &Path, config: &Path, logs: &Path, base: &str) -> Installed {
         let log = |k: &str| std::fs::OpenOptions::new().create(true).append(true).open(logs.join(format!("installed.{k}"))).unwrap();
-        let child = tokio::process::Command::new(inst.join("magnus-appliance"))
+        let child = tokio::process::Command::new(inst.join("magnus-test-server"))
             .args(["serve", "--config"])
             .arg(config)
             .stdout(Stdio::from(log("out")))
@@ -156,7 +156,7 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
     let alice = app.api("alice");
     app.kill().await;
 
@@ -164,7 +164,7 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     let root = app.dir.path().to_path_buf();
     let inst = root.join("programs");
     std::fs::create_dir_all(&inst).unwrap();
-    std::fs::copy(bin("magnus-appliance"), inst.join("magnus-appliance")).unwrap();
+    std::fs::copy(bin("magnus-test-server"), inst.join("magnus-test-server")).unwrap();
     std::fs::write(inst.join("VERSION"), "0.1.0\n").unwrap();
     let updates = root.join("updates");
     let key = Key::new();
@@ -197,10 +197,10 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
 
     // Only the owner updates.
     assert_eq!(app.api("carol").post("/v1/updates/check", json!({})).await.0, 403);
-    let program = inst.join("magnus-appliance");
+    let program = inst.join("magnus-test-server");
 
     // Signed by another key: not installed.
-    let good = package("0.1.1", &[("magnus-appliance", &program)]);
+    let good = package("0.1.1", &[("magnus-test-server", &program)]);
     publish(&updates, "0.1.1", &good, Key::new().sign(&good, "0.1.1"));
     assert_eq!(alice.post("/v1/updates/check", json!({})).await.0, 202);
     let v = wait_for(&alice, &err_log, "the forged release is refused", |v| v["last"]["what"] == "failed").await;
@@ -215,7 +215,7 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     // A release that cannot read this server's log is not switched to.
     let unreadable = root.join("unreadable.sh");
     std::fs::write(&unreadable, "#!/bin/sh\necho 'unknown event kind' >&2\nexit 1\n").unwrap();
-    let bad = package("0.1.1", &[("magnus-appliance", &unreadable)]);
+    let bad = package("0.1.1", &[("magnus-test-server", &unreadable)]);
     publish(&updates, "0.1.1", &bad, key.sign(&bad, "0.1.1"));
     alice.post("/v1/updates/check", json!({})).await;
     let v = wait_for(&alice, &err_log, "the unreadable release is refused", |v| v["last"]["to"] == "0.1.1").await;
@@ -272,11 +272,11 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     // not refuse root).
     let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let taken = held.local_addr().unwrap().to_string();
-    bc["appliance"].as_table_mut().unwrap().insert("listen".into(), taken.clone().into());
+    bc["server"].as_table_mut().unwrap().insert("listen".into(), taken.clone().into());
     std::fs::write(&broken_cfg, toml::to_string(&bc).unwrap()).unwrap();
     std::fs::write(&broken, format!("#!/bin/sh\nd=$(dirname \"$0\")\n[ \"$1\" = serve ] && exec \"$d/real\" serve --config {}\nexec \"$d/real\" \"$@\"\n", broken_cfg.display()))
         .unwrap();
-    let release = package("0.1.2", &[("magnus-appliance", &broken), ("real", &program)]);
+    let release = package("0.1.2", &[("magnus-test-server", &broken), ("real", &program)]);
     publish(&updates, "0.1.2", &release, key.sign(&release, "0.1.2"));
     alice.post("/v1/updates/check", json!({})).await;
     let v = wait_for(&alice, &err_log, "the broken release is gone back from", |v| v["last"]["what"] == "rolled_back" && v["last"]["from"] == "0.1.2").await;

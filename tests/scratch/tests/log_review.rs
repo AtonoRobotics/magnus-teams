@@ -6,14 +6,14 @@
 //! - after a rollback, a backup holding an event of a later release's kind
 //!   still passes its restore test, as the log itself still loads.
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_append_the_kernel_never_applied_is_caught_at_the_next_write() {
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let first = alice.submit("Say hello.").await;
     alice.wait_settled(&first).await;
@@ -45,7 +45,7 @@ async fn an_append_the_kernel_never_applied_is_caught_at_the_next_write() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restore_waits_for_no_kernel_and_a_rolled_back_log_still_backs_up() {
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Say hello.").await;
     alice.wait_settled(&t).await;
@@ -72,7 +72,7 @@ async fn a_restore_waits_for_no_kernel_and_a_rolled_back_log_still_backs_up() {
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
     let (config, url) = (app.dir.path().join("magnus.toml"), app.db.admin_url());
     let restore =
-        || std::process::Command::new(bin("magnus-appliance")).args(["restore", "--config"]).arg(&config).args(["--admin-url", &url, "--from"]).arg(&file).output().unwrap();
+        || std::process::Command::new(bin("magnus-test-server")).args(["restore", "--config"]).arg(&config).args(["--admin-url", &url, "--from"]).arg(&file).output().unwrap();
     let lock = app.db.admin().await;
     assert!(lock.query_one("SELECT pg_try_advisory_lock(7239001)", &[]).await.unwrap().get::<_, bool>(0));
     let out = restore();

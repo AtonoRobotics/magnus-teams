@@ -18,7 +18,7 @@ async fn responsive_workspace_preserves_access_and_preferences() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Review navigation fixture").await;
     let question = alice.wait_item(&task, "question").await;
@@ -57,7 +57,7 @@ async fn activity_updates_record_only_presented_items_and_retry_failures() {
     .await;
     // The harness installs the provider key after its first startup. Enable
     // reviews only after that credential exists, so their auth cannot race it.
-    let mut app = Appliance::start(Spec::default(), &model).await;
+    let mut app = TestServer::start(Spec::default(), &model).await;
     reconfigure(&mut app, |cfg| cfg["proactive"]["on"] = true.into()).await;
     // Keep the three-minute shared-runner budget from #512.
     let alice = app.api("alice");
@@ -85,7 +85,7 @@ async fn activity_updates_record_only_presented_items_and_retry_failures() {
 #[tokio::test(flavor = "multi_thread")]
 async fn aurora_navigation_is_a_rail_with_a_sidebar_that_slides_in() {
     let model = FakeModel::start(script(|_| async move { Reply::Text("Recorded.".into()) })).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     for text in ["Plan the offsite", "Draft the budget note", "Check the venue list"] {
         let (status, chat) = alice.post("/v1/chat", json!({ "text": text })).await;
@@ -110,7 +110,7 @@ async fn aurora_navigation_is_a_rail_with_a_sidebar_that_slides_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn aurora_every_screen_scrolls_and_has_a_way_out() {
     let model = FakeModel::start(script(|_| async move { Reply::Text("Recorded.".into()) })).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     for text in ["Plan the offsite", "Draft the budget note", "Check the venue list"] {
         let (status, chat) = alice.post("/v1/chat", json!({ "text": text })).await;

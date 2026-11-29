@@ -3,7 +3,7 @@
 //! no longer than its keeping time, and after the log and the vault are
 //! lost, `magnus restore` brings back the server's history and secrets.
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 
@@ -18,7 +18,7 @@ async fn a_backup_restores_the_log_and_the_vault_after_both_are_lost() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
     let alice = app.api("alice");
     let words = canary("task-words");
     let t1 = alice.submit(&format!("Read my inbox. {words}")).await;
@@ -52,7 +52,7 @@ async fn a_backup_restores_the_log_and_the_vault_after_both_are_lost() {
 
     let (config, admin) = (app.dir.path().join("magnus.toml"), app.db.admin_url());
     let restore = |from: &std::path::Path| {
-        std::process::Command::new(bin("magnus-appliance")).args(["restore", "--config"]).arg(&config).args(["--admin-url", &admin, "--from"]).arg(from).output().unwrap()
+        std::process::Command::new(bin("magnus-test-server")).args(["restore", "--config"]).arg(&config).args(["--admin-url", &admin, "--from"]).arg(from).output().unwrap()
     };
     let out = restore(&file);
     assert!(out.status.success(), "restore failed: {}", String::from_utf8_lossy(&out.stderr));
@@ -79,7 +79,7 @@ async fn a_backup_restores_the_log_and_the_vault_after_both_are_lost() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_database_the_server_depends_on_comes_back_from_the_backup() {
     let m = FakeModel::start(script(|_| async move { complete("done") })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let idp = magnus_invariants::pg::TestDb::create().await;
     idp.admin().await.batch_execute("CREATE TABLE realm (name text); INSERT INTO realm VALUES ('magnus')").await.unwrap();
     let config = app.dir.path().join("magnus.toml");
@@ -103,7 +103,7 @@ async fn a_database_the_server_depends_on_comes_back_from_the_backup() {
     idp.admin().await.batch_execute("DROP TABLE realm").await.unwrap();
 
     let file = app.state_dir.join("backups").join(b["file"].as_str().unwrap());
-    let out = std::process::Command::new(bin("magnus-appliance"))
+    let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["restore", "--config"])
         .arg(&config)
         .args(["--admin-url", &app.db.admin_url(), "--from"])
@@ -121,10 +121,10 @@ async fn a_database_the_server_depends_on_comes_back_from_the_backup() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_servers_accounts_come_back_from_the_backup() {
     let m = FakeModel::start(script(|_| async move { complete("done") })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let config = app.dir.path().join("magnus.toml");
     let cli = |args: &[&str], stdin: Option<&str>| {
-        let mut c = std::process::Command::new(bin("magnus-appliance"));
+        let mut c = std::process::Command::new(bin("magnus-test-server"));
         c.args(args).arg("--config").arg(&config);
         if stdin.is_some() {
             c.stdin(std::process::Stdio::piped());
@@ -170,7 +170,7 @@ async fn the_servers_accounts_come_back_from_the_backup() {
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
 
     let file = app.state_dir.join("backups").join(b["file"].as_str().unwrap());
-    let out = std::process::Command::new(bin("magnus-appliance"))
+    let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["restore", "--config"])
         .arg(&config)
         .args(["--admin-url", &app.db.admin_url(), "--from"])
@@ -196,7 +196,7 @@ async fn the_servers_accounts_come_back_from_the_backup() {
 #[tokio::test(flavor = "multi_thread")]
 async fn backups_are_mirrored_off_host_after_each_backup_and_prune() {
     let m = FakeModel::start(script(|_| async move { Reply::Text(String::new()) })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     // None configured: the backup holds no copy either way.
     let (st, b) = app.api("alice").post("/v1/backups", json!({})).await;
     assert_eq!(st.as_u16(), 201, "{b}");

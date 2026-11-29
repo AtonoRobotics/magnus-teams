@@ -11,7 +11,7 @@ const MADE_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 async fn aurora_on_a_phone_keeps_the_computer_on_the_screen() {
     let model = FakeModel::start(script(|_| async move { Reply::Text("Recorded.".into()) })).await;
     let computerd = Computerd::start();
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let made: Value = eventually("the server made alice's computer", MADE_WITHIN, || async {
         let (_, v) = alice.get("/v1/computers").await;

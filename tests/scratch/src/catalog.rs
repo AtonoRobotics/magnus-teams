@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 /// A catalog manifest as the repository ships it.
 pub fn manifest(id: &str) -> toml::Table {
-    let path = magnus_invariants::appliance::workspace_root().join(format!("catalog/{id}.toml"));
+    let path = magnus_invariants::server::workspace_root().join(format!("catalog/{id}.toml"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).parse().unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -26,7 +26,7 @@ pub async fn registers_itself_and_signs_in_at(id: &str, host: &str) -> url::Url 
     let endpoint = m["endpoint"].as_str().unwrap().to_string();
     let scopes: Vec<String> = m["scopes"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let carol = app.api("carol");
 
     let (_, list) = carol.get("/v1/connectors").await;

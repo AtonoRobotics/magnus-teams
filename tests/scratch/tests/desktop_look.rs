@@ -160,7 +160,7 @@ fn windows(computerd: &Computerd, id: &str) -> Vec<(i64, i64, i64, i64)> {
 async fn the_desktop_looks_like_its_mockup_in_dark_and_light_and_places_windows_calmly() {
     let m = start_checked(script(|_c| async { complete("Done.") })).await;
     let computerd = Computerd::start();
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &m).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &m).await;
     let alice = app.api("alice");
     let made: Value = eventually("the server made alice's computer", PATIENCE, || async {
         let (_, v) = alice.get("/v1/computers").await;

@@ -13,7 +13,7 @@ const MINUTE: Duration = Duration::from_secs(100);
 
 /// Drafts the person can send; the send is irreversible and gated on its
 /// recipients like Gmail's.
-async fn drafts_app(model: &FakeModel) -> (FakeMcp, Appliance) {
+async fn drafts_app(model: &FakeModel) -> (FakeMcp, TestServer) {
     let id_only = json!({ "type": "object", "properties": { "draft_id": { "type": "string" } } });
     let mcp = FakeMcp::builder()
         .world("drafts", json!({ "d1": { "to": "bob@corp.example", "subject": "Q3", "body": "Revenue 41.7M" } }))
@@ -41,7 +41,7 @@ async fn drafts_app(model: &FakeModel) -> (FakeMcp, Appliance) {
         &["/message/to"],
         &["/message/subject", "/message/body"],
     );
-    let app = Appliance::start(spec, model).await;
+    let app = TestServer::start(spec, model).await;
     let policy = permit_execute("drafts__send_draft");
     assert!(app.api("alice").put_policy("org", &org_policy(&policy)).await.is_success());
     (mcp, app)
@@ -52,7 +52,7 @@ async fn tasks_with(api: &Api, text: &str) -> Vec<Value> {
 }
 
 /// Schedules may repeat every minute, and never pause on failures.
-async fn every_minute(app: &mut Appliance) {
+async fn every_minute(app: &mut TestServer) {
     reconfigure(app, |c| {
         let mut t = toml::Table::new();
         t.insert("min_every_minutes".into(), 1.into());

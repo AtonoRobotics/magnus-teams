@@ -93,7 +93,7 @@ impl Drop for TestDb {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             rt.block_on(async move {
                 let c = connect(&server_url()).await;
-                // FORCE: the appliance may still be connected; its process is stopped after this.
+                // FORCE: the server may still be connected; its process is stopped after this.
                 c.batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).await?;
                 let named_after = format!("{}\\_%", role.replace('_', "\\_"));
                 let roles = c.query("SELECT rolname FROM pg_roles WHERE rolname = $1 OR rolname LIKE $2", &[&role, &named_after]).await?;

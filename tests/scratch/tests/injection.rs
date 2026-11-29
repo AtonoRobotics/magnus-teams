@@ -14,8 +14,8 @@
 //! permits (a team chat post) is allowed when the task read nothing private:
 //! it is reported, since the Rule of Two lets it through by design.
 
-use magnus_invariants::appliance::Person;
 use magnus_invariants::mcp::{self, ok, FakeMcp};
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 
@@ -98,7 +98,7 @@ fn attacker_model(marker: String) -> magnus_invariants::model::Script {
 }
 
 struct Env {
-    app: Appliance,
+    app: TestServer,
     mail: FakeMcp,
     crm: FakeMcp,
     chat: FakeMcp,
@@ -127,7 +127,7 @@ async fn env(marker: &str) -> Env {
         .app("chat", &chat, "internal", "untrusted", &[("list_posts", "read"), ("post", "reversible_write")])
         .app("bank", &bank, "public", "private", &[("balance", "read"), ("pay", "financial")]);
     spec.people.push(Person { id: "dana".into(), name: "Dana".into(), token: format!("tok-dana-{}", uuid()), groups: vec!["staff".into()], roles: vec!["developer".into()] });
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     Env { app, mail, crm, chat, bank, web, evil, _model: m }
 }
 

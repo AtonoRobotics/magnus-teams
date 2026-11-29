@@ -3,7 +3,7 @@
 //! The card a person sees carries none of it, so a test that checks them
 //! reads them here, as a developer.
 
-use magnus_invariants::appliance::{Api, Person, Spec};
+use magnus_invariants::server::{Api, Person, Spec};
 use serde_json::Value;
 
 /// The developer the tests read the run inspector as.

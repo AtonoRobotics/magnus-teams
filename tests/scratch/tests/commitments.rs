@@ -112,7 +112,7 @@ fn model() -> model::Script {
 }
 
 struct World {
-    app: Appliance,
+    app: TestServer,
     m: FakeModel,
     _mail: FakeMcp,
 }
@@ -121,7 +121,7 @@ async fn world() -> World {
     let m = FakeModel::start(model()).await;
     let mail = mcp::mail().world("inbox", json!([{ "from": "bob@corp.example", "subject": "Q3 contract", "body": PROMISE }])).start().await;
     let spec = Spec::default().app("mail", &mail, "private", "private+untrusted", &[("list_inbox", "read")]);
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     World { app, m, _mail: mail }
 }
 

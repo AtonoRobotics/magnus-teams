@@ -1,5 +1,5 @@
 //! What only the installed app does, in the real WebKit app against a real
-//! appliance and computer: `desktop/tests/app-native.mjs`. Signs in with a
+//! server and computer: `desktop/tests/app-native.mjs`. Signs in with a
 //! seeded session, over plain http on loopback. Run with `--ignored`; needs
 //! `cargo tauri build --no-bundle`, `magnus-local` on the PATH, tauri-driver,
 //! WebKitWebDriver and xvfb-run.
@@ -26,7 +26,7 @@ fn free_port() -> u16 {
 fn seed_session(config: &Path, url: &str, token: &str) {
     let dir = config.join("magnus");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("app.json"), json!({ "appliance": url, "pins": {} }).to_string()).unwrap();
+    std::fs::write(dir.join("app.json"), json!({ "server": url, "pins": {} }).to_string()).unwrap();
     let hash = std::process::Command::new("sh").arg("-c").arg(format!("printf %s '{url}' | sha256sum")).output().unwrap().stdout;
     let name = format!("session-{}", &String::from_utf8(hash).unwrap()[..16]);
     std::fs::write(dir.join(name), token).unwrap();
@@ -40,7 +40,7 @@ async fn the_installed_app_runs_frames_connects_this_computer_and_carries_a_take
     let model = FakeModel::start(steps(vec![Reply::Text(page)])).await;
     let spec = Spec::default().computer(&computerd.socket);
     let token = spec.token("alice");
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let computer = made["id"].as_str().unwrap().to_string();

@@ -75,10 +75,10 @@ async fn act(api: &Api, thread: &str, entry: &str, what: &str, body: Value) -> (
     api.post(&format!("/v1/chat/{thread}/entries/{entry}/{what}"), body).await
 }
 
-async fn start() -> (Appliance, FakeModel) {
+async fn start() -> (TestServer, FakeModel) {
     let crm = mcp::crm().start().await;
     let m = FakeModel::start(model()).await;
-    let app = Appliance::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read")]).access("crm", &["finance"]), &m).await;
+    let app = TestServer::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read")]).access("crm", &["finance"]), &m).await;
     Box::leak(Box::new(crm));
     (app, m)
 }

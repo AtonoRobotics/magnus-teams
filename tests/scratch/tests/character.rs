@@ -29,7 +29,7 @@ async fn magnus_speaks_as_itself_in_its_character_on_every_call_and_the_log_says
         fail("nothing to do")
     });
     let model = FakeModel::start(s).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
 
     let (st, v) = alice.post("/v1/chat", json!({ "text": "Hi" })).await;

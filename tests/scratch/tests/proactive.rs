@@ -106,7 +106,7 @@ async fn review_observes_and_the_person_sees_it() {
     let calls =
         Arc::new(Mutex::new(vec![("observe".to_string(), json!({ "what": "The backup finished late", "why": "It may overlap the morning run", "evidence": "schedule backup" }))]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     // Working all day, never quiet now: the observation pings at once.
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
@@ -134,7 +134,7 @@ async fn review_observes_and_the_person_sees_it() {
 async fn interrupt_outside_working_hours_queues_until_morning() {
     let calls = Arc::new(Mutex::new(vec![("interrupt".to_string(), json!({ "what": "The deploy failed", "why": "The site is down" }))]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": away_from_now() })).await;
 
@@ -150,7 +150,7 @@ async fn interrupt_outside_working_hours_queues_until_morning() {
 async fn interrupt_in_quiet_hours_posts_now_and_pings_later() {
     let calls = Arc::new(Mutex::new(vec![("interrupt".to_string(), json!({ "what": "The deploy failed", "why": "The site is down" }))]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     // Equal working endpoints cover the complete day, including 23:59.
     let now = chrono::Utc::now();
@@ -169,7 +169,7 @@ async fn second_interrupt_same_day_queues_when_budget_spent() {
         ("interrupt".to_string(), json!({ "what": "Second failure", "why": "It also matters" })),
     ]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true, "interruptions_per_day": 1 })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true, "interruptions_per_day": 1 })), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
 
@@ -205,7 +205,7 @@ async fn cadence_and_event_due_together_start_one_review() {
     .await;
     // Boot with the loop off: no boot reviews, so the first sweep after
     // enabling has cadence (never reviewed) and the event due together.
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" } })).await;
     reconfigure(&mut app, |cfg| {
@@ -248,7 +248,7 @@ async fn a_failed_task_wakes_a_review_that_names_it() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     // Drain the boot review first: a wake during an active review is
     // dropped for the backstop to pick up (#386), so the failing task
@@ -293,7 +293,7 @@ async fn a_task_ending_during_an_active_review_is_picked_up_by_the_backstop() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     // The boot review must be active when the task fails: wait for it
     // to be running, then fail immediately.
@@ -331,7 +331,7 @@ async fn a_review_woken_by_a_tainted_task_carries_the_taint() {
         done("Reviewed quietly.")
     }))
     .await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })).app("mail", &mail, "private", "private+untrusted", &[("list_inbox", "read")]), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })).app("mail", &mail, "private", "private+untrusted", &[("list_inbox", "read")]), &m).await;
     let bob = app.api("bob");
     // Drain the boot review first: a wake during an active review is
     // dropped for the backstop to pick up (#386).
@@ -368,7 +368,7 @@ async fn a_review_woken_by_a_tainted_task_carries_the_taint() {
 async fn proactive_off_runs_no_reviews() {
     let calls = Arc::new(Mutex::new(vec![("observe".to_string(), json!({ "what": "Something happened", "why": "It matters", "evidence": "somewhere" }))]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     never("any observation or interruption", Duration::from_secs(8), || {
         let (alice, bob) = (alice.clone(), bob.clone());
@@ -397,7 +397,7 @@ async fn a_review_that_decides_nothing_needs_no_review_whatever_its_contract() {
         }),
     )]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
 
@@ -440,7 +440,7 @@ async fn a_review_that_needs_approval_asks_its_person_and_waits() {
         ("mail__send".to_string(), json!({ "to": "bob@corp.example", "subject": "Backups", "body": "The backups are late." })),
     ]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })).app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })).app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
 
@@ -489,7 +489,7 @@ async fn a_review_stopped_by_its_budget_ends_quietly_and_reviews_go_on() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
     let coming_up = |status: &'static str| {
@@ -528,7 +528,7 @@ async fn a_review_stopped_by_its_budget_ends_quietly_and_reviews_go_on() {
 async fn a_review_interruption_stays_open_after_the_sweep() {
     let calls = Arc::new(Mutex::new(vec![("interrupt".to_string(), json!({ "what": "The deploy failed", "why": "The site is down" }))]));
     let m = FakeModel::start(model(calls)).await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
 
@@ -579,7 +579,7 @@ async fn a_review_suggests_a_task_the_person_accepts() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     *prior.lock().unwrap() = bob.submit("Check the backups.").await;
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;

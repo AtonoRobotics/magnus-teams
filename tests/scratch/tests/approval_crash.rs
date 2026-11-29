@@ -12,13 +12,13 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 /// Ends the server right after the next write that logs `kind`.
-fn crash_after(app: &Appliance, kind: &str) {
+fn crash_after(app: &TestServer, kind: &str) {
     std::fs::write(app.state_dir.join("crash-after"), kind).unwrap();
 }
 
 /// Answer a card, through a crash: the server may end before it answers.
 /// Then wait for the crash, and start it again.
-async fn respond_through_crash(app: &mut Appliance, item: &str, body: Value) {
+async fn respond_through_crash(app: &mut TestServer, item: &str, body: Value) {
     let url = format!("{}/v1/inbox/{item}", app.base);
     let _ = reqwest::Client::new().post(url).bearer_auth(app.spec.token("alice")).json(&body).send().await;
     let path = app.state_dir.join("crash-after");
@@ -31,12 +31,12 @@ async fn respond_through_crash(app: &mut Appliance, item: &str, body: Value) {
 }
 
 /// A task that sends one email, which waits on Alice's approval.
-async fn waiting_on_approval() -> (FakeMcp, FakeModel, Appliance, String, Value) {
+async fn waiting_on_approval() -> (FakeMcp, FakeModel, TestServer, String, Value) {
     let mail = mcp::mail().start().await;
     let model =
         FakeModel::start(steps(vec![plan("send the report"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "report", "body": "attached" })), complete("sent")]))
             .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Email bob the report.").await;
     let item = alice.wait_item(&id, "approval").await;
@@ -45,7 +45,7 @@ async fn waiting_on_approval() -> (FakeMcp, FakeModel, Appliance, String, Value)
 
 /// After the restart: the run completes, the email went once, the card is
 /// decided, and deciding it again is refused rather than applied twice.
-async fn approved_once(app: &Appliance, mail: &FakeMcp, id: &str, item: &str) {
+async fn approved_once(app: &TestServer, mail: &FakeMcp, id: &str, item: &str) {
     let alice = app.api("alice");
     let t = eventually(&format!("task {id} completes after the restart"), Duration::from_secs(60), || {
         let alice = alice.clone();

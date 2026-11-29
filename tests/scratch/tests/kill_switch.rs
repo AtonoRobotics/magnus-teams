@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
     Form, Json, Router,
 };
-use magnus_invariants::appliance::{bin, workspace_root};
+use magnus_invariants::server::{bin, workspace_root};
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::json;
@@ -73,7 +73,7 @@ async fn the_kill_switch_revokes_sign_ins_seals_the_vault_and_releasing_resumes_
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
     let alice = app.api("alice");
     let signed_in = json!({ "access_token": "acc-1", "refresh_token": "ref-1", "expires_at": 4_102_444_800i64 }).to_string();
     assert!(alice.put_secret("oa_credential", &signed_in).await.is_success());
@@ -204,7 +204,7 @@ async fn releasing_the_switch_and_its_notices_are_one_write() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let id = alice.submit("Write a note.").await;
     eventually("the task is in a model call", PATIENCE, || {
@@ -239,7 +239,7 @@ async fn new_work_is_refused_while_the_kill_switch_is_on() {
         fail("nothing to do")
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/chat", json!({ "text": "Remember the agenda." })).await;
     assert_eq!(st.as_u16(), 201, "{v}");
@@ -326,7 +326,7 @@ async fn the_kill_switch_closes_every_runs_pages() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     reconfigure(&mut app, |cfg| {
         // The test's pages are on this machine's loopback: an internal site the
         // owner allows (#185).

@@ -36,7 +36,7 @@ async fn releasing_the_kill_switch_tells_each_person_whose_run_it_stopped() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
     let id = carol.submit("Write a note.").await;
     eventually("carol's run is in a model call", PATIENCE, || {
@@ -83,7 +83,7 @@ async fn a_suggested_schedule_never_gets_more_than_a_run_is_given() {
     .await;
     let mut spec = Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]);
     spec.max_model_calls = 3;
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Watch the inbox.").await;
     // Out of model calls; she gives this run twice as many.
@@ -109,7 +109,7 @@ async fn a_schedules_own_notice_has_no_continue() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     reconfigure(&mut app, |c| {
         let mut t = toml::Table::new();
         t.insert("min_every_minutes".into(), 1.into());

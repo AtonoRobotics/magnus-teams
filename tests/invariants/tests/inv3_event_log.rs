@@ -24,7 +24,7 @@ fn send() -> Reply {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_kernel_cannot_rewrite_the_log() {
     let model = FakeModel::start(steps(vec![plan("nothing"), fail("done")])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Do nothing.").await;
     alice.wait_settled(&id).await;
@@ -59,7 +59,7 @@ async fn the_kernel_cannot_rewrite_the_log() {
 #[tokio::test(flavor = "multi_thread")]
 async fn content_is_kept_beside_the_log_not_in_it() {
     let model = FakeModel::start(steps(vec![plan("nothing"), fail("done")])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Plan the walrus migration for the third quarter.").await;
     alice.wait_settled(&id).await;
@@ -81,7 +81,7 @@ async fn content_is_kept_beside_the_log_not_in_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_items_content_is_gone_and_its_record_stays() {
     let model = FakeModel::start(steps(vec![plan("nothing"), fail("done")])).await;
-    let mut app = Appliance::start(Spec::default(), &model).await;
+    let mut app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Plan the walrus migration for the third quarter.").await;
     alice.wait_settled(&id).await;
@@ -113,7 +113,7 @@ async fn a_removed_items_content_is_gone_and_its_record_stays() {
 async fn a_running_task_cannot_be_deleted() {
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("send the report"), send(), complete("sent")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
     let alice = app.api("alice");
     // No permit for send: the run waits for approval, not ended.
     let id = alice.submit("Email bob the report.").await;
@@ -132,7 +132,7 @@ async fn a_running_task_cannot_be_deleted() {
 async fn crash_after_a_side_effect_does_not_repeat_it() {
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("send the report"), send(), complete("sent")])).await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
 
@@ -156,7 +156,7 @@ async fn crash_against_an_app_without_idempotency_asks_instead_of_resending() {
     let mail = mcp::mail().honor_idempotency(false).start().await;
     let model = FakeModel::start(steps(vec![plan("send the report"), send(), complete("sent")])).await;
     let mut app =
-        Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]).not_idempotent("mail"), &model).await;
+        TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]).not_idempotent("mail"), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
 
@@ -200,7 +200,7 @@ fn snapshot_inbox(items: &[Value]) -> Vec<(String, String, String, String)> {
 async fn all_state_is_rebuilt_from_the_event_log_and_its_content() {
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("send the report"), send(), complete("sent")])).await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &model).await;
     let alice = app.api("alice");
     // No permit for send: the run waits for approval.
     let id = alice.submit("Email bob the report.").await;
@@ -243,7 +243,7 @@ async fn repeated_crashes_never_repeat_an_effect() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("chat", &chat, "internal", "private", &[("post", "irreversible"), ("list_posts", "read")]), &model).await;
+    let mut app = TestServer::start(Spec::default().app("chat", &chat, "internal", "private", &[("post", "irreversible"), ("list_posts", "read")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("chat__post"))).await.is_success());
 
@@ -302,7 +302,7 @@ async fn destroying_a_computer_loses_no_user_work() {
     let registry = FakeWeb::start(&[("/hello", INSTALLER)]).await;
     let bare = registry.base.trim_start_matches("http://").to_string();
     let spec = Spec::default().computer_options(json!({ "registries": ["registry.test"], "public_hosts": { "registry.test": [bare] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
@@ -382,7 +382,7 @@ const ZEROED_VOLUME_MAX_BYTES: u64 = 256 << 20;
 async fn earlier_versions_of_a_deleted_file_leave_the_volume_when_it_goes_idle() {
     let computerd = Computerd::start();
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
@@ -405,7 +405,7 @@ async fn earlier_versions_of_a_deleted_file_leave_the_volume_when_it_goes_idle()
 async fn a_computer_survives_writing_far_more_than_its_memory() {
     let computerd = Computerd::start();
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
@@ -430,7 +430,7 @@ async fn a_deleted_file_is_gone_at_once_and_nothing_outlives_the_purge_window() 
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();

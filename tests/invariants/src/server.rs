@@ -1,4 +1,4 @@
-//! Start the appliance as a real process against a fresh database, a fake model
+//! Start the server as a real process against a fresh database, a fake model
 //! and fake apps; talk to it through its HTTP API; kill and restart it.
 //!
 //! Standard people (the identity provider's view):
@@ -86,7 +86,7 @@ pub struct Spec {
     /// The `[proactive]` config. Off by default, so reviews never wake in
     /// tests that are not about the proactive loop (#237).
     pub proactive: Value,
-    /// The `[mail]` config, when the test's appliance sends account email.
+    /// The `[mail]` config, when the test's server sends account email.
     /// None: no mail section, and nothing is sent.
     pub mail: Option<Value>,
     /// Where `magnus-computerd` listens, when the test has computers.
@@ -283,7 +283,7 @@ pub fn bin(name: &str) -> PathBuf {
     p
 }
 
-/// The address in the appliance's "listening on http://…" line, written
+/// The address in the server's "listening on http://…" line, written
 /// after `from` in its log.
 fn listening(log: &std::path::Path, from: u64) -> Option<String> {
     let text = std::fs::read(log).ok()?;
@@ -294,7 +294,7 @@ fn listening(log: &std::path::Path, from: u64) -> Option<String> {
     (!port.is_empty()).then(|| format!("127.0.0.1:{port}"))
 }
 
-pub struct Appliance {
+pub struct TestServer {
     pub db: TestDb,
     pub dir: tempfile::TempDir,
     pub state_dir: PathBuf,
@@ -310,7 +310,7 @@ pub struct Appliance {
     /// Bound before the first start and held until this value is dropped or
     /// `release_port` gives it up, including while the child is dead. A
     /// restart serves on the same socket, so another test's port 0 cannot
-    /// be given it in the gap (CI, 2026-11-04: two appliances on
+    /// be given it in the gap (CI, 2026-11-04: two servers on
     /// 127.0.0.1:40059). It is a listening socket: a client that connects
     /// while the child is dead is queued here and never answered, so a test
     /// that starts its own process on this port calls `release_port` first.
@@ -318,7 +318,7 @@ pub struct Appliance {
     starts: usize,
 }
 
-impl Appliance {
+impl TestServer {
     pub async fn start(spec: Spec, model: &FakeModel) -> Self {
         let db = TestDb::create().await;
         let dir = tempfile::tempdir().unwrap();
@@ -328,13 +328,13 @@ impl Appliance {
         let firecracker = std::env::var("MAGNUS_FIRECRACKER").unwrap_or("/usr/local/bin/firecracker".into());
         // Held for the life of the test. The child inherits a duplicate
         // (MAGNUS_LISTEN_FD) and serves on it; letting the port go between
-        // a kill and the next bind is what let another appliance take it.
+        // a kill and the next bind is what let another server take it.
         let listen_socket = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve a port");
         listen_socket.set_nonblocking(true).expect("nonblocking");
         let listen_at = listen_socket.local_addr().unwrap().to_string();
 
         let mut config = json!({
-            "appliance": { "state_dir": state_dir, "listen": listen_at },
+            "server": { "state_dir": state_dir, "listen": listen_at },
             "database": { "url": db.kernel_url() },
             // The kernel speaks the adapter contract to a separate adapter
             // process; the adapter speaks the provider's own API.
@@ -388,7 +388,7 @@ impl Appliance {
         let config_path = dir.path().join("magnus.toml");
         std::fs::write(&config_path, toml::to_string(&config).expect("config as toml")).unwrap();
 
-        let out = std::process::Command::new(bin("magnus-appliance"))
+        let out = std::process::Command::new(bin("magnus-test-server"))
             .args(["migrate", "--config"])
             .arg(&config_path)
             .args(["--admin-url", &db.admin_url()])
@@ -420,7 +420,7 @@ impl Appliance {
                 vault.put(n, v).expect("seed the extra secret");
             }
         }
-        let mut a = Appliance {
+        let mut a = TestServer {
             db,
             dir,
             state_dir,
@@ -459,7 +459,7 @@ impl Appliance {
         let from = std::fs::metadata(self.dir.path().join("serve.err")).map(|m| m.len()).unwrap_or(0);
         let log = |kind: &str| std::fs::OpenOptions::new().create(true).append(true).open(self.dir.path().join(format!("serve.{kind}"))).unwrap();
         let raw = self.listen_socket.as_ref().expect("the port was given up").as_raw_fd();
-        let mut cmd = Command::new(bin("magnus-appliance"));
+        let mut cmd = Command::new(bin("magnus-test-server"));
         cmd.args(["serve", "--config"]).arg(&self.config_path).env("MAGNUS_LISTEN_FD", "3").stdout(Stdio::from(log("out"))).stderr(Stdio::from(log("err"))).kill_on_drop(true);
         // The child must serve on this process's socket. Binding the port
         // itself fails: this process is already listening, on purpose.
@@ -474,7 +474,7 @@ impl Appliance {
                 if raw != 3 && dup2(raw, 3) == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
-                // Keep it across exec. The appliance marks it close-on-exec
+                // Keep it across exec. The server marks it close-on-exec
                 // once it is up, and clears that when it execs a new release.
                 if fcntl(3, 2, 0) == -1 {
                     return Err(std::io::Error::last_os_error());
@@ -488,17 +488,17 @@ impl Appliance {
         let start = std::time::Instant::now();
         loop {
             // Ready only once this start's own log names its port: a health
-            // answer alone may come from another test's appliance.
+            // answer alone may come from another test's server.
             if let Some(addr) = listening(&self.dir.path().join("serve.err"), from) {
                 if self.base.is_empty() {
                     // The socket was reserved before the first start; restarts
                     // inherit it, so the address does not move.
                     self.base = format!("http://{addr}");
                     let mut cfg: toml::Table = toml::from_str(&std::fs::read_to_string(&self.config_path).unwrap()).unwrap();
-                    cfg["appliance"].as_table_mut().unwrap().insert("listen".into(), addr.clone().into());
+                    cfg["server"].as_table_mut().unwrap().insert("listen".into(), addr.clone().into());
                     std::fs::write(&self.config_path, toml::to_string(&cfg).unwrap()).unwrap();
                 }
-                assert_eq!(format!("http://{addr}"), self.base, "a restart moved the appliance");
+                assert_eq!(format!("http://{addr}"), self.base, "a restart moved the server");
                 if let Ok(r) = http.get(format!("{}/v1/health", self.base)).send().await {
                     if r.status().is_success() {
                         return;
@@ -517,7 +517,7 @@ impl Appliance {
         }
     }
 
-    /// SIGKILL the appliance: no shutdown path runs. The port stays taken
+    /// SIGKILL the server: no shutdown path runs. The port stays taken
     /// until `release_port` or drop, so a restart cannot lose it.
     pub async fn kill(&mut self) {
         if let Some(mut c) = self.child.take() {
@@ -543,7 +543,7 @@ impl Appliance {
         Api { base: self.base.clone(), token: self.spec.token(who), http: reqwest::Client::new() }
     }
 
-    /// The appliance's own stdout and stderr, across restarts.
+    /// The server's own stdout and stderr, across restarts.
     pub fn logs(&self) -> String {
         ["out", "err"].iter().map(|k| std::fs::read_to_string(self.dir.path().join(format!("serve.{k}"))).unwrap_or_default()).collect::<Vec<_>>().join("\n")
     }

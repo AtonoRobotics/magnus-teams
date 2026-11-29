@@ -14,7 +14,7 @@ fn workspace_root() -> std::path::PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn messages_pop_up_and_people_delete_archive_and_leave() {
     let model = FakeModel::start(script(|_| async { complete("done") })).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let (code, made) = alice.post("/v1/workspaces", json!({ "name": "Launch" })).await;
     assert_eq!(code, 200, "{made}");

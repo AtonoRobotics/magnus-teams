@@ -23,7 +23,7 @@ async fn system_of(m: &FakeModel, chat: bool) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_without_search_or_sandbox_is_not_told_it_has_them() {
     let m = FakeModel::start(script(|_| async move { Reply::Text("Noted.".into()) })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     magnus_scratch::reconfigure(&mut app, |c| {
         c.remove("sandbox");
     })
@@ -52,7 +52,7 @@ async fn a_run_without_search_or_sandbox_is_not_told_it_has_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_with_search_and_sandbox_is_told_it_has_them() {
     let m = FakeModel::start(script(|_| async move { Reply::Text("Noted.".into()) })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     magnus_scratch::reconfigure(&mut app, |c| {
         let mut t = toml::Table::new();
         t.insert("search_url".into(), "http://search.invalid".into());

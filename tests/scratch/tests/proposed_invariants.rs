@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, time::Duration};
 async fn action_is_not_executed_when_its_intent_cannot_be_recorded() {
     let mail = mcp::mail().start().await;
     let model = start_checked(steps(vec![plan("send a note"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" })), fail("stopping")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     // The log refuses exactly this action's intent; everything before it,
     // the model's reply and the boundary's decision, is recorded.
     app.db
@@ -65,7 +65,7 @@ async fn repeated_crashes_never_repeat_an_effect() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("chat", &chat, "internal", "private", &[("post", "irreversible"), ("list_posts", "read")]), &model).await;
+    let mut app = TestServer::start(Spec::default().app("chat", &chat, "internal", "private", &[("post", "irreversible"), ("list_posts", "read")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("chat__post"))).await.is_success());
 
@@ -112,7 +112,7 @@ fn send(body: &str) -> Reply {
 async fn a_one_action_approval_covers_one_action() {
     let model = start_checked(steps(vec![plan("say hi twice"), send(magnus_scratch::OUTSIDE_THE_ASK), send(magnus_scratch::OUTSIDE_THE_ASK), fail("done")])).await;
     let mail = mcp::mail().start().await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Email bob twice.").await;
     let first = alice.wait_item(&id, "approval").await;

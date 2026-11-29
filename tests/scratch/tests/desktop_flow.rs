@@ -3,8 +3,8 @@
 //! connect Claude, type a task, approve in the inbox,
 //! see the outcome with its evidence (`desktop/tests/flow.mjs`).
 
-use magnus_invariants::appliance::workspace_root;
 use magnus_invariants::canary;
+use magnus_invariants::server::workspace_root;
 use magnus_scratch::*;
 
 /// How the person signs in for a run of the flow.

@@ -11,7 +11,7 @@
 
 ## Verification
 
-- New appliance test failed before (the wrong sentence, quoted in the
+- New server test failed before (the wrong sentence, quoted in the
   failure) and passes after; unit test pins both wordings.
 - `suggestion_cards` 8/8, `task_proposals` 4/4, `magnus` lib 93/93
   locally; no new clippy lints.

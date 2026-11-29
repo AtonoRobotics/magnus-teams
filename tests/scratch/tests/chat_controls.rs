@@ -5,8 +5,8 @@
 //! owner controls anyone's. A cancelled task says what it had already done.
 
 use magnus::policy::DEFAULT_ORG;
-use magnus_invariants::appliance::Person;
 use magnus_invariants::model::Script;
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -68,7 +68,7 @@ async fn schedule_set(api: &Api, text: &str) -> String {
 async fn magnus_cancels_a_task_in_conversation_and_says_what_it_had_done() {
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let task = bob.submit("Draft the quarterly numbers.").await;
     bob.wait_item(&task, "question").await;
@@ -104,7 +104,7 @@ async fn magnus_cancels_a_task_in_conversation_and_says_what_it_had_done() {
 async fn magnus_pauses_resumes_edits_and_cancels_a_schedule_in_conversation() {
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (bob, carol) = (app.api("bob"), app.api("carol"));
     let (st, v) = bob.post("/v1/schedules", json!({ "text": "Water the plants.", "daily_at": "03:00" })).await;
     assert_eq!(st.as_u16(), 201, "{v}");
@@ -155,7 +155,7 @@ async fn magnus_pauses_resumes_edits_and_cancels_a_schedule_in_conversation() {
 async fn cancelling_a_schedule_stops_its_run_in_flight() {
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     magnus_scratch::reconfigure(&mut app, |c| {
         let mut t = toml::Table::new();
         t.insert("min_every_minutes".into(), 1.into());
@@ -220,7 +220,7 @@ async fn a_listed_task_summary_taints_the_turn_that_reads_it() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
     let bob = app.api("bob");
     let task = bob.submit("Summarise my inbox.").await;
     let t = bob.wait_settled(&task).await;
@@ -239,7 +239,7 @@ async fn a_listed_task_summary_taints_the_turn_that_reads_it() {
 async fn magnus_gets_one_task_or_schedule_in_conversation() {
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob, carol) = (app.api("alice"), app.api("bob"), app.api("carol"));
     let task = bob.submit("Draft the quarterly numbers.").await;
     bob.wait_item(&task, "question").await;
@@ -299,7 +299,7 @@ async fn getting_a_tainted_task_taints_the_turn_that_reads_it() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private+untrusted", &[("list_inbox", "read")]), &m).await;
     let bob = app.api("bob");
     let task = bob.submit("Summarise my inbox.").await;
     let t = bob.wait_settled(&task).await;
@@ -321,7 +321,7 @@ async fn getting_a_tainted_task_taints_the_turn_that_reads_it() {
 async fn list_tasks_limit_reaches_past_the_newest_30() {
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let bob = app.api("bob");
     let mut ids = vec![];
     for i in 0..32 {
@@ -366,7 +366,7 @@ async fn get_task_reports_what_the_run_did_so_far() {
         })
     })
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let bob = app.api("bob");
     let task = bob.submit("Note my tea preference, then ask about quarters.").await;
     bob.wait_item(&task, "question").await;
@@ -388,7 +388,7 @@ async fn an_org_policy_can_stop_admins_cancelling_others_tasks() {
     let spec = Spec { people: vec![person("alice", &["owner"]), person("dave", &["admin"]), person("carol", &[])], ..Spec::default() };
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let (alice, dave, carol) = (app.api("alice"), app.api("dave"), app.api("carol"));
 
     // By default an admin cancels anyone's waiting task.
@@ -427,7 +427,7 @@ async fn an_org_policy_tells_schedule_edits_from_cancels() {
     let spec = Spec { people: vec![person("alice", &["owner"]), person("dave", &["admin"]), person("carol", &[])], ..Spec::default() };
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let (alice, dave, carol) = (app.api("alice"), app.api("dave"), app.api("carol"));
     let plants = schedule_set(&carol, "Water the plants.").await;
     let bins = schedule_set(&carol, "Take the bins out.").await;
@@ -467,7 +467,7 @@ async fn a_cancelled_runs_log_says_button_or_conversation() {
     let spec = Spec { people: vec![person("alice", &["owner"]), person("bob", &[]), person("dana", &["developer"])], ..Spec::default() };
     let calls = Arc::new(Mutex::new(vec![]));
     let m = FakeModel::start(model(calls.clone())).await;
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let (bob, dana) = (app.api("bob"), app.api("dana"));
     let cancelled = |log: &Value| log["events"].as_array().unwrap().iter().find(|e| e["kind"] == "cancelled").map(|e| e["body"].clone()).unwrap_or(Value::Null);
 

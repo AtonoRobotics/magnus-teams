@@ -7,7 +7,7 @@
 //! references draw (light solid, light glass, dark glass) and Settings >
 //! Appearance, and checks every element's values against the references'.
 
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 use magnus_invariants::{mcp, *};
 use magnus_scratch::*;
 use serde_json::json;
@@ -68,7 +68,7 @@ async fn each_look_draws_the_workspace_as_the_references_do() {
     }))
     .await;
     m.url = provider(&m).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
     let alice = app.api("alice");
     let (st, p) = alice.post("/v1/projects", json!({ "name": "Operations" })).await;
     assert_eq!(st.as_u16(), 201, "{p}");

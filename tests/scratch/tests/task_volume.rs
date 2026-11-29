@@ -6,7 +6,7 @@
 //! scrolling work region without hiding its header or the composer (UX-01). A message that starts tasks shows one card, and their results
 //! come back as one-liners.
 
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::{json, Value};
@@ -125,7 +125,7 @@ async fn a_batch_of_requests_prioritises_actionable_tasks_without_page_scrolling
     }))
     .await;
     m.url = provider(&m).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     assert!(set_password(&app, PERSON, PASSWORD));
     let alice = app.api(PERSON);
 

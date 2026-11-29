@@ -28,7 +28,7 @@ async fn drain_reviews(bob: &Api) {
     .await;
 }
 
-async fn enable_loop(app: &mut Appliance) {
+async fn enable_loop(app: &mut TestServer) {
     reconfigure(app, |cfg| {
         cfg["proactive"].as_table_mut().unwrap().insert("on".into(), toml::Value::Boolean(true));
     })
@@ -50,7 +50,7 @@ async fn a_suggest_deny_stops_observations_but_not_the_review() {
     }))
     .await;
     // The loop boots off so the policy lands before any review runs.
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"suggest", resource);"#)).await.is_success());
     enable_loop(&mut app).await;
     let bob = app.api("bob");
@@ -74,7 +74,7 @@ async fn an_interrupt_deny_queues_an_observation_instead() {
         done()
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"interrupt", resource);"#)).await.is_success());
     // Always in working hours with a fresh budget, so only the policy
     // stands between the interruption and the person.
@@ -104,7 +104,7 @@ async fn a_suggest_deny_stops_the_out_of_hours_fallback() {
         done()
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"suggest", resource);"#)).await.is_success());
     // A one-hour window two hours from now: never the test's own run.
     let h = (chrono::Utc::now().hour() as i64 + 2).rem_euclid(24);
@@ -134,7 +134,7 @@ async fn a_suggest_deny_stops_the_budget_spent_fallback() {
         done()
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"suggest", resource);"#)).await.is_success());
     let (st, v) = app.api("bob").send(reqwest::Method::PUT, "/v1/preferences", Some(json!({ "working_hours": { "start": "00:00", "end": "23:59" } }))).await;
     assert!(st.is_success(), "{st} {v}");
@@ -164,7 +164,7 @@ async fn an_act_deny_stops_loop_tool_calls_per_tool() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("list_sent", "read")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("list_sent", "read")]), &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"act", resource == Tool::"mail__list_inbox");"#)).await.is_success());
     enable_loop(&mut app).await;
     let bob = app.api("bob");

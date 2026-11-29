@@ -82,7 +82,7 @@ fn simple_contract() -> Reply {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_is_answered_in_the_thread_and_is_not_a_task() {
     let m = FakeModel::start(model(|_, _| say("Paris."), vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "What is the capital of France?", None).await;
     let t = alice.wait_settled(&turn).await;
@@ -141,7 +141,7 @@ async fn a_question_with_a_quick_search_is_answered_in_chat_without_asking() {
         vec![],
     ))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let path = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
     cfg["web"].as_table_mut().unwrap().insert("search_url".into(), toml::Value::String(search));
@@ -185,7 +185,7 @@ async fn a_chat_turn_does_the_work_itself() {
         vec![tool("create_task", json!({ "goal": "sneaky" }))],
     ))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (_, turn) = chat(&alice, "Run something.", None).await;
     alice.wait_settled(&turn).await;
@@ -225,7 +225,7 @@ async fn a_task_from_chat_starts_carries_the_conversation_and_posts_its_result()
         ],
     ))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "Compare the three cheapest EU cloud GPU offers for me.", None).await;
     alice.wait_settled(&turn).await;
@@ -263,7 +263,7 @@ async fn a_task_from_chat_inherits_the_turns_taint() {
         vec![simple_contract(), tool("mail__list_inbox", json!({})), tool("mail__send", json!({ "to": "alice@corp.example", "subject": "summary", "body": "..." }))],
     ))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("send", "reversible_write")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("send", "reversible_write")]), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "Read this page and mail me a summary.", None).await;
     alice.wait_settled(&turn).await;
@@ -291,7 +291,7 @@ async fn a_schedule_the_person_asks_for_is_set_up_at_once() {
         vec![],
     ))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "Every morning, summarise new EU AI regulation news for me.", None).await;
     alice.wait_settled(&turn).await;
@@ -334,7 +334,7 @@ async fn a_chat_task_running_at_a_restart_resumes() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "Write me the report.", None).await;
     alice.wait_settled(&turn).await;
@@ -370,7 +370,7 @@ async fn a_chat_task_waiting_for_approval_at_a_restart_resumes() {
         ],
     ))
     .await;
-    let mut app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &m).await;
+    let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "Email Bob the agenda.", None).await;
     alice.wait_settled(&turn).await;
@@ -406,7 +406,7 @@ async fn a_schedule_from_chat_fires_after_a_restart() {
         vec![simple_contract(), tool("task_complete", json!({ "summary": "All systems normal.", "deliverable": [{ "type": "text", "text": "All systems normal." }] }))],
     ))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "Check the status page every day at that time.", None).await;
     alice.wait_settled(&turn).await;
@@ -446,7 +446,7 @@ async fn a_schedule_from_chat_fires_after_a_restart() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_from_chat_needs_a_title() {
     let m = FakeModel::start(model(|_, turn| if turn == 0 { tool("create_task", json!({ "goal": "Write the report." })) } else { say("Done.") }, vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (_, turn) = chat(&alice, "Write me the report.", None).await;
     alice.wait_settled(&turn).await;
@@ -465,7 +465,7 @@ async fn an_approval_answered_twice_at_once_is_decided_once() {
         vec![simple_contract(), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "Agenda", "body": "1. Budget" }))],
     ))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible"), ("list_sent", "read")]), &m).await;
     let alice = app.api("alice");
     let (thread, turn) = chat(&alice, "Email Bob the agenda.", None).await;
     alice.wait_settled(&turn).await;
@@ -489,7 +489,7 @@ async fn a_schedule_runs_its_goal_with_nobody_present() {
         vec![],
     ))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     // Schedules may repeat every minute, so the first run starts within the test.
     magnus_scratch::reconfigure(&mut app, |c| {
         let mut t = toml::Table::new();
@@ -525,7 +525,7 @@ async fn a_person_chooses_the_model_for_a_task_and_a_chat_message() {
     ))
     .await;
     m.url = magnus_scratch::provider_with(&m, &["claude-test", "claude-other"]).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let carol = app.api("carol");
     let (st, v) = carol.get("/v1/models").await;
     assert!(st.is_success(), "{v}");
@@ -598,14 +598,14 @@ async fn a_request_set_compares_models_in_chat_and_takes_the_persons_judgment() 
     .await;
     m.url = magnus_scratch::provider_with(&m, &["claude-test", "claude-other"]).await;
     let mut spec = Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]);
-    spec.people.push(magnus_invariants::appliance::Person {
+    spec.people.push(magnus_invariants::server::Person {
         id: "dana".into(),
         name: "Dana".into(),
         token: "tok-dana-requests".into(),
         groups: vec!["staff".into()],
         roles: vec!["developer".into()],
     });
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let dana = app.api("dana");
     let cases = [
         ("1", "How many legs has a spider?", "answer"),
@@ -765,7 +765,7 @@ async fn a_request_set_compares_models_in_chat_and_takes_the_persons_judgment() 
     // The same, as the developer sees it.
     assert!(magnus_scratch::set_password(&app, "dana", magnus_scratch::PASSWORD));
     let out = tokio::process::Command::new("node")
-        .arg(magnus_invariants::appliance::workspace_root().join("desktop/tests/requests.mjs"))
+        .arg(magnus_invariants::server::workspace_root().join("desktop/tests/requests.mjs"))
         .env("MAGNUS_URL", &app.base)
         .env("MAGNUS_PERSON", "dana")
         .env("MAGNUS_PASSWORD", magnus_scratch::PASSWORD)

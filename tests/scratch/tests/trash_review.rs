@@ -5,8 +5,8 @@
 //! - a restore racing a removal never brings back an item with no content;
 //! - read-aloud has a length, a number of pieces at once, and a time.
 
-use magnus_invariants::appliance::bin;
 use magnus_invariants::model::Script;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
@@ -38,7 +38,7 @@ fn model() -> Script {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_task_takes_its_notes_and_answers_and_leaves_the_backups() {
     let m = FakeModel::start(model()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Write about TASK-CANARY-3e1.").await;
     let q = alice.wait_item(&t, "question").await;
@@ -62,7 +62,7 @@ async fn a_removed_task_takes_its_notes_and_answers_and_leaves_the_backups() {
     app.kill().await;
     app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
-    let out = std::process::Command::new(bin("magnus-appliance"))
+    let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["restore", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--admin-url", &app.db.admin_url(), "--from"])
@@ -80,7 +80,7 @@ async fn a_removed_task_takes_its_notes_and_answers_and_leaves_the_backups() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_memory_takes_where_it_was_written_with_it() {
     let m = FakeModel::start(model()).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/chat", json!({ "text": "Please keep my code word." })).await;
     assert_eq!(st.as_u16(), 201, "{v}");
@@ -99,7 +99,7 @@ async fn a_removed_memory_takes_where_it_was_written_with_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restore_racing_a_removal_never_brings_back_an_empty_item() {
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     for i in 0..6 {
         let words = format!("RACE-CANARY-{i}");
@@ -129,7 +129,7 @@ fn slow_speak(dir: &std::path::Path, secs: u32) -> std::path::PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn read_aloud_has_a_length_a_number_at_once_and_a_time() {
     let m = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let prog = slow_speak(app.dir.path(), 2);
     magnus_scratch::reconfigure(&mut app, |c| {
         let mut r = toml::Table::new();

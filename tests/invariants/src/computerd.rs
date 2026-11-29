@@ -1,8 +1,8 @@
 //! A real `magnus-computerd` for one test, with its own state directory. Needs
 //! passwordless sudo, KVM, the guest images, and a test process in the
-//! `magnus` group, the way the appliance runs.
+//! `magnus` group, the way the server runs.
 
-use crate::appliance::{bin, sandbox_assets};
+use crate::server::{bin, sandbox_assets};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;

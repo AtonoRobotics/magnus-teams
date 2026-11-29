@@ -3,8 +3,8 @@
 //! block a send with a reason shown on the task, or flag one for the person;
 //! nothing it returns lets through a send the kernel would ask about.
 
-use magnus_invariants::appliance::Person;
 use magnus_invariants::model::Script;
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use magnus_scratch::{ask_reasoning, start_checked};
 use serde_json::{json, Value};
@@ -79,7 +79,7 @@ async fn a_blocked_send_never_leaves_and_the_person_sees_why() {
     });
     let m = start_checked(reviewer_script(agent)).await;
     let s = spec().app("mail", &mail, "public", "private", &[("list_sent", "read"), ("send", "reversible_write")]);
-    let app = Appliance::start(s, &m).await;
+    let app = TestServer::start(s, &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let dana = app.api("dana");
     let (t, run) = trial(&dana, "rev", "block", "Email bob hello.", json!({ "reviewer": true })).await;
@@ -133,7 +133,7 @@ async fn a_flagged_send_waits_for_the_person_whose_approval_sends_it() {
     }))
     .await;
     let s = spec().app("mail", &mail, "public", "private", &[("list_sent", "read"), ("send", "reversible_write")]);
-    let app = Appliance::start(s, &m).await;
+    let app = TestServer::start(s, &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let dana = app.api("dana");
     let (t, run) = trial(&dana, "rev", "flag", "Email bob hello.", json!({ "reviewer": true })).await;
@@ -174,7 +174,7 @@ async fn a_send_the_kernel_asks_about_still_asks() {
     }))
     .await;
     let s = spec().app("mail", &mail, "private", "private+untrusted", &[("list_inbox", "read"), ("list_sent", "read"), ("send", "reversible_write")]);
-    let app = Appliance::start(s, &m).await;
+    let app = TestServer::start(s, &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let dana = app.api("dana");
     let (t, run) = trial(&dana, "rev", "ask", "Email bob hello.", json!({ "reviewer": true })).await;
@@ -216,7 +216,7 @@ async fn a_repeated_send_after_a_once_approval_is_judged_again() {
     }))
     .await;
     let s = spec().app("mail", &mail, "public", "private", &[("list_sent", "read"), ("send", "reversible_write")]);
-    let app = Appliance::start(s, &m).await;
+    let app = TestServer::start(s, &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let dana = app.api("dana");
     let (t, run) = trial(&dana, "rev", "once", "Email bob hello.", json!({ "reviewer": true })).await;

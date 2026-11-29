@@ -41,7 +41,7 @@ async fn text(who: &Api, ws: &str, name: &str, n: u32) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn changes_to_different_paragraphs_from_one_base_all_land_and_every_version_stays() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let ws = team(&alice).await;
     assert_eq!(put(&alice, &format!("/v1/workspaces/{ws}/files/sow.md?share=coedit"), SOW.as_bytes()).await.0, 200);
@@ -58,7 +58,7 @@ async fn changes_to_different_paragraphs_from_one_base_all_land_and_every_versio
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stale_change_to_the_same_paragraph_is_rejected_and_both_texts_survive() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let ws = team(&alice).await;
     put(&alice, &format!("/v1/workspaces/{ws}/files/sow.md?share=coedit"), SOW.as_bytes()).await;
@@ -78,7 +78,7 @@ async fn a_stale_change_to_the_same_paragraph_is_rejected_and_both_texts_survive
 #[tokio::test(flavor = "multi_thread")]
 async fn a_checked_out_drawing_refuses_anothers_write_until_it_is_checked_in() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let ws = team(&alice).await;
     assert_eq!(put(&alice, &format!("/v1/workspaces/{ws}/files/bracket.dwg?share=coedit"), &[0, 1, 2, 255]).await.0, 200);

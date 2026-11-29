@@ -7,8 +7,8 @@
 //! that read nothing private never asks.
 
 use base64::Engine;
-use magnus_invariants::appliance::workspace_root;
 use magnus_invariants::model::Script;
+use magnus_invariants::server::workspace_root;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::{json, Value};
@@ -92,7 +92,7 @@ async fn fake_search(pages: Vec<String>) -> String {
     url
 }
 
-async fn with_search(app: &mut Appliance, search: String) {
+async fn with_search(app: &mut TestServer, search: String) {
     let path = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
     cfg["web"].as_table_mut().unwrap().insert("search_url".into(), toml::Value::String(search));
@@ -135,7 +135,7 @@ async fn a_file_uploaded_into_a_project_is_used_by_a_task_there_and_its_output_l
     });
     let mut m = FakeModel::start(s).await;
     m.url = provider(&m).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     assert!(set_password(&app, PERSON, PASSWORD));
     let out = tokio::process::Command::new("node")
         .arg(workspace_root().join("desktop/tests/library.mjs"))
@@ -233,7 +233,7 @@ async fn a_project_task_that_reads_an_uploaded_file_then_searches_prices_asks_on
         ),
     ];
     let m = FakeModel::start(model(vec![], task)).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     with_search(&mut app, search).await;
     let alice = app.api("alice");
     let pid = new_project(&alice, "Kitchen remodel", INSTRUCTIONS).await;
@@ -299,7 +299,7 @@ async fn chat_asks_once_per_new_host_after_an_upload_and_never_for_a_plain_quest
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let file = upload(&alice, "quote.txt", "text/plain", "Plumber quote: 120 EUR an hour", json!({})).await;
     let (st, v) = alice.post("/v1/chat", json!({ "text": "Is this plumber's rate fair?", "files": [file] })).await;

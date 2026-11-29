@@ -1,4 +1,4 @@
-//! The desktop app's screens, in a browser against a real appliance with a
+//! The desktop app's screens, in a browser against a real server with a
 //! real computer behind it.
 
 // Test code: a failed unwrap is a failed test (AGENTS.md: none outside tests).
@@ -69,7 +69,7 @@ async fn the_desktop_screens_work_on_a_real_computer() {
         .section("safety", json!({ "monitor_model": "anthropic/monitor-model" }))
         .computer(&computerd.socket);
     let token = spec.token("alice");
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let held = alice.submit("Read record 77.").await;
     alice.wait_item(&held, "monitor").await;

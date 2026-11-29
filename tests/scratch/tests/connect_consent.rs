@@ -6,7 +6,7 @@
 //! description is screened before the agent sees it, and only a failed
 //! screen holds the tool back. No description ever reaches a person.
 
-use magnus_invariants::appliance::Person;
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::{json, Value};
@@ -15,14 +15,14 @@ const SCREEN: &str = "You screen content an autonomous agent is about to read";
 
 /// The calendar, added by its address and connected through its screen by
 /// alice, who signs in to it. `first` are the tools it lists at first.
-async fn calendar(m: &FakeModel, first: &[&str]) -> (Appliance, FakeOAuthApp) {
+async fn calendar(m: &FakeModel, first: &[&str]) -> (TestServer, FakeOAuthApp) {
     let cal = FakeOAuthApp::start(3600).await;
     if let Ok(mut s) = cal.state.lock() {
         s.retired = ["list_events", "create_event", "delete_all"].iter().filter(|t| !first.contains(t)).map(|t| t.to_string()).collect();
     }
     let mut spec = Spec::default();
     spec.people.push(Person { id: "dana".into(), name: "Dana".into(), token: "tok-dana-consent".into(), groups: vec!["staff".into()], roles: vec!["developer".into()] });
-    let app = Appliance::start(spec, m).await;
+    let app = TestServer::start(spec, m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "private", "label": "private" })).await;
     assert!(st.is_success(), "{v}");

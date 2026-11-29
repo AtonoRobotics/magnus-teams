@@ -78,7 +78,7 @@ async fn entries(api: &Api, thread: &str) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_stage_column_fits_what_it_holds() {
     let model = FakeModel::start(work_that_stays()).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let with_sub = chat(&alice, SUB_ASK).await;
     eventually("the sub-agent shows in its thread", PATIENCE, || async { entries(&alice, &with_sub).await.iter().any(|e| e["kind"] == "sub_agents").then_some(()) }).await;
@@ -94,7 +94,7 @@ async fn the_stage_column_fits_what_it_holds() {
 }
 
 /// Opens `thread` in the browser and measures its stage.
-async fn measure(app: &Appliance, which: &str, thread: &str) {
+async fn measure(app: &TestServer, which: &str, thread: &str) {
     let out = tokio::process::Command::new("node")
         .arg(workspace_root().join("desktop/tests/stage-column.mjs"))
         .env("MAGNUS_URL", &app.base)

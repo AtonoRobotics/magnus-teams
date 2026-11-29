@@ -22,7 +22,7 @@ async fn waiting_on(alice: &Api, text: &str) -> (String, String, String) {
     (t, run, call)
 }
 
-async fn insert(app: &Appliance, run: Option<&str>, body: Value) {
+async fn insert(app: &TestServer, run: Option<&str>, body: Value) {
     let kind = body["kind"].as_str().unwrap_or_default().to_string();
     let r =
         app.db.admin().await.execute("INSERT INTO public.events (kind, actor, run_id, body) VALUES ($1, 'kernel', $2, $3)", &[&kind, &run, &body]).await.map_err(|e| e.to_string());
@@ -39,7 +39,7 @@ async fn items_of_retired_asks_are_put_in_their_current_form_at_startup() {
         tool("ask_principal", json!({ "question": "Ready?" }))
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let review = waiting_on(&alice, "Write me a poem.").await;
     let change = waiting_on(&alice, "Close the record.").await;

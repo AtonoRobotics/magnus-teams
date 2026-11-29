@@ -10,10 +10,10 @@ use serde_json::{json, Value};
 #[tokio::test(flavor = "multi_thread")]
 async fn config_tokens_work_only_on_this_machines_plain_listener() {
     let m = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     // HTTPS on a port the server picks and logs, as `Flow::with_tls`.
     magnus_scratch::reconfigure(&mut app, |c| {
-        c["appliance"].as_table_mut().unwrap().insert("tls_listen".into(), "127.0.0.1:0".into());
+        c["server"].as_table_mut().unwrap().insert("tls_listen".into(), "127.0.0.1:0".into());
     })
     .await;
     let https = eventually("the HTTPS address in the log", PATIENCE, || {

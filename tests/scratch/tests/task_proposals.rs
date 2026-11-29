@@ -93,7 +93,7 @@ async fn in_chat_a_suggestion_is_accepted_with_one_action_and_the_proposal_tools
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, _) = chat(&alice, "Anything I should deal with?").await;
     let chat_turns: Vec<Conversation> = m.requests().into_iter().filter(|c| system(c).contains(CHAT)).collect();
@@ -148,7 +148,7 @@ async fn a_task_suggests_work_to_the_inbox_and_one_accept_starts_it() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let t1 = alice.submit(FIRST).await;
     *first.lock().unwrap() = t1.clone();

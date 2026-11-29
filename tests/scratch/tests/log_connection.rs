@@ -10,7 +10,7 @@ use magnus_invariants::*;
 async fn a_lost_log_connection_opens_again_and_health_tells_the_truth_meanwhile() {
     // Every task ends at once; what matters is that its end is written.
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let first = alice.submit("Say hello.").await;
     alice.wait_settled(&first).await;
@@ -54,7 +54,7 @@ async fn a_lost_log_connection_opens_again_and_health_tells_the_truth_meanwhile(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_waits_for_the_kernel_before_it_to_let_go_of_the_log() {
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     app.kill().await;
 
     // The killed kernel's lock, still held for a moment after it is gone.
@@ -80,7 +80,7 @@ async fn a_start_waits_for_the_kernel_before_it_to_let_go_of_the_log() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_killed_servers_port_stays_taken_until_it_restarts() {
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let port: u16 = app.base.rsplit(':').next().unwrap().parse().unwrap();
     app.kill().await;
 

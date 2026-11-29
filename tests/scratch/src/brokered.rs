@@ -3,7 +3,7 @@
 //! standing in for the provider's API (the provider's real API needs a
 //! person's account at it; the contract tests run against one).
 
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

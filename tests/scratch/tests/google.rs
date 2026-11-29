@@ -22,7 +22,7 @@ fn client() -> (String, String) {
     // tests never reach the token exchange, the one step that uses the
     // client secret, so they provision a stand-in for it, as Alpha
     // Vector's deployment provisions the real one.
-    let path = magnus_invariants::appliance::workspace_root().join("catalog/registrations.toml");
+    let path = magnus_invariants::server::workspace_root().join("catalog/registrations.toml");
     let r: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
     let id = r["google"]["client_id"].as_str().expect("catalog/registrations.toml names Alpha Vector's Google client").to_string();
     (id, "not-used-before-the-token-exchange".into())
@@ -32,7 +32,7 @@ fn client() -> (String, String) {
 async fn google_s_connectors_are_in_every_library_already_set_up_and_sign_in_at_google() {
     let (id, secret) = client();
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
 
     // In everyone's Library from the start; until Alpha Vector's secret is
@@ -89,7 +89,7 @@ async fn google_s_connectors_are_in_every_library_already_set_up_and_sign_in_at_
 async fn each_google_manifest_names_exactly_the_tools_its_live_server_lists() {
     let http = reqwest::Client::new();
     for name in ["google-drive"] {
-        let path = magnus_invariants::appliance::workspace_root().join(format!("catalog/{name}.toml"));
+        let path = magnus_invariants::server::workspace_root().join(format!("catalog/{name}.toml"));
         let m: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         let endpoint = m["endpoint"].as_str().unwrap();
         let mut named: Vec<String> = m["tools"].as_table().unwrap().keys().cloned().collect();
@@ -119,7 +119,7 @@ async fn each_google_manifest_names_exactly_the_tools_its_live_server_lists() {
 async fn a_person_s_card_for_gmail_says_what_magnus_can_do_in_plain_words() {
     let (id, secret) = client();
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let _ = id;
     assert_eq!(app.api("alice").put("/v1/registrations/google", json!({ "client_secret": secret })).await.0, 204);
     let (st, c) = app.api("carol").get("/v1/connectors/google-gmail").await;
@@ -154,12 +154,12 @@ async fn the_library_shows_google_s_connectors_as_the_spec_s_cards_in_the_browse
     use magnus_scratch::{chromium, set_password, shots, PASSWORD, PERSON};
     let (id, secret) = client();
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     assert!(set_password(&app, PERSON, PASSWORD));
     let _ = id;
     assert_eq!(app.api(PERSON).put("/v1/registrations/google", json!({ "client_secret": secret })).await.0, 204);
     let out = tokio::process::Command::new("node")
-        .arg(magnus_invariants::appliance::workspace_root().join("desktop/tests/connectors.mjs"))
+        .arg(magnus_invariants::server::workspace_root().join("desktop/tests/connectors.mjs"))
         .env("MAGNUS_URL", &app.base)
         .env("MAGNUS_PERSON", PERSON)
         .env("MAGNUS_PASSWORD", PASSWORD)

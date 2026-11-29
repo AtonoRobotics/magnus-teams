@@ -19,7 +19,7 @@ async fn partial_refresh_failure_retains_cached_data_and_reconciles_latest() {
     .await;
     model.url = provider(&model).await;
     let mail = magnus_invariants::mcp::mail().start().await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Verify work details.").await;
     alice.wait_status(&task, &["completed"]).await;

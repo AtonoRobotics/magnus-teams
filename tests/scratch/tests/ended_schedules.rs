@@ -17,7 +17,7 @@ async fn schedules(alice: &Api, id: &str) -> Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ended_schedule_stays_listed_with_why() {
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let until = (chrono::Utc::now() + chrono::Duration::seconds(3)).to_rfc3339();
     let (st, v) = alice.post("/v1/schedules", json!({ "text": "Say hi.", "every_minutes": 60, "until": until })).await;
@@ -37,7 +37,7 @@ async fn an_ended_schedule_stays_listed_with_why() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ended_schedule_refuses_pause_and_resume_but_takes_an_edit() {
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let until = (chrono::Utc::now() + chrono::Duration::seconds(3)).to_rfc3339();
     let (st, v) = alice.post("/v1/schedules", json!({ "text": "Say hi.", "every_minutes": 60, "until": until })).await;
@@ -73,7 +73,7 @@ async fn a_schedule_out_of_runs_ends_with_its_latest_run() {
         }
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     reconfigure(&mut app, |c| {
         let mut t = toml::Table::new();
         t.insert("min_every_minutes".into(), 1.into());

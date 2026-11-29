@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 #[tokio::test(flavor = "multi_thread")]
 async fn an_app_that_names_no_version_is_told_to_update_at_sign_in() {
     let m = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     assert!(set_password(&app, "alice", "correct horse battery"));
     let http = reqwest::Client::new();
     let sign_in = |version: Option<&str>, client: &str| {

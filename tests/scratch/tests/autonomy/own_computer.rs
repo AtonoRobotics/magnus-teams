@@ -26,7 +26,7 @@ async fn the_agent_uses_its_computer_with_nobody_having_set_one_up() {
     }))
     .await;
     let computerd = Computerd::start();
-    let app = Appliance::start(proactive_on().computer(&computerd.socket), &m).await;
+    let app = TestServer::start(proactive_on().computer(&computerd.socket), &m).await;
     let alice = app.api("alice");
 
     // Her one computer is there, made by the server, never started.

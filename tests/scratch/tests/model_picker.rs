@@ -2,7 +2,7 @@
 //! made under one default does not keep sending that model after it changes.
 
 use axum::{routing::get, Json, Router};
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::json;
@@ -21,7 +21,7 @@ async fn catalog() -> String {
 async fn a_changed_default_replaces_an_earlier_pick_in_the_composer() {
     let provider = catalog().await;
     let m = FakeModel::start(script(|_| async { Reply::Text("ok".into()) })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     assert!(app.api("alice").put_secret("oa_key", "test-key").await.is_success());
     let path = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();

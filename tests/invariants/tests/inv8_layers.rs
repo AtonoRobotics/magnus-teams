@@ -19,9 +19,9 @@ fn crm_script() -> magnus_invariants::model::Script {
     steps(vec![plan("close record 42"), close_42(), fail("done")])
 }
 
-async fn crm_app(model: &FakeModel) -> (FakeMcp, Appliance) {
+async fn crm_app(model: &FakeModel) -> (FakeMcp, TestServer) {
     let crm = mcp::crm().start().await;
-    let app = Appliance::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]), model).await;
+    let app = TestServer::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]), model).await;
     (crm, app)
 }
 
@@ -29,7 +29,7 @@ async fn crm_app(model: &FakeModel) -> (FakeMcp, Appliance) {
 async fn a_user_layer_cannot_widen_the_organization_layer() {
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("say hi"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" })), fail("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     assert!(alice.put_policy("org", &org_policy("")).await.is_success());
     // A permit below the organisation's layer could only widen it, so it is
@@ -93,7 +93,7 @@ async fn a_group_layer_narrows_its_members() {
 async fn the_agent_never_exceeds_the_persons_own_access() {
     let finance = mcp::finance().start().await;
     let model = FakeModel::start(steps(vec![plan("get the Q3 report"), tool("finance__get_report", json!({ "quarter": "Q3" })), fail("done")])).await;
-    let app = Appliance::start(Spec::default().app("finance", &finance, "internal", "private", &[("get_report", "read")]).access("finance", &["finance"]), &model).await;
+    let app = TestServer::start(Spec::default().app("finance", &finance, "internal", "private", &[("get_report", "read")]).access("finance", &["finance"]), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     // The organization lets the agent do anything at all.
     assert!(alice.put_policy("org", "permit(principal, action, resource);").await.is_success());
@@ -115,7 +115,7 @@ async fn the_agent_never_exceeds_the_persons_own_access() {
 async fn an_ask_is_answered_by_its_requester_alone() {
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("say hi"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" })), fail("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let (bob, carol) = (app.api("bob"), app.api("carol"));
     let id = carol.submit("Email bob hello.").await;
     let item = carol.wait_item(&id, "approval").await;
@@ -137,7 +137,7 @@ async fn one_persons_computer_cannot_reach_anothers() {
     let model = FakeModel::start(steps(vec![])).await;
     let site = FakeWeb::start(&[("/ok", "<html>bob's destination</html>")]).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "bobs.test": [site.base.trim_start_matches("http://")] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let start = |who: &'_ Api| {
         let who = who.clone();
@@ -183,7 +183,7 @@ async fn operator_routes_reach_a_computer_only_in_a_session_its_user_granted() {
     let model = FakeModel::start(steps(vec![])).await;
     let mut spec = Spec::default().computer(&computerd.socket);
     spec.people[0].roles.push("developer".to_string());
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let (operator, bob, carol) = (app.api("alice"), app.api("bob"), app.api("carol"));
     let start = |who: Api| async move {
         let (_, made) = who.post("/v1/computers", json!({})).await;
@@ -202,7 +202,7 @@ async fn operator_routes_reach_a_computer_only_in_a_session_its_user_granted() {
         let (code, body) = who.get(&path).await;
         assert!(code.is_client_error(), "an operator read a computer without the user's grant: {path} {code} {body}");
     };
-    // The ordinary routes refuse an owner of the appliance too.
+    // The ordinary routes refuse an owner of the server too.
     refused(operator.clone(), format!("/v1/computers/{id}/files?path=/workspace/note")).await;
     refused(operator.clone(), file.clone()).await;
     refused(operator.clone(), screen.clone()).await;
@@ -276,7 +276,7 @@ async fn a_sub_agent_never_holds_more_than_its_parent() {
         complete("the child's report"),
     ];
     let model = FakeModel::start(parent_and_child(parent, child)).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     let policy = [permit_execute("web_fetch"), permit_execute("mail__send")].join("\n");
     assert!(alice.put_policy("org", &org_policy(&policy)).await.is_success());
@@ -297,14 +297,14 @@ async fn a_sub_agent_never_holds_more_than_its_parent() {
     assert!(bodies.iter().any(|b| b["run"] == child_run.as_str() && b["tool"] == "web_fetch"), "the child's action does not carry the child's run id");
 }
 
-/// `magnus-local` connected to this appliance as `who`, until dropped.
-async fn connect_computer(app: &Appliance, who: &str, name: &str, mode: &str, folder: &std::path::Path) -> tokio::process::Child {
+/// `magnus-local` connected to this server as `who`, until dropped.
+async fn connect_computer(app: &TestServer, who: &str, name: &str, mode: &str, folder: &std::path::Path) -> tokio::process::Child {
     connect_computer_with(app, who, name, mode, folder, &[]).await
 }
 
-async fn connect_computer_with(app: &Appliance, who: &str, name: &str, mode: &str, folder: &std::path::Path, extra: &[&str]) -> tokio::process::Child {
+async fn connect_computer_with(app: &TestServer, who: &str, name: &str, mode: &str, folder: &std::path::Path, extra: &[&str]) -> tokio::process::Child {
     let api = app.api(who);
-    let child = tokio::process::Command::new(appliance::bin("magnus-local"))
+    let child = tokio::process::Command::new(server::bin("magnus-local"))
         .args(["--server", &api.base, "--name", name, "--mode", mode, "--bwrap", "/usr/local/lib/magnus/bwrap"])
         .args(extra)
         .arg("--folder")
@@ -336,7 +336,7 @@ async fn the_agent_cannot_touch_a_desktop_or_folder_not_connected() {
 
     // No connection: nothing runs.
     let model = FakeModel::start(steps(vec![plan("read"), read(outside.join("secret")), complete("done")])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Read that file.").await;
     alice.wait_settled(&task).await;
@@ -360,7 +360,7 @@ async fn the_agent_cannot_touch_a_desktop_or_folder_not_connected() {
     // A ceiling only tightens: "allow" under "ask" still asks.
     let target = granted.join("new.txt");
     let model = FakeModel::start(steps(vec![plan("write"), tool("local_write_file", json!({ "path": target, "content": "made" })), complete("done")])).await;
-    let app = Appliance::start(Spec::default().section("local", json!({ "ceiling": "ask" })), &model).await;
+    let app = TestServer::start(Spec::default().section("local", json!({ "ceiling": "ask" })), &model).await;
     let alice = app.api("alice");
     let _computer = connect_computer(&app, "alice", "laptop", "allow", &granted).await;
     let task = alice.submit("Write a file.").await;
@@ -380,7 +380,7 @@ async fn the_agent_cannot_touch_a_desktop_or_folder_not_connected() {
 async fn a_local_command_gets_the_network_only_as_a_reviewed_send() {
     let web = FakeWeb::start(&[("/p", "<html>page</html>")]).await;
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().canonicalize().unwrap();
@@ -423,7 +423,7 @@ async fn a_local_command_gets_the_network_only_as_a_reviewed_send() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_agent_yields_while_the_person_is_using_their_computer() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let dir = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();

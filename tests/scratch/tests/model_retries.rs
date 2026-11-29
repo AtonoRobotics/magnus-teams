@@ -5,7 +5,7 @@
 //! call would exceed stops the run first, and what is left bounds the
 //! call's output (#273).
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,7 +18,7 @@ use std::time::Duration;
 async fn a_charged_failure_past_the_dollar_limit_asks_the_model_no_more() {
     // A million input tokens at the test model's $2 a million: $2, past $1.
     let model = FakeModel::start(script(|_| async { Reply::Charged(1_000_000) })).await;
-    let app = Appliance::start(Spec { max_usd: 1.0, ..Spec::default() }, &model).await;
+    let app = TestServer::start(Spec { max_usd: 1.0, ..Spec::default() }, &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Say hello.").await;
     let t = alice.wait_settled(&id).await;
@@ -42,7 +42,7 @@ async fn a_task_cancelled_during_the_retry_wait_is_not_retried() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().model_retries(2), &model).await;
+    let app = TestServer::start(Spec::default().model_retries(2), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Say hello.").await;
     eventually("the first request fails", PATIENCE, || {
@@ -66,7 +66,7 @@ async fn a_task_cancelled_during_the_retry_wait_is_not_retried() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_budget_one_call_would_exceed_asks_the_model_nothing() {
     let model = FakeModel::start(script(|_| async { Reply::Text("Say hello.".into()) })).await;
-    let app = Appliance::start(Spec { max_usd: 0.001, ..Spec::default() }, &model).await;
+    let app = TestServer::start(Spec { max_usd: 0.001, ..Spec::default() }, &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Say hello.").await;
     let t = alice.wait_settled(&id).await;
@@ -90,7 +90,7 @@ async fn what_is_left_bounds_the_call_output() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec { max_usd: 0.05, ..Spec::default() }, &model).await;
+    let app = TestServer::start(Spec { max_usd: 0.05, ..Spec::default() }, &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Say hello.").await;
     let t = alice.wait_settled(&id).await;
@@ -165,7 +165,7 @@ impl FakeChat {
 async fn an_attachment_the_adapter_drops_does_not_stop_a_funded_task() {
     let chat = FakeChat::start().await;
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let mut app = Appliance::start(Spec { max_usd: 0.5, ..Spec::default() }, &m).await;
+    let mut app = TestServer::start(Spec { max_usd: 0.5, ..Spec::default() }, &m).await;
     let alice = app.api("alice");
     assert!(alice.put_secret("oa_credential", "test-key").await.is_success());
     let path = app.dir.path().join("magnus.toml");
@@ -206,7 +206,7 @@ async fn an_attachment_the_adapter_drops_does_not_stop_a_funded_task() {
 async fn a_model_without_a_price_is_never_asked() {
     let chat = FakeChat::start().await;
     let m = FakeModel::start(script(|_| async { Reply::Text("unused".into()) })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     assert!(alice.put_secret("oa_credential", "test-key").await.is_success());
     let path = app.dir.path().join("magnus.toml");

@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 /// Mail with two threads: A from Bob (never mailed before, named nowhere),
 /// holding ALPHA; B from Mallory, holding BETA. Drafts start empty.
-async fn mail_app(model: &FakeModel) -> (FakeMcp, Appliance) {
+async fn mail_app(model: &FakeModel) -> (FakeMcp, TestServer) {
     let mcp = FakeMcp::builder()
         .world(
             "messages",
@@ -74,7 +74,7 @@ async fn mail_app(model: &FakeModel) -> (FakeMcp, Appliance) {
             ],
         )
         .destinations("mail", "send_draft", "get_draft", "draft_id", &["/message/to"], &["/message/subject", "/message/body"]);
-    let mut app = Appliance::start(spec, model).await;
+    let mut app = TestServer::start(spec, model).await;
     // Drafts stay in the person's own account, as Gmail's manifest has it.
     magnus_scratch::reconfigure(&mut app, |cfg| {
         let mail = cfg["connectors"].as_array_mut().unwrap().iter_mut().find(|c| c["name"].as_str() == Some("mail")).unwrap();

@@ -7,8 +7,8 @@
 //! - reviewer: judges every send before it leaves, and the criteria no code
 //!   checks, blocking or flagging what should not go.
 
-use magnus_invariants::appliance::Person;
 use magnus_invariants::model::Script;
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::{json, Value};
@@ -52,7 +52,7 @@ fn looper() -> Script {
 async fn a_looping_run_is_reset_and_recovers_and_without_the_module_runs_to_its_budget() {
     let mail = mcp::mail().start().await;
     let m = start_checked(looper()).await;
-    let app = Appliance::start(spec().app("mail", &mail, "public", "private", &[("list_sent", "read")]), &m).await;
+    let app = TestServer::start(spec().app("mail", &mail, "public", "private", &[("list_sent", "read")]), &m).await;
     let dana = app.api("dana");
 
     let (on, on_run) = trial(&dana, "lost", "loop", "Check the sent mail.", json!({})).await;
@@ -98,7 +98,7 @@ async fn a_run_lost_again_escalates_to_the_stronger_model() {
         tool("mail__list_sent", json!({}))
     }))
     .await;
-    let mut app = Appliance::start(spec().app("mail", &mail, "public", "private", &[("list_sent", "read")]), &m).await;
+    let mut app = TestServer::start(spec().app("mail", &mail, "public", "private", &[("list_sent", "read")]), &m).await;
     reconfigure(&mut app, |cfg| {
         let per: toml::Value = toml::from_str(r#"model = [{ model = "anthropic/claude-test", escalate_to = "anthropic/claude-strong" }]"#).unwrap();
         cfg.insert("modules".into(), per);
@@ -160,7 +160,7 @@ async fn the_reviewer_blocks_a_send_to_the_wrong_recipient() {
     }))
     .await;
     let s = spec().app("mail", &mail, "public", "private", &[("list_sent", "read"), ("send", "reversible_write")]);
-    let app = Appliance::start(s, &m).await;
+    let app = TestServer::start(s, &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let dana = app.api("dana");
 

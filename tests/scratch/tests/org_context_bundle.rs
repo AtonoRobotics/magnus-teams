@@ -72,7 +72,7 @@ async fn magnus_writes_the_bundle_through_the_kernel_which_checks_every_write_an
         Reply::Text(String::new())
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let a = alice.submit(ALICE).await;
     alice.wait_status(&a, &["completed"]).await;
@@ -150,7 +150,7 @@ async fn an_org_document_from_private_content_is_its_writers_alone_whatever_it_c
         steps.get(t).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (st, f) = alice
         .post("/v1/files", json!({ "name": "pay.txt", "media_type": "text/plain", "data_b64": base64::engine::general_purpose::STANDARD.encode("Carol earns 91,000 a year.") }))
@@ -219,7 +219,7 @@ async fn an_org_document_written_with_its_persons_memory_in_context_is_theirs_al
         steps.get(c.turn()).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (st, v) = alice.post("/v1/relationship", json!({ "action": "add", "text": "Alice is wary of Acme since her complaint (relnote-acme)." })).await;
     assert!(st.is_success(), "{v}");
@@ -269,7 +269,7 @@ async fn a_version_put_back_keeps_the_taint_and_the_reader_it_was_written_with()
         steps.get(t).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (st, f) = alice
         .post("/v1/files", json!({ "name": "pay.txt", "media_type": "text/plain", "data_b64": base64::engine::general_purpose::STANDARD.encode("Carol earns 91,000 a year.") }))
@@ -353,7 +353,7 @@ async fn a_version_put_back_keeps_the_taint_and_the_reader_it_was_written_with()
 #[tokio::test(flavor = "multi_thread")]
 async fn every_version_of_a_document_has_its_own_number_through_removal_and_writes_at_once() {
     let m = FakeModel::start(script(|_| async move { complete("done") })).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let area = json!({ "type": "Area", "title": "Support", "owner": "human:alice", "ask_channel": "#support", "scope": "org", "sources": [{ "resource": "human:alice" }] });
     let write = |n: u64| {
         control(
@@ -401,7 +401,7 @@ async fn a_hidden_documents_link_leaves_with_its_text_whatever_its_form() {
         steps.get(c.turn()).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let area =
         |title: &str, source: &str| json!({ "type": "Area", "title": title, "owner": "human:alice", "ask_channel": "#team", "scope": "org", "sources": [{ "resource": source }] });
     let put = |path: &'static str, fm: Value, body: &'static str| {
@@ -451,7 +451,7 @@ async fn an_entity_moved_by_merging_types_keeps_its_taint_and_its_reader() {
         steps.get(c.turn()).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     for (path, title) in [("/types/customer.md", "Customer"), ("/types/client.md", "Client")] {
         let (st, v) = control(&app, "POST", "/v1/admin/knowledge/doc", json!({ "sub": "admin-1", "path": path, "frontmatter": ty(title), "body": "Who buys." })).await;
         assert_eq!(st, 200, "{v}");
@@ -496,7 +496,7 @@ async fn a_type_an_admin_made_stable_is_changed_by_no_run_of_magnus() {
         steps.get(c.turn()).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let c = customer("stable");
     let (st, v) =
         control(&app, "POST", "/v1/admin/knowledge/doc", json!({ "sub": "admin-1", "path": "/types/customer.md", "frontmatter": c["frontmatter"], "body": c["body"] })).await;
@@ -553,7 +553,7 @@ async fn a_conventions_verifications_are_the_kernels_record_and_no_write_of_magn
         steps.get(c.turn()).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let result =
         |task: &'static str, turn: usize| m.requests().into_iter().find(|c| c.body.to_string().contains(task) && c.turn() == turn).map(|c| c.last_results()[0].clone()).unwrap();
@@ -630,7 +630,7 @@ async fn the_writer_shares_a_writer_only_document_in_conversation() {
         steps.get(t).cloned().unwrap_or_else(|| Reply::Text(String::new()))
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (st, f) = alice
         .post("/v1/files", json!({ "name": "pay.txt", "media_type": "text/plain", "data_b64": base64::engine::general_purpose::STANDARD.encode("Carol earns 91,000 a year.") }))

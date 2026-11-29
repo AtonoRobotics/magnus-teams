@@ -62,7 +62,7 @@ async fn every_kind_of_file_from_outside_is_imported_clean() {
     ]))
     .await;
     let computerd = Computerd::start();
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let outside = json!([
         { "name": "image0.jpeg", "media_type": "image/jpeg", "data_b64": b64.encode(&photo) },
@@ -163,7 +163,7 @@ async fn a_fetched_attachment_is_held_only_while_its_run_works() {
     .await;
     let computerd = Computerd::start();
     let spec = Spec::default().computer(&computerd.socket).app("mail", &mail, "public", "private", &[("get_attachment", "read")]).filter_login_codes("mail");
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Read the plan attached to my email.").await;
     let t = alice.wait_settled(&task).await;

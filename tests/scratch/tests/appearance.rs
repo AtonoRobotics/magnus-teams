@@ -4,7 +4,7 @@
 //! solid; and that the system's reduced transparency and reduced motion win
 //! over the person's choice.
 
-use magnus_invariants::appliance::workspace_root;
+use magnus_invariants::server::workspace_root;
 
 #[test]
 fn every_look_reaches_four_and_a_half_to_one_over_the_worst_backdrop() {

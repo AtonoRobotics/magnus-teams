@@ -3,7 +3,7 @@
 //! inbox flags, plans, composed outcomes, the playbook, versions and the
 //! developer view. Behavior through the HTTP API only.
 
-use magnus_invariants::appliance::{bin, Person};
+use magnus_invariants::server::{bin, Person};
 use magnus_invariants::{mcp, *};
 use magnus_scratch::{code_for, loopback_once, password_of, server_url, sign_in_code, Keycloak, IDP_LABEL};
 use serde_json::{json, Value};
@@ -21,8 +21,8 @@ fn uuid() -> String {
     canary("x").rsplit('-').next().unwrap().to_string()
 }
 
-fn set_password(app: &Appliance, person: &str, pw: &str) -> std::process::Output {
-    let mut c = std::process::Command::new(bin("magnus-appliance"))
+fn set_password(app: &TestServer, person: &str, pw: &str) -> std::process::Output {
+    let mut c = std::process::Command::new(bin("magnus-test-server"))
         .args(["password", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--person", person])
@@ -36,18 +36,18 @@ fn set_password(app: &Appliance, person: &str, pw: &str) -> std::process::Output
 }
 
 /// An API client acting with a session token instead of a config token.
-fn with_token(app: &Appliance, token: &str) -> Api {
+fn with_token(app: &TestServer, token: &str) -> Api {
     let mut a = app.api("carol");
     a.token = token.to_string();
     a
 }
 
-async fn sign_in(app: &Appliance, person: &str, pw: &str) -> (reqwest::StatusCode, Value) {
+async fn sign_in(app: &TestServer, person: &str, pw: &str) -> (reqwest::StatusCode, Value) {
     sign_in_with(app, person, pw, None).await
 }
 
 /// With the owner's backup, the code `magnus sign-in-code` printed.
-async fn sign_in_with(app: &Appliance, person: &str, pw: &str, machine_code: Option<&str>) -> (reqwest::StatusCode, Value) {
+async fn sign_in_with(app: &TestServer, person: &str, pw: &str, machine_code: Option<&str>) -> (reqwest::StatusCode, Value) {
     let r = reqwest::Client::new()
         .post(format!("{}/v1/sign-in", app.base))
         .header("x-magnus-app", "0.5.0")
@@ -62,7 +62,7 @@ async fn sign_in_with(app: &Appliance, person: &str, pw: &str, machine_code: Opt
 #[tokio::test(flavor = "multi_thread")]
 async fn sign_in_opens_a_session_that_never_reaches_the_log() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
 
     let short = set_password(&app, "carol", "short");
     assert!(!short.status.success(), "a short password was accepted");
@@ -95,7 +95,7 @@ async fn sign_in_opens_a_session_that_never_reaches_the_log() {
 #[tokio::test(flavor = "multi_thread")]
 async fn repeated_wrong_passwords_lock_the_name() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     assert!(set_password(&app, "carol", PASSWORD).status.success());
     for _ in 0..5 {
         assert_eq!(sign_in(&app, "carol", "wrong password here").await.0, 401);
@@ -111,7 +111,7 @@ async fn repeated_wrong_passwords_lock_the_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn wrong_passwords_from_the_network_do_not_lock_the_servers_own_machine() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     assert!(set_password(&app, "carol", PASSWORD).status.success());
     // Through a proxy on the server, as from another computer.
     let from_elsewhere = |pw: &'static str| {
@@ -139,7 +139,7 @@ async fn wrong_passwords_from_the_network_do_not_lock_the_servers_own_machine() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_browser_session_needs_the_client_header_to_change_anything() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(spec(), &model).await;
+    let app = TestServer::start(spec(), &model).await;
     assert!(set_password(&app, "carol", PASSWORD).status.success());
     let http = reqwest::Client::new();
     let r = http.post(format!("{}/v1/sign-in", app.base)).json(&json!({ "person": "carol", "password": PASSWORD })).send().await.unwrap();
@@ -157,14 +157,14 @@ async fn a_browser_session_needs_the_client_header_to_change_anything() {
 }
 
 /// Start a sign-in as the server's own page in a browser does.
-async fn device_start(app: &Appliance) -> Value {
+async fn device_start(app: &TestServer) -> Value {
     let r = reqwest::Client::new().post(format!("{}/v1/sign-in/device", app.base)).json(&json!({ "client": "browser" })).send().await.unwrap();
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap_or_default());
     r.json().await.unwrap()
 }
 
 /// Poll a device sign-in the way the page does, until it is no longer pending.
-async fn device_finish(app: &Appliance, flow: &str) -> (u16, Value) {
+async fn device_finish(app: &TestServer, flow: &str) -> (u16, Value) {
     let end = std::time::Instant::now() + PATIENCE;
     loop {
         let r = reqwest::Client::new().post(format!("{}/v1/sign-in/device/{flow}", app.base)).send().await.unwrap();
@@ -185,7 +185,7 @@ fn has_jwt(text: &str) -> bool {
 #[tokio::test(flavor = "multi_thread")]
 async fn sign_in_through_keycloak_keeps_no_provider_token_and_only_the_owner_keeps_a_password_as_backup() {
     let model = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(spec(), &model).await;
+    let mut app = TestServer::start(spec(), &model).await;
     let kc = Keycloak::start().await;
     kc.add_person("Carol").await;
     // Carol had a password on the server before it used Keycloak.
@@ -265,7 +265,7 @@ async fn sign_in_through_keycloak_keeps_no_provider_token_and_only_the_owner_kee
     assert!(!lan.is_loopback(), "no network address to sign in from");
     let port = std::net::TcpListener::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
     magnus_scratch::reconfigure(&mut app, |c| {
-        c["appliance"].as_table_mut().unwrap().insert("tls_listen".into(), format!("0.0.0.0:{port}").into());
+        c["server"].as_table_mut().unwrap().insert("tls_listen".into(), format!("0.0.0.0:{port}").into());
     })
     .await;
     let over = |host: String, code: String| async move {
@@ -295,7 +295,7 @@ async fn sign_in_through_keycloak_keeps_no_provider_token_and_only_the_owner_kee
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_keycloak_cannot_check_in_the_app_goes_to_the_browser() {
     let model = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(spec(), &model).await;
+    let mut app = TestServer::start(spec(), &model).await;
     let kc = Keycloak::start().await;
     kc.add_person("carol").await;
     // The status client's secret is not in the vault under this name.
@@ -349,7 +349,7 @@ async fn a_password_keycloak_cannot_check_in_the_app_goes_to_the_browser() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_typed_in_the_app_signs_in_through_keycloak_with_a_code_if_used_and_new_people_start_in_the_browser() {
     let model = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(spec(), &model).await;
+    let mut app = TestServer::start(spec(), &model).await;
     let kc = Keycloak::start().await;
     for who in ["carol", "bob"] {
         kc.add_person(who).await;
@@ -430,7 +430,7 @@ async fn a_password_typed_in_the_app_signs_in_through_keycloak_with_a_code_if_us
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keycloak_sign_in_refuses_strangers_forgeries_other_clients_and_declines() {
     let model = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(spec(), &model).await;
+    let mut app = TestServer::start(spec(), &model).await;
     let kc = Keycloak::start().await;
     for who in ["mallory", "carol"] {
         kc.add_person(who).await;

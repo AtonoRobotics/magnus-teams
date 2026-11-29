@@ -21,9 +21,7 @@ TERMINAL = {"completed", "failed", "cancelled"}
 def url_from(path):
     """The server's plain-HTTP address from its config, reached on loopback."""
     import tomllib
-    c = tomllib.load(open(os.path.expanduser(path), "rb"))
-    # [appliance] is the section's old name, read until every config says [server].
-    listen = (c.get("server") or c["appliance"])["listen"]
+    listen = tomllib.load(open(os.path.expanduser(path), "rb"))["server"]["listen"]
     host, port = listen.rsplit(":", 1)
     return f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '[::]') else host}:{port}"
 

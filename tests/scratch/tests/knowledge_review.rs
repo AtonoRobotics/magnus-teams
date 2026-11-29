@@ -78,7 +78,7 @@ async fn search(api: &Api, q: &str) -> Vec<Value> {
     v["entries"].as_array().unwrap().clone()
 }
 
-async fn start() -> (Appliance, FakeModel) {
+async fn start() -> (TestServer, FakeModel) {
     let (crm, crm2) = (mcp::crm().start().await, mcp::crm().start().await);
     let m = FakeModel::start(model()).await;
     let spec = Spec::default()
@@ -86,7 +86,7 @@ async fn start() -> (Appliance, FakeModel) {
         .access("crm", &["finance"])
         .app("crm2", &crm2, "internal", "private", &[("get_record", "read")])
         .access("crm2", &["staff"]);
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     std::mem::forget((crm, crm2));
     (app, m)
 }

@@ -73,7 +73,7 @@ async fn a_colleagues_address_passes_and_an_outside_one_asks() {
         fail("stopping"),
     ]))
     .await;
-    let mut app = Appliance::start(spec, &model).await;
+    let mut app = TestServer::start(spec, &model).await;
     assert!(app.api("alice").put_secret("status-secret", "s3cret").await.is_success());
     magnus_scratch::reconfigure(&mut app, |c| {
         let mut o = toml::Table::new();

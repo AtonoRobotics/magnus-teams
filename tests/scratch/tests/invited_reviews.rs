@@ -4,7 +4,7 @@
 //! only, so an invited person was never reviewed while their harness said
 //! their email woke Magnus.
 
-use magnus_invariants::appliance::{bin, Appliance, Spec};
+use magnus_invariants::server::{bin, Spec, TestServer};
 use magnus_invariants::*;
 use serde_json::json;
 use std::io::Write;
@@ -13,8 +13,8 @@ use std::time::Duration;
 
 const REVIEW: &str = "reviewing one person's state";
 
-fn cli(app: &Appliance, args: &[&str], stdin: Option<&str>) {
-    let mut c = std::process::Command::new(bin("magnus-appliance"));
+fn cli(app: &TestServer, args: &[&str], stdin: Option<&str>) {
+    let mut c = std::process::Command::new(bin("magnus-test-server"));
     c.args(args).arg("--config").arg(app.dir.path().join("magnus.toml"));
     c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut c = c.spawn().unwrap_or_else(|e| panic!("magnus {args:?}: {e}"));
@@ -40,7 +40,7 @@ async fn a_person_added_since_setup_is_reviewed() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().proactive(json!({ "on": true })), &m).await;
+    let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     cli(&app, &["person-add", "--person", "ada", "--name", "Ada Lovelace"], None);
     cli(&app, &["password", "--person", "ada"], Some("ada-long-password"));
     // Signing in refreshes the server's directory, as any sign-in does.

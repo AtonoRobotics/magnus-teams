@@ -8,7 +8,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,7 +48,7 @@ async fn oauth_provider() -> (String, Arc<AtomicUsize>) {
 async fn a_token_refreshed_while_listing_models_goes_to_the_vault_not_the_caller() {
     let (provider, refreshes) = oauth_provider().await;
     let m = FakeModel::start(script(|_| async { Reply::Text("ok".into()) })).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let stale = json!({ "access_token": "stale-access-token", "refresh_token": "refresh-1", "expires_at": 0 }).to_string();
     assert!(alice.put_secret("oa_credential", &stale).await.is_success());
@@ -95,7 +95,7 @@ async fn a_rate_limit_is_retried_rather_than_pausing_the_task() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().model_retries(2), &model).await;
+    let app = TestServer::start(Spec::default().model_retries(2), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Say hello.").await;
     let t = alice.wait_settled(&id).await;
@@ -127,7 +127,7 @@ async fn a_billing_refusal_pauses_at_once_and_says_why() {
     tokio::spawn(async move { axum::serve(l, provider).await.unwrap() });
 
     let m = FakeModel::start(script(|_| async { Reply::Text("ok".into()) })).await;
-    let mut app = Appliance::start(Spec::default().model_retries(3), &m).await;
+    let mut app = TestServer::start(Spec::default().model_retries(3), &m).await;
     let alice = app.api("alice");
     assert!(alice.put_secret("oa_key", "test-key").await.is_success());
     let path = app.dir.path().join("magnus.toml");

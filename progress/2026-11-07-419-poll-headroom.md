@@ -10,7 +10,7 @@ new_items 4, lib 116, inv4 11, inv7 5, workspace check clean.
 
 Test-writing notes: the fail counter must `swap(0)`, never
 `fetch_sub` (it underflows past zero and errors forever — this bit
-once here); with three people per appliance the wake may come from
+once here); with three people per server the wake may come from
 any person's poll, so the inbox assertion (no suspension anywhere)
 is the discriminating one, and it holds because exactly one poll
 sees the armed error and every person is seeded.

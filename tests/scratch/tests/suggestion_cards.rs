@@ -133,7 +133,7 @@ async fn a_suggestion_citing_what_it_read_becomes_a_card_and_accepting_it_starts
         _ => read_then_suggest(turn, c, json!({})),
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, _) = chat(&alice, "What could you take off my plate?").await;
     let card = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await;
@@ -193,7 +193,7 @@ async fn evidence_that_points_at_nothing_real_is_refused() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
     let (_, bob_task) = chat(&bob, "Hello.").await;
     *bobs.lock().unwrap() = bob_task;
@@ -221,7 +221,7 @@ async fn a_decline_needs_a_reason_which_later_runs_read_in_the_ledger_also_after
         _ => Reply::Text("Understood.".into()),
     }))
     .await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, _) = chat(&alice, "What could you take off my plate?").await;
     let id = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await["card"].as_str().unwrap().to_string();
@@ -281,7 +281,7 @@ async fn a_declined_suggestion_comes_back_only_with_what_changed() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, _) = chat(&alice, "What could you take off my plate?").await;
     let id = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await["card"].as_str().unwrap().to_string();
@@ -318,7 +318,7 @@ async fn a_declined_title_does_not_come_back_by_naming_another_card() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, _) = chat(&alice, "What could you take off my plate?").await;
     let declined = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await["card"].as_str().unwrap().to_string();
@@ -350,7 +350,7 @@ async fn timing_given_is_checked_as_a_schedules() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let text = "What could you do regularly?";
     let (thread, _) = chat(&alice, text).await;
@@ -372,7 +372,7 @@ async fn a_schedule_asked_for_is_set_up_and_not_put_to_the_person_as_a_suggestio
         _ => Reply::Text("It is set up.".into()),
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, _) = chat(&alice, "Every morning, the news.").await;
     let card = wait_entry(&alice, &thread, |e| e["kind"] == "schedule_card").await;
@@ -402,7 +402,7 @@ async fn a_schedule_asked_for_is_set_up_and_not_put_to_the_person_as_a_suggestio
 #[tokio::test(flavor = "multi_thread")]
 async fn an_accepted_suggestion_starts_a_task_approved_for_its_scope_not_a_schedule() {
     let m = FakeModel::start(model(|_, turn, c| read_then_suggest(turn, c, json!({})))).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (thread, _) = chat(&alice, "What could you take off my plate?").await;
     let card = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await;

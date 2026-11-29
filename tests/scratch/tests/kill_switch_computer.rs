@@ -31,7 +31,7 @@ async fn status(alice: &Api, id: &str) -> String {
 async fn a_kill_switch_stops_the_program_running_in_the_computer_until_its_release() {
     let m = start_checked(script(|_c| async { complete("Done.") })).await;
     let computerd = Computerd::start();
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &m).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &m).await;
     let alice = app.api("alice");
     let made: Value = eventually("the server made alice's computer", PATIENCE, || async {
         let (_, v) = alice.get("/v1/computers").await;

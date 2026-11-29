@@ -8,12 +8,12 @@
 //! is everyone's again. The boundary decides the same (`may_use`, unit
 //! tests in boundary.rs).
 
-use magnus_invariants::appliance::Person;
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use serde_json::{json, Value};
 
 /// One request over the kernel's control socket: its status and answer.
-async fn control(app: &Appliance, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+async fn control(app: &TestServer, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut s = tokio::net::UnixStream::connect(app.state_dir.join("control.sock")).await.expect("the kernel's control socket");
     let b = body.map(|b| b.to_string()).unwrap_or_default();
@@ -27,13 +27,13 @@ async fn control(app: &Appliance, method: &str, path: &str, body: Option<Value>)
     (status, serde_json::from_str(body).unwrap_or(Value::Null))
 }
 
-async fn library(app: &Appliance, who: &str) -> Vec<Value> {
+async fn library(app: &TestServer, who: &str) -> Vec<Value> {
     let (st, v) = app.api(who).get("/v1/connectors").await;
     assert!(st.is_success(), "{who}: {v}");
     v["connectors"].as_array().unwrap().clone()
 }
 
-async fn has_gmail(app: &Appliance, who: &str) -> bool {
+async fn has_gmail(app: &TestServer, who: &str) -> bool {
     library(app, who).await.iter().any(|c| c["name"] == "google-gmail")
 }
 
@@ -48,7 +48,7 @@ async fn an_app_blocked_for_a_group_leaves_that_groups_library_and_cannot_be_sig
         groups: vec!["contractors".into()],
         roles: vec![],
     });
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     for who in ["alice", "bob", "carol", "dana"] {
         assert!(has_gmail(&app, who).await, "{who} lacks Gmail before any rule");
     }

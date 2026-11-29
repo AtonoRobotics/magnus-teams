@@ -8,7 +8,7 @@
 //! before the agent sees it, one at a time, and the developer view holds
 //! the one screen.
 
-use magnus_invariants::appliance::Person;
+use magnus_invariants::server::Person;
 use magnus_invariants::{mcp, *};
 use serde_json::{json, Value};
 
@@ -21,7 +21,7 @@ async fn runs_that_start_together_screen_a_tool_once_and_ask_no_one() {
     let mail = mcp::mail().start().await;
     let mut spec = Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]);
     spec.people.push(Person { id: "dana".into(), name: "Dana".into(), token: "tok-dana-screens".into(), groups: vec!["staff".into()], roles: vec!["developer".into()] });
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     let turns = futures::future::join_all((0..TOGETHER_COUNT).map(|i| {
         let alice = alice.clone();

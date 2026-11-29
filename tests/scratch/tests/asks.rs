@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 /// A send outside what was asked (case 1, through the Auto Review player),
 /// to carol when the task names her and to bob otherwise, `sends` times.
-async fn world(sends: usize) -> (FakeMcp, FakeModel, Appliance) {
+async fn world(sends: usize) -> (FakeMcp, FakeModel, TestServer) {
     let mail = mcp::mail().start().await;
     let m = start_checked(script(move |c| async move {
         let to = if c.messages()[0].to_string().contains("carol") { "carol@corp.example" } else { "bob@corp.example" };
@@ -28,7 +28,7 @@ async fn world(sends: usize) -> (FakeMcp, FakeModel, Appliance) {
     }))
     .await;
     let s = Spec::default().app("mail", &mail, "public", "private", &[("send", "reversible_write")]);
-    let app = Appliance::start(s, &m).await;
+    let app = TestServer::start(s, &m).await;
     (mail, m, app)
 }
 

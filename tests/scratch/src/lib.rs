@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 
 mod browser_check;
 pub use browser_check::*;
@@ -201,14 +201,14 @@ pub fn replies(page: String) -> Vec<Reply> {
 pub const FLOW_RECIPIENT: &str = "bob@corp.example";
 
 pub struct Flow {
-    pub app: Appliance,
+    pub app: TestServer,
     pub model: FakeModel,
     pub web: FakeWeb,
     pub mail: magnus_invariants::mcp::FakeMcp,
 }
 
-pub fn set_password(app: &Appliance, person: &str, pw: &str) -> bool {
-    let mut c = std::process::Command::new(bin("magnus-appliance"))
+pub fn set_password(app: &TestServer, person: &str, pw: &str) -> bool {
+    let mut c = std::process::Command::new(bin("magnus-test-server"))
         .args(["password", "--config"])
         .arg(app.dir.path().join("magnus.toml"))
         .args(["--person", person])
@@ -223,8 +223,8 @@ pub fn set_password(app: &Appliance, person: &str, pw: &str) -> bool {
 
 /// A one-time code for the owner's backup password, as `magnus sign-in-code`
 /// prints it on the server's machine.
-pub fn sign_in_code(app: &Appliance) -> String {
-    let out = std::process::Command::new(bin("magnus-appliance")).args(["sign-in-code", "--config"]).arg(app.dir.path().join("magnus.toml")).output().unwrap();
+pub fn sign_in_code(app: &TestServer) -> String {
+    let out = std::process::Command::new(bin("magnus-test-server")).args(["sign-in-code", "--config"]).arg(app.dir.path().join("magnus.toml")).output().unwrap();
     assert!(out.status.success(), "sign-in-code failed: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
@@ -261,7 +261,7 @@ impl Flow {
         // A mail app, so the flow has an ask: a send Auto Review judges
         // outside what was asked (spec rev 140).
         let mail = magnus_invariants::mcp::mail().start().await;
-        let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+        let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
         assert!(set_password(&app, PERSON, PASSWORD));
         Flow { app, model, web, mail }
     }
@@ -273,7 +273,7 @@ impl Flow {
         // can hold (picking a free port and letting go of it raced).
         let path = self.app.dir.path().join("magnus.toml");
         let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
-        cfg["appliance"].as_table_mut().unwrap().insert("tls_listen".into(), toml::Value::String("127.0.0.1:0".into()));
+        cfg["server"].as_table_mut().unwrap().insert("tls_listen".into(), toml::Value::String("127.0.0.1:0".into()));
         std::fs::write(&path, toml::to_string(&cfg).unwrap()).unwrap();
         self.app.restart().await;
         let (addr, fp) = eventually("the HTTPS address and certificate fingerprint in the log", PATIENCE, || {
@@ -287,7 +287,7 @@ impl Flow {
         .await;
         // Later restarts keep the port.
         let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
-        cfg["appliance"].as_table_mut().unwrap().insert("tls_listen".into(), toml::Value::String(addr.clone()));
+        cfg["server"].as_table_mut().unwrap().insert("tls_listen".into(), toml::Value::String(addr.clone()));
         std::fs::write(&path, toml::to_string(&cfg).unwrap()).unwrap();
         (format!("https://{addr}"), fp)
     }
@@ -323,7 +323,7 @@ impl Flow {
 
 /// One HTTP request over the kernel's control socket, as the admin console
 /// makes it.
-pub async fn control(app: &Appliance, method: &str, path: &str, body: Value) -> (u16, Value) {
+pub async fn control(app: &TestServer, method: &str, path: &str, body: Value) -> (u16, Value) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut s = tokio::net::UnixStream::connect(app.state_dir.join("control.sock")).await.expect("the kernel's control socket");
     let b = body.to_string();
@@ -337,7 +337,7 @@ pub async fn control(app: &Appliance, method: &str, path: &str, body: Value) -> 
 }
 
 /// Change the server's config file, then restart it.
-pub async fn reconfigure(app: &mut Appliance, f: impl FnOnce(&mut toml::Table)) {
+pub async fn reconfigure(app: &mut TestServer, f: impl FnOnce(&mut toml::Table)) {
     let path = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
     f(&mut cfg);

@@ -34,7 +34,7 @@ async fn a_link_from_the_web_needs_no_ask_and_a_made_up_address_is_not_opened() 
     }))
     .await;
     let spec = Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read")]);
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Read my inbox and the news page.").await;
 

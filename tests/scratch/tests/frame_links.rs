@@ -7,7 +7,7 @@ fn workspace_root() -> std::path::PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn frame_links_follow_reading_surface_scrolling_without_overflow() {
     let model = FakeModel::start(script(|_| async { Reply::Text("Recorded.".into()) })).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     assert!(set_password(&app, "alice", PASSWORD));
     let out = tokio::process::Command::new("node")
         .arg(workspace_root().join("desktop/tests/frame-links.mjs"))

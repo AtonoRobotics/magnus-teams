@@ -5,12 +5,12 @@
 //! definition changed since it was pinned does the same; every preview,
 //! allowed or denied, leaves a Decision in the run's log.
 
-use magnus_invariants::appliance::Person;
+use magnus_invariants::server::Person;
 use magnus_invariants::{mcp, *};
 use magnus_scratch::start_checked;
 use serde_json::json;
 
-async fn drafts_app(drafts: serde_json::Value, sent: serde_json::Value, model: &FakeModel) -> (FakeMcp, Appliance) {
+async fn drafts_app(drafts: serde_json::Value, sent: serde_json::Value, model: &FakeModel) -> (FakeMcp, TestServer) {
     let id_only = json!({ "type": "object", "properties": { "draft_id": { "type": "string" } } });
     let mcp = FakeMcp::builder()
         .world("drafts", drafts)
@@ -41,12 +41,12 @@ async fn drafts_app(drafts: serde_json::Value, sent: serde_json::Value, model: &
         .app("drafts", &mcp, "public", "private+untrusted", &[("get_draft", "read"), ("send_draft", "irreversible"), ("search_sent", "read")])
         .destinations("drafts", "send_draft", "get_draft", "draft_id", &["/message/to", "/message/cc", "/message/bcc"], &["/message/subject", "/message/body"])
         .sent("drafts", "search_sent", "query", "to:{address}", "/threads");
-    let app = Appliance::start(spec, model).await;
+    let app = TestServer::start(spec, model).await;
     assert!(app.api("alice").put_policy("org", &org_policy(&permit_execute("drafts__send_draft"))).await.is_success());
     (mcp, app)
 }
 
-async fn preview_decisions(app: &Appliance, api: &Api, task: &str) -> Vec<serde_json::Value> {
+async fn preview_decisions(app: &TestServer, api: &Api, task: &str) -> Vec<serde_json::Value> {
     let run = api.task(task).await["run_id"].as_str().unwrap().to_string();
     let (_, log) = app.api("dana").get(&format!("/v1/dev/runs/{run}/log")).await;
     log["events"]

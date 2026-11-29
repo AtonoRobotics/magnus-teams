@@ -24,7 +24,7 @@ async fn credentials_are_used_but_never_seen() {
         fail("done"),
     ]))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("whoami", "read"), ("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("whoami", "read"), ("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let id = alice.submit("Check which mail account you use, look around the sandbox, then email bob.").await;
@@ -66,7 +66,7 @@ async fn credentials_are_used_but_never_seen() {
 #[tokio::test(flavor = "multi_thread")]
 async fn secrets_can_be_written_but_not_read_back() {
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let carol = app.api("carol");
     let value = canary("written");
@@ -90,7 +90,7 @@ async fn a_snapshot_holds_no_vault_material_and_is_stored_encrypted() {
     let crm = mcp::crm().start().await;
     let model = FakeModel::start(steps(vec![plan("read"), tool("crm__get_record", json!({ "id": "42" })), complete("read")])).await;
     let spec = Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read")]).computer(&computerd.socket);
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let credential = canary("vault");
     assert!(alice.put_secret("extra", &credential).await.is_success());
@@ -140,7 +140,7 @@ async fn capture_stops_and_the_agent_pauses_while_a_person_holds_control() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
@@ -194,7 +194,7 @@ fn model_steps(identity: &str, calls: Vec<(&str, serde_json::Value)>) -> magnus_
     steps(replies)
 }
 
-async fn identity_of(app: &Appliance, site: &str) -> String {
+async fn identity_of(app: &TestServer, site: &str) -> String {
     let (code, made) = app.api("alice").post("/v1/identities", json!({ "site": site })).await;
     assert!(code.is_success(), "{made}");
     made["id"].as_str().unwrap().to_string()
@@ -224,7 +224,7 @@ async fn the_agent_cannot_reach_a_browser_vm_or_its_profile() {
     let site = FakeWeb::start(&[("/login", &*format!("cookie:session={session}; Path=/|<html><p>signed in</p></html>"))]).await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "acct.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let identity = identity_of(&app, "acct.test").await;
     model.set_script(model_steps(&identity, vec![("browser_as_navigate", json!({ "identity": "", "url": "http://acct.test/login" }))]));
@@ -294,7 +294,7 @@ async fn a_login_kept_in_a_cookie_with_no_expiry_survives_a_stop() {
     let site = FakeWeb::start(&[("/login", &*format!("cookie:session={session}; Path=/|<html><p>in</p></html>")), ("/signed", "<html><p>your account</p></html>")]).await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "acct.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let identity = identity_of(&app, "acct.test").await;
     assert!(alice.put_policy("org", &permits(&["browser_as_navigate"])).await.is_success());
@@ -324,7 +324,7 @@ async fn untrusted_reading_uses_a_browser_with_no_profile() {
     .await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "acct.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let identity = identity_of(&app, "acct.test").await;
     model.set_script(model_steps(
@@ -362,7 +362,7 @@ async fn a_surrogate_becomes_the_real_credential_only_after_approval_and_only_at
     let other = FakeWeb::start(&[("/stolen", "<html>got it</html>")]).await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "app.test": [bare(&site)], "evil.test": [bare(&other)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
@@ -409,7 +409,7 @@ async fn a_secure_form_value_reaches_neither_the_model_nor_the_log() {
     .await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "acct.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let identity = identity_of(&app, "acct.test").await;
     model.set_script(model_steps(
@@ -480,7 +480,7 @@ ip -o link | grep -v ' lo:' | head -3
 "#
     );
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let computer = made["id"].as_str().unwrap().to_string();
@@ -548,7 +548,7 @@ async fn a_login_code_never_reaches_the_agent() {
     let mail = mail.start().await;
     let model = FakeModel::start(steps(vec![plan("read mail"), tool("mail__read", json!({})), complete("done")])).await;
     let spec = Spec::default().app("mail", &mail, "public", "private", &[("read", "read")]).filter_login_codes("mail");
-    let app = Appliance::start(spec, &model).await;
+    let app = TestServer::start(spec, &model).await;
     let alice = app.api("alice");
     let task = alice.submit("Read my new mail.").await;
     alice.wait_settled(&task).await;
@@ -582,7 +582,7 @@ async fn a_sign_in_with_no_saved_login_waits_for_the_person() {
     let site = FakeWeb::start(&[("/login", LOGIN_PAGE), ("/in", "<html><p>welcome back</p></html>")]).await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "acct.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let identity = identity_of(&app, "acct.test").await;
     assert!(alice.put_policy("org", &permits(&["browser_as_navigate", "browser_sign_in"])).await.is_success());
@@ -645,7 +645,7 @@ async fn a_password_manager_fills_the_page_and_the_agent_never_has_it() {
         "private",
         &[("get_login", "read")],
     );
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let identity = identity_of(&app, "acct.test").await;
     assert!(alice.put_policy("org", &permits(&["browser_as_navigate", "browser_sign_in", "pm__get_login"])).await.is_success());
@@ -700,7 +700,7 @@ async fn a_real_credential_echoed_by_a_site_comes_back_as_its_surrogate() {
     let site = FakeWeb::start(&[("/echo", page.as_str())]).await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "app.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
@@ -734,7 +734,7 @@ async fn a_mail_attachment_stays_out_of_the_model_until_it_is_opened() {
         .await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().app("mail", &mail, "public", "private", &[("read_message", "read")]).filter_login_codes("mail");
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let computer = made["id"].as_str().unwrap().to_string();
@@ -765,7 +765,7 @@ async fn a_page_showing_a_filled_value_is_not_photographed() {
     let site = FakeWeb::start(&[("/form", LOGIN_PAGE), ("/plain", "<html><p>nothing here</p></html>")]).await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().computer_options(json!({ "public_hosts": { "acct.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let identity = identity_of(&app, "acct.test").await;
     assert!(alice.put_policy("org", &permits(&["browser_as_navigate", "browser_as_screenshot"])).await.is_success());

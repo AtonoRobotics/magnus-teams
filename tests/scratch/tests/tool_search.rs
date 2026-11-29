@@ -37,7 +37,7 @@ async fn run_with(app_tools: usize) -> (Vec<Value>, FakeMcp) {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "ops", "url": ops.url, "audience": "private", "label": "private+untrusted" })).await;
     assert!(st.is_success(), "{v}");

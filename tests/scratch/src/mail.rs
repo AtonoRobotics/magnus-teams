@@ -5,7 +5,7 @@
 //! on the Keycloak image already on the box): Keycloak sends to it at
 //! 127.0.0.1, and it writes each message to a directory the test reads.
 
-use magnus_invariants::appliance::bin;
+use magnus_invariants::server::bin;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 

@@ -73,7 +73,7 @@ fn publish_landed(key: &Path, updates: &Path, tmp: &Path, version: &str, channel
 
 /// What an app at `version` is offered, asking as the apps do: with the
 /// session of `who` if signed in (apps from before channels ask without).
-async fn offered(app: &Appliance, who: Option<&str>, version: &str) -> (StatusCode, Value) {
+async fn offered(app: &TestServer, who: Option<&str>, version: &str) -> (StatusCode, Value) {
     let mut r = reqwest::Client::new().get(format!("{}/v1/updates/desktop/latest.json", app.base)).header("x-magnus-app", version);
     if let Some(w) = who {
         r = r.bearer_auth(app.api(w).token);
@@ -83,7 +83,7 @@ async fn offered(app: &Appliance, who: Option<&str>, version: &str) -> (StatusCo
     (st, r.json().await.unwrap_or(Value::Null))
 }
 
-async fn offered_version(app: &Appliance, who: Option<&str>, version: &str) -> Option<String> {
+async fn offered_version(app: &TestServer, who: Option<&str>, version: &str) -> Option<String> {
     let (st, m) = offered(app, who, version).await;
     match st {
         StatusCode::OK => Some(m["version"].as_str().unwrap().to_string()),
@@ -100,7 +100,7 @@ async fn the_owner_gets_development_testers_get_test_and_everyone_else_productio
     assert!(made.status.success(), "a test release key: {}", String::from_utf8_lossy(&made.stderr));
 
     let m = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let updates = app.dir.path().join("updates");
     let path = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();

@@ -31,8 +31,7 @@ mapfile -t bins < <(sed "s#^#$programs/#" release/server-programs)
 read -r listen updates minutes automatic kernel rootfs < <(python3 -I - "$config" <<'EOF'
 import sys, tomllib, os
 c = tomllib.load(open(sys.argv[1], "rb"))
-# [appliance] is the section's old name, read until every config says [server].
-a, u, s = c.get("server") or c["appliance"], c.get("updates", {}), c["sandbox"]
+a, u, s = c["server"], c.get("updates", {}), c["sandbox"]
 print(a["listen"], u.get("dir") or os.path.join(a["state_dir"], "updates"), u.get("check_minutes", 60),
       str(u.get("automatic", True)).lower(), s["kernel_image"], s["rootfs"])
 EOF

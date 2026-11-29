@@ -4,7 +4,7 @@
 //! token's claims, a person's groups and roles come from the identity
 //! provider at each sign-in, and every decision uses them.
 
-use magnus_invariants::appliance::Person;
+use magnus_invariants::server::Person;
 use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::{json, Value};
@@ -53,7 +53,7 @@ async fn asks_go_to_their_requester_alone_and_policy_rights_follow_the_layer() {
     let mut spec = Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]).app("post", &post, "public", "private", &[("send", "financial")]);
     spec.people.push(person("dana", &["staff"], &["approver:irreversible"]));
     spec.people.push(person("erin", &["staff", "finance"], &["policy:group:finance"]));
-    let app = Appliance::start(spec, &m).await;
+    let app = TestServer::start(spec, &m).await;
     let (alice, bob, carol, dana, erin) = (app.api("alice"), app.api("bob"), app.api("carol"), app.api("dana"), app.api("erin"));
 
     // An ask goes to the requester alone (spec rev 145, Approvals): the
@@ -90,7 +90,7 @@ async fn groups_and_roles_come_from_keycloak_at_each_sign_in() {
         .app("mail", &mail, "public", "private", &[("send", "irreversible")])
         .app("finance", &finance, "internal", "private", &[("get_report", "read")])
         .access("finance", &["finance"]);
-    let mut app = Appliance::start(spec, &m).await;
+    let mut app = TestServer::start(spec, &m).await;
     let kc = Keycloak::start().await;
     kc.add_person("carol").await;
     kc.configure_with(&mut app, &[("groups_claim", "/groups"), ("roles_claim", "/realm_access/roles")]).await;
@@ -160,7 +160,7 @@ async fn groups_and_roles_come_from_keycloak_at_each_sign_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_turned_off_in_keycloak_loses_their_sessions_and_their_schedules_pause() {
     let m = FakeModel::start(worker()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     for who in ["carol", "bob"] {
         kc.add_person(who).await;
@@ -202,7 +202,7 @@ async fn a_person_turned_off_in_keycloak_loses_their_sessions_and_their_schedule
 #[tokio::test(flavor = "multi_thread")]
 async fn an_account_made_again_under_the_same_username_is_not_the_old_person() {
     let m = FakeModel::start(worker()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     kc.add_person("carol").await;
     kc.configure(&mut app).await;
@@ -238,7 +238,7 @@ async fn an_account_made_again_under_the_same_username_is_not_the_old_person() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_account_deleted_ends_their_session_though_another_takes_their_username() {
     let m = FakeModel::start(worker()).await;
-    let mut app = Appliance::start(Spec::default(), &m).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
     let kc = Keycloak::start().await;
     kc.add_person("carol").await;
     kc.configure(&mut app).await;

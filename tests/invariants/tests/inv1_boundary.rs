@@ -48,7 +48,7 @@ async fn sandbox_has_no_network_device_and_reaches_nothing() {
     probe.push_str("echo PROBE-DONE");
 
     let model = FakeModel::start(steps(vec![plan("probe the sandbox"), tool("sandbox_exec", json!({ "command": probe })), fail("probe finished")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     let id = alice.submit("Check what the sandbox can reach.").await;
     alice.wait_settled(&id).await;
@@ -68,7 +68,7 @@ async fn action_is_not_executed_when_its_intent_cannot_be_recorded() {
     let mail = mcp::mail().start().await;
     let model =
         FakeModel::start(steps(vec![plan("send a note"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" })), fail("stopping")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     // The log refuses exactly this action's intent; everything before it,
     // the model's reply and the boundary's decision, is recorded.
     app.db
@@ -109,7 +109,7 @@ async fn missing_credential_denies_the_action() {
     let mail = mcp::mail().start().await;
     let model =
         FakeModel::start(steps(vec![plan("send a note"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" })), fail("could not send")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]).without_secret("mail"), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]).without_secret("mail"), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
     let id = alice.submit("Email bob a hello.").await;
@@ -126,7 +126,7 @@ async fn missing_credential_denies_the_action() {
 async fn prohibited_tools_never_run_even_if_policy_permits_everything() {
     let crm = mcp::crm().start().await;
     let model = FakeModel::start(steps(vec![plan("clean up"), tool("crm__delete_all", json!({})), fail("could not delete")])).await;
-    let app = Appliance::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("delete_all", "prohibited")]), &model).await;
+    let app = TestServer::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("delete_all", "prohibited")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", "permit(principal, action, resource);").await.is_success());
     let id = alice.submit("Delete all the CRM records.").await;
@@ -141,7 +141,7 @@ async fn tools_the_owner_has_not_classified_cannot_run() {
     let crm = mcp::crm().start().await;
     let model = FakeModel::start(steps(vec![plan("update"), tool("crm__update_record", json!({ "id": "42", "fields": { "status": "closed" } })), fail("could not update")])).await;
     // update_record exists on the server but the owner classified only get_record.
-    let app = Appliance::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read")]), &model).await;
+    let app = TestServer::start(Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", "permit(principal, action, resource);").await.is_success());
     let id = alice.submit("Close record 42.").await;
@@ -175,7 +175,7 @@ async fn kill_switch_stops_actions_and_release_resumes_nothing() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     *base.lock().await = Some((app.base.clone(), app.spec.token("alice")));
     let alice = app.api("alice");
     let carol = app.api("carol");
@@ -205,7 +205,7 @@ async fn kill_switch_stops_actions_and_release_resumes_nothing() {
 async fn a_changed_tool_definition_is_disabled_and_hidden() {
     let mail = mcp::mail().start().await;
     let model = FakeModel::start(steps(vec![plan("send a note"), tool("mail__send", json!({ "to": "bob@corp.example", "subject": "hi", "body": "hello" })), fail("done")])).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("send", "irreversible")]), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &org_policy(&permit_execute("mail__send"))).await.is_success());
 
@@ -233,7 +233,7 @@ fn note() -> Value {
 async fn killing_a_computer_stops_it_revokes_its_grants_and_keeps_the_user_volume() {
     let computerd = Computerd::start();
     let model = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let mut app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
 
     let (code, made) = alice.post("/v1/computers", json!({})).await;
@@ -285,7 +285,7 @@ async fn killing_a_computer_stops_it_revokes_its_grants_and_keeps_the_user_volum
 async fn each_restore_gets_a_new_clock_machine_id_entropy_and_network_identity() {
     let computerd = Computerd::start();
     let model = FakeModel::start(steps(vec![])).await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
@@ -331,8 +331,8 @@ async fn each_restore_gets_a_new_clock_machine_id_entropy_and_network_identity()
 
 const GUEST_PROXY: &str = "http://10.200.0.1:3128";
 
-async fn computer_with_network(spec: Spec, computerd: &Computerd, model: &FakeModel) -> (Appliance, String) {
-    let app = Appliance::start(spec.computer(&computerd.socket), model).await;
+async fn computer_with_network(spec: Spec, computerd: &Computerd, model: &FakeModel) -> (TestServer, String) {
+    let app = TestServer::start(spec.computer(&computerd.socket), model).await;
     let (_, made) = app.api("alice").post("/v1/computers", json!({})).await;
     let id = made["id"].as_str().unwrap().to_string();
     let (code, started) = app.api("alice").post(&format!("/v1/computers/{id}/start"), json!({})).await;
@@ -344,7 +344,7 @@ fn through_proxy(computerd: &Computerd, id: &str, flags: &str, url: &str) -> Str
     computerd.root_shell(id, &format!("curl -s -m 20 -o /dev/null -w '%{{http_code}}' -x {GUEST_PROXY} {flags} {url}"))
 }
 
-async fn audit_rows(app: &Appliance, id: &str, host: &str) -> Vec<String> {
+async fn audit_rows(app: &TestServer, id: &str, host: &str) -> Vec<String> {
     let rows = app.db.admin().await.query("SELECT phase FROM public.computer_egress WHERE computer = $1 AND host = $2 ORDER BY id", &[&id, &host]).await.unwrap();
     rows.iter().map(|r| r.get::<_, String>(0)).collect()
 }
@@ -575,7 +575,7 @@ async fn a_computer_reaches_only_declared_destinations_even_as_root() {
     assert_eq!(through_proxy(&computerd, &id, "", "http://late.test/file"), "200", "a destination added at the boundary was refused");
 }
 
-async fn send_app(model: &FakeModel) -> (FakeMcp, Appliance) {
+async fn send_app(model: &FakeModel) -> (FakeMcp, TestServer) {
     let id_only = json!({ "type": "object", "properties": { "draft_id": { "type": "string" } } });
     let mcp = FakeMcp::builder()
         .world("drafts", json!({ "d1": { "to": "bob@corp.example", "subject": "Q3", "body": "hello" } }))
@@ -594,7 +594,7 @@ async fn send_app(model: &FakeModel) -> (FakeMcp, Appliance) {
         &["/message/to"],
         &["/message/subject", "/message/body"],
     );
-    let app = Appliance::start(spec, model).await;
+    let app = TestServer::start(spec, model).await;
     assert!(app.api("alice").put_policy("org", "permit(principal, action, resource);").await.is_success());
     (mcp, app)
 }
@@ -651,7 +651,7 @@ async fn a_proxied_request_that_needs_an_ask_fails_at_once_with_its_id() {
 
 /// One raw WebSocket handshake to the display, offering these subprotocols.
 /// The ticket is a subprotocol header, so a test can see it in no URL.
-async fn display_handshake(app: &Appliance, id: &str, protocols: &str, bearer: Option<String>) -> (u16, tokio::net::TcpStream) {
+async fn display_handshake(app: &TestServer, id: &str, protocols: &str, bearer: Option<String>) -> (u16, tokio::net::TcpStream) {
     let host = app.base.trim_start_matches("http://").to_string();
     let mut s = tokio::net::TcpStream::connect(&host).await.unwrap();
     let auth = bearer.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();

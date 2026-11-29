@@ -52,7 +52,7 @@ async fn a_delivered_page_runs_live_in_the_conversation() {
     }))
     .await;
     m.url = provider(&m).await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/chat", json!({ "text": ASK })).await;
     assert_eq!(st.as_u16(), 201, "{v}");

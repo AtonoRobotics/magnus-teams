@@ -4,9 +4,9 @@ The shared controls/Markdown feature from #461 is retained in full. This replace
 
 Local checks:
 - Real installed app: composed stream ordering, real uploaded PNG hydration, actual OS clipboard copying, hostile-content sandbox and no-network checks passed.
-- Real installed app: sentence-by-sentence appliance speech and immediate Stop passed.
+- Real installed app: sentence-by-sentence server speech and immediate Stop passed.
 - Native library: 11 tests passed, including child completion, failure, owned cancellation and stop overtaking queued startup.
-- Final real-appliance browser shared-controls/Markdown: 2/2 passed, including menu geometry and queued speech startup ownership.
+- Final real-server browser shared-controls/Markdown: 2/2 passed, including menu geometry and queued speech startup ownership.
 - Full installed message-action test passed: copy, delete, edit/resend, retry, save/export, task creation, task feedback, share and branch.
 
 The KVM-dependent installed workspace research/result/schedule workflow and full suites remain required in CI. This host has no /dev/kvm. Layout, continuity and full baseline acceptance remain tracked by #462–#464; this PR does not complete the user outcome.

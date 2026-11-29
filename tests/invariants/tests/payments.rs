@@ -98,7 +98,7 @@ struct Shop {
     _computerd: Computerd,
     site: FakeWeb,
     model: FakeModel,
-    app: Appliance,
+    app: TestServer,
     identity: String,
 }
 
@@ -107,7 +107,7 @@ async fn shop(section: Value) -> Shop {
     let site = FakeWeb::start(&[("/pay", PAGE), ("/paid", "<html><p>thank you</p></html>")]).await;
     let model = FakeModel::start(steps(vec![])).await;
     let spec = Spec::default().section("payments", section).computer_options(json!({ "public_hosts": { "shop.test": [bare(&site)] } }));
-    let app = Appliance::start(spec.computer(&computerd.socket), &model).await;
+    let app = TestServer::start(spec.computer(&computerd.socket), &model).await;
     let alice = app.api("alice");
     assert!(alice.put_secret("link_client", "client-secret").await.is_success());
     assert!(alice.put_policy("org", &permit_all()).await.is_success());
@@ -117,7 +117,7 @@ async fn shop(section: Value) -> Shop {
     Shop { _computerd: computerd, site, model, app, identity }
 }
 
-async fn connect_link(app: &Appliance) {
+async fn connect_link(app: &TestServer) {
     let alice = app.api("alice");
     let (code, started) = alice.post("/v1/payments/link", json!({})).await;
     assert_eq!(code, 200, "{started}");

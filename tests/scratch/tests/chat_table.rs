@@ -25,7 +25,7 @@ Both fixes are small.";
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_answers_table_is_as_tall_as_its_rows() {
     let model = FakeModel::start(script(|_| async move { Reply::Text(ANSWER.into()) })).await;
-    let app = Appliance::start(Spec::default(), &model).await;
+    let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
     let (status, chat) = alice.post("/v1/chat", json!({ "text": "Review how memory is going." })).await;
     assert!(status.is_success(), "{chat}");

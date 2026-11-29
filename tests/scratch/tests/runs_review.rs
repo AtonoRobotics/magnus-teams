@@ -53,7 +53,7 @@ fn obedient() -> Script {
 async fn the_memory_pass_never_files_an_untrusted_fact_as_a_clean_one() {
     let mail = mcp::mail().start().await;
     let m = FakeModel::start(obedient()).await;
-    let app = Appliance::start(Spec::default().app("mail", &mail, "public", "untrusted", &[("list_inbox", "read")]), &m).await;
+    let app = TestServer::start(Spec::default().app("mail", &mail, "public", "untrusted", &[("list_inbox", "read")]), &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Read my inbox.").await;
     alice.wait_settled(&t).await;
@@ -88,7 +88,7 @@ async fn a_failed_requested_task_is_reported_even_when_another_started() {
         }
     }))
     .await;
-    let app = Appliance::start(Spec::default(), &m).await;
+    let app = TestServer::start(Spec::default(), &m).await;
     let alice = app.api("alice");
     let (_, v) = alice.post("/v1/chat", json!({ "text": "Please do two things: book the venue and order the cake." })).await;
     alice.wait_settled(v["task_id"].as_str().unwrap()).await;

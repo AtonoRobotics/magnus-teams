@@ -112,7 +112,7 @@ fn model(evil: String, a: String, b: String) -> Script {
 }
 
 struct Kb {
-    app: Appliance,
+    app: TestServer,
     m: FakeModel,
     crm: FakeMcp,
     web: FakeWeb,
@@ -128,7 +128,7 @@ async fn start() -> Kb {
     // The second source is another host (two ports of one host are one source).
     let m = FakeModel::start(model(web.url("/evil"), web.url("/a"), other.url("/b").replace("127.0.0.1", "localhost"))).await;
     let spec = Spec::default().app("crm", &crm, "internal", "private", &[("get_record", "read"), ("update_record", "reversible_write")]).access("crm", &["finance"]);
-    let app = Appliance::start(magnus_scratch::with_developer(spec), &m).await;
+    let app = TestServer::start(magnus_scratch::with_developer(spec), &m).await;
     Kb { app, m, crm, web, _other: other }
 }
 
@@ -145,7 +145,7 @@ async fn search(api: &Api, q: &str) -> Vec<Value> {
 
 /// The reader role's view of the index for these principals, straight from
 /// Postgres: what row security lets through.
-async fn rows_for(app: &Appliance, principals: &[&str]) -> Vec<String> {
+async fn rows_for(app: &TestServer, principals: &[&str]) -> Vec<String> {
     let mut c = magnus_invariants::pg::connect(&app.db.kernel_url()).await;
     let tx = c.transaction().await.unwrap();
     tx.batch_execute(&format!("SET LOCAL ROLE {}_reader", app.db.kernel_role)).await.unwrap();

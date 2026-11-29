@@ -23,12 +23,12 @@ Kernel (`crates/magnus/src`):
   `turn_off` is folded into the disable endpoint.
 
 Console: `users.rs`/`signin.rs` rewritten onto the kernel endpoints (the
-invite token is shown once for the admin to pass on — the appliance
+invite token is shown once for the admin to pass on — the server
 sends no mail; typed confirmation is the id when they have no email);
 deleted `directory.rs`, `session::Idp`, the `private_key_jwt` proving
 use, the issuer requirement and the console's provider config. The
 stored key and `magnus-admin jwk` stay for the frozen live realm's
-registration until the removal slice (`release/admin-on-appliance.sh`
+registration until the removal slice (`release/admin-on-server.sh`
 still registers from it). Frontend shows the invite token, updated copy;
 `docs/admin-console.md` claims re-pointed at the local store.
 
@@ -43,7 +43,7 @@ knowledge, operations, people and shell off their Keycloak fixtures;
 
 Verified: lib 147/147; the eight converted suites green
 (users 4/4, security 1/1, certificate/connectors/knowledge/operations/
-people/shell); audit/reach/local-sign-in/sign-in/on-appliance green;
+people/shell); audit/reach/local-sign-in/sign-in/on-server green;
 backup 4/4, local_people, people 5/5, cold_start_proposals 5/5,
 kill_switch, data_access, ended_schedules, all eight invariants
 (52 tests) green. Full CI runs on the pull request (it touches

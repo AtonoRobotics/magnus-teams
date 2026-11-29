@@ -3,14 +3,14 @@
 //! password, accepts an invite, and stops signing in once removed; people
 //! the config knows still go through Keycloak.
 
-use magnus_invariants::appliance::{bin, Appliance, Spec};
+use magnus_invariants::server::{bin, Spec, TestServer};
 use magnus_invariants::*;
 use magnus_scratch::Keycloak;
 use serde_json::{json, Value};
 use std::io::Write;
 
-fn cli(app: &Appliance, args: &[&str], stdin: Option<&str>) -> std::process::Output {
-    let mut c = std::process::Command::new(bin("magnus-appliance"));
+fn cli(app: &TestServer, args: &[&str], stdin: Option<&str>) -> std::process::Output {
+    let mut c = std::process::Command::new(bin("magnus-test-server"));
     c.args(args).arg("--config").arg(app.dir.path().join("magnus.toml"));
     if stdin.is_some() {
         c.stdin(std::process::Stdio::piped());
@@ -22,24 +22,24 @@ fn cli(app: &Appliance, args: &[&str], stdin: Option<&str>) -> std::process::Out
     c.wait_with_output().unwrap()
 }
 
-fn person_add(app: &Appliance, args: &[&str]) -> std::process::Output {
+fn person_add(app: &TestServer, args: &[&str]) -> std::process::Output {
     let mut full = vec!["person-add"];
     full.extend(args.iter());
     cli(app, &full, None)
 }
 
-fn password(app: &Appliance, person: &str, pw: &str) {
+fn password(app: &TestServer, person: &str, pw: &str) {
     let out = cli(app, &["password", "--person", person], Some(pw));
     assert!(out.status.success(), "magnus password: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-fn invite(app: &Appliance, person: &str) -> String {
+fn invite(app: &TestServer, person: &str) -> String {
     let out = cli(app, &["invite", "--person", person], None);
     assert!(out.status.success(), "magnus invite: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-async fn sign_in(app: &Appliance, person: &str, pw: &str) -> (reqwest::StatusCode, Value) {
+async fn sign_in(app: &TestServer, person: &str, pw: &str) -> (reqwest::StatusCode, Value) {
     let r = reqwest::Client::new()
         .post(format!("{}/v1/sign-in", app.base))
         .header("x-magnus-app", "0.5.0")
@@ -54,7 +54,7 @@ async fn sign_in(app: &Appliance, person: &str, pw: &str) -> (reqwest::StatusCod
 #[tokio::test(flavor = "multi_thread")]
 async fn a_local_person_signs_in_while_keycloak_is_live() {
     let model = FakeModel::start(steps(vec![])).await;
-    let mut app = Appliance::start(Spec::default(), &model).await;
+    let mut app = TestServer::start(Spec::default(), &model).await;
     let kc = Keycloak::start().await;
     kc.add_person("Carol").await;
     kc.configure(&mut app).await;

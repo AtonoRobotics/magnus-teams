@@ -34,7 +34,7 @@ async fn a_generated_connector_is_approved_private_to_its_person_and_gone_when_d
     let secret = canary("api-token");
     let site = FakeWeb::start(&[("/forecast/oslo", "cold and clear")]).await;
     let model = FakeModel::start(steps(vec![plan("build it"), tool("connector_build", json!({ "definition": definition(&site.base) })), complete("built")])).await;
-    let app = Appliance::start(Spec::default().computer(&computerd.socket), &model).await;
+    let app = TestServer::start(Spec::default().computer(&computerd.socket), &model).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
     let (_, made) = alice.post("/v1/computers", json!({})).await;
     let computer = made["id"].as_str().unwrap().to_string();
