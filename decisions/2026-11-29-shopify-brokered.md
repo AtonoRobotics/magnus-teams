@@ -104,9 +104,9 @@ No order tool asks for or answers a customer, address, email or phone.
 any column about one. The sales read is totals and trends, never customer
 names.
 
-**Not revoked from here.** Shopify gives an app no OAuth revocation.
-Disconnect deletes the token, and the person is pointed to the store's
-Apps settings (`remove_access`) to remove the app.
+**Disconnect removes the app from the store.** Shopify gives an app no
+OAuth revocation, so Disconnect uninstalls the app instead
+(decisions/2026-11-29-shopify-uninstall-on-disconnect.md).
 
 **Client ID metadata documents stay.** They are a general MCP way to sign
 in. No catalog connector uses them now, and a server that takes them signs

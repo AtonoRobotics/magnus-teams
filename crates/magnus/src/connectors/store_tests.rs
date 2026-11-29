@@ -22,6 +22,18 @@ pub(crate) const SECRET: &str = "shpss_the-apps-secret";
 #[derive(Default)]
 pub(crate) struct Fake {
     exchanged: Mutex<Vec<HashMap<String, String>>>,
+    /// The tokens Magnus removed itself from the store with.
+    removed: Mutex<Vec<String>>,
+    /// Whether the store refuses the token it is removed with.
+    refuses: std::sync::atomic::AtomicBool,
+}
+
+async fn remove(State(f): State<Arc<Fake>>, headers: axum::http::HeaderMap) -> axum::http::StatusCode {
+    if f.refuses.load(std::sync::atomic::Ordering::SeqCst) {
+        return axum::http::StatusCode::UNAUTHORIZED;
+    }
+    f.removed.lock().unwrap().push(headers.get("x-shopify-access-token").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string());
+    axum::http::StatusCode::OK
 }
 
 async fn token(State(f): State<Arc<Fake>>, axum::Form(form): axum::Form<HashMap<String, String>>) -> Json<Value> {
@@ -31,12 +43,12 @@ async fn token(State(f): State<Arc<Fake>>, axum::Form(form): axum::Form<HashMap<
     )
 }
 
-/// A stand-in for the store `host`, which exchanges codes.
+/// A stand-in for the store `host`, which exchanges codes and removes the app.
 pub(crate) async fn store(host: &str) -> Arc<Fake> {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let f = Arc::new(Fake::default());
     stand_in::set(host, &format!("http://{}", l.local_addr().unwrap())).unwrap();
-    let app = Router::new().route("/admin/oauth/access_token", post(token)).with_state(f.clone());
+    let app = Router::new().route("/admin/oauth/access_token", post(token)).route("/admin/api_permissions/current.json", axum::routing::delete(remove)).with_state(f.clone());
     tokio::spawn(async move { axum::serve(l, app).await });
     f
 }
@@ -194,5 +206,48 @@ async fn without_the_apps_secret_a_store_cannot_be_connected() {
     assert!(!s.k.provider_ready(&c));
     let e = s.k.store_sign_in(&c, "mo", DESKTOP, Some("acme")).await.unwrap_err().to_string();
     assert!(e.contains("cannot be connected on this server yet"), "{e}");
+    s.done().await;
+}
+
+/// `person` presses Disconnect: its status and answer.
+async fn gone(s: &Server, person: &str) -> (u16, Value) {
+    let t = s.token(person).await;
+    s.call(&t, reqwest::Method::DELETE, "/v1/connectors/shopify/connection", None).await
+}
+
+/// Disconnect removes Magnus from the store, which ends every sign-in to
+/// it: so while someone else here is still connected to the store, it stays,
+/// the person is not sent to remove it there, and the last one's
+/// Disconnect removes it, with that person's token. A store that refuses
+/// the token is not taken as having removed it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_disconnect_from_a_store_removes_magnus_from_it() {
+    let f = store("leaving.myshopify.com").await;
+    let s = server().await;
+    let c = s.k.connector("shopify").unwrap();
+    connected(&s, "mo", "leaving.myshopify.com").await;
+    connected(&s, "sam", "leaving.myshopify.com").await;
+
+    let (status, v) = gone(&s, "mo").await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!((v["at_provider"].as_bool(), v["kept_for_others"].as_bool(), v["remove_at"].is_null()), (Some(false), Some(true), true), "{v}");
+    assert!(f.removed.lock().unwrap().is_empty(), "removed while sam is still connected");
+    assert_ne!(s.k.standing(&c, "mo").await.0, Standing::Connected);
+    assert_eq!(s.k.standing(&c, "sam").await.0, Standing::Connected, "sam's sign-in stands");
+
+    let (status, v) = gone(&s, "sam").await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!((v["at_provider"].as_bool(), v["kept_for_others"].as_bool()), (Some(true), Some(false)), "{v}");
+    assert_eq!(*f.removed.lock().unwrap(), ["shpat_store-access"]);
+    assert_ne!(s.k.standing(&c, "sam").await.0, Standing::Connected);
+
+    // A refused token: ended here, and the person is told where to remove it.
+    connected(&s, "mo", "leaving.myshopify.com").await;
+    f.refuses.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (_, v) = gone(&s, "mo").await;
+    assert_eq!(v["at_provider"].as_bool(), Some(false), "{v}");
+    assert!(v["detail"].as_str().unwrap().contains("remove it there"), "{v}");
+    assert_eq!(v["remove_at"].as_str(), Some("https://admin.shopify.com/settings/apps"), "{v}");
+    assert_eq!(f.removed.lock().unwrap().len(), 1);
     s.done().await;
 }

@@ -14,7 +14,7 @@
 //! tokens: it is the one host the connector's microVM reaches for this
 //! person (`brokered::hosts_for`).
 
-use super::sign_in::{scopes_asked, Client, Pending};
+use super::sign_in::{scopes_asked, Client, Pending, Tokens};
 use super::{client_metadata, connection_name};
 use crate::config::Connector;
 use crate::kernel::Kernel;
@@ -75,11 +75,49 @@ pub(crate) fn answer_problem(raw_query: &str, store: &str, secret: Option<&str>)
     None
 }
 
+/// Where an app removes itself from a store (Shopify's Admin API).
+const UNINSTALL_PATH: &str = "/admin/api_permissions/current.json";
+/// How a Disconnect that leaves the app installed for others begins.
+pub(crate) const KEPT_FOR_OTHERS: &str = "others here are still connected to";
+
+/// End a store sign-in at the store, by removing the app from it: every
+/// token to that store stops working, and Shopify sends its `shop/redact`
+/// two days later (`store_privacy`). Removing it would end everyone's
+/// sign-in to that store, so while others here are still connected to it,
+/// the app stays, and the last one to disconnect removes it. Called once
+/// this sign-in is ending, when it is no longer counted.
+pub(crate) async fn uninstall(k: &Kernel, t: &Tokens, store: &str) -> (bool, String) {
+    let others = k.store_sign_ins(store);
+    if others > 0 {
+        return (false, format!("{KEPT_FOR_OTHERS} {store}, so Magnus stays installed there until the last of them disconnects"));
+    }
+    let url = format!("{}{UNINSTALL_PATH}", origin(store));
+    match k.app_egress().send(reqwest::Method::DELETE, &url, |r| r.header("X-Shopify-Access-Token", &t.access_token)).await {
+        Ok(r) if r.status().is_success() => (true, format!("Magnus was removed from {store}")),
+        // The token was refused: removed there already, or the sign-in had lapsed.
+        Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED => {
+            (false, format!("{store} no longer takes this sign-in: if Magnus is still in the store's apps, remove it there"))
+        }
+        Ok(r) => (false, format!("{store} refused to remove Magnus: HTTP {}", r.status())),
+        Err(e) => (false, format!("could not reach {store} to remove Magnus: {e}")),
+    }
+}
+
 impl Kernel {
+    /// How many sign-ins here are to `store` now (one ending is not).
+    pub(crate) fn store_sign_ins(&self, store: &str) -> usize {
+        let names = self.vault.names().unwrap_or_default();
+        names
+            .iter()
+            .filter_map(|n| self.connecting.store.get(&self.vault, n).ok().flatten())
+            .filter(|raw| serde_json::from_str::<Tokens>(raw.expose()).is_ok_and(|t| t.store.as_deref() == Some(store)))
+            .count()
+    }
+
     /// The store `person`'s sign-in to a per-store app is for, as kept.
     pub(crate) fn connection_store(&self, app: &str, person: &str) -> Option<String> {
         let raw = self.connecting.store.get(&self.vault, &connection_name(app, person)).ok().flatten()?;
-        serde_json::from_str::<super::sign_in::Tokens>(raw.expose()).ok()?.store
+        serde_json::from_str::<Tokens>(raw.expose()).ok()?.store
     }
 
     /// Start signing in to a per-store app at the store `named` (or, when

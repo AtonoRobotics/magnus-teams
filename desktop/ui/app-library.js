@@ -165,6 +165,7 @@ async function connectorView(name) {
 // Magnus (connectors spec, Lifecycle).
 function disconnected(r) {
   if (!r || r.at_provider !== false) { toast("Disconnected. Your sign-in is ended at the app too."); return; }
+  if (r.kept_for_others) { toast("Disconnected. Magnus stays in the store for the others here still connected to it."); return; }
   toast(r.remove_at ? `Disconnected here. The app could not end your sign-in itself: remove Magnus at ${r.remove_at}` : "Disconnected here. The app could not end your sign-in itself: remove Magnus in its own settings.", 10000);
 }
 

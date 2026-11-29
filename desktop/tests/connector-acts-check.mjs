@@ -25,7 +25,7 @@ const sandbox = {
   Server: { connectors: { disconnect: async name => { disconnected.push(name); return { at_provider: true }; } } },
 };
 sandbox.globalThis = sandbox;
-vm.runInNewContext(readFileSync(join(here, "../ui/app-library.js"), "utf8") + "\n;globalThis.bindConnectorActs = bindConnectorActs; globalThis.wirePanel = wirePanel;", sandbox);
+vm.runInNewContext(readFileSync(join(here, "../ui/app-library.js"), "utf8") + "\n;globalThis.bindConnectorActs = bindConnectorActs; globalThis.wirePanel = wirePanel; globalThis.toldDisconnected = disconnected;", sandbox);
 
 // A main as the browser keeps it: its attributes, and who listens.
 const main = (dataset = {}) => ({
@@ -67,3 +67,10 @@ await click(sandbox.detail, { act: "disconnect", app: "microsoft-outlook" });
 assert.deepEqual(disconnected, ["microsoft-outlook"], "Disconnect in the panel was answered other than once");
 
 console.log("connector acts check passed");
+
+// Disconnect from a store others here still use: the app stays there, and
+// the person is not sent to remove it, which would end the others' too.
+toasts.length = 0;
+sandbox.toldDisconnected({ at_provider: false, kept_for_others: true, remove_at: null, detail: "others here are still connected to acme.myshopify.com" });
+assert.match(toasts[0], /stays in the store for the others/, toasts[0]);
+assert.doesNotMatch(toasts[0], /remove Magnus/, "the person was sent to remove Magnus from a store others still use");

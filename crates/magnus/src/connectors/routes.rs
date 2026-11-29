@@ -257,8 +257,10 @@ async fn disconnect(AxState(k): K, Caller(p): Caller, Path(name): Path<String>) 
         // Where the app could not end the sign-in itself, the person is
         // told where they remove Magnus there (connectors spec, Lifecycle).
         Ok(Some((at_provider, detail))) => {
-            let remove_at = (!at_provider).then(|| crate::catalog::manifests().iter().find(|m| m.id == name).and_then(|m| m.remove_access.clone())).flatten();
-            Json(json!({ "at_provider": at_provider, "detail": detail, "remove_at": remove_at })).into_response()
+            // Left installed at a store for others here, it is not to be removed there.
+            let kept_for_others = detail.starts_with(super::store::KEPT_FOR_OTHERS);
+            let remove_at = (!at_provider && !kept_for_others).then(|| crate::catalog::manifests().iter().find(|m| m.id == name).and_then(|m| m.remove_access.clone())).flatten();
+            Json(json!({ "at_provider": at_provider, "detail": detail, "remove_at": remove_at, "kept_for_others": kept_for_others })).into_response()
         }
         Ok(None) => err(StatusCode::NOT_FOUND, "you are not signed in to this app"),
         Err(e) => internal(e),

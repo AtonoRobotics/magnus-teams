@@ -170,6 +170,11 @@ impl Kernel {
         }
         // Its push subscription is ended first, while the sign-in still works.
         self.unsubscribe_push(app, person).await;
+        // A store's token is refreshed first, so the app can still remove
+        // itself from the store with it (`store::uninstall`).
+        if let Some(c) = self.connector(app).filter(|c| c.store_domain.is_some()) {
+            let _ = self.connector_secret(&c, person).await;
+        }
         let Some((generation, s)) = store.ending(&self.vault, &name)? else { return Ok(None) };
         let (done, detail) = revoke(self, s.expose()).await;
         store.ended(&self.vault, &name, generation)?;
@@ -260,6 +265,10 @@ pub async fn revoke(k: &Kernel, stored: &str) -> (bool, String) {
     let Ok(t) = serde_json::from_str::<Tokens>(stored) else { return (false, "the stored sign-in could not be read".into()) };
     if let Some(provider) = &t.client.relay {
         return relay::revoke(k, provider, &[(t.refresh_token.clone(), "refresh_token"), (Some(t.access_token.clone()), "access_token")]).await;
+    }
+    // A store's sign-in ends at the store: the app is removed from it.
+    if let Some(store) = &t.store {
+        return super::store::uninstall(k, &t, store).await;
     }
     let Some(endpoint) = t.client.revocation_endpoint.clone() else {
         return (false, "the app publishes no revocation endpoint; its tokens stay valid until they expire".into());
