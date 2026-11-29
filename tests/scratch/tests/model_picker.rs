@@ -1,4 +1,4 @@
-//! The composer's model picker follows the appliance default (#540): a pick
+//! The composer's model picker follows the server default (#540): a pick
 //! made under one default does not keep sending that model after it changes.
 
 use axum::{routing::get, Json, Router};

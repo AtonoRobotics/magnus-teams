@@ -5,7 +5,7 @@
 # 41902140293) and every pull request behind it waited.
 [profile.default]
 # Eight tests at once, not thirty-two: each scratch test drives an
-# appliance with docker and sometimes a browser, and the 32-core build box
+# server with docker and sometimes a browser, and the 32-core build box
 # is shared by two CI jobs, the developers working on it, and the test
 # services. Uncapped, overlapping suites paged 16 GB to swap and held load
 # past 100 until sign-ins and clicks timed out (#294).

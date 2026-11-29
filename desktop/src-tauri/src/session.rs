@@ -37,7 +37,7 @@ impl Session {
 
     /// The key of whoever is signed in now, if anyone is known to be.
     pub fn key_of(store: &Store) -> Option<String> {
-        let url = store.config().appliance?;
+        let url = store.config().server?;
         let person = store.person(&url)?;
         Some(key(&url, &person))
     }

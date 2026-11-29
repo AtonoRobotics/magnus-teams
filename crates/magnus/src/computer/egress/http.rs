@@ -280,7 +280,7 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     if let Some(sha256) = download.and_then(download::BodyHash::finish) {
         let mut hosts = vec![host.to_string()];
         hosts.extend(download::origins(computer, &full_url));
-        if let Err(e) = super::Carried::at(&proxy.kernel.cfg.appliance.state_dir).saw(computer, &hosts, &sha256) {
+        if let Err(e) = super::Carried::at(&proxy.kernel.cfg.server.state_dir).saw(computer, &hosts, &sha256) {
             tracing::warn!("computer {computer}: a download was not recorded, so it cannot be installed: {e:#}");
         }
     }

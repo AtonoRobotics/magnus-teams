@@ -1,6 +1,6 @@
 //! The server address a person types, as the app keeps it.
 
-/// An appliance address: scheme and host (and port), nothing else. Plain
+/// A server address: scheme and host (and port), nothing else. Plain
 /// http sends the password and the session in the clear, so it is taken
 /// only for a server on this computer.
 pub(crate) fn normalize(raw: &str) -> crate::Res<String> {

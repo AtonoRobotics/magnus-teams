@@ -2,7 +2,7 @@
 //! Google's hosted Calendar server refuses Magnus with 403). The catalog's
 //! Calendar manifest names the image built from this checkout
 //! (`brokered/calendar`), which runs in each person's own microVM and
-//! reaches only `www.googleapis.com`, through the appliance's egress proxy.
+//! reaches only `www.googleapis.com`, through the server's egress proxy.
 //! A local HTTPS host stands in for Calendar's API, with a certificate for
 //! its name from the test's own CA, and FakeOAuthApp for Google's sign-in
 //! (the real ones need a Google account: `calendar_contract.rs` uses the

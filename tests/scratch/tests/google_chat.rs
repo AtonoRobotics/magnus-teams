@@ -2,7 +2,7 @@
 //! Google's hosted Chat server refuses Magnus with 403). The catalog's Chat
 //! manifest names the image built from this checkout (`brokered/chat`),
 //! which runs in each person's own microVM and reaches only
-//! `chat.googleapis.com` and Google's identity endpoint, through the appliance's egress proxy. A local
+//! `chat.googleapis.com` and Google's identity endpoint, through the server's egress proxy. A local
 //! HTTPS host stands in for Chat's API, with a certificate for its name
 //! from the test's own CA, and FakeOAuthApp for Google's sign-in (the real
 //! ones need a Google account: `google_chat_contract.rs` uses the owner's

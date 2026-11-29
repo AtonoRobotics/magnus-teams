@@ -88,11 +88,11 @@ pub fn vm_config(sb: &Sandbox, cfg: &Cfg, image: &Path, vsock: &Path) -> Value {
 }
 
 /// Where a release puts the server images of the catalog's brokered
-/// connectors, beside its programs (`release/to-appliance.sh`).
+/// connectors, beside its programs (`release/to-server.sh`).
 pub const IMAGES: &str = "brokered-images";
 
 /// Where the server images are: `[brokered] images`, or else those of the
-/// release the appliance runs.
+/// release the server runs.
 fn images(cfg: &Cfg, install: Option<&Path>) -> Option<PathBuf> {
     cfg.images.clone().or_else(|| install.map(|d| d.join(IMAGES)).filter(|d| d.is_dir()))
 }
@@ -168,7 +168,7 @@ pub struct Brokered {
 
 impl Brokered {
     pub fn new(sandbox: Option<Sandbox>, cfg: Cfg, state_dir: &Path) -> Brokered {
-        // Short, for the microVMs' socket paths. What a stopped appliance
+        // Short, for the microVMs' socket paths. What a stopped server
         // left is no one's now.
         let root = state_dir.join("brk");
         let _ = std::fs::remove_dir_all(&root);
@@ -536,7 +536,7 @@ mod tests {
     /// covering it takes them first (the kill switch, Disconnect, deletion)
     /// boots nothing and sends nothing once the stop has run. Here the
     /// lock is held, the stop waits on it first and the call after, as the
-    /// lock's queue is first come, first served; this appliance has no
+    /// lock's queue is first come, first served; this server has no
     /// sandbox, so a call that went on to boot would say so.
     #[tokio::test(flavor = "current_thread")]
     async fn a_call_waiting_while_its_microvm_is_stopped_boots_nothing() {

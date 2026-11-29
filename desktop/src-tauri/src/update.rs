@@ -1,11 +1,11 @@
-//! Updates of the app itself, from the appliance it is connected to (the
-//! appliance serves the app's signed releases): looked for when the app
+//! Updates of the app itself, from the server it is connected to (the
+//! server serves the app's signed releases): looked for when the app
 //! starts and every hour, downloaded in the background and checked against
 //! the release key (the signature must bind the version), then installed
 //! when the person chooses "Restart to update". After the restart the app
 //! shows what changed, in plain words.
 //!
-//! The appliance decides which release channel the app gets by who is signed
+//! The server decides which release channel the app gets by who is signed
 //! in (DECISIONS.md, "Release channels"), so the app asks with its session.
 //! It only ever moves forward (the updater's own rule: a newer version).
 //!
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_updater::UpdaterExt;
 
-/// An hour, as the appliance looks for its own releases: a release reaches
+/// An hour, as the server looks for its own releases: a release reaches
 /// every app within the hour, and a look is one small request.
 const EVERY_SECS: Duration = Duration::from_secs(3600);
 
@@ -56,18 +56,18 @@ pub fn can_update() -> Result<(), &'static str> {
     Ok(())
 }
 
-/// The manifest's address on the appliance, TLS for reaching it, and the
+/// The manifest's address on the server, TLS for reaching it, and the
 /// session to ask with, if signed in. A pinned address is trusted by its pin;
 /// the public address by the public roots, presenting this computer's
 /// device certificate as the tunnel requires (it has no pin, so asking for
 /// one left every install on it without updates).
 fn source(app: &crate::App) -> Result<(url::Url, rustls::ClientConfig, Option<String>), String> {
     let cfg = app.store.config();
-    let base = cfg.appliance.ok_or("not connected to a server")?;
+    let base = cfg.server.ok_or("not connected to a server")?;
     if !base.starts_with("https://") {
         return Err("updates come only over the server's https address".into());
     }
-    let tls = if crate::pin::is_public_appliance(&base) {
+    let tls = if crate::pin::is_public_server(&base) {
         let (cert, key) = app.store.device(&base).ok_or("this computer is not paired with the server yet")?;
         crate::pin::public_tls(&cert, &key)?
     } else {

@@ -77,7 +77,7 @@ fn model() -> model::Script {
     })
 }
 
-/// An appliance with openers on, whatever the test harness's default.
+/// A server with openers on, whatever the test harness's default.
 async fn start(m: &FakeModel) -> Appliance {
     let mut app = Appliance::start(Spec::default(), m).await;
     reconfigure(&mut app, |t| {

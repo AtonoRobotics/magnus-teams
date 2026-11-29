@@ -1,4 +1,4 @@
-//! Several people on one appliance, each with their own rights (E7, E2):
+//! Several people on one server, each with their own rights (E7, E2):
 //! approval rights by risk tier, policy-change rights by layer, and tasks
 //! bounded by the requester's own access. Where the owner names the ID
 //! token's claims, a person's groups and roles come from the identity
@@ -180,7 +180,7 @@ async fn a_person_turned_off_in_keycloak_loses_their_sessions_and_their_schedule
 
     kc.disable("carol").await;
     kc.disable("bob").await;
-    // The check runs as the appliance starts, then every five minutes.
+    // The check runs as the server starts, then every five minutes.
     app.restart().await;
     eventually("carol's session ended", PATIENCE, || async { (carol.get("/v1/me").await.0 == 401).then_some(()) }).await;
     for who in ["carol", "bob"] {
@@ -250,7 +250,7 @@ async fn a_persons_account_deleted_ends_their_session_though_another_takes_their
 
     kc.delete("carol").await;
     kc.add_person("carol").await;
-    // The check runs as the appliance starts.
+    // The check runs as the server starts.
     app.restart().await;
     eventually("the session of carol's deleted account ended", PATIENCE, || async { (carol.get("/v1/me").await.0 == 401).then_some(()) }).await;
 }

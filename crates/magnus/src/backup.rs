@@ -8,7 +8,7 @@
 //!
 //! The file is XChaCha20-Poly1305 under the backup key (`[backup] key_file`),
 //! which is not the vault's key. Whoever holds the file and that key holds
-//! the appliance's history and secrets, so the key belongs off the appliance.
+//! the server's history and secrets, so the key belongs off the server.
 
 use crate::config::Config;
 use crate::events::Ev;
@@ -79,7 +79,7 @@ pub fn check(v: &Value) -> Result<(usize, i64)> {
     anyhow::ensure!(v["through_seq"].as_i64() == Some(last), "the backup ends at {last}, not at {}", v["through_seq"]);
     let vk = B64.decode(v["vault"]["key"].as_str().unwrap_or_default())?;
     crate::vault::check(&vk, v["vault"]["secrets"].as_str().unwrap_or("{}"))?;
-    // Each database the appliance depends on reads back whole (#296).
+    // Each database the server depends on reads back whole (#296).
     for d in v["databases"].as_array().into_iter().flatten() {
         let name = d["name"].as_str().unwrap_or_default();
         let dump = B64.decode(d["dump"].as_str().unwrap_or_default()).with_context(|| format!("the dump of {name}"))?;
@@ -247,7 +247,7 @@ async fn mirror(dir: &Path, dest: &str, timeout_secs: u32) -> (bool, String) {
 
 impl Kernel {
     /// Take removed content out of every backup kept, so a removed item is
-    /// gone from the backups when it is gone from the appliance, not a
+    /// gone from the backups when it is gone from the server, not a
     /// month later. Each backup records the last removal it has had applied
     /// (`scrubbed_through`); one made before that removal is rewritten, its
     /// removed events' content and salt dropped, and encrypted again. Run
@@ -465,10 +465,10 @@ pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usiz
     })
     .await??;
     let devices = crate::person_stores::devices_file(&v)?;
-    let devices_path = crate::devices::file(&cfg.appliance.state_dir);
-    let devices_dir = devices_path.parent().map(Path::to_path_buf).unwrap_or_else(|| cfg.appliance.state_dir.clone());
+    let devices_path = crate::devices::file(&cfg.server.state_dir);
+    let devices_dir = devices_path.parent().map(Path::to_path_buf).unwrap_or_else(|| cfg.server.state_dir.clone());
     let old_devices = std::fs::read(&devices_path).ok();
-    let vault_dir = cfg.appliance.state_dir.join("vault");
+    let vault_dir = cfg.server.state_dir.join("vault");
     if vault_dir.join("secrets.json").exists() {
         bail!("{} already holds secrets; restore into an empty state directory", vault_dir.display());
     }
@@ -520,7 +520,7 @@ pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usiz
         }
         Ok(())
     };
-    // The databases the appliance depends on, while the log's transaction is
+    // The databases the server depends on, while the log's transaction is
     // still open: one that cannot be put back leaves the log empty, so the
     // restore can be run again (#296).
     let (c, w) = (cfg.clone(), v.clone());
@@ -574,7 +574,7 @@ pub fn status(k: &Kernel) -> Value {
     let c = &k.cfg.backup;
     // Backups that still hold removed content, erased people's among it (#195).
     let pending = k.read(|s| s.server_ops.scrub_pending().cloned().map(|p| json!({ "files": p.files, "detail": p.detail, "since": p.at, "erasures": s.erasures.pending() })));
-    json!({ "dir": dir, "every_hours": c.every_hours, "keep_days": k.backup_keep_days(), "copy_to": c.copy_to, "on_appliance_disk": c.dir.is_none(), "latest": last, "copy": copy, "files": files, "scrub_pending": pending })
+    json!({ "dir": dir, "every_hours": c.every_hours, "keep_days": k.backup_keep_days(), "copy_to": c.copy_to, "on_server_disk": c.dir.is_none(), "latest": last, "copy": copy, "files": files, "scrub_pending": pending })
 }
 
 pub fn list(dir: &Path) -> Vec<(String, u64)> {

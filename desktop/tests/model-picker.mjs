@@ -1,5 +1,5 @@
-// The composer's model picker follows the appliance default (#540). Run by
-// tests/scratch/tests/model_picker.rs against a real appliance and browser.
+// The composer's model picker follows the server default (#540). Run by
+// tests/scratch/tests/model_picker.rs against a real server and browser.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {join,dirname} from 'node:path';

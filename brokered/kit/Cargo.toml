@@ -1,6 +1,6 @@
 [package]
 name = "magnus-brokered-kit"
-description = "What every brokered connector's server shares: MCP over vsock, the way out through the appliance's egress proxy over TLS, and the schema check both sides run."
+description = "What every brokered connector's server shares: MCP over vsock, the way out through the server's egress proxy over TLS, and the schema check both sides run."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

@@ -1,9 +1,9 @@
 //! The server's own update channel (spec rev 141, Operations: "Updates
 //! (channel, install, roll back)"). The desktop apps had channels; the server
 //! followed production only. An admin now picks the channel the server
-//! updates from, among the same three: production (`appliance/`), test
-//! (`appliance/test/`) or development (`appliance/development/`), as
-//! `release/publish.sh appliance` writes them with `MAGNUS_CHANNEL`. A
+//! updates from, among the same three: production (`server/`), test
+//! (`server/test/`) or development (`server/development/`), as
+//! `release/publish.sh server` writes them with `MAGNUS_CHANNEL`. A
 //! channel with no release of its own follows production's, as the desktop
 //! apps' do. The setting is an `admin_setting` event, taken through the
 //! step-up and written to the audit before it is made.
@@ -34,11 +34,11 @@ pub(super) fn routes() -> Router<Arc<Kernel>> {
 
 /// Where `channel`'s server releases are published.
 pub fn channel_dir(cfg: &Config, channel: &str) -> PathBuf {
-    let appliance = cfg.updates_dir().join("appliance");
+    let server = cfg.updates_dir().join("server");
     if channel == DEFAULT_SERVER_CHANNEL {
-        appliance
+        server
     } else {
-        appliance.join(channel)
+        server.join(channel)
     }
 }
 

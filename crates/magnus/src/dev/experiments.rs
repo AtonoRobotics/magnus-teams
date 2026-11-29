@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Start one trial of an experiment case, acting for the developer: a task,
 /// or with `"via": "chat"` a chat message (in a new thread, or in `thread`),
-/// on the appliance's model or the one in `model`. `modules` switches
+/// on the server's model or the one in `model`. `modules` switches
 /// removable modules on or off for a task trial (their ablation).
 pub(super) async fn add_trial(AxState(k): K, Developer(p): Developer, Path(id): Path<String>, Body(b): Body<Value>) -> ApiResult {
     let text = b["text"].as_str().unwrap_or_default().trim().to_string();

@@ -117,7 +117,7 @@ That is the line:
 
 Each of steps 3 to 6 has its test: the views and tools give the same
 answers as before, and the content is absent from `State`. The
-invariant tests drive the appliance from outside, so they should pass
+invariant tests drive the server from outside, so they should pass
 unchanged. Invariant 3 still holds: records are rebuilt from the log,
 and content is read from the content store.
 

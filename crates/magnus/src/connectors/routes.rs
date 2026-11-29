@@ -48,7 +48,7 @@ pub fn router() -> Router<Arc<Kernel>> {
 }
 
 /// Alpha Vector provisions its client secret for a provider to this
-/// appliance (its deployment calls this; no person types it, and nothing
+/// server (its deployment calls this; no person types it, and nothing
 /// shows it again), until the relay holds it (connectors spec rev 46). The
 /// log records only that it was provisioned.
 async fn set_registration(AxState(k): K, Owner(p): Owner, Path(provider): Path<String>, Body(b): Body<requests::Registration>) -> ApiResult {
@@ -150,7 +150,7 @@ async fn card(k: &Kernel, c: &Connector, person: &str) -> Value {
         "generated": c.owner.is_some(), "needs_token": c.owner.is_some() && c.credential.is_some(), "name": c.name, "title": c.title.clone().unwrap_or_else(|| title(&c.name)), "summary": summary, "allows": allows, "catalog": c.catalog,
         "state": standing.as_str(), "signed_in": standing == Standing::Connected, "signs_in": c.auth.as_deref() == Some(OAUTH),
         "connected_at": at.and_then(|s| chrono::DateTime::from_timestamp(s, 0)), "account": account, "last_used": last,
-        // False only on an appliance Alpha Vector has not finished setting up.
+        // False only on a server Alpha Vector has not finished setting up.
         "ready": k.provider_ready(c), "watched": !c.watch.is_empty(), "instant": k.push_instant(c),
         // The address the desktop app listens on, when the provider
         // registered one exactly. Not shown.
@@ -199,7 +199,7 @@ async fn classify(AxState(k): K, Owner(p): Owner, Path((name, tool)): Path<(Stri
     if risk.as_deref().is_some_and(|r| crate::tools::Risk::parse(r).is_none()) {
         return refuse(StatusCode::BAD_REQUEST, "risk is read, reversible_write, irreversible, financial or prohibited");
     }
-    // The sandbox is the appliance's own microVM: an app's tool acts at the
+    // The sandbox is the server's own microVM: an app's tool acts at the
     // app, so classed so it would skip the contract and the Rule of Two.
     if risk.as_deref() == Some("sandbox") {
         return refuse(StatusCode::BAD_REQUEST, "sandbox is the server's own microVM, never an app's tool: risk is read, reversible_write, irreversible, financial or prohibited");

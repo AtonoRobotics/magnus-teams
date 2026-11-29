@@ -1,6 +1,6 @@
 [package]
 name = "magnus-calendar"
-description = "Google Calendar, brokered: an MCP server over Calendar's REST API, run in a microVM of its own for each person on the appliance."
+description = "Google Calendar, brokered: an MCP server over Calendar's REST API, run in a microVM of its own for each person on the server."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

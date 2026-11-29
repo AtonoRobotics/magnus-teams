@@ -15,7 +15,7 @@ fn policy_refused((st, m): crate::policy::admin::Refusal) -> Response {
     (st, Json(json!({ "error": m }))).into_response()
 }
 
-/// The sets, and what a test can name: the appliance's people and the
+/// The sets, and what a test can name: the server's people and the
 /// organisation's tools.
 pub(super) async fn policy_sets(State(k): State<Arc<Kernel>>) -> Response {
     let people: Vec<Value> = k.people().all().into_iter().map(|p| json!({ "id": p.id, "name": p.name, "groups": p.groups })).collect();

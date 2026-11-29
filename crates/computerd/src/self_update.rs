@@ -1,5 +1,5 @@
 //! `magnus-computerd self-update`: root installs a newer computerd, and the
-//! images it starts computers from, out of a signed appliance release, and
+//! images it starts computers from, out of a signed server release, and
 //! only a signed one (`decisions/2026-11-11-computerd-version-and-update.md`).
 //!
 //! Magnus updates itself as the user it runs as, and that user owns the
@@ -68,7 +68,7 @@ const BASE_ID: &str = "base.id";
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// The appliance release directory: `latest.json` and the packages.
+    /// The server release directory: `latest.json` and the packages.
     pub releases: PathBuf,
     /// The directory a release's image links are relative to: Magnus's
     /// install directory.

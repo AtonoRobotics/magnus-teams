@@ -271,8 +271,8 @@
     if (!key) return;
     try { localStorage.setItem(key, JSON.stringify({ ...current, look: LOOK })); } catch { Theme.saved = false; }
   };
-  Theme.scope = (appliance, person) => {
-    key = person ? `magnus.ui.v2.${appliance}.${person}` : null;
+  Theme.scope = (server, person) => {
+    key = person ? `magnus.ui.v2.${server}.${person}` : null;
     const saved = key && parse(key), legacy = key && !saved ? parse(LEGACY_KEY) : null;
     const before = !!saved && typeof saved === "object" && saved.look !== LOOK;
     const look = before ? Number(saved.look) || 0 : LOOK;

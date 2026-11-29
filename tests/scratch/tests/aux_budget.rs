@@ -132,7 +132,7 @@ impl BillableChat {
     }
 }
 
-/// The billable adapter on the appliance: chat API, $2/$10 test prices.
+/// The billable adapter on the server: chat API, $2/$10 test prices.
 async fn add_billable(app: &mut Appliance, chat: &BillableChat) {
     let alice = app.api("alice");
     assert!(alice.put_secret("oa_credential", "test-key").await.is_success());

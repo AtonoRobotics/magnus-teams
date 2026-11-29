@@ -1,4 +1,4 @@
-//! Workspace v1.2 controls on the real appliance/browser route. The provider
+//! Workspace v1.2 controls on the real server/browser route. The provider
 //! is a fixed UI fixture; these assertions make no agent reasoning claim.
 use magnus_invariants::*;
 fn workspace_root() -> std::path::PathBuf {

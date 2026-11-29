@@ -2,7 +2,7 @@
 //! identity provider (`oidc`) opens the same sessions.
 //!
 //! People, password hashes (Argon2id), sessions and the rest live in the
-//! appliance's Postgres (`account_*` tables, made by `migrate`), never in
+//! server's Postgres (`account_*` tables, made by `migrate`), never in
 //! the log: a session token is a credential (invariant 2). The log records
 //! only that a person signed in or out, with the session id. Every check
 //! reads the store, so a removal or disabling from another process (the
@@ -229,7 +229,7 @@ fn session_of(r: &tokio_postgres::Row) -> Session {
     Session { id: r.get("id"), person: r.get("person"), created: r.get("created"), expires: r.get("expires"), client: r.get("client"), device: r.get("device") }
 }
 
-/// A person the appliance itself keeps: config-independent identity for
+/// A person the server itself keeps: config-independent identity for
 /// the embedded directory (#429). The id is the key, not repeated here.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LocalPerson {
@@ -467,7 +467,7 @@ impl Accounts {
             .unwrap_or(Role::Member)
     }
 
-    /// Whether the appliance itself keeps this person (as opposed to the
+    /// Whether the server itself keeps this person (as opposed to the
     /// config or an outside directory). From the directory cache.
     pub fn is_local(&self, person: &str) -> bool {
         let person = key(person);
@@ -490,7 +490,7 @@ impl Accounts {
         c.query_opt("SELECT 1 FROM public.account_people WHERE person = $1", &[&person]).await.map(|r| r.is_some()).unwrap_or_else(|_| self.is_local(person))
     }
 
-    /// The appliance's record for a local person, if there is one. From
+    /// The server's record for a local person, if there is one. From
     /// the directory cache.
     pub fn local_person(&self, person: &str) -> Option<LocalPerson> {
         let person = key(person);

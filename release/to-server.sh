@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Put this checkout on the build box's own appliance (DECISIONS.md, "Master
-# runs on the build box's appliance"): run by CI for every master build.
+# Put this checkout on the build box's own server (DECISIONS.md, "Master
+# runs on the build box's server"): run by CI for every master build.
 #
-#   release/to-appliance.sh CONFIG VERSION NOTES_FILE [PROGRAMS_DIR]
+#   release/to-server.sh CONFIG VERSION NOTES_FILE [PROGRAMS_DIR]
 #
-# CONFIG is that appliance's magnus.toml. Its programs (those named in
-# release/appliance-programs, release builds, from PROGRAMS_DIR: by default
+# CONFIG is that server's magnus.toml. Its programs (those named in
+# release/server-programs, release builds, from PROGRAMS_DIR: by default
 # target/release, or in CI the build its pull request's run kept), the
 # browser sidecar (`browser/`, which the config's `[browser] command` runs
 # from the install directory) and the sandbox image those
-# programs were tested with (sandbox/image.sh) go in as a signed appliance
-# release, which the appliance installs by itself, with rollback
+# programs were tested with (sandbox/image.sh) go in as a signed server
+# release, which the server installs by itself, with rollback
 # (crates/magnus/src/update.rs); this waits until it runs VERSION.
 #
 # The image goes in as two links, named as the config's `[sandbox]
 # kernel_image` and `rootfs`, which name files in the install directory: the
-# links point at the appliance's own copy of the image, in `sandbox/` beside
+# links point at the server's own copy of the image, in `sandbox/` beside
 # that directory (never into CI's store, which is pruned). So a release and
-# its image are switched, and rolled back, together; the appliance keeps the
+# its image are switched, and rolled back, together; the server keeps the
 # images of its running release and of the one kept for rollback.
 #
 # The log's tables are brought up to date first when an `admin-url` file (the
@@ -25,13 +25,14 @@
 set -euo pipefail
 config=$1 version=$2 notes=$3 programs=${4:-target/release}
 cd "$(dirname "$0")/.."
-mapfile -t bins < <(sed "s#^#$programs/#" release/appliance-programs)
+mapfile -t bins < <(sed "s#^#$programs/#" release/server-programs)
 
-# The settings this needs, with the appliance's own defaults.
+# The settings this needs, with the server's own defaults.
 read -r listen updates minutes automatic kernel rootfs < <(python3 -I - "$config" <<'EOF'
 import sys, tomllib, os
 c = tomllib.load(open(sys.argv[1], "rb"))
-a, u, s = c["appliance"], c.get("updates", {}), c["sandbox"]
+# [appliance] is the section's old name, read until every config says [server].
+a, u, s = c.get("server") or c["appliance"], c.get("updates", {}), c["sandbox"]
 print(a["listen"], u.get("dir") or os.path.join(a["state_dir"], "updates"), u.get("check_minutes", 60),
       str(u.get("automatic", True)).lower(), s["kernel_image"], s["rootfs"])
 EOF
@@ -48,7 +49,7 @@ else
   echo "::warning::no $admin: the log's tables were not migrated"
 fi
 
-# The appliance's own copy of the image, and the release's links to it. The
+# The server's own copy of the image, and the release's links to it. The
 # image holds the browser with its packages, which a fresh checkout does not
 # have (the magnus-teams release's first runs, 2026-11-09: "cannot stat
 # browser/node_modules").
@@ -76,7 +77,7 @@ ln -s "../sandbox/$h/rootfs.ext4" "$links/$(basename "$rootfs")"
 ln -s "../sandbox/$h/computer.ext4" "$links/computer.ext4"
 # The images' sha256, signed with the release: computerd's own update
 # (`magnus-computerd self-update`, as root) copies the images out of the
-# appliance's directory and installs them only when they match. The base
+# server's directory and installs them only when they match. The base
 # image's (computer.ext4) is also the id computerd gives it, which Magnus
 # compares.
 if ! grep -q ' computer.ext4$' "$own/$h/images.sha256" 2>/dev/null; then
@@ -86,7 +87,7 @@ cp "$own/$h/images.sha256" "$links/images.sha256"
 
 # The catalog's brokered connectors' server images (release/brokered-images,
 # built from this checkout by brokered/build.sh), beside the programs in
-# `brokered-images`, where the appliance looks for them; every image a
+# `brokered-images`, where the server looks for them; every image a
 # catalog manifest names is among them.
 images="$links/brokered-images"
 mkdir -p "$images"
@@ -105,19 +106,19 @@ for f in sys.argv[2:]:
 EOF
 
 npm ci --prefix browser --omit=dev
-# The browser's jail needs root, which the appliance's own update does not
+# The browser's jail needs root, which the server's own update does not
 # have: `magnus check` refuses a release on a machine without it.
 if ! /usr/local/lib/magnus/bwrap --version > /dev/null 2>&1; then
   sudo -n sh config/install-browser-jail.sh "$(id -un)" ||
     { echo "this machine has no browser jail: run config/install-browser-jail.sh with sudo" >&2; exit 1; }
 fi
-release/publish.sh appliance "$version" "$updates" "$notes" \
+release/publish.sh server "$version" "$updates" "$notes" \
   "${bins[@]}" browser config/install-browser-jail.sh config/install-computerd.sh config/magnus-computerd.service "$images" \
   "$links/$(basename "$kernel")" "$links/$(basename "$rootfs")" "$links/computer.ext4" "$links/images.sha256"
-published=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$updates/appliance/latest.json")
+published=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$updates/server/latest.json")
 [ "$published" = "$version" ] || exit 0
 if [ "$automatic" != true ] || [ "$minutes" = 0 ]; then
-  echo "::warning::the appliance does not look for releases by itself: install $version from the app"
+  echo "::warning::the server does not look for releases by itself: install $version from the app"
   exit 0
 fi
 
@@ -125,10 +126,10 @@ fi
 # and the start.
 deadline=$(( $(date +%s) + (minutes + 3) * 60 ))
 until [ "$(curl -fsS "http://$listen/v1/version" 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])' 2>/dev/null)" = "$version" ]; do
-  [ "$(date +%s)" -lt "$deadline" ] || { echo "the appliance did not start $version within $((minutes + 3)) minutes" >&2; exit 1; }
+  [ "$(date +%s)" -lt "$deadline" ] || { echo "the server did not start $version within $((minutes + 3)) minutes" >&2; exit 1; }
   sleep 10
 done
-echo "the appliance runs $version, with the sandbox image $h"
+echo "the server runs $version, with the sandbox image $h"
 
 # Images neither the running release nor the one kept for rollback uses.
 keep=" $(readlink -f "$kernel" | xargs -r dirname) $(readlink -f "$install.prev/$(basename "$kernel")" 2>/dev/null | xargs -r dirname) "

@@ -69,7 +69,8 @@ reader is kept only where old data on disk needs one.
    - The install-script defaults move to `$HOME/.magnus-teams/`.
    - Nothing else had to go first: no older program reads anything step 2
      writes except the release folder, which the link covers.
-2. **The rename** (one commit, after A runs on production).
+2. **The rename** (one commit, landed 2026-11-28; production's section was
+   renamed `[server]` the same day).
    - Every identifier, test name, comment and file name in `crates`,
      `desktop`, `release`, `.github`, `brokered`, `eval`, `sandbox` and
      `config`.
@@ -81,21 +82,20 @@ reader is kept only where old data on disk needs one.
      becomes `server-programs`, and `admin-on-appliance` becomes
      `admin-on-server`, with the workflow's references and
      `MAGNUS_APPLIANCE_VERSION`.
-   - The config struct `Appliance` becomes `ServerConfig`, because `Server`
-     is already the test server's name.
+   - The config struct `Appliance` becomes `ServerSection` (`ServerConfig` is
+     rustls' type beside it in `tls.rs`).
    - The docs' words change too.
-   - `tests/scratch` moves to the renamed harness. That needs step 3 in the
-     same commit.
+   - `tests/scratch` says server except where it names the harness, which
+     moves with step 3.
 3. **The harness patch (owner).** `tests/invariants/src/appliance.rs`
    becomes `server.rs`, and `Appliance` becomes `TestServer`. The binary
    `magnus-appliance` becomes `magnus-test-server`, with its bin file and
-   173 words. I will write it as a `git apply` patch, and the owner applies
-   it before step 2's commit, since `.claude/settings.json` denies me those
-   files.
+   173 words, with the harness's names in `tests/scratch`. It is
+   `docs/proposals/2026-11-28-harness-server.patch`, for `git apply`, since
+   `.claude/settings.json` denies me those files.
 4. **Remove what is left of the old name.**
-   - The config alias goes after the owner renames the section in
-     production's `magnus.toml` (a one-line host edit, `[appliance]` to
-     `[server]`).
+   - The config alias and the three scripts' fallback can go: production's
+     `magnus.toml` says `[server]` since 2026-11-28.
    - The `appliance` link goes after the owner reinstalls `computerd` with
      the `server/` folder.
    - The store alias stays, like an event reader.

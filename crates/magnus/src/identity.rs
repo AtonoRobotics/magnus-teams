@@ -1,7 +1,7 @@
 //! The identity interface: how people prove who they are, through whichever
-//! identity provider the appliance uses. An OpenID Connect provider
+//! identity provider the server uses. An OpenID Connect provider
 //! (`oidc.rs`; Keycloak for one) is the one built. People type their
-//! username and password in the app, and the appliance checks them with the
+//! username and password in the app, and the server checks them with the
 //! provider; a passkey signs in in the person's browser instead. SAML is to
 //! sign in the browser way, and SCIM to feed the same people and groups
 //! (docs/proposals/accounts.md). Every decision about a person still

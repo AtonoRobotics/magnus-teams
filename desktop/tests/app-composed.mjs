@@ -4,7 +4,7 @@
 // nothing, and only expose safe code copying (approvals stay on their cards).
 //
 // MAGNUS_WEBDRIVER  tauri-driver's address      MAGNUS_APP  the app binary
-// MAGNUS_URL        the appliance (https)       MAGNUS_FINGERPRINT  what it printed
+// MAGNUS_URL        the server (https)       MAGNUS_FINGERPRINT  what it printed
 // MAGNUS_PROVIDER   the identity provider's name on the sign-in button
 // MAGNUS_PERSON     who signs in                MAGNUS_SHOTS  optional: screenshots
 // MAGNUS_DATA_QUESTION, MAGNUS_DATA_ANSWER     the data question and its text
@@ -55,7 +55,7 @@ await d.step("a plain question: text only", async () => {
   if (await count(`${answerTo("Answer to: Hello, who are you?")}//iframe`)) throw new Error("a plain answer drew components");
 });
 
-await d.step("local Markdown images hydrate through the real appliance bridge",async()=>{
+await d.step("local Markdown images hydrate through the real server bridge",async()=>{
   await d.run(`window.__imageUpload=null;const canvas=document.createElement('canvas');canvas.width=32;canvas.height=16;const c=canvas.getContext('2d');c.fillStyle='#3459D4';c.fillRect(0,0,32,16);Magnus.api('POST','/v1/files',{name:'chart.png',media_type:'image/png',data_b64:canvas.toDataURL('image/png').split(',')[1]}).then(r=>window.__imageUpload={id:r.id},e=>window.__imageUpload={error:e.message});`);
   const image=await d.until("actual image upload",()=>d.run("return window.__imageUpload"));if(image.error)throw Error(image.error);
   await send(`Show local chart /v1/files/${image.id}`);

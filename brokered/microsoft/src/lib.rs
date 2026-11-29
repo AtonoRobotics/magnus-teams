@@ -1,7 +1,7 @@
 //! What Microsoft's brokered connectors share (connectors spec, Brokered
 //! API connectors): one request to Microsoft Graph (`graph.microsoft.com`)
 //! as the person, over the kit's way out (TLS checked for Graph's name,
-//! through the appliance's egress proxy), and Graph's refusals in words a
+//! through the server's egress proxy), and Graph's refusals in words a
 //! person can act on. A request that may have changed something and has no
 //! clear answer has an unknown outcome.
 

@@ -4,7 +4,7 @@
 //! - releasing the kill switch tells each person whose run it stopped, in
 //!   their own inbox, and Continue there goes on; the admin is not shown
 //!   their tasks;
-//! - a schedule a run proposes never gets more than the appliance gives a
+//! - a schedule a run proposes never gets more than the server gives a
 //!   run, even when the person extended that run;
 //! - a schedule's own notice (it ended itself) has no Continue: answering it
 //!   so is refused and does not move its run.

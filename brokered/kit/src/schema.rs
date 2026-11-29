@@ -1,7 +1,7 @@
 //! The schema check a brokered connector's tools run on both sides
 //! (connectors spec, Brokered API connectors: "input and output schemas
 //! validated on both sides"): the server on what it is given and what it
-//! answers, the appliance on what it sends and what comes back. The part of
+//! answers, the server on what it sends and what comes back. The part of
 //! JSON Schema the servers' own schemas use: `type`, `properties`,
 //! `required`, `additionalProperties: false`, `items` and `enum`.
 

@@ -58,7 +58,7 @@ impl Kernel {
     /// can: on the server's public address, with the web client, where one
     /// is needed, complete on this server.
     pub(crate) fn web_return(&self, c: &Connector) -> Option<String> {
-        let back = return_for(self.cfg.appliance.public_url.as_ref(), c).filter(|_| self.via_relay(c).is_none())?;
+        let back = return_for(self.cfg.server.public_url.as_ref(), c).filter(|_| self.via_relay(c).is_none())?;
         match web_registration(c, &back) {
             Some(web) => crate::registrations::client(&self.vault, web).is_ok().then_some(back),
             None => Some(back),

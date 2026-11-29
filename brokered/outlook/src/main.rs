@@ -3,7 +3,7 @@
 //! any organisation). An MCP server over Microsoft Graph's mail API
 //! (`https://graph.microsoft.com/v1.0/me/messages`), the `/init` of its own
 //! microVM for each person: each call comes with the person's access
-//! token, goes to Graph through the appliance's egress proxy over TLS
+//! token, goes to Graph through the server's egress proxy over TLS
 //! checked here, and leaves nothing behind. Its tools are those a person
 //! uses in Outlook: find and read mail, write drafts and replies, and send
 //! a draft. Every tool is classified in the catalog manifest

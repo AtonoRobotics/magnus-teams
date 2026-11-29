@@ -50,7 +50,7 @@ fn a_server_image_is_built_reproducibly_and_named_by_its_digest() {
 /// First release run on the magnus-teams server (2026-11-09): every
 /// brokered manifest in the catalog still named the image its first commit
 /// built; the locked dependencies had moved since, so no checkout built any
-/// of them and release/to-appliance.sh refused the release. Each image a
+/// of them and release/to-server.sh refused the release. Each image a
 /// manifest names is one this checkout builds.
 #[test]
 fn every_server_image_the_catalog_names_is_built_from_this_checkout() {

@@ -63,7 +63,7 @@ the walls.
 | 3 | Who is a person? | The token's `sub` (auth §3). | The `preferred_username` claim (`config.rs:166`). A Keycloak account deleted and made again, or renamed, under the same username becomes the old person, with their tasks, memory and approvals. | Bind each person to their `sub` at their next sign-in and refuse a different `sub` after that. Existing people keep their records. |
 | 4 | Which roles are there? | `admin` and `member` (auth §2). | `owner`, `approver:<risk>`, `policy:*`, `developer`, `tester`, `knowledge:endorse`; the invariants rely on `owner` and `approver:*`. | Map Keycloak's `admin` to `owner` and `member` to a person; keep the other roles as Magnus's own, set in Settings or by group (accounts.md step 4). |
 | 5 | Can a person relax an approval the organisation set? | "A user or admin can relax" the default for local code tools (connectors). | Lower layers only narrow (DEC 28; invariants 6 and 8). | No: a person can only tighten. The admin relaxes for everyone. |
-| 6 | Does installing an appliance update need the admin's step-up? | Yes (admin, Operations > Updates). | Updates install by themselves, with rollback (DEC 177-180, 365). | Keep automatic updates; step-up only for a manual install or a rollback. |
+| 6 | Does installing a server update need the admin's step-up? | Yes (admin, Operations > Updates). | Updates install by themselves, with rollback (DEC 177-180, 365). | Keep automatic updates; step-up only for a manual install or a rollback. |
 
 ## Decisions the invariants depend on
 
@@ -89,7 +89,7 @@ the walls.
 | --- | --- | --- |
 | 15 | The auth design bans mTLS and device certificates; the connectors relay uses mTLS; accounts.md plans device certificates. | The ban is for people's devices; the relay keeps mTLS; accounts.md's device-certificate step is dropped. |
 | 16 | "One public client" beside the console's confidential client, its service account, and the status client. | Name them all: the app's public client, the console's confidential client, and service accounts for the console and the status check. |
-| 17 | One `magnus.` and one `auth.pyrallon.ai` for many organisations' appliances. | Each appliance gets its own name under the organisation (`<org>.pyrallon.ai`, `auth.<org>.pyrallon.ai`); the registry that maps them needs a plan. |
+| 17 | One `magnus.` and one `auth.pyrallon.ai` for many organisations' servers. | Each server gets its own name under the organisation (`<org>.pyrallon.ai`, `auth.<org>.pyrallon.ai`); the registry that maps them needs a plan. |
 | 18 | Org-level connectors in the console; none in the connectors spec. | Leave them out until the connectors spec defines one. |
 | 19 | A persistent VM per person (auth §4) against a VM per run (DEC 109, 43). | A VM per run, never shared across people, as today. |
 | 20 | Certificate pinning (DEC 111, 121) behind Cloudflare, which terminates TLS. | Behind the tunnel the apps trust Cloudflare's public certificate; pinning stays for the LAN address. Say in the trust model that Cloudflare sees the traffic. |
@@ -98,7 +98,7 @@ the walls.
 
 ## Not yet specified
 
-- The appliance registry and the hostname of the connect flow's completion endpoint: who runs it, and how the relay knows an appliance.
+- The server registry and the hostname of the connect flow's completion endpoint: who runs it, and how the relay knows a server.
 - The "curator service identity" (auth §4): the memory pass, the knowledge extractor, or a new agent?
 - The console's Context and Ontology: what they hold, and how agents receive them under pinned instructions.
 - Which ACR value means "passkey" for step-up, and Keycloak's mapping for it.

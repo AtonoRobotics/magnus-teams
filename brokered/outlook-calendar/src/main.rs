@@ -2,7 +2,7 @@
 //! An MCP server over Microsoft Graph's calendar API
 //! (`https://graph.microsoft.com/v1.0/me/events`), the `/init` of its own
 //! microVM for each person: each call comes with the person's access
-//! token, goes to Graph through the appliance's egress proxy over TLS
+//! token, goes to Graph through the server's egress proxy over TLS
 //! checked here, and leaves nothing behind. Its tools are those a person
 //! uses in Outlook's calendar: see their calendars and events, and add,
 //! change or answer an event. Every tool is classified in the catalog

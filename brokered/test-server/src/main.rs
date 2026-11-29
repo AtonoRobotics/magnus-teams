@@ -130,7 +130,7 @@ fn main() {
 
 /// The kit's `serve`, except that `send_unchecked`'s answer goes back as
 /// it came, unchecked against its output schema, as a broken server's
-/// might: the appliance's own check is all there is.
+/// might: the server's own check is all there is.
 fn serve(server: &'static str, tools: Vec<Tool>) -> ! {
     use std::io::{BufRead, BufReader, Write};
     use std::os::fd::FromRawFd;

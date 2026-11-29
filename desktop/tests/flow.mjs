@@ -3,7 +3,7 @@
 // the outcome with its evidence beside the conversation. It checks behavior,
 // not appearance (U7).
 //
-// MAGNUS_URL       the appliance (its own page, or a page that loads ../ui)
+// MAGNUS_URL       the server (its own page, or a page that loads ../ui)
 // MAGNUS_PERSON    the person signing in, with either
 //   MAGNUS_PASSWORD  their password, or
 //   MAGNUS_PROVIDER  the identity provider's name, and
@@ -97,7 +97,7 @@ await step("connect Claude", async () => {
   await card.getByLabel("API key").fill(apiKey);
   await card.getByRole("button", { name: "Save to the vault" }).click();
   await card.getByText("Connected.").waitFor({ timeout: T });
-  // The key went to the appliance; the page does not keep it.
+  // The key went to the server; the page does not keep it.
   const kept = await page.evaluate(k => JSON.stringify(localStorage).includes(k) || JSON.stringify(sessionStorage).includes(k) || document.cookie.includes(k), apiKey);
   if (kept) throw new Error("the page kept the API key");
   // New work runs on one of its models: Admin › Models' default.
@@ -138,7 +138,7 @@ await step("see the outcome, not how it was checked", async () => {
   for (const gone of [".verification-detail", "[data-done-line]", ".evidence.pass"]) {
     if (await panel.locator(gone).count()) throw new Error(`the person sees how the work was checked: ${gone}`);
   }
-  if (await panel.getByText(/checks verified|appliance-verified|done-criteria/i).count()) throw new Error("the person sees the checks");
+  if (await panel.getByText(/checks verified|server-verified|done-criteria/i).count()) throw new Error("the person sees the checks");
   const frame = page.frameLocator("#detail iframe.composed");
   await frame.locator("body").getByText(/\S/).first().waitFor({ timeout: T });
   // The deliverable leads, with the delivered file shown in full, before the
@@ -159,7 +159,7 @@ await step("see the outcome, not how it was checked", async () => {
   await panel.getByRole("tab", { name: "Plan" }).click();
   await panel.locator("[data-unit-status]").first().waitFor({ timeout: T });
   // Checking is internal (spec rev 140): the plan shows no verified checks.
-  if (await panel.getByText(/appliance-verified/i).count()) throw new Error("the plan shows how the work was checked");
+  if (await panel.getByText(/server-verified/i).count()) throw new Error("the plan shows how the work was checked");
   const states = await panel.locator("[data-unit-status]").evaluateAll(els => els.map(e => e.dataset.unitStatus));
   if (states.some(s => s === "active" || s === "pending")) throw new Error(`a finished task shows plan units as ${states.join(", ")}`);
   await panel.getByRole("tab", { name: "Steps" }).click();

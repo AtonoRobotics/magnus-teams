@@ -126,7 +126,7 @@ async fn picture(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): U
     if !k.read(|s| s.runs.get(run).is_some_and(|r| r.person == p.id)) {
         return err(StatusCode::NOT_FOUND, "no such image");
     }
-    let state = &k.cfg.appliance.state_dir;
+    let state = &k.cfg.server.state_dir;
     if failed_marker(state, &id).is_some_and(|m| m.exists()) {
         return err(StatusCode::BAD_GATEWAY, "this image could not be made");
     }
@@ -169,7 +169,7 @@ impl Kernel {
         if prompt.trim().is_empty() {
             return Ok(("A prompt is required.".to_string(), true, None));
         }
-        let state = self.cfg.appliance.state_dir.clone();
+        let state = self.cfg.server.state_dir.clone();
         // An image to edit is one this run's person may read.
         let source = match a.input["image"].as_str() {
             _ if a.tool != EDIT_TOOL => None,

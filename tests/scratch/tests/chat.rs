@@ -322,7 +322,7 @@ async fn a_chat_task_running_at_a_restart_resumes() {
             }
             match c.turn() {
                 0 => simple_contract(),
-                // The first time, the model call hangs: the appliance stops
+                // The first time, the model call hangs: the server stops
                 // while it is in flight.
                 1 if !first.swap(true, Ordering::SeqCst) => {
                     tokio::time::sleep(Duration::from_secs(3600)).await;
@@ -391,7 +391,7 @@ async fn a_chat_task_waiting_for_approval_at_a_restart_resumes() {
 /// creator.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_schedule_from_chat_fires_after_a_restart() {
-    // Due at the start of the minute after next, appliance local time.
+    // Due at the start of the minute after next, server local time.
     let due = chrono::Local::now() + chrono::Duration::minutes(2);
     let at = due.format("%H:%M").to_string();
     let card_at = at.clone();

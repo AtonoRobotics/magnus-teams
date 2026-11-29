@@ -1,5 +1,5 @@
 //! Each run is told its harness as it actually is (#270): what wakes it,
-//! what it keeps, what bounds it, and only the capabilities this appliance
+//! what it keeps, what bounds it, and only the capabilities this server
 //! offers it — never web search or a sandbox it does not have.
 
 use magnus_invariants::*;
@@ -18,7 +18,7 @@ async fn system_of(m: &FakeModel, chat: bool) -> String {
     panic!("no model call was made");
 }
 
-/// An appliance without web search or a sandbox tells neither run it has
+/// A server without web search or a sandbox tells neither run it has
 /// them, and still says what wakes it, keeps and bounds it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_without_search_or_sandbox_is_not_told_it_has_them() {
@@ -48,7 +48,7 @@ async fn a_run_without_search_or_sandbox_is_not_told_it_has_them() {
     assert!(chat.contains("You cannot search the web"), "{chat}");
 }
 
-/// An appliance with both tells its runs they have them.
+/// A server with both tells its runs they have them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_with_search_and_sandbox_is_told_it_has_them() {
     let m = FakeModel::start(script(|_| async move { Reply::Text("Noted.".into()) })).await;

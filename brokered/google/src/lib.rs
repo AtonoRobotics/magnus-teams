@@ -1,6 +1,6 @@
 //! What Google's brokered connectors share (connectors spec, Brokered API
 //! connectors): one request to a Google REST API as the person, over the
-//! kit's way out (TLS checked for the API's name, through the appliance's
+//! kit's way out (TLS checked for the API's name, through the server's
 //! egress proxy), and Google's refusals in words a person can act on (from
 //! AtonoRobotics/magnus-claude#117's `rest::explain`, for Google's REST
 //! APIs). A request that may have changed something and has no clear

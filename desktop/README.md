@@ -1,8 +1,8 @@
 # Magnus desktop app
 
-A client of the appliance for Linux and Windows. It signs in as the person, keeps only their session (in the OS keyring), and is where people make every decision the agent needs: approvals never pass through the agent's context. It holds no provider or tool credentials. Keys typed in the Models view go straight to the appliance's vault.
+A client of the server for Linux and Windows. It signs in as the person, keeps only their session (in the OS keyring), and is where people make every decision the agent needs: approvals never pass through the agent's context. It holds no provider or tool credentials. Keys typed in the Models view go straight to the server's vault.
 
-The appliance serves the same frontend (`ui/`) to browsers.
+The server serves the same frontend (`ui/`) to browsers.
 
 ## Layout
 
@@ -14,7 +14,7 @@ The appliance serves the same frontend (`ui/`) to browsers.
 - `src-tauri/`: the Rust side.
   - `pin.rs`: certificate pinning.
   - `store.rs`: settings and the session.
-  - `speech.rs`: read-aloud in the system's voice, used only when the appliance has no voice of its own.
+  - `speech.rs`: read-aloud in the system's voice, used only when the server has no voice of its own.
   - `lib.rs`: the commands the page may call.
 - `tests/flow.mjs`: the operator flow in a browser, signing in with a password or through an identity provider.
 - `tests/app.mjs`: the same flow in the built app, through tauri-driver.
@@ -41,10 +41,10 @@ cargo tauri build --runner cargo --target x86_64-pc-windows-gnu --bundles nsis
 
 This writes `target/x86_64-pc-windows-gnu/release/bundle/nsis/Magnus Teams_<version>_x64-setup.exe`. The installer installs for the current user, and brings the WebView2 runtime if the machine lacks it.
 
-## Before the first sign-in (owner, on the appliance)
+## Before the first sign-in (owner, on the server)
 
-1. Turn on HTTPS: set `appliance.tls_listen` (for example `"0.0.0.0:7700"`) and restart. The appliance prints its certificate's SHA-256 fingerprint at start. People compare it once, when the app first connects.
-2. To sign in through Keycloak (or another OpenID Connect provider), register the appliance as a client and add `[sign_in.oidc]` to `magnus.toml`:
+1. Turn on HTTPS: set `server.tls_listen` (for example `"0.0.0.0:7700"`) and restart. The server prints its certificate's SHA-256 fingerprint at start. People compare it once, when the app first connects.
+2. To sign in through Keycloak (or another OpenID Connect provider), register the server as a client and add `[sign_in.oidc]` to `magnus.toml`:
 
    ```
    sudo python3 -I config/keycloak-client.py
@@ -57,7 +57,7 @@ This writes `target/x86_64-pc-windows-gnu/release/bundle/nsis/Magnus Teams_<vers
    magnus password --config magnus.toml --person <id>
    ```
 
-   The password is read from standard input. Passwords are refused over plain HTTP except from the appliance itself.
+   The password is read from standard input. Passwords are refused over plain HTTP except from the server itself.
 4. Optional: add the `developer` role to anyone who should see the developer view.
 
 ## The recorded run
@@ -65,7 +65,7 @@ This writes `target/x86_64-pc-windows-gnu/release/bundle/nsis/Magnus Teams_<vers
 On each platform:
 
 1. Install the app and open it.
-2. Type the appliance's address (for example `https://192.168.0.50:7700`). Check that the fingerprint matches the one the appliance printed, then choose **They match**.
+2. Type the server's address (for example `https://192.168.0.50:7700`). Check that the fingerprint matches the one the server printed, then choose **They match**.
 3. Choose **Sign in with identity.pyrallon.ai**. Your browser opens the Keycloak page with a code; check that it matches the code in the app, sign in there and approve. The app finishes by itself. (**Use a password instead** is the backup.)
 4. Go to **Models**. On the Claude adapter choose **Connect**, paste the API key, then **Save to the vault**. Pick the model and choose **Use this model**.
 5. In **New task**, type the task in plain language and choose **Start**.
@@ -74,7 +74,7 @@ On each platform:
 
 ## Tests
 
-- `cargo test -p magnus-scratch --test desktop_flow`: the frontend in Chromium against a real appliance, once with a password and once through a fake identity provider.
+- `cargo test -p magnus-scratch --test desktop_flow`: the frontend in Chromium against a real server, once with a password and once through a fake identity provider.
 - `cargo test -p magnus-scratch --test desktop_app -- --ignored`: the installed Linux app (the full flow, and a download from the library). Every feature that crosses into the desktop shell (downloads, uploads, sign-in links, notifications, file access) has at least one test here.
   - It needs `tauri-driver` (`cargo install tauri-driver --locked`), `WebKitWebDriver` (package `webkit2gtk-driver`, or set `MAGNUS_WEBKIT_DRIVER`) and `xvfb-run`.
   - `MAGNUS_DESKTOP_APP=<binary>` tests a given build, for example one unpacked from a released `.deb` with `dpkg-deb -x`.
@@ -91,9 +91,9 @@ The jobs run on a self-hosted runner on the build box (the machine with KVM, the
 
 1. `sudo apt install webkit2gtk-driver`, and `cargo install tauri-driver --locked`.
 2. Register a runner with the label `magnus-linux`, running as your own user. In GitHub: Settings, Actions, Runners, New self-hosted runner (Linux); follow its download and `./config.sh` steps, adding `--labels magnus-linux`. Install it as a service: `sudo ./svc.sh install samuel && sudo ./svc.sh start`. Put `PATH=/home/samuel/.cargo/bin:/home/samuel/.local/bin:/usr/local/bin:/usr/bin:/bin` in the runner's `.env` file so it finds `cargo` and `node`. (Done on the build box on 2026-10-29: runner `build-box` in `~/actions-runner`, running as a systemd service.) The workflow is one job: its steps share the build box's disk, because GitHub's artifact storage for this private repository is full.
-3. Repository variables (Settings, Secrets and variables, Actions, Variables): `MAGNUS_UPDATES_DIR`, the appliance's updates directory (set: `~/.magnus-appliance/state/updates`); `MAGNUS_APPLIANCE_CONFIG`, the build box appliance's `magnus.toml`, which master builds are put on (set: `~/.magnus-appliance/magnus.toml`). The sandbox image is built per commit (`sandbox/image.sh`), and Postgres and Keycloak are started by `dev/services.sh`.
-4. The release key, `~/.magnus-teams-release/update.key` (mode 600, on the build box only; its public half is `release/update.pub` and `plugins.updater.pubkey`). Keep an offline copy: without it no installed app or appliance accepts another update.
+3. Repository variables (Settings, Secrets and variables, Actions, Variables): `MAGNUS_UPDATES_DIR`, the server's updates directory (set: `~/.magnus-teams/state/updates`); `MAGNUS_SERVER_CONFIG`, the build box server's `magnus.toml`, which master builds are put on (set: `~/.magnus-teams/magnus.toml`). The sandbox image is built per commit (`sandbox/image.sh`), and Postgres and Keycloak are started by `dev/services.sh`.
+4. The release key, `~/.magnus-teams-release/update.key` (mode 600, on the build box only; its public half is `release/update.pub` and `plugins.updater.pubkey`). Keep an offline copy: without it no installed app or server accepts another update.
 
 ## Updates
 
-A build that passes its tests is also put, signed, in the appliance's updates directory (`release/publish.sh`), in its release channel: a pull request's in development, master's in test, a tag in production. The appliance decides which channel each app gets: the owner's apps development, testers' test, everyone else's production (DECISIONS.md, "Release channels"); an app only moves forward. Installed apps ask the appliance for their release when a session begins and every hour, download it in the background, and offer "Restart to update"; after the restart they show the tag's message as "What's new", so write it for the person. On Windows the installer updates the app in place; on Linux the AppImage updates itself, and a .deb is updated with the package manager. Version 0.5.0 is the first with the updater: 0.4.5 and earlier are replaced by hand once.
+A build that passes its tests is also put, signed, in the server's updates directory (`release/publish.sh`), in its release channel: a pull request's in development, master's in test, a tag in production. The server decides which channel each app gets: the owner's apps development, testers' test, everyone else's production (DECISIONS.md, "Release channels"); an app only moves forward. Installed apps ask the server for their release when a session begins and every hour, download it in the background, and offer "Restart to update"; after the restart they show the tag's message as "What's new", so write it for the person. On Windows the installer updates the app in place; on Linux the AppImage updates itself, and a .deb is updated with the package manager. Version 0.5.0 is the first with the updater: 0.4.5 and earlier are replaced by hand once.

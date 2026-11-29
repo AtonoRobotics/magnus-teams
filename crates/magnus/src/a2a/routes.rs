@@ -69,7 +69,7 @@ async fn disconnect(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> R
 /// The server's card, signed with this period's key: only the skills some
 /// admitted agent may use. Published once the server has a public address.
 async fn agent_card(State(k): K) -> Response {
-    let Some(base) = k.cfg.appliance.public_url.clone() else {
+    let Some(base) = k.cfg.server.public_url.clone() else {
         return err(StatusCode::NOT_FOUND, "this server has no public address set, so it publishes no agent card");
     };
     let (person, project) = k.read(|s| s.outside_agents.admitted_kinds());

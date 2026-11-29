@@ -31,7 +31,7 @@ items it will touch and what will happen, then asks to confirm.
 
 | Section | Rows | Filters | Bulk actions |
 |---|---|---|---|
-| **Problems** (opens first) | Each kind of issue the appliance found, with a count | none | Fix all of one kind, or open its rows |
+| **Problems** (opens first) | Each kind of issue the server found, with a count | none | Fix all of one kind, or open its rows |
 | **People** | Person, roles, last sign-in, running tasks, open items, schedules, spend (7 days) | role, signed in recently | Sign out everywhere; suspend their schedules |
 | **Tasks** | Task, person, status, waiting on, age, cost, schedule | person, status, age, schedule, cost | Cancel, trash, resume |
 | **Schedules** | Schedule, person, rule, ends, runs, skips, failures, paused, budget | person, paused, failing, no end | Pause, resume, stop, set an end, reassign |
@@ -82,7 +82,7 @@ reading of everyone's chats, titles only, or this middle way.
 
 ## Tests
 
-Real appliance, real browser, as for everything else:
+Real server, real browser, as for everything else:
 - A person who is not an admin gets 403 on every admin route, and never sees
   Admin.
 - An admin stops 50 schedules from three people in one action. The preview

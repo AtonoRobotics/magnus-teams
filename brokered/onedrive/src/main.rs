@@ -2,7 +2,7 @@
 //! server over Microsoft Graph's files API
 //! (`https://graph.microsoft.com/v1.0/me/drive`), the `/init` of its own
 //! microVM for each person: each call comes with the person's access
-//! token, goes to Graph through the appliance's egress proxy over TLS
+//! token, goes to Graph through the server's egress proxy over TLS
 //! checked here, and leaves nothing behind. Its tools find, list and read
 //! the person's files, and upload a new one; it never overwrites, moves,
 //! shares or deletes a file. Every tool is classified in the catalog

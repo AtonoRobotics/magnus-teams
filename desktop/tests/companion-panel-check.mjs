@@ -86,7 +86,7 @@ const ctx = {
   location: { hash: "#/chat/t1" },
   App: {
     me: { id: "alice", name: "Alice" },
-    appliance: "local",
+    server: "local",
     thread: "t1",
     threads: [
       { thread: "t1", title: "Today chat", updated_at: recentIso },

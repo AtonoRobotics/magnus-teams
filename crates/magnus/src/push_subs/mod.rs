@@ -3,7 +3,7 @@
 //! Magnus does it for them with their own connection, so the app's pushes
 //! reach `push::receive` without anyone copying an address.
 //!
-//! Only with a public address (`[appliance] public_url`): without one no
+//! Only with a public address (`[server] public_url`): without one no
 //! provider could reach the server, and nothing is attempted. A sweep keeps
 //! each subscription to what should be: made for a connected app (on
 //! connect, and on start for apps already connected), renewed a day before
@@ -76,7 +76,7 @@ fn http() -> anyhow::Result<reqwest::Client> {
 impl Kernel {
     /// Whether Magnus subscribes to the app's notifications by itself here.
     pub fn push_automatic(&self, c: &Connector) -> bool {
-        self.cfg.appliance.public_url.is_some() && kind_of(c).is_some()
+        self.cfg.server.public_url.is_some() && kind_of(c).is_some()
     }
 
     /// How an app's instant updates come, for its page: `automatic`
@@ -84,7 +84,7 @@ impl Kernel {
     /// address), `needs_public_url` (the server has no public address), or
     /// `none` (nothing is watched).
     pub fn push_instant(&self, c: &Connector) -> &'static str {
-        match (c.watch.is_empty(), self.cfg.appliance.public_url.is_some(), self.push_automatic(c)) {
+        match (c.watch.is_empty(), self.cfg.server.public_url.is_some(), self.push_automatic(c)) {
             (true, _, _) => "none",
             (false, false, _) => "needs_public_url",
             (false, true, true) => "automatic",
@@ -97,7 +97,7 @@ impl Kernel {
     pub(crate) fn push_subs_due(self: &Arc<Self>, now: DateTime<Utc>) {
         static LAST: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
         static RUNNING: AtomicBool = AtomicBool::new(false);
-        if self.cfg.appliance.public_url.is_none() && self.read(|s| s.push.subs().is_empty()) {
+        if self.cfg.server.public_url.is_none() && self.read(|s| s.push.subs().is_empty()) {
             return;
         }
         {
@@ -119,7 +119,7 @@ impl Kernel {
 
     /// Everyone's subscriptions, one step each.
     pub async fn reconcile_push_subs(&self, ep: &Endpoints, now: DateTime<Utc>) {
-        let base = self.cfg.appliance.public_url.as_ref().map(|u| u.as_str().to_string());
+        let base = self.cfg.server.public_url.as_ref().map(|u| u.as_str().to_string());
         let apps: Vec<(Connector, Kind)> = self.connectors().into_iter().filter_map(|c| kind_of(&c).map(|k| (c, k))).collect();
         let people = self.people().ids();
         for (c, kind) in &apps {

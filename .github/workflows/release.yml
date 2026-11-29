@@ -10,7 +10,7 @@
 # signs it with the magnus-teams key (which never leaves that server),
 # publishes the desktop app to its production, test and development
 # channels, and publishes its own programs and waits until it runs them
-# (release/to-appliance.sh).
+# (release/to-server.sh).
 #
 # Only a fast run for a push to main in this repository and manual runs
 # start it, never a pull request: the runners are our own machines. A manual
@@ -70,7 +70,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       version: ${{ steps.versions.outputs.version }}
-      appliance_version: ${{ steps.versions.outputs.appliance_version }}
+      server_version: ${{ steps.versions.outputs.server_version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -85,12 +85,12 @@ jobs:
           # what is installed, older than the next tagged release.
           next() { python3 -I -c 'import sys; a, b, c = sys.argv[1].split("-")[0].split("."); print(f"{a}.{b}.{int(c) + 1}")' "$1"; }
           app=$(python3 -I -c 'import json; print(json.load(open("desktop/src-tauri/tauri.conf.json"))["version"])')
-          appliance=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          server=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           v="$(next "$app")-test.${{ github.run_number }}"
-          av="$(next "$appliance")-test.${{ github.run_number }}"
+          av="$(next "$server")-test.${{ github.run_number }}"
           echo "MAGNUS_VERSION=$v" >> "$GITHUB_ENV"
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "appliance_version=$av" >> "$GITHUB_OUTPUT"
+          echo "server_version=$av" >> "$GITHUB_OUTPUT"
 
       - name: Pinned Node
         # The same Node on every machine (ci/ensure-node.sh, .node-version).
@@ -145,10 +145,10 @@ jobs:
     runs-on: [self-hosted, linux, magnus-teams]
     timeout-minutes: 60
     env:
-      CONFIG: ${{ vars.MAGNUS_APPLIANCE_CONFIG }}
+      CONFIG: ${{ vars.MAGNUS_SERVER_CONFIG }}
       UPDATES: ${{ vars.MAGNUS_UPDATES_DIR }}
       MAGNUS_VERSION: ${{ needs.build.outputs.version }}
-      MAGNUS_APPLIANCE_VERSION: ${{ needs.build.outputs.appliance_version }}
+      MAGNUS_SERVER_VERSION: ${{ needs.build.outputs.server_version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -181,7 +181,7 @@ jobs:
           release/publish.sh desktop "$MAGNUS_VERSION" "$UPDATES" "$RUNNER_TEMP/notes" "$RUNNER_TEMP/build/dist" development
 
       - name: Put it on the server
-        run: release/to-appliance.sh "$CONFIG" "$MAGNUS_APPLIANCE_VERSION" "$RUNNER_TEMP/notes" "$RUNNER_TEMP/build/programs"
+        run: release/to-server.sh "$CONFIG" "$MAGNUS_SERVER_VERSION" "$RUNNER_TEMP/notes" "$RUNNER_TEMP/build/programs"
 
       - name: Provider secrets
         # Each provider's client, ID and secret, into the server's vault;

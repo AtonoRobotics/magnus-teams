@@ -7,8 +7,8 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const enc = encodeURIComponent;
 
-// Read aloud in the appliance's own voice, a sentence at a time, so the first
-// is heard while the next is made. With no voice on the appliance, the
+// Read aloud in the server's own voice, a sentence at a time, so the first
+// is heard while the next is made. With no voice on the server, the
 // system's own voice reads it.
 const voice = { run: 0, audio: null, done: null, entry: null };
 function speechEntry(id) {
@@ -67,7 +67,7 @@ async function readAloud(source, entryId) {
 
 const App = {
   me: null,
-  appliance: "",
+  server: "",
   inbox: [],
   tasks: [],
   schedules: [],
@@ -586,7 +586,7 @@ function killSwitch(ks) {
 // ---------- Model choice ----------
 
 // The models a person may run a task or a message on, as the adapters'
-// providers list them now. The appliance's default is used until the viewer
+// providers list them now. The server's default is used until the viewer
 // picks another; a pick holds only while the default it was made under is
 // still the default, so changing the default reaches new messages (#540).
 const REASONING_LEVELS = [["", "Reasoning: Auto"], ["off", "Reasoning: Off"], ["low", "Reasoning: Low"], ["medium", "Reasoning: Medium"], ["high", "Reasoning: High"]];

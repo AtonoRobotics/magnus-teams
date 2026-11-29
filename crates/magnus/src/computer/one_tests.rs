@@ -307,7 +307,7 @@ async fn a_tool_call_at_capacity_waits_its_turn_and_goes_on() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_account_added_from_the_command_line_has_its_computer_at_once() {
     let s = server().await;
-    let state = s.k.cfg.appliance.state_dir.clone();
+    let state = s.k.cfg.server.state_dir.clone();
     std::fs::create_dir_all(&state).unwrap();
     tokio::spawn(crate::control::serve(s.k.clone(), crate::control::bind(&state).unwrap()));
     let outside = crate::accounts::Accounts::open(&s.k.cfg.database.url, s.k.cfg.sign_in.clone()).await.unwrap();

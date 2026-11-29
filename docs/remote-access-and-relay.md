@@ -3,7 +3,7 @@
 The tunnel is already up. Nothing in this change was created or edited in
 Cloudflare: the steps in section 4 are for the owner to apply. Account
 `3a1be1145e2314f8612a451e325e0218`, zone `pyrallon.ai` (active; the account
-also has `alphavectorrobotics.com`). The appliance is the Linux host
+also has `alphavectorrobotics.com`). The server is the Linux host
 StrixAlpha, on a private network.
 
 Already in place, and left as it is: tunnel `strix-alpha` healthy; ingress
@@ -27,8 +27,8 @@ Three different things, on three different names. They are not one service.
 | Name | What it is | Where it runs |
 | --- | --- | --- |
 | `https://pyrallon.ai/` | The public site: homepage, privacy, terms, support contact, and later the Google verification videos. The product registration packet (2026-10-24) says `/privacy` and `/terms` still 404 and the terms are unwritten. Do not publish guessed policy text. | Cloudflare (Pages or a Worker). Not StrixAlpha. Enterprise spec R22: this is vendor material, not customer content. |
-| `https://pyrallon.ai/v1/connections/callback` | The OAuth relay callback the product spec names as the confidential web client's only redirect. This repo's connectors spec calls the same role `connect.pyrallon.ai`. Use the product URL as the one providers are given; a second hostname can point at the same Worker later. Staging, when it exists, is `connect.staging.pyrallon.ai`. | A Cloudflare Worker. Not the appliance, and not through the tunnel. The relay has to answer while StrixAlpha is unreachable, and it is the thing that holds client secrets so the appliance can stop holding them. |
-| `https://magnus.pyrallon.ai` | The appliance people and the desktop app reach: its HTTPS API and the same UI the appliance already serves. | StrixAlpha, through the named tunnel. |
+| `https://pyrallon.ai/v1/connections/callback` | The OAuth relay callback the product spec names as the confidential web client's only redirect. This repo's connectors spec calls the same role `connect.pyrallon.ai`. Use the product URL as the one providers are given; a second hostname can point at the same Worker later. Staging, when it exists, is `connect.staging.pyrallon.ai`. | A Cloudflare Worker. Not the server, and not through the tunnel. The relay has to answer while StrixAlpha is unreachable, and it is the thing that holds client secrets so the server can stop holding them. |
+| `https://magnus.pyrallon.ai` | The server people and the desktop app reach: its HTTPS API and the same UI the server already serves. | StrixAlpha, through the named tunnel. |
 | `https://identity.pyrallon.ai` | Keycloak, realm `magnus`. Already the issuer. Renaming it to `auth.pyrallon.ai` would change every token's issuer and is not worth it (`docs/proposals/auth.md`). | Only move it onto this tunnel after confirming the name is served from StrixAlpha today. If the name already points somewhere else, leave its DNS alone. |
 
 ### What the relay does
@@ -39,18 +39,18 @@ packet agree on the job, and disagree with a finished design of the handoff:
 1. A provider redirects the person's browser to
    `https://pyrallon.ai/v1/connections/callback` with `code`, `state`, and,
    for Google, `iss`.
-2. The relay checks `state` (which appliance, which person, which
+2. The relay checks `state` (which server, which person, which
    connector, a nonce, an expiry). It does not keep the code.
-3. It sends the browser on. The connectors spec says: to the appliance's
-   completion endpoint at that appliance's pyrallon.ai name, found from an
-   appliance registry. `docs/proposals/spec-decisions.md` says that
+3. It sends the browser on. The connectors spec says: to the server's
+   completion endpoint at that server's pyrallon.ai name, found from an
+   server registry. `docs/proposals/spec-decisions.md` says that
    registry, and who runs it, is not specified. The line in the connectors
    spec is marked proposed, not ruled.
 4. For a confidential client, the relay also proxies the token call
-   (exchange, refresh, revoke): the appliance sends the code and the PKCE
+   (exchange, refresh, revoke): the server sends the code and the PKCE
    verifier, the relay adds the client secret, and it stores nothing. It
-   logs appliance, provider, operation, time and result, never a code or a
-   token. Appliances authenticate with the mutual-TLS certificate issued
+   logs server, provider, operation, time and result, never a code or a
+   token. Servers authenticate with the mutual-TLS certificate issued
    at provisioning. That certificate path is not built.
 5. The browser page the person sees is "Connected, return to Magnus."
 
@@ -62,23 +62,23 @@ the authorize URL, exchanges the code, refreshes and revokes. Its
 Why the relay is a Worker and not a process on StrixAlpha: the connectors
 spec wants it stateless, in at least two regions, holding client secrets
 and no user data, and talking only to providers' token endpoints. Putting
-it on the appliance puts the secret back where the spec is taking it off,
+it on the server puts the secret back where the spec is taking it off,
 and the callback dies when the tunnel dies.
 
 Why it is not implemented in this pull request: the handoff is the part
 that has to be right, and it is the part that is not ruled. A Worker that
 accepts a `code` and forwards it would be an open redirect for authorization
-codes. The current appliance cannot receive that forward anyway:
+codes. The current server cannot receive that forward anyway:
 `POST /v1/connectors/{name}/sign-in/complete` requires the person's own
 session, and the desktop app today catches the code on
 `http://127.0.0.1:<port>/callback` and posts it itself. A browser that has
 just come from Google has neither that session nor a paired device.
 Building the Worker waits on a ruled state format and on the
-appliance authenticating to the relay.
+server authenticating to the relay.
 
 Until that exists, provider consoles keep the loopback redirect the desktop
 app sends now. Do not switch them to the relay URL before the relay and the
-appliance both speak it.
+server both speak it.
 
 ### The handoff, as the server speaks it (2026-11-13)
 
@@ -123,18 +123,18 @@ mutual TLS between server and relay.
 
 ## 2. What on StrixAlpha is reachable
 
-The appliance speaks HTTP/1.1 only (`crates/magnus/src/tls.rs`). A client
+The server speaks HTTP/1.1 only (`crates/magnus/src/tls.rs`). A client
 that negotiates HTTP/2 gets the connection closed. The tunnel must not
 offer HTTP/2 to the origin.
 
 | Service | Address on StrixAlpha | Through the tunnel? |
 | --- | --- | --- |
-| Appliance API and UI | `https://127.0.0.1:7700` (HTTPS on all interfaces, `tls_listen`). Certificate is the appliance's own, which browsers do not trust. | Yes, as `magnus.pyrallon.ai`. Cloudflare presents its own certificate to clients. The origin check skips verification of that self-signed certificate, and the origin protocol is HTTP/1.1. |
-| Appliance plain HTTP | `http://127.0.0.1:7701` | No. Config tokens are accepted only on this listener, and only from loopback (owner's ruling 13). cloudflared connects from loopback, so publishing 7701 would make those tokens work from the internet. |
+| Server API and UI | `https://127.0.0.1:7700` (HTTPS on all interfaces, `tls_listen`). Certificate is the server's own, which browsers do not trust. | Yes, as `magnus.pyrallon.ai`. Cloudflare presents its own certificate to clients. The origin check skips verification of that self-signed certificate, and the origin protocol is HTTP/1.1. |
+| Server plain HTTP | `http://127.0.0.1:7701` | No. Config tokens are accepted only on this listener, and only from loopback (owner's ruling 13). cloudflared connects from loopback, so publishing 7701 would make those tokens work from the internet. |
 | Admin console | `https://192.168.0.50:7443` and `https://100.92.130.94:7443` (Tailscale). It refuses loopback, so a tunnel aimed at `127.0.0.1:7443` cannot reach it, and the spec forbids an `admin.pyrallon.ai` name. | No. Tailscale, or the LAN. |
 | Keycloak, public | Whatever already answers `identity.pyrallon.ai`. The repo does not record that listen port. | Only if this host is already that origin. Paths `/realms/magnus/` and `/resources/` only; everything else 404, which is how the admin API stays off the public name. |
 | Keycloak admin | `https://127.0.0.1:19446` | No. |
-| Postgres | `127.0.0.1:54341` (the appliance). Test servers on 54340 stay local too. | No. |
+| Postgres | `127.0.0.1:54341` (the server). Test servers on 54340 stay local too. | No. |
 | SSH | `192.168.0.50:22` | Not a public hostname. Optional private route, below. |
 | Browser sidecar, search, the vault, cloudflared's own metrics | Loopback. Metrics, once set, `http://127.0.0.1:20241/ready`. | No. |
 
@@ -157,9 +157,9 @@ prefix: `not starts_with(http.request.uri.path, "/v1/push/")`. The address
 itself is the credential, and a wrong one answers 404.
 
 Not in the ingress: `7443`, `7701`, `19446`, `54341`, `22`, and the apex
-`pyrallon.ai` (that name is the site and the relay, not the appliance).
+`pyrallon.ai` (that name is the site and the relay, not the server).
 
-After the tunnel answers, the appliance config gains, and only these:
+After the tunnel answers, the server config gains, and only these:
 
 ```toml
 [admin]
@@ -171,7 +171,7 @@ Add `identity.pyrallon.ai` to `public_hostnames` only if that name is on
 this tunnel. The console is never in the list. Operations › Network then
 shows the tunnel; Health shows cloudflared.
 
-The desktop app pins the appliance's self-signed certificate on a private
+The desktop app pins the server's self-signed certificate on a private
 address (a LAN or Tailscale address, an IP, a `.local` name). It does not
 pin `magnus.pyrallon.ai`: that name presents Cloudflare's certificate,
 which the public roots already trust, and the app presents the device
@@ -181,13 +181,13 @@ private address (`spec-decisions.md`, question 20).
 
 ### What sign-in already enforces
 
-This is why the appliance's own API can sit on a public name once a device
+This is why the server's own API can sit on a public name once a device
 certificate is required, and why several other listeners must not.
 
 - A person signs in with a password (Argon2id) or through the identity
   provider. The session token is `mgs_` plus 32 random bytes, stored only
   as a SHA-256. The desktop keeps it in the OS keyring, one session per
-  appliance address, and sends it again on later launches. Signing in is
+  server address, and sends it again on later launches. Signing in is
   once per device, not once per connection.
 - A wrong password for a person who exists is counted in memory
   (`sign_in.max_failures`, then `sign_in.lockout_minutes`). The count is
@@ -198,7 +198,7 @@ certificate is required, and why several other listeners must not.
 - A browser session is an HttpOnly `SameSite=Strict` cookie. A change that
   arrives with the cookie and no bearer token must also send
   `x-magnus-client`, which another site's page cannot set.
-- Config tokens from the appliance config work only on the plain listener
+- Config tokens from the server config work only on the plain listener
   and only from loopback. That check does not look at forwarding headers.
   cloudflared connects from loopback, so publishing port 7701 would make
   those tokens work from the internet. The tunnel's origin is 7700, which
@@ -219,14 +219,14 @@ Each computer is paired once. Pairing is what gives it a client
 certificate.
 
 The certificate has to be one Cloudflare's own client-certificate CA
-signed. A certificate the appliance signed itself does not make
+signed. A certificate the server signed itself does not make
 `cf.tls_client_auth.cert_verified` true, and bringing our own CA is an
-Enterprise feature. The zone is treated as Free or Pro, so the appliance
+Enterprise feature. The zone is treated as Free or Pro, so the server
 asks Cloudflare to sign a request, with a token that can write
 certificates on this zone and nothing else.
 
 The private key is generated in the desktop app. The app sends only the
-certificate request (`POST /v1/devices`, while signed in). The appliance
+certificate request (`POST /v1/devices`, while signed in). The server
 does not store the key and does not return one. The request is refused
 when it arrived through the tunnel, so the answer is not a response
 Cloudflare's edge can read: pair on the LAN or Tailscale, then use
@@ -236,7 +236,7 @@ yet. Leave Access in place until at least one computer is paired and the
 edge rule below is on; then remove Access. While Access is still on and
 the edge rule is not, the name is not yet held to a device certificate.
 
-The appliance stores, in `state/accounts/devices.json` (mode 0600, beside
+The server stores, in `state/accounts/devices.json` (mode 0600, beside
 the sessions, not in the log): the device id, the person who paired it,
 the name, Cloudflare's certificate id, the SHA-256 fingerprint, and the
 serial. Revoking (`DELETE /v1/devices/{id}`, by that person or an owner)
@@ -301,7 +301,7 @@ curl -fsS http://127.0.0.1:20241/ready
 `/ready` returns 200 when the connector is registered. Port 7700 stays
 reachable from the LAN and from localhost, and not from the internet: an
 open forward to 7700 would walk around the edge rule and hit the
-appliance with no device certificate. The LAN is allowed to do that on
+server with no device certificate. The LAN is allowed to do that on
 purpose. The internet is not.
 
 Optional private route, for SSH, not for the console, and not required
@@ -319,7 +319,7 @@ already a name you intend to move. Find the public Keycloak port (`ss
 
 ## 4. What to change in Cloudflare, and the new secret
 
-Do this after the appliance is running the build that pairs devices, the
+Do this after the server is running the build that pairs devices, the
 config below is set, and at least one computer has paired from the LAN.
 Until the rule is in place, leave the Access application where it is.
 This change does not call the API.
@@ -337,14 +337,14 @@ Do not grant Account-level SSL, Access, Tunnel, or DNS on this token. The
 tunnel token from section 3 is a different credential and stays in the
 `cloudflared` unit, not in the vault.
 
-Put the token text in the appliance vault under the name `cloudflare_mtls`
+Put the token text in the server vault under the name `cloudflare_mtls`
 (the `secret` command, or the console's secret field). It is the raw
 token, not a JSON blob. It does not go in git or in GitHub Actions.
 
 The zone id is on the zone overview. It is not a secret. It is not in
 this repository; paste the one the dashboard shows. Do not invent one.
 
-### Appliance config
+### Server config
 
 ```toml
 [client_certs]
@@ -359,7 +359,7 @@ public_hostnames = ["magnus.pyrallon.ai"]
 ```
 
 `credential` and `days` have those defaults. `days` must be from 1 to
-3650, which is what Cloudflare's API accepts. Restart the appliance after
+3650, which is what Cloudflare's API accepts. Restart the server after
 the config and the vault secret are in place. Pair from the desktop app
 by signing in on the private address: the app asks for a certificate for
 `https://magnus.pyrallon.ai` and keeps the key in its own file, mode
@@ -417,7 +417,7 @@ each.
 5. Confirm, from a computer that has not paired, that
    `https://magnus.pyrallon.ai/v1/health` is blocked at Cloudflare and
    never reaches StrixAlpha. From a paired computer the same URL is the
-   appliance's health JSON. From the LAN, the private address still works
+   server's health JSON. From the LAN, the private address still works
    with the pinned certificate and no device certificate.
 
 6. Outside agents (decisions/2026-11-23-outside-agents-reach-the-server.md)
@@ -431,13 +431,13 @@ each.
    Until this is added, outside agents can reach the server only from the
    LAN.
 
-The appliance calls, with the vault token, `POST
+The server calls, with the vault token, `POST
 /zones/{zone_id}/client_certificates` with `{"csr", "validity_days"}` and
 `DELETE /zones/{zone_id}/client_certificates/{id}`. A zone on this plan
 holds about 100 active client certificates; revoking frees a slot. The
-appliance stops a person at 20 live devices, and at 8 pairings in an
+server stops a person at 20 live devices, and at 8 pairings in an
 hour, before that quota. The hour's count is in memory and starts over
-when the appliance restarts.
+when the server restarts.
 
 ### Risks that remain
 
@@ -471,7 +471,7 @@ when the appliance restarts.
 
 ### Redirects to switch, later
 
-Not now. When the relay and the appliance both implement the handoff, the
+Not now. When the relay and the server both implement the handoff, the
 confidential clients move from `http://127.0.0.1:<port>/callback` to exactly:
 
 `https://pyrallon.ai/v1/connections/callback`
@@ -493,7 +493,7 @@ Not in this repository yet.
 
 The device-certificate path above is the mutual TLS between a person's
 computer and `magnus.pyrallon.ai`. It is not the mutual TLS the connectors
-spec describes between an appliance and the relay. That one is still
+spec describes between a server and the relay. That one is still
 unbuilt. The handoff is now decided and its server half built (section 1,
 "The handoff, as the server speaks it"): the relay exchanges only codes
 whose nonce a server signed a claim answer for, so it is not an open
@@ -502,7 +502,7 @@ redirect for authorization codes.
 The Worker is small only after the state format is ruled. What is ruled is
 the role (bounce the callback, proxy the token call, hold the secret, store
 no user data, log no code). What is not ruled is how `state` names an
-appliance and how the code reaches `POST /v1/connectors/{name}/sign-in/complete`
+server and how the code reaches `POST /v1/connectors/{name}/sign-in/complete`
 without becoming a public inbox for authorization codes. magnus-product
 already has the in-process OAuth client (`oauth_worker.py`); it is not a
 public edge program, and copying it into a Worker would put token handling

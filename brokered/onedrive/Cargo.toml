@@ -1,6 +1,6 @@
 [package]
 name = "magnus-onedrive"
-description = "OneDrive, brokered: an MCP server over Microsoft Graph's files API, run in a microVM of its own for each person on the appliance."
+description = "OneDrive, brokered: an MCP server over Microsoft Graph's files API, run in a microVM of its own for each person on the server."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

@@ -1,17 +1,17 @@
 #!/bin/sh
-# The appliance's own Postgres (DECISIONS.md, "The appliance's own
+# The server's own Postgres (DECISIONS.md, "The server's own
 # Postgres"): never the dev and test one (`magnus-claude-pg`), whose admin
 # password is in git and whose admin every test run is.
 #
-#   config/install-postgres.sh APPLIANCE_DIR [PORT]
+#   config/install-postgres.sh SERVER_DIR [PORT]
 #
 # A container `magnus-teams-pg` from the dev image (dev/postgres.Dockerfile:
 # Postgres 16 with pgvector, pinned by digest), on its own volume, listening
 # on 127.0.0.1 only (PORT, default 54351), passwords checked with
 # scram-sha-256, data checksums on, restarted unless stopped. Its admin
-# password is made here, once, and kept only in APPLIANCE_DIR (readable by
+# password is made here, once, and kept only in SERVER_DIR (readable by
 # its owner only): `postgres-admin.password`, and `admin-url`, the address
-# `magnus migrate` and the master deploy use (release/to-appliance.sh). It
+# `magnus migrate` and the master deploy use (release/to-server.sh). It
 # is never printed. Run again, it only starts the container. It makes the
 # database `magnus`; `magnus migrate` makes the rest.
 set -eu

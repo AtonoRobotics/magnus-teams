@@ -50,7 +50,7 @@ const navCtx = {
   Theme: { has: k => k === "topBar" },
   location: { hash: "#/chat/t2" },
   App: {
-    me: { id: "sam", name: "Sam" }, appliance: "https://server",
+    me: { id: "sam", name: "Sam" }, server: "https://server",
     thread: "t2", tasks: [],
     threads: [
       { thread: "t1", title: "Old personal chat", updated_at: old },

@@ -9,7 +9,7 @@
 // the cloud metadata address), private networks, shared address space (CGNAT,
 // Tailscale), multicast and reserved ranges are not, also when written as
 // IPv6 (`::ffff:127.0.0.1`, NAT64, 6to4). An internal site opens only when
-// the appliance's owner lists it in `[browser] allow`: a name or address,
+// the server's owner lists it in `[browser] allow`: a name or address,
 // with or without `:port`, or a range (`10.1.0.0/16`).
 'use strict';
 const dns = require('dns');
@@ -118,7 +118,7 @@ function policy(allowEntries) {
       else why = why || `${name === ip ? name : `${name} (${ip})`} is ${w} address`;
     }
     if (ok.length) return ok;
-    throw new Refused(`The browser opens only public websites: ${why}. An internal site opens only when the appliance's owner lists it in [browser] allow.`);
+    throw new Refused(`The browser opens only public websites: ${why}. An internal site opens only when the server's owner lists it in [browser] allow.`);
   }
 
   // A connection to the first of the checked addresses that accepts one,

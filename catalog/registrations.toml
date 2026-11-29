@@ -1,7 +1,7 @@
 # Alpha Vector's own client with each provider: its client ID, which is
 # public (it is in every sign-in address a browser sees). The owner's
 # answers (2026-11-01). Client secrets are never here and never typed by
-# anyone into Magnus: Alpha Vector provisions them to the appliance until
+# anyone into Magnus: Alpha Vector provisions them to the server until
 # the relay holds them (connectors spec rev 46).
 #
 # kind: "desktop" (an installed-app client: a local address on any port,

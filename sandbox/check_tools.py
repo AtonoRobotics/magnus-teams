@@ -7,8 +7,8 @@ program a check runs must come from the image, and nothing may change where
 programs and modules are looked up. A check that also
 executes a workspace file (a script, tests, a demo, code it imports) is
 self-checked: its verdict rests on code the agent wrote. One that only reads
-the work with the image's tools is appliance-verified. When in doubt, it is
-self-checked: a check is appliance-verified only when every program it runs
+the work with the image's tools is server-verified. When in doubt, it is
+self-checked: a check is server-verified only when every program it runs
 is one known to read what it is given (READERS), and every program text it
 hands an interpreter (python3 -c, sh -c, awk, sed, jq) is fixed when the
 contract is recorded and uses only what is known not to run other code.
@@ -85,7 +85,7 @@ READERS = {
 }
 # Modules that only read data, never run code from a file (python3 -m).
 DATA_MODULES = {"json.tool", "base64", "zipfile", "tarfile", "gzip", "py_compile", "tokenize", "ast", "filecmp", "sqlite3"}
-# Modules python3 -c code may import and stay appliance-verified: none of
+# Modules python3 -c code may import and stay server-verified: none of
 # them runs code from a file, imports a module named in data, or evaluates
 # a string. os and sys only through the attributes below.
 SAFE_MODULES = {
@@ -633,7 +633,7 @@ def check_module(mod, found):
 
 
 def check_code(code, found):
-    """python3 -c code is appliance-verified only when it imports only
+    """python3 -c code is server-verified only when it imports only
     modules known not to run other code, and reaches os and sys only through
     attributes known to be safe; anything else is self-checked."""
     try:

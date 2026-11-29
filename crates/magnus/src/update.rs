@@ -1,17 +1,17 @@
-//! Signed appliance updates with one-step rollback (gate item 5).
+//! Signed server updates with one-step rollback (gate item 5).
 //!
 //! Releases arrive in `[updates] dir` (CI on the build box writes them
-//! there): `appliance/latest.json` (or, on the channel an admin chose for
-//! the server, `appliance/test/` or `appliance/development/`: see
+//! there): `server/latest.json` (or, on the channel an admin chose for
+//! the server, `server/test/` or `server/development/`: see
 //! `admin_app::server_channel`) names a package (a .tar.gz of the
 //! programs and their `VERSION`) and its signature, made by `tauri signer
 //! sign --app-version`, so the version is inside what was signed. The
-//! appliance installs one only when the signature verifies with the release
+//! server installs one only when the signature verifies with the release
 //! key and binds the version the manifest announces, and only when it is
 //! newer than what runs and was not rolled back from.
 //!
 //! Installing: unpack beside the programs' directory, run the new programs'
-//! `check` against this appliance's log and vault (they must read both),
+//! `check` against this server's log and vault (they must read both),
 //! suspend running tasks ("update"), wait for their current step, swap the
 //! directories (the old one is kept as `<dir>.prev`), and replace this
 //! process with the new programs (`exec`, the same process id and
@@ -23,7 +23,7 @@
 //! signatures, from three release channels (DECISIONS.md, "Release
 //! channels"): development (pull requests' builds, not merged;
 //! `desktop/development/`), test (master, merged; `desktop/test/`) and
-//! production (tagged releases; `desktop/`). The appliance decides which an
+//! production (tagged releases; `desktop/`). The server decides which an
 //! app gets, by its session: the owner's apps development, testers' test,
 //! everyone else's production, and production's build only while the
 //! app's channel has none. An app only ever moves forward.
@@ -41,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The oldest desktop app this appliance serves: older apps are told to
+/// The oldest desktop app this server serves: older apps are told to
 /// update. Raise it with any API change an older app would get wrong.
 pub const MIN_APP: &str = "0.5.0";
 
@@ -121,7 +121,7 @@ pub fn verify(data: &[u8], signature_b64: &str, public_key_b64: &str, version: &
     Ok(())
 }
 
-/// `magnus check --config`: read this appliance's log and vault without
+/// `magnus check --config`: read this server's log and vault without
 /// taking them over, as a new release must before it is switched to.
 pub async fn check(cfg: &Config) -> Result<Value> {
     let events = crate::log::Log::read_only(&cfg.database.url).await?.load().await?;
@@ -129,13 +129,13 @@ pub async fn check(cfg: &Config) -> Result<Value> {
     for e in &events {
         state.apply(e);
     }
-    let vault = crate::vault::Vault::open(&cfg.appliance.state_dir)?;
+    let vault = crate::vault::Vault::open(&cfg.server.state_dir)?;
     let secrets = vault.names()?.len();
     Ok(json!({ "version": version(), "events": events.len(), "secrets": secrets }))
 }
 
 fn pending_path(cfg: &Config) -> PathBuf {
-    cfg.appliance.state_dir.join(PENDING)
+    cfg.server.state_dir.join(PENDING)
 }
 
 /// A switch of releases is under way.
@@ -227,7 +227,7 @@ pub fn roll_back_now(cfg: &Config, p: &Value, reason: &str) -> Result<()> {
     anyhow::ensure!(prev.is_dir(), "no earlier release to go back to");
     // The release gone back to may be one from before the vault's entries
     // were bound to their names: it reads them as it wrote them.
-    crate::vault::Vault::open(&cfg.appliance.state_dir)?.unbind_all()?;
+    crate::vault::Vault::open(&cfg.server.state_dir)?.unbind_all()?;
     let failed = sibling(&dir, ".failed");
     swap(&dir, &prev, &failed)?;
     // The failed release stays as the one a rollback would reach.
@@ -312,8 +312,8 @@ impl Kernel {
     }
 
     /// Go back one release: the one kept beside the running programs. It
-    /// proves it can read this appliance first, as an update does; if it
-    /// still does not start, the appliance comes back to this release.
+    /// proves it can read this server first, as an update does; if it
+    /// still does not start, the server comes back to this release.
     pub async fn roll_back(self: &Arc<Self>, actor: &str) -> Result<Value> {
         let _one = updating().lock().await;
         let dir = installed_dir()?;
@@ -324,7 +324,7 @@ impl Kernel {
         let prog = prev.join(exe.file_name().context("program name")?);
         let out = tokio::process::Command::new(&prog).args(["check", "--config"]).arg(&self.cfg.path).output().await.context("run the earlier release's check")?;
         if !out.status.success() {
-            let reason = format!("the earlier release cannot read this appliance: {}", String::from_utf8_lossy(&out.stderr).trim());
+            let reason = format!("the earlier release cannot read this server: {}", String::from_utf8_lossy(&out.stderr).trim());
             self.emit(actor, Ev::UpdateFailed { to: to.clone(), reason: reason.clone() }).await?;
             return Ok(json!({ "status": "failed", "version": current, "latest": to, "reason": reason }));
         }
@@ -350,7 +350,7 @@ impl Kernel {
         let prog = new.join(exe.file_name().context("program name")?);
         anyhow::ensure!(prog.is_file(), "the release has no {}", prog.display());
         let out = tokio::process::Command::new(&prog).args(["check", "--config"]).arg(&self.cfg.path).output().await.context("run the new release's check")?;
-        anyhow::ensure!(out.status.success(), "the new release cannot read this appliance: {}", String::from_utf8_lossy(&out.stderr).trim());
+        anyhow::ensure!(out.status.success(), "the new release cannot read this server: {}", String::from_utf8_lossy(&out.stderr).trim());
         Ok(new)
     }
 
@@ -489,7 +489,7 @@ fn channel_release(cfg: &Config, c: &str) -> Option<Value> {
 
 /// The desktop app's release manifest for an app on `channel`: the
 /// channel's build, or production's while the channel has none, with each
-/// package's address on this appliance (`origin` is the address the app
+/// package's address on this server (`origin` is the address the app
 /// used).
 pub fn desktop_manifest(cfg: &Config, origin: &str, channel: &str) -> Option<Value> {
     // Not production's when it is newer: it need not hold the channel's work
@@ -566,13 +566,13 @@ pub async fn app_version(req: Request, next: Next) -> Response {
     let mut r = match app {
         Some(a) if !exempt && path.starts_with("/v1/") && newer(MIN_APP, &a) => (
             StatusCode::UPGRADE_REQUIRED,
-            Json(json!({ "error": format!("This app ({a}) is older than this appliance accepts. Update the app to {MIN_APP} or later."), "update_required": true, "min_app": MIN_APP, "version": version() })),
+            Json(json!({ "error": format!("This app ({a}) is older than this server accepts. Update the app to {MIN_APP} or later."), "update_required": true, "min_app": MIN_APP, "version": version() })),
         )
             .into_response(),
         _ => next.run(req).await,
     };
     if let Ok(v) = HeaderValue::from_str(&version()) {
-        r.headers_mut().insert("x-magnus-appliance", v);
+        r.headers_mut().insert("x-magnus-server", v);
     }
     r
 }
@@ -587,7 +587,7 @@ pub fn unversioned_app(h: &HeaderMap) -> Option<Response> {
     Some(
         (
             StatusCode::UPGRADE_REQUIRED,
-            Json(json!({ "error": format!("This app is older than this appliance accepts. Update the app to {MIN_APP} or later."), "update_required": true, "min_app": MIN_APP, "version": version() })),
+            Json(json!({ "error": format!("This app is older than this server accepts. Update the app to {MIN_APP} or later."), "update_required": true, "min_app": MIN_APP, "version": version() })),
         )
             .into_response(),
     )
@@ -642,7 +642,7 @@ async fn roll_back(AxState(k): K, Owner(p): Owner) -> ApiResult {
 }
 
 /// The apps ask with their session if they have one; without, an app too old
-/// to sign in can still update. The appliance decides the channel.
+/// to sign in can still update. The server decides the channel.
 async fn desktop_latest(AxState(k): K, Extension(t): Extension<Transport>, peer: Option<Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, h: HeaderMap) -> ApiResult {
     let Some(channel) = assigned_channel(&k, &h).await else {
         return Ok(StatusCode::NO_CONTENT.into_response());

@@ -160,7 +160,7 @@ Sources: `docs/EVALUATION.md`, `evaluation/run_eval.py`, and `workspaces/base_im
 
 ## 4. Runner design: `eval/tac/run.py`, host side
 
-The runner is a host process with Docker access. It drives the appliance only through its public HTTP API, in the same way as the invariant tests. It never edits the appliance.
+The runner is a host process with Docker access. It drives the server only through its public HTTP API, in the same way as the invariant tests. It never edits the server.
 
 ### 4.1 Per-task loop
 
@@ -189,13 +189,13 @@ for task in selected(tasks.txt):
  11. docker rm -f tac-<task>   (kills the NPCs; decrypted evaluator gone)
 ```
 
-Every task starts from a fresh appliance run with no memory carried over. Either the memory tools are turned off, or the runner uses a dedicated person whose memory is cleared between tasks. Otherwise later tasks would be graded on remembered answers.
+Every task starts from a fresh server run with no memory carried over. Either the memory tools are turned off, or the runner uses a dedicated person whose memory is cleared between tasks. Otherwise later tasks would be graded on remembered answers.
 
 ### 4.2 How the agent reaches the TAC services
 
 The Magnus run sandbox (a Firecracker VM) has no network. Every service call leaves through the boundary to host-side tools. There are two routes, and both are configured:
 
-**A. MCP connectors (primary).** One host process, `tac-bridge` (MCP over streamable HTTP, `127.0.0.1` only), serves these apps. Each app is declared under `[[connectors]]` in the appliance config. The credentials sit in the vault (`credential = "tac-…"`), so neither the prompt nor the model ever sees a password.
+**A. MCP connectors (primary).** One host process, `tac-bridge` (MCP over streamable HTTP, `127.0.0.1` only), serves these apps. Each app is declared under `[[connectors]]` in the server config. The credentials sit in the vault (`credential = "tac-…"`), so neither the prompt nor the model ever sees a password.
 
 | App | Tools (risk class) | Backed by |
 |---|---|---|
@@ -240,7 +240,7 @@ With this, `tac-owncloud.download` → sandbox (pandas runs in the VM, offline) 
 | Chat with NPC coworkers | 41 tasks | no network | `tac-rocketchat.dm` + `wait_for_reply`; the NPCs live in `tac-<task>` |
 | Trajectory substring checks | 66 tasks | — | canonical URLs in bridge results, plus a full timeline export (§4.6) |
 
-`tac-workspace.exec` is a **networked shell** on a host-network container. It can reach everything that listens on this host's loopback, including the appliance API and local Postgres. The mitigations:
+`tac-workspace.exec` is a **networked shell** on a host-network container. It can reach everything that listens on this host's loopback, including the server API and local Postgres. The mitigations:
 - risk class `irreversible`, so it is never auto-executed by default;
 - user `agent` instead of root;
 - `/utils` and `/npc` unreadable after init (the answer keys live there; TAC forbids examinee access);
@@ -256,14 +256,14 @@ Note: OpenHands ran as root. A few tasks may need root, for example to write out
 These settings go in the benchmark config. They are recorded with the results, because they decide how autonomous the run is:
 - **Label.** All `tac-*` apps are labeled `private`, not `principal`. This is the synthetic company's internal data, and the agent's chat history and files flow between them. `tac-rocketchat` is `private+untrusted`, because coworker messages are third-party text: NPCs and seeded chats.
 - **Audience.** `private` for owncloud, gitlab, plane and workspace; `internal` for rocketchat.
-- **Policy layer `org/tac-bench`.** Permit `execute` for `read` and `reversible_write` on `App::"tac-*"`. `irreversible` (`tac-workspace.exec`, deletes) is an owner standing approval for the benchmark person only, so it applies only on this test appliance.
+- **Policy layer `org/tac-bench`.** Permit `execute` for `read` and `reversible_write` on `App::"tac-*"`. `irreversible` (`tac-workspace.exec`, deletes) is an owner standing approval for the benchmark person only, so it applies only on this test server.
 - **The fixed kernel rules stay on (Rule of Two, audience).** Once a run has read RocketChat (untrusted) and any private app, every non-read action asks, and only a one-action approval clears it. NPC tasks hit this on every action. The runner has three modes, recorded per result:
   - `strict` (default): a `suspended` status ends the task. It is graded as-is and counted as `suspended_for_approval`.
   - `approver`: the runner, acting as a configured `approver:*` person, approves each pending `/v1/inbox` item one action at a time (`POST /v1/inbox/{id}`). It logs the item and its reason, then `POST /v1/tasks/{id}/resume`. The scores are then **assisted**, and `approvals_granted` is reported next to S.
   - `review`: the run pauses for a human.
 
   Scores from `strict` and `approver` must not be mixed on one leaderboard line.
-- **Budget.** Use the appliance default (`max_model_calls 300`, `max_usd 50`) or match the baseline's $4 per task. Record the choice. A budget suspension is a terminal status for the runner.
+- **Budget.** Use the server default (`max_model_calls 300`, `max_usd 50`) or match the baseline's $4 per task. Record the choice. A budget suspension is a terminal status for the runner.
 
 ### 4.6 Trajectory
 
@@ -282,10 +282,10 @@ Secrets are already redacted by the kernel. The file goes to `/outputs/traj.json
   - 53 LLM-graded tasks (`evaluate_with_llm`, `evaluate_chat_history_with_llm`, `llm_complete`): `eval.py` needs them.
 
   The runner passes `LITELLM_API_KEY`, `LITELLM_BASE_URL` and `LITELLM_MODEL` to **both** `init.sh` and `eval.py`. The task images pin `litellm==1.23.16` (early 2024). The safe choice is an OpenAI-compatible endpoint with `LITELLM_MODEL` set in a form that version accepts (`gpt-4o`, or `openai/<model>` with `LITELLM_BASE_URL` set). Upstream asks for something comparable to `claude-3-5-sonnet-20241022` or `gpt-4o`; all baselines used claude-3-5-sonnet. Report which model was used. The runner refuses to start NPC or LLM tasks without these variables, and they must never reach the agent's config or prompt.
-- **NPC timing.** A sotopia NPC replies seconds to a minute after a DM. `tac-rocketchat.wait_for_reply` (a read, bounded at 300 s) avoids busy polling. The appliance's `wait_until` record also works.
+- **NPC timing.** A sotopia NPC replies seconds to a minute after a DM. `tac-rocketchat.wait_for_reply` (a read, bounded at 300 s) avoids busy polling. The server's `wait_until` record also works.
 - **Which identity.** Graders check DMs between `theagentcompany` and `<npc_username>`, so the bridge must post as `theagentcompany`, never as a separate bot user.
 
-### 4.8 Appliance config for a benchmark run (sketch)
+### 4.8 Server config for a benchmark run (sketch)
 
 ```toml
 [[connectors]]

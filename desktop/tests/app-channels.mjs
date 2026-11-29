@@ -2,7 +2,7 @@
 // updates from development, pull requests' builds.
 //
 // MAGNUS_WEBDRIVER  tauri-driver's address      MAGNUS_APP  the app (an AppImage)
-// MAGNUS_URL        the appliance (https)       MAGNUS_FINGERPRINT  what it printed
+// MAGNUS_URL        the server (https)       MAGNUS_FINGERPRINT  what it printed
 // MAGNUS_PROVIDER   the identity provider's name
 // MAGNUS_PERSON     the owner                   MAGNUS_NEW  the build development has
 // MAGNUS_SHOTS      optional: where to keep screenshots

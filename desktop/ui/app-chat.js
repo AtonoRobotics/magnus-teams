@@ -220,7 +220,7 @@ function grantForm(k, f, apps) {
   </div>`;
 }
 
-// The grant a form holds, as the appliance takes it.
+// The grant a form holds, as the server takes it.
 function readGrantForm(root) {
   const f = $("[data-grant-form]", root);
   return {

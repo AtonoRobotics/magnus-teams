@@ -1,4 +1,4 @@
-//! Shared setup for the desktop app's flow tests: an appliance with a fake
+//! Shared setup for the desktop app's flow tests: a server with a fake
 //! Anthropic API, a policy that asks before a file leaves a task, a person
 //! with a password, and a real Keycloak for sign-in through one (`keycloak.rs`).
 
@@ -222,7 +222,7 @@ pub fn set_password(app: &Appliance, person: &str, pw: &str) -> bool {
 }
 
 /// A one-time code for the owner's backup password, as `magnus sign-in-code`
-/// prints it on the appliance's machine.
+/// prints it on the server's machine.
 pub fn sign_in_code(app: &Appliance) -> String {
     let out = std::process::Command::new(bin("magnus-appliance")).args(["sign-in-code", "--config"]).arg(app.dir.path().join("magnus.toml")).output().unwrap();
     assert!(out.status.success(), "sign-in-code failed: {}", String::from_utf8_lossy(&out.stderr));
@@ -254,7 +254,7 @@ impl Flow {
         Flow::start_with(web, s).await
     }
 
-    /// The same appliance, with the model following `s` instead.
+    /// The same server, with the model following `s` instead.
     pub async fn start_with(web: FakeWeb, s: model::Script) -> Flow {
         let mut model = start_checked(s).await;
         model.url = provider(&model).await;
@@ -266,10 +266,10 @@ impl Flow {
         Flow { app, model, web, mail }
     }
 
-    /// Serve HTTPS as well, as a real appliance does. Returns its address and
+    /// Serve HTTPS as well, as a real server does. Returns its address and
     /// the certificate fingerprint it printed.
     pub async fn with_tls(&mut self) -> (String, String) {
-        // Port 0: the appliance logs the port it bound, which no other test
+        // Port 0: the server logs the port it bound, which no other test
         // can hold (picking a free port and letting go of it raced).
         let path = self.app.dir.path().join("magnus.toml");
         let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
@@ -308,7 +308,7 @@ impl Flow {
         assert_eq!(approvals[0]["resolution"]["by"], format!("person:{PERSON}"), "the approval was not made by the person");
         assert!(!self.app.db.dump().await.contains(key), "the API key reached the log");
         let used = self.model.requests().last().unwrap().headers.get("x-api-key").cloned().unwrap_or_default();
-        assert_eq!(used, key, "the appliance did not use the key the person connected");
+        assert_eq!(used, key, "the server did not use the key the person connected");
     }
 
     /// The task's state and trace, for a failure message.
@@ -336,7 +336,7 @@ pub async fn control(app: &Appliance, method: &str, path: &str, body: Value) -> 
     (head[9..12].parse().unwrap(), serde_json::from_str(body).unwrap_or(Value::Null))
 }
 
-/// Change the appliance's config file, then restart it.
+/// Change the server's config file, then restart it.
 pub async fn reconfigure(app: &mut Appliance, f: impl FnOnce(&mut toml::Table)) {
     let path = app.dir.path().join("magnus.toml");
     let mut cfg: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();

@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-/// How the appliance sends email: host, port, encryption, and the sender.
+/// How the server sends email: host, port, encryption, and the sender.
 /// Credentials never sit here: `username` names the login and `credential`
 /// names the vault secret holding its password; both set, or neither (a
 /// sink that takes mail unauthenticated, as tests run).
@@ -21,7 +21,7 @@ pub struct Mail {
     /// The envelope sender, for example `magnus@example.com`.
     pub from: String,
     /// The base account links point at, for example
-    /// `https://magnus.example.com`. Unset: `[appliance] public_url`, else
+    /// `https://magnus.example.com`. Unset: `[server] public_url`, else
     /// the public hostname when pairing is on, else no recovery mail goes
     /// out. The request's own
     /// host is never used: a forged Host header would mail a live token

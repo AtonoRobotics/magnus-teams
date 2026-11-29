@@ -84,7 +84,7 @@ impl Kernel {
         // before its content is deleted (`knowledge_index`).
         self.emit(actor, Ev::Removed { item: item.into(), seqs: seqs.clone() }).await?;
         self.log.delete_content(&seqs).await?;
-        crate::ui::images::forget_runs(&self.cfg.appliance.state_dir, &holding.runs);
+        crate::ui::images::forget_runs(&self.cfg.server.state_dir, &holding.runs);
         Ok(())
     }
 
@@ -124,7 +124,7 @@ fn changing() -> &'static tokio::sync::Mutex<()> {
     M.get_or_init(Default::default)
 }
 
-/// Remove what is due, hourly from the appliance's start: an item is gone
+/// Remove what is due, hourly from the server's start: an item is gone
 /// within the hour after its `keep_days`. Backups that still hold removed
 /// content are rewritten at start and tried again each hour (#195).
 pub fn schedule(k: Arc<Kernel>) {

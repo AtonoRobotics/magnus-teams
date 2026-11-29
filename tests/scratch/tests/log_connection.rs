@@ -1,6 +1,6 @@
 //! Found on strix-alpha (2026-10-29): Postgres dropped every connection
 //! ("terminating connection because of crash of another server process"),
-//! and the appliance never opened its log again. For forty minutes every
+//! and the server never opened its log again. For forty minutes every
 //! write failed while health said ok. Now health says the log is down while
 //! it is, and the log opens again, with its single-writer lock, by itself.
 
@@ -72,13 +72,13 @@ async fn a_start_waits_for_the_kernel_before_it_to_let_go_of_the_log() {
     assert_eq!(alice.wait_settled(&t).await["status"], "failed");
 }
 
-/// CI on pull request 132: this test's restart and another appliance both
+/// CI on pull request 132: this test's restart and another server both
 /// tried to listen on 127.0.0.1:40059. The restart had written the port it
 /// was given into its config and then killed the process, so the port was
 /// free for the two seconds this test holds the log's lock. The harness
 /// keeps the socket; another bind fails, and the restart still serves there.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_killed_appliances_port_stays_taken_until_it_restarts() {
+async fn a_killed_servers_port_stays_taken_until_it_restarts() {
     let m = FakeModel::start(steps(vec![fail("nothing to do")])).await;
     let mut app = Appliance::start(Spec::default(), &m).await;
     let port: u16 = app.base.rsplit(':').next().unwrap().parse().unwrap();
@@ -95,7 +95,7 @@ async fn a_killed_appliances_port_stays_taken_until_it_restarts() {
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     }
-    assert!(stole.is_none(), "127.0.0.1:{port} was free after the appliance was killed, so another test can take it");
+    assert!(stole.is_none(), "127.0.0.1:{port} was free after the server was killed, so another test can take it");
 
     app.restart().await;
     assert!(app.base.ends_with(&format!(":{port}")), "the restart moved off {port} to {}", app.base);

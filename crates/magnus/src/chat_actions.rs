@@ -1,6 +1,6 @@
 //! What a person can do with a message in their thread: delete it, edit and
 //! resend their own, retry Magnus's, branch the thread there, share it with
-//! someone on the appliance, export it as a file, save it to the library, or
+//! someone on the server, export it as a file, save it to the library, or
 //! make it a task, or hear it read aloud. Copying is the app's alone. Deleting
 //! takes an entry out of every view and of what the model reads next: a
 //! message or answer goes to the trash (`trash.rs`), other entries are hidden.
@@ -126,13 +126,13 @@ async fn branch(State(k): K, Caller(p): Caller, Path((thread, entry)): Path<(Str
     Ok((StatusCode::CREATED, Json(json!({ "thread": id }))).into_response())
 }
 
-/// The people on this appliance, by name, to share with.
+/// The people on this server, by name, to share with.
 async fn directory(State(k): K, Caller(p): Caller) -> ApiResult {
     let people: Vec<Value> = k.people().all().into_iter().filter(|x| x.id != p.id).map(|x| json!({ "id": x.id, "name": x.name })).collect();
     Ok(Json(json!({ "people": people })).into_response())
 }
 
-/// Share an entry with someone on the appliance: it reaches their inbox
+/// Share an entry with someone on the server: it reaches their inbox
 /// with its taint. Only within their rights: an entry made with an app
 /// they may not use is not theirs to read.
 async fn share(State(k): K, Caller(p): Caller, Path((thread, entry)): Path<(String, String)>, Json(b): Json<Value>) -> ApiResult {

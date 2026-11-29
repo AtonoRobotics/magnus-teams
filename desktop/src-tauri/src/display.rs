@@ -1,4 +1,4 @@
-//! A takeover's screen. The webview cannot trust the appliance's pinned
+//! A takeover's screen. The webview cannot trust the server's pinned
 //! certificate, so the app carries the display's bytes itself.
 use crate::{App, Res};
 use base64::Engine;

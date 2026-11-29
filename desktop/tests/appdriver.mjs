@@ -1,6 +1,6 @@
 // Drives the installed desktop app through tauri-driver (W3C WebDriver), for
 // the installed-app scripts: open a session on the app, act on its page,
-// and the steps every script begins with (pin the appliance's certificate,
+// and the steps every script begins with (pin the server's certificate,
 // sign in with a username and password).
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -130,20 +130,20 @@ export async function savedPath(d, act) {
   return saved.slice("Saved ".length).trim();
 }
 
-// Connect to the appliance over HTTPS, pinning the certificate it printed,
+// Connect to the server over HTTPS, pinning the certificate it printed,
 // and sign in.
 export async function pinAndSignIn(d, { url, fingerprint, provider, person }) {
-  await d.step("pin the appliance's certificate", async () => {
+  await d.step("pin the server's certificate", async () => {
     await d.type(d.css("#addr"), url);
     await d.click(d.button("Continue"));
     const shown = (await d.text(d.css("#fp"))).trim();
-    if (shown !== fingerprint) throw new Error(`the app shows ${shown}, the appliance printed ${fingerprint}`);
+    if (shown !== fingerprint) throw new Error(`the app shows ${shown}, the server printed ${fingerprint}`);
     await d.click(d.button("They match"));
   });
   await signIn(d, { provider, person });
 }
 
-// Sign in as `person` (or `as`) on an app already pinned to its appliance:
+// Sign in as `person` (or `as`) on an app already pinned to its server:
 // type the username and password (MAGNUS_PASSWORDS has each person's) and
 // press Sign in. The first time, the app opens the provider's page in the
 // computer's default browser, which signs in there as whoever the file

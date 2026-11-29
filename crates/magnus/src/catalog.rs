@@ -1,5 +1,5 @@
 //! The connector catalog: the manifests of the connectors that ship in
-//! Magnus (`catalog/*.toml`), compiled into the appliance so the release's
+//! Magnus (`catalog/*.toml`), compiled into the server so the release's
 //! signature covers them (connectors spec, "Catalog and connector
 //! manifests"). A manifest's tool classes count as the organisation owner's
 //! classification (owner's ruling 5). Every catalog connector is in every
@@ -7,7 +7,7 @@
 //! ID, secret or address (connectors spec rev 46, "What the user sees").
 //! A connector whose provider needs Alpha Vector's own client signs in
 //! through it (`catalog/registrations.toml`); its secret, when it has one,
-//! is Alpha Vector's, provisioned to the appliance until the relay holds it.
+//! is Alpha Vector's, provisioned to the server until the relay holds it.
 
 use crate::config::{Connector, ToolClass};
 use serde::Deserialize;
@@ -97,7 +97,7 @@ pub struct Manifest {
     /// picks a free loopback port.
     #[serde(default)]
     pub redirect_uri: Option<String>,
-    /// Where the appliance sends the browser on, when `redirect_uri` is the
+    /// Where the server sends the browser on, when `redirect_uri` is the
     /// public https address. The desktop listens here.
     #[serde(default)]
     pub handoff: Option<String>,

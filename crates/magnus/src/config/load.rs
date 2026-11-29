@@ -1,4 +1,4 @@
-//! Loading and validating the appliance configuration file.
+//! Loading and validating the server configuration file.
 
 use super::{Config, Person};
 
@@ -206,7 +206,7 @@ mod tests {
     fn load(connector: &str) -> anyhow::Result<Config> {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("magnus.toml");
-        let text = format!("[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[[connectors]]\nname = \"mail\"\naudience = \"public\"\nlabel = \"private+untrusted\"\n{connector}");
+        let text = format!("[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[[connectors]]\nname = \"mail\"\naudience = \"public\"\nlabel = \"private+untrusted\"\n{connector}");
         std::fs::write(&p, text).unwrap();
         Config::load(&p)
     }
@@ -218,7 +218,7 @@ mod tests {
     fn a_server_with_no_legal_section_still_starts_and_a_partial_one_does_not() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("magnus.toml");
-        let base = "[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n";
+        let base = "[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n";
         std::fs::write(&p, base).unwrap();
         assert!(!Config::load(&p).unwrap().legal.is_set());
         std::fs::write(&p, format!("{base}[legal]\ncontact = \"a@b.c\"\n")).unwrap();
@@ -234,7 +234,7 @@ mod tests {
         let p = d.path().join("magnus.toml");
         let admin = "[admin]\nhostname = \"admin.example\"\nlisten = [\"10.0.0.2:443\"]\nallow = [\"10.0.0.0/8\"]\ntls_cert = \"/c.pem\"\ntls_key = \"/k.pem\"\nidle_minutes = 30\ndatabase_url = \"postgres://magnus_root:x@h/m\"\ntrusted_via = \"tailscale\"\n";
         let text = format!(
-            "[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}{admin}"
+            "[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}{admin}"
         );
         std::fs::write(&p, text).unwrap();
         assert!(Config::load(&p).unwrap().admin.is_some());
@@ -252,9 +252,9 @@ mod tests {
         let rest = format!("[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}");
         let section = |name: &str, dir: &str| format!("[{name}]\nstate_dir = \"{dir}\"\nlisten = \"127.0.0.1:0\"\n");
         std::fs::write(&p, format!("{}{rest}", section("server", "/new"))).unwrap();
-        assert_eq!(Config::load(&p).unwrap().appliance.state_dir, std::path::Path::new("/new"));
+        assert_eq!(Config::load(&p).unwrap().server.state_dir, std::path::Path::new("/new"));
         std::fs::write(&p, format!("{}{rest}", section("appliance", "/old"))).unwrap();
-        assert_eq!(Config::load(&p).unwrap().appliance.state_dir, std::path::Path::new("/old"));
+        assert_eq!(Config::load(&p).unwrap().server.state_dir, std::path::Path::new("/old"));
         std::fs::write(&p, format!("{}{}{rest}", section("server", "/new"), section("appliance", "/old"))).unwrap();
         let e = Config::load(&p).err().map(|e| format!("{e:#}")).unwrap_or_default();
         assert!(e.contains("duplicate"), "{e}");
@@ -266,7 +266,7 @@ mod tests {
         let p = d.path().join("magnus.toml");
         let memory = "[memory]\nmode = \"legacy\"\npersonal_embeddings = true\nembedding_dim = 0\nhnsw_iterative_scan = \"strict_order\"\nmax_lessons_per_scope = 0\ntenant_id = \"\"\n[memory.person_modes]\nalice = \"v2\"\n";
         let text = format!(
-            "[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}{memory}"
+            "[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}{memory}"
         );
         std::fs::write(&p, text).unwrap();
         assert!(Config::load(&p).unwrap().memory.is_some());
@@ -288,7 +288,7 @@ mod tests {
     fn load_backup(backup: &str) -> anyhow::Result<Config> {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("magnus.toml");
-        let text = format!("[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[backup]\n{backup}");
+        let text = format!("[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[backup]\n{backup}");
         std::fs::write(&p, text).unwrap();
         Config::load(&p)
     }
@@ -318,7 +318,7 @@ mod tests {
     fn load_browser(allow: &str) -> anyhow::Result<Config> {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("magnus.toml");
-        let text = format!("[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[browser]\ncommand = [\"node\", \"sidecar.js\"]\nchromium = \"/c\"\nallow = [{allow}]");
+        let text = format!("[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[browser]\ncommand = [\"node\", \"sidecar.js\"]\nchromium = \"/c\"\nallow = [{allow}]");
         std::fs::write(&p, text).unwrap();
         Config::load(&p)
     }

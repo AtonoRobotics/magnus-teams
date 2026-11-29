@@ -25,7 +25,7 @@ organisation's by default, with a policy that can make it private.
 | Two realm roles, `admin` and `member` | `owner`, `developer`, `tester`, `approver:<risk>`, `policy:*`, `knowledge:endorse` | change |
 | Postgres row-level security keyed on `sub`, `FORCE ROW LEVEL SECURITY`, non-owner role | Row security on `knowledge` only; per-person visibility of tasks, inbox, library and chat is filtered in application code | change |
 | One microVM per user, never reused across users | One microVM per run, its disk deleted when the run ends; nothing is reused across users | holds |
-| Each user's provider credentials under their own key (envelope encryption) | One appliance key for the whole vault; model and connector sign-ins are one per appliance | change |
+| Each user's provider credentials under their own key (envelope encryption) | One server key for the whole vault; model and connector sign-ins are one per server | change |
 | Cedar: the agent is principal, the user is context; `resource.owner == principal` | The person is principal; resources have no owner | change |
 | Curation: org knowledge from org-scoped sources; private content only when the user shares it | Already so: an entry from private content is readable only by its person, and endorsing never widens who can read it | holds |
 | Not built: own sessions, own passwords, device certificates, token exchange, Keycloak authorization | Own sessions and backup passwords exist; device certificates are planned (`accounts.md`) | remove |
@@ -40,7 +40,7 @@ sign-in and the tunnel remove every one of those paths.
 ## Steps
 
 1. **Public names.** The existing Cloudflare tunnel on the machine also
-   carries `magnus.pyrallon.ai` → the appliance (HTTPS and WebSockets).
+   carries `magnus.pyrallon.ai` → the server (HTTPS and WebSockets).
    Keycloak keeps its public name, identity.pyrallon.ai (the design's
    auth.pyrallon.ai): renaming it would change the issuer and gain nothing.
    Its ingress serves only `/realms/magnus/` and `/resources/` and answers
@@ -48,7 +48,7 @@ sign-in and the tunnel remove every one of those paths.
    rate limiting on the name. `KC_HOSTNAME` is that public name, with proxy
    headers on. The app connects to `https://magnus.pyrallon.ai` with
    ordinary certificate checks, no pinning. Pinning stays only for an
-   appliance with no public name.
+   server with no public name.
 2. **Sign-in and tokens.**
    - The app signs in in the system browser (code + PKCE, loopback) against
      the public client, and exchanges the code itself. Passkeys are the
@@ -56,7 +56,7 @@ sign-in and the tunnel remove every one of those paths.
    - The app keeps Keycloak's refresh token in the OS keychain (Windows
      Credential Manager, Secret Service), rotating on each use, and sends
      5-minute access tokens. Without a keychain it signs in at each start.
-   - The appliance checks every request's access token: signature against
+   - The server checks every request's access token: signature against
      the realm's JWKS (cached, refetched on an unknown key), algorithm from
      an allowlist, `iss`, `aud`, `exp`. A person is their `sub`.
    - Removed: Magnus's own sessions (`accounts.rs`), the backup password and
@@ -66,7 +66,7 @@ sign-in and the tunnel remove every one of those paths.
      the API tokens in `magnus.toml`.
    - Tests: a person disabled in Keycloak is refused within one access-token
      lifetime; a token from another issuer, audience or algorithm is
-     refused; an expired one is refused; nothing on the appliance stores a
+     refused; an expired one is refused; nothing on the server stores a
      password or a session.
 3. **Roles.** Keycloak carries `admin` and `member`. The finer grants
    (approver for a risk class, tester, developer, policy layers,
@@ -87,8 +87,8 @@ sign-in and the tunnel remove every one of those paths.
    is served.
 6. **Per-person secrets.** Each person's credentials (their model accounts,
    their app sign-ins) are encrypted under a key of their own, itself
-   encrypted under the appliance key (envelope encryption). Appliance-wide
-   keys stay for appliance-wide secrets.
+   encrypted under the server key (envelope encryption). Server-wide
+   keys stay for server-wide secrets.
 
 Compute needs no change: a microVM per run is stricter than one per person.
 
@@ -97,19 +97,19 @@ Compute needs no change: a microVM per run is stricter than one per person.
 These earlier decisions end with the steps above (DECISIONS.md):
 
 - "People sign in by typing their username and password in the app; the
-  appliance checks them with Keycloak's password grant" (owner, 2026-10-30:
+  server checks them with Keycloak's password grant" (owner, 2026-10-30:
   "username and password just like logging into muse or grok bot"), and the
   status client and browser fallbacks that served it. Step 2.
 - "Passwords stay open when an identity provider is set, as the backup way
-  in", and the owner's backup password on the appliance's own machine. With
+  in", and the owner's backup password on the server's own machine. With
   them gone, there is no way in while Keycloak is down. Step 2.
 - "No provider access or refresh token is kept", "the ID token is not
   signature-checked", session-token hashes in `state/accounts/`, the token
   file where there is no keyring. Step 2.
-- Apps pin the appliance's self-signed certificate. Step 1, for appliances
+- Apps pin the server's self-signed certificate. Step 1, for servers
   with a public name.
 - Device certificates (planned in `accounts.md`). Step 2.
-- Model and connector sign-ins one per appliance. Step 6: each person signs
+- Model and connector sign-ins one per server. Step 6: each person signs
   in to their own.
 
 ## Open

@@ -2,7 +2,7 @@
 //! 2026-11-03: Google's hosted Gmail server cannot send email). An MCP
 //! server over Gmail's REST API (`https://gmail.googleapis.com/gmail/v1`),
 //! the `/init` of its own microVM for each person: each call comes with the
-//! person's access token, goes to Gmail through the appliance's egress
+//! person's access token, goes to Gmail through the server's egress
 //! proxy over TLS checked here, and leaves nothing behind. Its tools are
 //! those a person uses in Gmail: find and read mail, write drafts (new,
 //! replies and forwards), send a draft they approved, and label, file,

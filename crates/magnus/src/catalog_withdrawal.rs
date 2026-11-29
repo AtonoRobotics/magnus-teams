@@ -1,5 +1,5 @@
 //! Withdrawing a catalog connector between releases (connectors spec,
-//! Lifecycle: "Withdrawal: appliances disable the connector, revoke its
+//! Lifecycle: "Withdrawal: servers disable the connector, revoke its
 //! connections and tell affected users in their Library";
 //! decisions/2026-11-13-catalog-withdrawal.md).
 //!

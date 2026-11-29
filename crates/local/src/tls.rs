@@ -1,4 +1,4 @@
-//! How this computer trusts the appliance: the certificate the person
+//! How this computer trusts the server: the certificate the person
 //! pinned in the app, a paired device's certificate, or the public roots.
 use anyhow::{anyhow, Result};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -11,7 +11,7 @@ use std::sync::Arc;
 pub enum Trust {
     #[default]
     PublicRoots,
-    /// SHA-256 of the certificate as colon-separated hex, as the appliance prints it.
+    /// SHA-256 of the certificate as colon-separated hex, as the server prints it.
     Pinned(String),
     /// A paired device's certificate and key, both PEM.
     Device(String, String),
@@ -33,7 +33,7 @@ impl ServerCertVerifier for Pinned {
         if fingerprint(end_entity) == self.want {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(Error::General("the appliance's certificate is not the one you trusted".into()))
+            Err(Error::General("the server's certificate is not the one you trusted".into()))
         }
     }
 
@@ -51,7 +51,7 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
-/// The client to reach the appliance with.
+/// The client to reach the server with.
 pub fn apply(builder: reqwest::ClientBuilder, trust: &Trust) -> Result<reqwest::ClientBuilder> {
     Ok(match trust {
         Trust::PublicRoots => builder,
@@ -78,7 +78,7 @@ mod tests {
     fn only_the_pinned_certificate_is_accepted() {
         let cert = CertificateDer::from(vec![1, 2, 3]);
         let provider = Arc::new(ring::default_provider());
-        let name = ServerName::try_from("appliance").unwrap();
+        let name = ServerName::try_from("server").unwrap();
         let check = |want: String| Pinned { want, provider: provider.clone() }.verify_server_cert(&cert, &[], &name, &[], UnixTime::now());
         assert!(check(fingerprint(&cert)).is_ok());
         assert!(check("00:11".to_string()).is_err());

@@ -1,4 +1,4 @@
-//! The server's address on the internet (`[appliance] public_url`): where
+//! The server's address on the internet (`[server] public_url`): where
 //! providers send notifications (decisions/2026-11-10-push-subscriptions.md).
 //! Checked when the config is read, so a server never starts with an
 //! address no provider would call.
@@ -13,16 +13,16 @@ pub struct PublicUrl(String);
 
 impl PublicUrl {
     pub fn parse(s: &str) -> Result<PublicUrl, String> {
-        let u = url::Url::parse(s).map_err(|e| format!("[appliance] public_url {s:?} is not an address: {e}"))?;
+        let u = url::Url::parse(s).map_err(|e| format!("[server] public_url {s:?} is not an address: {e}"))?;
         if u.scheme() != "https" {
-            return Err(format!("[appliance] public_url {s:?} must start with https://: providers send notifications only to https addresses"));
+            return Err(format!("[server] public_url {s:?} must start with https://: providers send notifications only to https addresses"));
         }
         let host = u.host_str().unwrap_or_default();
         if host.is_empty() || !internet_host(host) {
-            return Err(format!("[appliance] public_url {s:?} must name a host on the internet: no provider can reach {host:?}"));
+            return Err(format!("[server] public_url {s:?} must name a host on the internet: no provider can reach {host:?}"));
         }
         if !u.username().is_empty() || u.password().is_some() || u.query().is_some() || u.fragment().is_some() {
-            return Err(format!("[appliance] public_url {s:?} must be only the server's address: no user, password, query or fragment"));
+            return Err(format!("[server] public_url {s:?} must be only the server's address: no user, password, query or fragment"));
         }
         Ok(PublicUrl(u.as_str().trim_end_matches('/').to_string()))
     }

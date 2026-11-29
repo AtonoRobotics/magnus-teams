@@ -65,7 +65,7 @@ pub fn alerts(o: &Value, k: &Kernel, disk: Option<f64>, capacity: &Value) -> Vec
 async fn overview(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>) -> Response {
     let (o, capacity) = tokio::join!(control(&k, &a, Method::GET, "/v1/overview", None), super::operations::capacity(&k));
     let o = body_json(o).await;
-    let host = super::operations::host(&k.cfg.appliance.state_dir);
+    let host = super::operations::host(&k.cfg.server.state_dir);
     let mut alerts = alerts(&o, &k, host["disk_used"].as_f64(), &capacity);
     let spend = k.spend_overview(None).map(|s| spend_summary(&s)).unwrap_or(Value::Null);
     alerts.extend(spend_alerts(&spend));

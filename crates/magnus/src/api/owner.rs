@@ -325,7 +325,7 @@ pub(super) async fn put_adapter(State(k): K, Owner(p): Owner, Path(id): Path<Str
     Ok(Json(json!({ "installed": true, "running": info })).into_response())
 }
 
-/// The model a conformance run uses when none is named: the appliance's model
+/// The model a conformance run uses when none is named: the server's model
 /// if this adapter serves it, otherwise the first model the adapter lists
 /// (a fixed version first). Another provider's model would fail every check.
 async fn conformance_model(k: &Kernel, id: &str, asked: &Value) -> Result<String, String> {

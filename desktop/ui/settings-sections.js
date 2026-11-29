@@ -86,7 +86,7 @@ async function modelsSection(main, opts = {}) {
 }
 
 
-// Notifications follow the person to every device: the choices live on the appliance.
+// Notifications follow the person to every device: the choices live on the server.
 const NOTIFY = [["notify_blocking", "A task needs me now", "An approval, a question, or a review a task is waiting on."],
   ["notify_batched", "Something can wait for me", "Results to look at and proposals: decisions no task is waiting on."],
   ["notify_agent_changes", "The agent changes", "A new model, instructions, harness or policy."]];
@@ -172,7 +172,7 @@ async function updatesSection(el) {
         <div class="small muted">${st.ready ? `Magnus ${esc(st.ready.version)} is downloaded and checked.` : st.error ? `The last look failed: ${esc(st.error)}` : st.can_update ? esc(st.can_update) : "Up to date."}</div>
         ${st.ready ? `<h3>What's new in ${esc(st.ready.version)}</h3><div class="notes">${para(st.ready.notes)}</div>` : ""}
         ${notes ? `<h3>What's new in ${esc(notes.version)}</h3><div class="notes">${para(notes.notes)}</div>` : ""}</div>` : ""}
-      <div class="card" data-appliance-version><div class="spread"><div><strong>The server</strong> <span class="mono">${esc(ver.version)}</span></div></div>
+      <div class="card" data-server-version><div class="spread"><div><strong>The server</strong> <span class="mono">${esc(ver.version)}</span></div></div>
         ${administers() ? `<div class="small muted">Install, roll back and the update channel are in <a href="#/admin/operations">Admin › Operations</a>.</div>` : ""}</div>`);
   };
   // A look that ends while this is showing (a download finishing) shows here

@@ -1,4 +1,4 @@
-//! Read-aloud in the appliance's own voice, through the HTTP API: the text
+//! Read-aloud in the server's own voice, through the HTTP API: the text
 //! goes to the configured `speak` program on stdin, never as an argument, and
 //! its MP3 comes back to anyone signed in. With no voice installed, 503, so
 //! the app uses its system's own.
@@ -19,7 +19,7 @@ fn fake_speak(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_appliance_reads_text_aloud_in_its_own_voice() {
+async fn the_server_reads_text_aloud_in_its_own_voice() {
     let m = FakeModel::start(steps(vec![])).await;
     let mut app = Appliance::start(Spec::default(), &m).await;
     let alice = app.api("alice");

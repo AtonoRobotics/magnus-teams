@@ -2,7 +2,7 @@
 //! Google's hosted Chat server refuses Magnus with 403, as Gmail's did). An
 //! MCP server over Chat's REST API (`https://chat.googleapis.com/v1`), the
 //! `/init` of its own microVM for each person: each call comes with the
-//! person's access token, goes to Google through the appliance's egress
+//! person's access token, goes to Google through the server's egress
 //! proxy over TLS checked here, and leaves nothing behind. Its tools are
 //! those a person uses in Chat: find a conversation and who is in it, read
 //! and search its messages, and send, edit or delete their own. Every tool

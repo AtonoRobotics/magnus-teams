@@ -105,7 +105,7 @@ fn a_browser_action_waits_out_a_busy_runner() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn browser_cannot_read_the_appliances_files_or_execute_a_navigation_script() {
+async fn browser_cannot_read_the_servers_files_or_execute_a_navigation_script() {
     let chromium = std::env::var("MAGNUS_CHROMIUM")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap()).join(".cache/ms-playwright/chromium-1234/chrome-linux64/chrome"));
@@ -246,7 +246,7 @@ fn sidecar(allow: &[String]) -> config::Browser {
 }
 
 /// A site on every address of this machine, IPv4 and IPv6, that counts
-/// each request it gets: what a page on the appliance's host or LAN is.
+/// each request it gets: what a page on the server's host or LAN is.
 async fn private_site() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let hits = std::sync::Arc::new(AtomicUsize::new(0));

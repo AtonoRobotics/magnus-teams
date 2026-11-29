@@ -1,7 +1,7 @@
 //! For Google's brokered connectors' tests: a local HTTPS host standing in
 //! for a Google API host (the real one needs a person's Google account;
 //! each connector's contract test uses the owner's test account), with a
-//! certificate for its name from a CA of the test's own, and the appliance
+//! certificate for its name from a CA of the test's own, and the server
 //! running a connector's image as its manifest has it, Alice signed in.
 
 pub use crate::brokered::GmailRequest as Request;
@@ -83,10 +83,10 @@ pub fn manifest(id: &str) -> toml::Table {
     std::fs::read_to_string(appliance::workspace_root().join(format!("catalog/{id}.toml"))).unwrap().parse().unwrap()
 }
 
-/// The appliance with the manifest `id` as the connector `name`, its image
+/// The server with the manifest `id` as the connector `name`, its image
 /// built from this checkout as `package`, the API host's address given to
 /// the proxy as the stand-in's and the stand-in's CA trusted in the
-/// microVM; Alice signed in. The image is kept as long as the appliance
+/// microVM; Alice signed in. The image is kept as long as the server
 /// runs.
 pub async fn signed_in(m: &FakeModel, api: &StandIn, id: &str, package: &str, name: &str) -> (Appliance, FakeOAuthApp, Image) {
     signed_in_at(m, &[api], id, package, name).await

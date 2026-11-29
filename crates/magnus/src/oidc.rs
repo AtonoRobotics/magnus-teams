@@ -1,22 +1,22 @@
 //! Sign-in through an OpenID Connect provider (Keycloak, for one).
 //!
 //! People type their username and password in the app, as they do for any
-//! other app. The appliance checks them with the provider's password grant
+//! other app. The server checks them with the provider's password grant
 //! (Keycloak calls it Direct access grants) over TLS, with the code from an
 //! authenticator app when the person uses one, and keeps neither. The
 //! password grant answers a wrong password and a missing code alike, so a
-//! service account that may only view users tells the appliance who uses a
+//! service account that may only view users tells the server who uses a
 //! code.
 //!
 //! A passkey can't be used in the app's form, so it signs in in the
 //! person's own browser with the authorization code and PKCE (RFC 7636),
 //! coming back to a loopback address on their computer (RFC 8252): the
-//! appliance makes the verifier, state and nonce and keeps them, the app
-//! passes back the code, and the appliance exchanges it.
+//! server makes the verifier, state and nonce and keeps them, the app
+//! passes back the code, and the server exchanges it.
 //!
-//! A browser on the appliance's own page can sign in with the device-code
+//! A browser on the server's own page can sign in with the device-code
 //! grant (RFC 8628): the person approves a code on the provider's page, and
-//! the appliance collects the ID token itself.
+//! the server collects the ID token itself.
 //!
 //! The ID token comes straight from the provider's token endpoint over TLS,
 //! so TLS stands in for checking its signature (OpenID Connect Core 1.0,

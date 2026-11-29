@@ -79,7 +79,7 @@ fn a_session_runs_a_call_only_with_its_token_and_schemas() {
 
 /// A call the tool made whose answer does not match its output schema says
 /// so in its result's outcome, not only in its words: the provider may have
-/// done it, and the appliance decides what that means by the tool's class
+/// done it, and the server decides what that means by the tool's class
 /// (#193). One refused before it ran says nothing happened.
 #[test]
 fn an_answer_that_breaks_its_schema_says_the_call_was_made() {

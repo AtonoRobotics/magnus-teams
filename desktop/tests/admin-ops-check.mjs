@@ -50,7 +50,7 @@ assert.match((await draw(ok, "operations")).html, /data-ops-restore-check class=
 assert.doesNotMatch(el.html, /data-ops-computerd-behind/, "a computer service that is not behind was shown as behind");
 
 // A computer service older than the server says so, with the command that updates it.
-const command = "sudo sh /home/sam/.magnus-teams/bin/install-computerd.sh /home/sam/.magnus-teams/bin/magnus-computerd /v /r sam /s/updates/appliance";
+const command = "sudo sh /home/sam/.magnus-teams/bin/install-computerd.sh /home/sam/.magnus-teams/bin/magnus-computerd /v /r sam /s/updates/server";
 const behind = { ...computers, capacity: { ...computers.capacity, service: { checked: true, behind: true, version: null, expected: "0.2.6-test.81",
   message: "The computer service is older than this server: computers may fail to start or reset until it is updated.", command } } };
 const old = load("admin-ops.js", { "GET /v1/admin/updates": updates, "GET /v1/admin/backups": backups, "GET /v1/admin/computers": behind, "GET /v1/admin/health": health });

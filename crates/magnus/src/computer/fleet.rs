@@ -78,7 +78,7 @@ impl Kernel {
             tracing::warn!("computer {id}'s secrets were not removed yet; the sweep at start removes them: {e:#}");
         }
         super::wake::forget_screen(id);
-        super::egress::Carried::at(&self.cfg.appliance.state_dir).forget(id);
+        super::egress::Carried::at(&self.cfg.server.state_dir).forget(id);
     }
 
     /// Computerd's list against the log: every computer the log deleted

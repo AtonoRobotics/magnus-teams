@@ -1,24 +1,24 @@
 #!/bin/sh
-# Publish a signed release into an appliance's updates directory, where the
-# appliance installs its own releases and serves the desktop app's
-# (DECISIONS.md, "Appliance updates"). Run by CI on the build box after the
+# Publish a signed release into a server's updates directory, where the
+# server installs its own releases and serves the desktop app's
+# (DECISIONS.md, "Server updates"). Run by CI on the build box after the
 # release's tests pass; the signing key never leaves that machine.
 #
-#   [MAGNUS_CHANNEL=CHANNEL] release/publish.sh appliance VERSION UPDATES_DIR NOTES_FILE PROGRAM_OR_DIR...
+#   [MAGNUS_CHANNEL=CHANNEL] release/publish.sh server VERSION UPDATES_DIR NOTES_FILE PROGRAM_OR_DIR...
 #   release/publish.sh desktop   VERSION UPDATES_DIR NOTES_FILE DIST_DIR [CHANNEL]
 #
 # The desktop app's CHANNEL (DECISIONS.md, "Release channels") is
 # production (the default: tagged releases, in desktop/), test (master, in
 # desktop/test/) or development (pull requests, in desktop/development/);
-# test and development keep only their latest packages; the appliance's
+# test and development keep only their latest packages; the server's
 # directory its latest and the one before. The server's own releases take
-# the same channels, named by MAGNUS_CHANNEL (production in appliance/, test
-# in appliance/test/, development in appliance/development/); a server
+# the same channels, named by MAGNUS_CHANNEL (production in server/, test
+# in server/test/, development in server/development/); a server
 # follows the one an admin chose.
 #
 # Every package is signed with `tauri signer sign --app-version`, so the
 # signature binds the version it was published as. latest.json is written
-# last, by rename, so an appliance never reads a release half-written.
+# last, by rename, so a server never reads a release half-written.
 #
 # A channel only ever moves forward, in version and in content. A release is
 # not published when it is older than the one there (a slower run finishing
@@ -52,6 +52,16 @@ pr=${MAGNUS_PR:-}
 # A pull request's checkout is its merge with master: master is the first parent.
 if [ "$commit" != "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD^1); else base=$commit; fi
 [ -r "$key" ] || { echo "no release key at $key" >&2; exit 1; }
+
+# The server's releases were published under appliance/ before 2026-11-28.
+# The first publish since moves them to server/ and leaves appliance as a link
+# to it, because a server running an older release, and computerd (whose
+# folder install-computerd.sh wrote into /etc/magnus/computerd-update.toml),
+# still look there. The link goes once computerd is reinstalled with server/.
+if [ -d "$updates/appliance" ] && [ ! -L "$updates/appliance" ] && [ ! -e "$updates/server" ]; then
+  mv "$updates/appliance" "$updates/server"
+  ln -s server "$updates/appliance"
+fi
 
 # Signs with the release key file only: a key a build step left in the
 # environment made the signer refuse, and its signature used to be published
@@ -91,7 +101,7 @@ m = {"version": version, "notes": open(notes).read().strip(), "pub_date": dateti
 if pr:
     m["pr"] = int(pr)
 rest = sys.argv[8:]
-if kind == "appliance":
+if kind == "server":
     m["file"], m["signature"] = rest[0], rest[1]
 else:
     m["platforms"] = {rest[i]: {"file": rest[i + 1], "signature": rest[i + 2]} for i in range(0, len(rest), 3)}
@@ -100,13 +110,13 @@ EOF
 }
 
 case $what in
-appliance)
+server)
   # The server's channel (Admin › Operations › Updates) is named by
   # MAGNUS_CHANNEL: its program arguments are a list.
   channel=${MAGNUS_CHANNEL:-production}
   case $channel in
-  production) dir=$updates/appliance ;;
-  test | development) dir=$updates/appliance/$channel ;;
+  production) dir=$updates/server ;;
+  test | development) dir=$updates/server/$channel ;;
   *) echo "no channel $channel: production, test or development" >&2; exit 2 ;;
   esac
   ;;
@@ -118,7 +128,7 @@ desktop)
   *) echo "no channel $channel: production, test or development" >&2; exit 2 ;;
   esac
   ;;
-*) echo "publish appliance or desktop" >&2; exit 2 ;;
+*) echo "publish server or desktop" >&2; exit 2 ;;
 esac
 if older "$dir"; then
   echo "not publishing $what $version: $dir/latest.json names a newer version" >&2
@@ -155,17 +165,17 @@ elif [ -n "$was" ] && ! git merge-base --is-ancestor "$was" HEAD 2>/dev/null; th
 fi
 
 case $what in
-appliance)
+server)
   previous=$( [ -f "$dir/latest.json" ] && python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["file"])' "$dir/latest.json" || true)
   mkdir -p "$dir"
   stage=$(mktemp -d)
   trap 'rm -rf "$stage"' EXIT
   for p in "$@"; do cp -r "$p" "$stage/"; done
   echo "$version" > "$stage/VERSION"
-  file=magnus-appliance-$version.tar.gz
+  file=magnus-server-$version.tar.gz
   tar -C "$stage" -czf "$dir/$file" .
   sig=$(sign "$dir/$file")
-  manifest "$dir/latest.json" appliance "$version" "$notes" "$commit" "$base" "$pr" "$file" "$sig"
+  manifest "$dir/latest.json" server "$version" "$notes" "$commit" "$base" "$pr" "$file" "$sig"
   ;;
 desktop)
   dist=$1
@@ -181,10 +191,10 @@ desktop)
   ;;
 esac
 mv "$dir/latest.json.tmp" "$dir/latest.json"
-# The appliance's packages: this one and the one before it; the installed
-# releases themselves are kept by the appliance (`<dir>.prev`).
-if [ "$what" = appliance ]; then
-  for f in "$dir"/magnus-appliance-*; do
+# The server's packages: this one and the one before it; the installed
+# releases themselves are kept by the server (`<dir>.prev`).
+if [ "$what" = server ]; then
+  for f in "$dir"/magnus-server-*; do
     case $f in "$dir/$file" | "$dir/$file.sig" | "$dir/$previous" | "$dir/$previous.sig") ;; *) rm -f "$f" ;; esac
   done
 fi

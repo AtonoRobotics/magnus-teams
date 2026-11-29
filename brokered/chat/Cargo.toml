@@ -1,6 +1,6 @@
 [package]
 name = "magnus-chat"
-description = "Google Chat, brokered: an MCP server over Chat's REST API, run in a microVM of its own for each person on the appliance."
+description = "Google Chat, brokered: an MCP server over Chat's REST API, run in a microVM of its own for each person on the server."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

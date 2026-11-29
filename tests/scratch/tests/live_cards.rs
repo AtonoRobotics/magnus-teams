@@ -116,7 +116,7 @@ async fn tasks_and_schedules_are_live_cards_in_their_conversation() {
         .unwrap();
     let log = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "the live cards failed:\n{log}");
-    // What the buttons did, in the appliance itself.
+    // What the buttons did, in the server itself.
     assert_eq!(alice.wait_settled(&memo).await["status"], "cancelled", "Cancel on the task's card did not cancel it");
     let (_, s) = alice.get("/v1/schedules").await;
     let left = s["schedules"].as_array().unwrap().clone();

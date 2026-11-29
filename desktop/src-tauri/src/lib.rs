@@ -1,4 +1,4 @@
-//! The desktop app: a client of the appliance. It signs in as the person,
+//! The desktop app: a client of the server. It signs in as the person,
 //! holds only their session token (in the OS keyring), and makes every
 //! request itself, so the page never sees the token. It holds no provider
 //! or tool credentials; approvals are made here, outside the agent's context.
@@ -63,11 +63,11 @@ struct App {
 }
 
 impl App {
-    /// How the display's socket and the local agent reach the appliance.
+    /// How the display's socket and the local agent reach the server.
     fn trust(&self) -> Res<(String, Option<String>, Option<Device>)> {
         let cfg = self.store.config();
-        let url = cfg.appliance.ok_or("not connected to a server")?;
-        if pin::is_public_appliance(&url) {
+        let url = cfg.server.ok_or("not connected to a server")?;
+        if pin::is_public_server(&url) {
             let device = self.store.device(&url).ok_or("this computer is not paired with the server yet")?;
             return Ok((url, None, Some(device)));
         }
@@ -75,7 +75,7 @@ impl App {
         Ok((url, pinned, None))
     }
 
-    /// `None` for plain http, which the appliance accepts only from itself.
+    /// `None` for plain http, which the server accepts only from itself.
     fn display_tls(&self) -> Res<(String, Option<rustls::ClientConfig>)> {
         let (url, pinned, device) = self.trust()?;
         if !url.starts_with("https://") {
@@ -96,14 +96,14 @@ impl App {
         Ok((url, token, pinned, device))
     }
 
-    /// The appliance's address and a client for it: the pinned certificate
+    /// The server's address and a client for it: the pinned certificate
     /// on a private address, or the public roots and this computer's device
     /// certificate on magnus.pyrallon.ai.
     fn conn(&self) -> Res<(String, reqwest::Client)> {
         use sha2::Digest;
         let cfg = self.store.config();
-        let url = cfg.appliance.ok_or("not connected to a server")?;
-        let public = pin::is_public_appliance(&url);
+        let url = cfg.server.ok_or("not connected to a server")?;
+        let public = pin::is_public_server(&url);
         let device = if public { Some(self.store.device(&url).ok_or("this computer is not paired with the server yet")?) } else { None };
         let pinned = if public { None } else { cfg.pins.get(&url).cloned() };
         if !public && url.starts_with("https://") && pinned.is_none() {
@@ -139,7 +139,7 @@ async fn body_of(r: reqwest::Response) -> (u16, Value) {
 }
 
 fn message(body: &Value, status: u16) -> String {
-    body["error"].as_str().or(body["message"].as_str()).or(body.as_str()).map(String::from).unwrap_or_else(|| format!("the appliance answered {status}"))
+    body["error"].as_str().or(body["message"].as_str()).or(body.as_str()).map(String::from).unwrap_or_else(|| format!("the server answered {status}"))
 }
 
 #[tauri::command]
@@ -152,7 +152,7 @@ async fn restore(app: State<'_, App>) -> Res<Value> {
             if let Some(id) = person["id"].as_str() {
                 app.person.begin(&app.store, &url, id)?;
             }
-            Ok(json!({ "person": person, "appliance": url }))
+            Ok(json!({ "person": person, "server": url }))
         }
         Ok(r) if r.status().as_u16() == 401 => {
             let (s, b) = body_of(r).await;
@@ -164,19 +164,19 @@ async fn restore(app: State<'_, App>) -> Res<Value> {
             app.person.end(&app.store, &url);
             Ok(json!({ "note": "Your session ended. Sign in again." }))
         }
-        Ok(r) if r.status().as_u16() == 403 && pin::is_public_appliance(&url) => {
+        Ok(r) if r.status().as_u16() == 403 && pin::is_public_server(&url) => {
             let _ = body_of(r).await;
             app.store.clear_device(&url);
             app.person.end(&app.store, &url);
             Ok(json!({ "note": "This computer is no longer paired with the server. Pair it again from the private address." }))
         }
-        // The appliance no longer accepts this version; the updater still can reach it.
-        Ok(r) if r.status().as_u16() == 426 => Ok(json!({ "update_required": body_of(r).await.1, "appliance": url })),
+        // The server no longer accepts this version; the updater still can reach it.
+        Ok(r) if r.status().as_u16() == 426 => Ok(json!({ "update_required": body_of(r).await.1, "server": url })),
         // The server could not answer (its database, say): the session is
         // kept, and the page says so instead of asking to sign in again.
         Ok(r) if r.status().is_server_error() => {
             let (s, b) = body_of(r).await;
-            Ok(json!({ "unavailable": message(&b, s), "appliance": url }))
+            Ok(json!({ "unavailable": message(&b, s), "server": url }))
         }
         Ok(r) => {
             let (s, b) = body_of(r).await;
@@ -189,7 +189,7 @@ async fn restore(app: State<'_, App>) -> Res<Value> {
 #[tauri::command]
 async fn connect(app: State<'_, App>, url: String) -> Res<Value> {
     let url = normalize(&url)?;
-    if pin::is_public_appliance(&url) {
+    if pin::is_public_server(&url) {
         let Some((cert, key)) = app.store.device(&url) else { return Ok(json!({ "status": "needs_device", "url": url })) };
         let c = pin::public_client(&cert, &key)?;
         let r = c.get(format!("{url}/v1/health")).send().await.map_err(|e| format!("Cannot reach {url}: {}", pin::describe(&e)))?;
@@ -201,7 +201,7 @@ async fn connect(app: State<'_, App>, url: String) -> Res<Value> {
             return Ok(json!({ "status": "needs_device", "url": url }));
         }
         if body.get("ok").is_some() && body.get("version").is_some() {
-            app.store.set_appliance(&url)?;
+            app.store.set_server(&url)?;
             return Ok(json!({ "status": "trusted", "url": url }));
         }
         return Err(format!("Cannot reach {url}: {}", message(&body, status)));
@@ -209,7 +209,7 @@ async fn connect(app: State<'_, App>, url: String) -> Res<Value> {
     if url.starts_with("http://") {
         let c = pin::client(None)?;
         c.get(format!("{url}/v1/health")).send().await.map_err(|e| format!("Cannot reach {url}: {}", pin::describe(&e)))?;
-        app.store.set_appliance(&url)?;
+        app.store.set_server(&url)?;
         return Ok(json!({ "status": "trusted", "url": url }));
     }
     let fp = pin::look(&url).await.map_err(|e| format!("Cannot reach {url}: {e}"))?;
@@ -219,7 +219,7 @@ async fn connect(app: State<'_, App>, url: String) -> Res<Value> {
         None => "new",
     };
     if status == "trusted" {
-        app.store.set_appliance(&url)?;
+        app.store.set_server(&url)?;
     }
     Ok(json!({ "status": status, "fingerprint": fp, "url": url }))
 }
@@ -227,7 +227,7 @@ async fn connect(app: State<'_, App>, url: String) -> Res<Value> {
 #[tauri::command]
 async fn trust(app: State<'_, App>, url: String, fingerprint: String) -> Res<()> {
     let url = normalize(&url)?;
-    // Trust only what the appliance presents now.
+    // Trust only what the server presents now.
     let now = pin::look(&url).await?;
     if now != fingerprint {
         return Err("The certificate changed while you were checking it. Start again.".into());
@@ -235,12 +235,12 @@ async fn trust(app: State<'_, App>, url: String, fingerprint: String) -> Res<()>
     app.store.set_pin(&url, &fingerprint)
 }
 
-/// Pair this computer with the appliance's public name. The key is made
-/// here and stored here; the appliance returns only the certificate.
+/// Pair this computer with the server's public name. The key is made
+/// here and stored here; the server returns only the certificate.
 #[tauri::command]
 async fn pair_device(app: State<'_, App>, public_url: String) -> Res<Value> {
     let public_url = normalize(&public_url)?;
-    if !pin::is_public_appliance(&public_url) {
+    if !pin::is_public_server(&public_url) {
         return Err("pair the public address of the server".into());
     }
     if app.store.device(&public_url).is_some() {
@@ -299,7 +299,7 @@ async fn sign_in(app: State<'_, App>, person: String, password: String, code: Op
     Ok(body["person"].clone())
 }
 
-/// How this appliance signs people in: "oidc" (with the provider's name) or "password".
+/// How this server signs people in: "oidc" (with the provider's name) or "password".
 #[tauri::command]
 async fn sign_in_method(app: State<'_, App>) -> Res<Value> {
     let (url, c) = app.conn()?;
@@ -318,15 +318,15 @@ async fn sign_out(app: State<'_, App>) -> Res<()> {
     if let Ok((url, c, token)) = app.session() {
         let _ = c.post(format!("{url}/v1/sign-out")).bearer_auth(&token).send().await;
     }
-    if let Some(url) = app.store.config().appliance {
+    if let Some(url) = app.store.config().server {
         app.person.end(&app.store, &url);
     }
     Ok(())
 }
 
-/// Only the appliance's API, and never the calls that hand out a session.
+/// Only the server's API, and never the calls that hand out a session.
 fn allowed(path: &str) -> Res<()> {
-    let refused = || Err(format!("{path} is not an appliance call this app makes"));
+    let refused = || Err(format!("{path} is not a server call this app makes"));
     // The request URL is normalised before it is sent (dot segments
     // removed), so the path is judged as it will be sent: it must already be
     // in that form, with no encoded dot, slash or backslash to decode later.
@@ -335,7 +335,7 @@ fn allowed(path: &str) -> Res<()> {
     if route.contains('\\') || ["%2e", "%2f", "%5c"].iter().any(|e| lower.contains(e)) {
         return refused();
     }
-    let normal = url::Url::parse("https://appliance.invalid").ok().and_then(|b| b.join(route).ok()).map(|u| u.path().to_string());
+    let normal = url::Url::parse("https://server.invalid").ok().and_then(|b| b.join(route).ok()).map(|u| u.path().to_string());
     if normal.as_deref() != Some(route) {
         return refused();
     }
@@ -496,17 +496,17 @@ async fn stop_speaking(app: State<'_, App>) -> Res<()> {
     Ok(())
 }
 
-/// This app's version and the appliance's, as each declares it.
+/// This app's version and the server's, as each declares it.
 #[tauri::command]
 async fn app_info(app: State<'_, App>) -> Res<Value> {
-    let appliance = match app.conn() {
+    let server = match app.conn() {
         Ok((url, c)) => match c.get(format!("{url}/v1/version")).send().await {
             Ok(r) => body_of(r).await.1,
             Err(_) => Value::Null,
         },
         Err(_) => Value::Null,
     };
-    Ok(json!({ "app": app_version(), "appliance": appliance }))
+    Ok(json!({ "app": app_version(), "server": server }))
 }
 
 /// Open a provider's sign-in page in the person's browser.
@@ -553,7 +553,7 @@ const SIGN_IN_WAIT_SECS: std::time::Duration = std::time::Duration::from_secs(10
 
 /// Wait for the sign-in page's redirect: its code, its state and the
 /// server's name when it gives one (RFC 9207, as Google does: without it the
-/// appliance refuses the answer as a possible mix-up), or its error.
+/// server refuses the answer as a possible mix-up), or its error.
 #[tauri::command]
 async fn loopback_wait(app: State<'_, App>) -> Res<Value> {
     let l = app.loopback.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take().ok_or("no sign-in is waiting")?;
@@ -561,10 +561,10 @@ async fn loopback_wait(app: State<'_, App>) -> Res<Value> {
     Ok(json!({ "code": q["code"], "state": q["state"], "iss": q.get("iss") }))
 }
 
-/// Sign in through the appliance's identity provider in the person's own
+/// Sign in through the server's identity provider in the person's own
 /// browser (RFC 8252): the browser comes back to a loopback address here
-/// with a code, which only the appliance can exchange (it holds the PKCE
-/// verifier). Everything goes over the pinned connection to the appliance;
+/// with a code, which only the server can exchange (it holds the PKCE
+/// verifier). Everything goes over the pinned connection to the server;
 /// the session goes to the keyring and the page gets only who signed in.
 #[tauri::command]
 async fn provider_sign_in(handle: AppHandle, app: State<'_, App>, login_hint: Option<String>) -> Res<Value> {
@@ -596,7 +596,7 @@ async fn provider_sign_in(handle: AppHandle, app: State<'_, App>, login_hint: Op
         return Err(CANCELLED.into());
     }
     handle.opener().open_url(page.as_str(), None::<&str>).map_err(|e| format!("cannot open the browser: {e}"))?;
-    // As long as the appliance keeps the sign-in open.
+    // As long as the server keeps the sign-in open.
     let wait = std::time::Duration::from_secs(begun["expires_in"].as_u64().unwrap_or(SIGN_IN_WAIT_SECS.as_secs()));
     let q = unless_cancelled(redirected(l, wait), &mut cancel).await?;
     if q.get("state").map(String::as_str) != Some(state) {

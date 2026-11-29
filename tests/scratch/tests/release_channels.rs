@@ -2,7 +2,7 @@
 //! from publishing to serving: `release/publish.sh` puts a pull request's
 //! build in development, master's in test and a tag in production, and
 //! never moves a channel backwards, in version or in content (a build
-//! without the work of the one before is refused); the appliance decides
+//! without the work of the one before is refused); the server decides
 //! which channel each app gets, never the app: the owner's apps
 //! development, testers' test, everyone else's production; a pull request
 //! closed without merging, or pushed again, stops no later build, nor does
@@ -223,7 +223,7 @@ async fn the_owner_gets_development_testers_get_test_and_everyone_else_productio
         "/v1/updates/desktop/test/files/latest.json",
         "/v1/updates/desktop/pr-9/files/Magnus_0.7.2-review.16.pr.9_amd64.AppImage",
         "/v1/updates/desktop/test/files/..%2Flatest.json",
-        "/v1/updates/desktop/..%2F..%2Fappliance/latest.json",
+        "/v1/updates/desktop/..%2F..%2Fserver/latest.json",
     ] {
         let st = reqwest::get(format!("{}{p}", app.base)).await.unwrap().status();
         assert_eq!(st, StatusCode::NOT_FOUND, "{p}");
@@ -468,9 +468,9 @@ fn a_release_is_never_published_without_its_signatures() {
 }
 
 /// The server's own releases take the desktop apps' channels (spec rev 141,
-/// Operations › Updates): MAGNUS_CHANNEL puts one in `appliance/test/` or
-/// `appliance/development/`, where a server on that channel looks, and
-/// leaves production's `appliance/` as it was.
+/// Operations › Updates): MAGNUS_CHANNEL puts one in `server/test/` or
+/// `server/development/`, where a server on that channel looks, and
+/// leaves production's `server/` as it was.
 #[test]
 fn a_server_release_is_published_to_its_channel() {
     let tmp = tempfile::tempdir().unwrap();
@@ -482,7 +482,7 @@ fn a_server_release_is_published_to_its_channel() {
     std::fs::write(&program, "a program").unwrap();
     let run = |version: &str, channel: Option<&str>| {
         let mut c = Command::new(release("publish.sh"));
-        c.args(["appliance", version]).args([&updates, &notes, &program]).env("MAGNUS_RELEASE_KEY", &key).env_remove("MAGNUS_CHANNEL");
+        c.args(["server", version]).args([&updates, &notes, &program]).env("MAGNUS_RELEASE_KEY", &key).env_remove("MAGNUS_CHANNEL");
         for k in ["MAGNUS_COMMIT", "MAGNUS_PR", "MAGNUS_LANDED", "MAGNUS_GIVEN_UP"] {
             c.env_remove(k);
         }
@@ -498,13 +498,13 @@ fn a_server_release_is_published_to_its_channel() {
     assert!(run("0.8.0", None).status.success());
     assert!(run("0.8.1-test.3", Some("test")).status.success());
     assert!(run("0.8.1-review.4.pr.2", Some("development")).status.success());
-    assert_eq!(version("appliance").as_deref(), Some("0.8.0"), "production moved");
-    assert_eq!(version("appliance/test").as_deref(), Some("0.8.1-test.3"));
-    assert_eq!(version("appliance/development").as_deref(), Some("0.8.1-review.4.pr.2"));
-    assert!(updates.join("appliance/test/magnus-appliance-0.8.1-test.3.tar.gz").is_file());
+    assert_eq!(version("server").as_deref(), Some("0.8.0"), "production moved");
+    assert_eq!(version("server/test").as_deref(), Some("0.8.1-test.3"));
+    assert_eq!(version("server/development").as_deref(), Some("0.8.1-review.4.pr.2"));
+    assert!(updates.join("server/test/magnus-server-0.8.1-test.3.tar.gz").is_file());
     // Publishing production again keeps the channels' packages.
     assert!(run("0.8.1", Some("production")).status.success());
-    assert!(updates.join("appliance/test/magnus-appliance-0.8.1-test.3.tar.gz").is_file(), "production's clean-up took the test channel's package");
+    assert!(updates.join("server/test/magnus-server-0.8.1-test.3.tar.gz").is_file(), "production's clean-up took the test channel's package");
     assert_eq!(run("0.8.2", Some("nightly")).status.code(), Some(2), "a channel that does not exist was taken");
 }
 
@@ -538,13 +538,13 @@ fn the_release_bundles_the_appimage_with_the_pinned_runtime() {
 
 /// Release run 42746287718 (2026-11-09): the sandbox image copies the
 /// browser's packages, which the release job's fresh checkout never
-/// installed, so putting the release on the server stopped. to-appliance.sh
+/// installed, so putting the release on the server stopped. to-server.sh
 /// installs them before it builds the image.
 #[test]
 fn the_server_release_installs_the_browser_packages_before_the_image() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/to-appliance.sh");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/to-server.sh");
     let script = std::fs::read_to_string(path).unwrap();
-    let install = script.find("|| npm ci --prefix browser\n").expect("to-appliance.sh installs the browser's packages when they are missing");
+    let install = script.find("|| npm ci --prefix browser\n").expect("to-server.sh installs the browser's packages when they are missing");
     let image = script.find("image=$(sandbox/image.sh)").unwrap();
     assert!(install < image, "the packages are installed before the image is built");
 }
@@ -561,7 +561,7 @@ fn the_release_provisions_every_providers_client_after_the_server_updates() {
     let workflow = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
     let script = std::fs::read_to_string(root.join("release/provision-registrations.sh")).unwrap();
     let (server, provision) =
-        (workflow.find("release/to-appliance.sh").unwrap(), workflow.find("release/provision-registrations.sh").expect("the release provisions the provider secrets"));
+        (workflow.find("release/to-server.sh").unwrap(), workflow.find("release/provision-registrations.sh").expect("the release provisions the provider secrets"));
     assert!(provision > server, "provisioned after the server runs the release's programs");
     let catalog: toml::Table = std::fs::read_to_string(root.join("catalog/registrations.toml")).unwrap().parse().unwrap();
     assert!(catalog.len() >= 6, "read the catalog's registrations");
@@ -588,7 +588,7 @@ async fn the_provisioning_sends_each_client_and_never_prints_a_value() {
     let catalog: toml::Table = std::fs::read_to_string(root.join("catalog/registrations.toml")).unwrap().parse().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("magnus.toml");
-    std::fs::write(&config, format!("[appliance]\nstate_dir = \"{}\"\n", dir.path().display())).unwrap();
+    std::fs::write(&config, format!("[server]\nstate_dir = \"{}\"\n", dir.path().display())).unwrap();
     let got: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
     let seen = got.clone();
     let app = axum::Router::new().route(

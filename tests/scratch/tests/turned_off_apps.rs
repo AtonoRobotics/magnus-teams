@@ -51,7 +51,7 @@ async fn a_person_turned_off_has_no_apps_until_they_are_back() {
     let task = carol.submit("What is on my calendar?").await;
     let item = carol.wait_item(&task, "approval").await;
 
-    // Keycloak turns her off; the check runs as the appliance starts.
+    // Keycloak turns her off; the check runs as the server starts.
     kc.disable("carol").await;
     app.restart().await;
     eventually("carol's session ended", PATIENCE, || async { (carol.get("/v1/me").await.0 == 401).then_some(()) }).await;

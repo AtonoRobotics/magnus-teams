@@ -1,7 +1,7 @@
 # The connector catalog
 
 One manifest per connector that ships in Magnus (connectors spec, "Catalog
-and connector manifests"). They are compiled into the appliance, so each
+and connector manifests"). They are compiled into the server, so each
 release's signature covers them; a separate signed catalog service replaces
 that when Alpha Vector's catalog key and signing service exist.
 

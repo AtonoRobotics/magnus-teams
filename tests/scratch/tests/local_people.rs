@@ -1,4 +1,4 @@
-//! The appliance's own directory (#429): with Keycloak live, a person
+//! The server's own directory (#429): with Keycloak live, a person
 //! added with `magnus person-add` signs in to the API with a local
 //! password, accepts an invite, and stops signing in once removed; people
 //! the config knows still go through Keycloak.
@@ -67,7 +67,7 @@ async fn a_local_person_signs_in_while_keycloak_is_live() {
     let out = person_add(&app, &["--person", "CAROL"]);
     assert!(!out.status.success(), "a differently-cased namesake of a config person was added");
 
-    // Ada is unknown to Keycloak; the appliance itself keeps her.
+    // Ada is unknown to Keycloak; the server itself keeps her.
     let out = person_add(&app, &["--person", "ada", "--name", "Ada"]);
     assert!(out.status.success(), "magnus person-add: {}", String::from_utf8_lossy(&out.stderr));
     password(&app, "ada", "ada-long-password");

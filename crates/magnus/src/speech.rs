@@ -1,4 +1,4 @@
-//! Local speech to text with whisper.cpp, so voice never leaves the appliance.
+//! Local speech to text with whisper.cpp, so voice never leaves the server.
 //! The `[speech]` config names `whisper-cli` and a model; audio is converted
 //! with ffmpeg. Read-aloud is the other way, with Kokoro (`[read_aloud]`).
 
@@ -45,7 +45,7 @@ pub enum SpeakError {
     Failed(anyhow::Error),
 }
 
-/// Text to speech on the appliance: MP3 of `text` in the configured voice,
+/// Text to speech on the server: MP3 of `text` in the configured voice,
 /// at most `SPEAKING` at a time and each within its time.
 pub async fn speak_limited(cfg: &ReadAloud, text: &str) -> std::result::Result<Vec<u8>, SpeakError> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(SPEAKING);
@@ -60,7 +60,7 @@ pub async fn speak_limited(cfg: &ReadAloud, text: &str) -> std::result::Result<V
     }
 }
 
-/// Text to speech on the appliance: MP3 of `text` in the configured voice.
+/// Text to speech on the server: MP3 of `text` in the configured voice.
 pub async fn speak(cfg: &ReadAloud, text: &str) -> Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
     let mut c = tokio::process::Command::new(&cfg.speak)

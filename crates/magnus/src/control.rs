@@ -28,7 +28,7 @@ pub fn socket_path(state_dir: &Path) -> PathBuf {
 }
 
 /// Listen on the control socket, replacing one a previous process left.
-/// Bound before the appliance answers on the network, so nothing that has
+/// Bound before the server answers on the network, so nothing that has
 /// seen it answer finds the old socket (connection refused) instead.
 pub fn bind(state_dir: &Path) -> Result<tokio::net::UnixListener> {
     use std::os::unix::fs::PermissionsExt;
@@ -212,7 +212,7 @@ async fn people(State(k): State<Arc<Kernel>>) -> Response {
     Json(json!({ "people": out })).into_response()
 }
 
-/// Everyone the appliance keeps — config people and local ones — with the
+/// Everyone the server keeps — config people and local ones — with the
 /// role, status, last sign-in and open sessions the console's Users list
 /// shows (#508). The realm directory is no longer read for this.
 async fn admin_people(State(k): State<Arc<Kernel>>) -> Response {
@@ -242,7 +242,7 @@ async fn admin_person_row(k: &Kernel, id: &str) -> Value {
     })
 }
 
-/// One person the appliance keeps, by their id.
+/// One person the server keeps, by their id.
 async fn admin_person(State(k): State<Arc<Kernel>>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
     let id = id.trim().to_lowercase();
     if k.person(&id).is_none() {
@@ -251,9 +251,9 @@ async fn admin_person(State(k): State<Arc<Kernel>>, axum::extract::Path(id): axu
     Json(admin_person_row(&k, &id).await).into_response()
 }
 
-/// Invite someone: the appliance makes their local account and a
+/// Invite someone: the server makes their local account and a
 /// single-use token, shown once here for the admin to pass on — the
-/// appliance cannot send mail, so there is no email step (#508). The id
+/// server cannot send mail, so there is no email step (#508). The id
 /// derives from the email's local part; a held id refuses `taken`,
 /// never a surprising sibling.
 async fn admin_invite(State(k): State<Arc<Kernel>>, Body(b): Body<Value>) -> Response {

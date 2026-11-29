@@ -1,10 +1,10 @@
-"""Ask the appliance a mixed set of chat messages and report how often the
+"""Ask the server a mixed set of chat messages and report how often the
 model's choice (answer, task, schedule, or a question back) matched what
 each message meant.
 
     python3 eval/chat/run.py [--url URL] [--parallel N] [--out FILE]
 
-It signs in with the appliance's device-code flow: open the printed link,
+It signs in with the server's device-code flow: open the printed link,
 approve, and the run starts. The session token stays in this process and is
 signed out at the end. Each message gets a thread of its own. A task the
 model starts is cancelled at once and a schedule card is declined: only the
@@ -23,7 +23,7 @@ class Api:
     def call(self, method, path, body=None):
         req = urllib.request.Request(self.url + path, method=method, data=None if body is None else json.dumps(body).encode())
         req.add_header("content-type", "application/json")
-        # Signs in as an app, so it names an app version the appliance accepts.
+        # Signs in as an app, so it names an app version the server accepts.
         req.add_header("x-magnus-app", "0.5.0")
         if self.token:
             req.add_header("authorization", f"Bearer {self.token}")

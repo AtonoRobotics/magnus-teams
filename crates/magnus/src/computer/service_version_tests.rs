@@ -78,11 +78,11 @@ fn the_update_command_names_the_shipped_installer_and_the_release_directory() {
         Path::new("/home/sam/.magnus-teams/bin/vmlinux"),
         Path::new("/x/my rootfs"),
         "sam",
-        Path::new("/s/updates/appliance"),
+        Path::new("/s/updates/server"),
     );
     assert_eq!(
         c,
-        "sudo sh /home/sam/.magnus-teams/bin/install-computerd.sh /home/sam/.magnus-teams/bin/magnus-computerd /home/sam/.magnus-teams/bin/vmlinux '/x/my rootfs' sam /s/updates/appliance"
+        "sudo sh /home/sam/.magnus-teams/bin/install-computerd.sh /home/sam/.magnus-teams/bin/magnus-computerd /home/sam/.magnus-teams/bin/vmlinux '/x/my rootfs' sam /s/updates/server"
     );
 }
 

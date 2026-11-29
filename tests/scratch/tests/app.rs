@@ -106,14 +106,14 @@ async fn repeated_wrong_passwords_lock_the_name() {
 }
 
 /// Wrong passwords sent from elsewhere on the network lock the name there,
-/// but not on the appliance's own machine: someone on the network cannot
-/// lock the owner out of the appliance itself.
+/// but not on the server's own machine: someone on the network cannot
+/// lock the owner out of the server itself.
 #[tokio::test(flavor = "multi_thread")]
-async fn wrong_passwords_from_the_network_do_not_lock_the_appliances_own_machine() {
+async fn wrong_passwords_from_the_network_do_not_lock_the_servers_own_machine() {
     let model = FakeModel::start(steps(vec![])).await;
     let app = Appliance::start(spec(), &model).await;
     assert!(set_password(&app, "carol", PASSWORD).status.success());
-    // Through a proxy on the appliance, as from another computer.
+    // Through a proxy on the server, as from another computer.
     let from_elsewhere = |pw: &'static str| {
         let base = app.base.clone();
         async move {
@@ -133,7 +133,7 @@ async fn wrong_passwords_from_the_network_do_not_lock_the_appliances_own_machine
     }
     assert_eq!(from_elsewhere(PASSWORD).await, 429, "the right password got through a lockout from the network");
     let (st, v) = sign_in(&app, "carol", PASSWORD).await;
-    assert_eq!(st, 200, "the network locked the name out on the appliance's own machine: {v}");
+    assert_eq!(st, 200, "the network locked the name out on the server's own machine: {v}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -156,7 +156,7 @@ async fn a_browser_session_needs_the_client_header_to_change_anything() {
     assert_eq!(forged.status(), 403, "a cookie alone changed something");
 }
 
-/// Start a sign-in as the appliance's own page in a browser does.
+/// Start a sign-in as the server's own page in a browser does.
 async fn device_start(app: &Appliance) -> Value {
     let r = reqwest::Client::new().post(format!("{}/v1/sign-in/device", app.base)).json(&json!({ "client": "browser" })).send().await.unwrap();
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap_or_default());
@@ -188,7 +188,7 @@ async fn sign_in_through_keycloak_keeps_no_provider_token_and_only_the_owner_kee
     let mut app = Appliance::start(spec(), &model).await;
     let kc = Keycloak::start().await;
     kc.add_person("Carol").await;
-    // Carol had a password on the appliance before it used Keycloak.
+    // Carol had a password on the server before it used Keycloak.
     assert!(set_password(&app, "carol", PASSWORD).status.success());
     kc.configure(&mut app).await;
 
@@ -220,18 +220,18 @@ async fn sign_in_through_keycloak_keeps_no_provider_token_and_only_the_owner_kee
     let kept = std::fs::read_dir(app.state_dir.join("accounts")).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap_or_default()).collect::<String>();
     assert!(!has_jwt(&kept), "a Keycloak token was kept");
 
-    // The password on the appliance is the owner's backup alone (owner,
+    // The password on the server is the owner's backup alone (owner,
     // 2026-10-30: "The back up password is only for me"), so turning someone
     // off in Keycloak shuts them out.
     assert!(!set_password(&app, "carol", PASSWORD).status.success(), "a password was set for someone who signs in through Keycloak");
     let (st, v) = sign_in(&app, "carol", PASSWORD).await;
-    assert_eq!(st, 401, "carol's old appliance password still signs her in: {v}");
+    assert_eq!(st, 401, "carol's old server password still signs her in: {v}");
     kc.disable("carol").await;
     let (st, v) = sign_in(&app, "carol", PASSWORD).await;
-    assert_eq!(st, 401, "carol, turned off in Keycloak, signed in with her old appliance password: {v}");
+    assert_eq!(st, 401, "carol, turned off in Keycloak, signed in with her old server password: {v}");
     assert!(set_password(&app, "alice", PASSWORD).status.success());
     // The backup password alone opens nothing: it takes a code printed on
-    // the appliance's machine too, once (a relay adds no proxy header, so
+    // the server's machine too, once (a relay adds no proxy header, so
     // the address alone cannot say "this machine").
     let (st, v) = sign_in(&app, "alice", PASSWORD).await;
     assert_ne!(st, 200, "the owner's backup password alone signed her in: {v}");
@@ -241,8 +241,8 @@ async fn sign_in_through_keycloak_keeps_no_provider_token_and_only_the_owner_kee
     let (st, v) = sign_in_with(&app, "alice", PASSWORD, Some(&code)).await;
     assert_eq!(st, 401, "a machine code signed in twice: {v}");
 
-    // Only on the appliance's own machine (owner, 2026-10-30: "Make it
-    // available only from the appliances own machine"): not through a
+    // Only on the server's own machine (owner, 2026-10-30: "Make it
+    // available only from the servers own machine"): not through a
     // proxy in front of it, and not from another address.
     let code = sign_in_code(&app);
     for (name, value) in [("x-forwarded-for", "203.0.113.7"), ("forwarded", "for=203.0.113.7"), ("x-real-ip", "203.0.113.7")] {
@@ -312,14 +312,14 @@ async fn a_password_keycloak_cannot_check_in_the_app_goes_to_the_browser() {
     assert_eq!(st, 200, "the browser did not sign her in: {v}");
     kc.set_direct_grants(true).await;
 
-    // She uses a code, and the appliance cannot ask Keycloak whether she does.
+    // She uses a code, and the server cannot ask Keycloak whether she does.
     let secret = kc.add_code("carol").await;
     for _ in 0..8 {
         let (st, v) = kc.app_password(&app, "carol", &pw, None).await;
         assert_eq!((st, v["browser"].as_bool()), (401, Some(true)), "not sent to the browser: {v}");
         assert!(!v["error"].as_str().unwrap_or_default().contains("wrong"), "a right password was called wrong: {v}");
     }
-    // With her code too: the appliance still cannot tell whether her
+    // With her code too: the server still cannot tell whether her
     // account needs a security key (the provider ignores a code from
     // someone without an authenticator app), so the browser.
     let (st, v) = kc.app_password(&app, "carol", &pw, Some(&code_for(&secret))).await;
@@ -462,9 +462,9 @@ async fn a_keycloak_sign_in_refuses_strangers_forgeries_other_clients_and_declin
         }
     };
 
-    // Someone Keycloak knows but the appliance does not.
+    // Someone Keycloak knows but the server does not.
     let (st, v) = kc.app_sign_in(&app, "mallory").await;
-    assert_eq!(st, 403, "someone not on the appliance got in: {v}");
+    assert_eq!(st, 403, "someone not on the server got in: {v}");
     assert!(v["error"].as_str().unwrap().contains("not a person on this server"), "{v}");
 
     // The code only ever goes to the person's own computer.
@@ -472,7 +472,7 @@ async fn a_keycloak_sign_in_refuses_strangers_forgeries_other_clients_and_declin
         assert_eq!(begin(elsewhere.into()).await.status(), 400, "a sign-in may come back to {elsewhere}");
     }
 
-    // A state the appliance never made, and a code it never asked for.
+    // A state the server never made, and a code it never asked for.
     let (st, _) = finish(json!({ "state": "made-up", "code": "made-up" })).await;
     assert_eq!(st, 410, "a made-up sign-in was finished");
 
@@ -517,7 +517,7 @@ async fn a_keycloak_sign_in_refuses_strangers_forgeries_other_clients_and_declin
     // Declined on Keycloak's page.
     let s = device_start(&app).await;
     // Keycloak shows its own error page after a decline, so the browser's
-    // answer is shown only when the decline did not reach the appliance.
+    // answer is shown only when the decline did not reach the server.
     let browsed = kc.browser_declining(s["verification_uri_complete"].as_str().unwrap(), "carol").await;
     let (st, v) = device_finish(&app, s["flow"].as_str().unwrap()).await;
     assert_eq!((st, v["error"].as_str()), (410, Some("The sign-in was declined.")), "{v}; the browser: {browsed:?}");

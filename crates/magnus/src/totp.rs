@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 /// Seconds per code step.
 pub const STEP: i64 = 30;
 
-/// Digits in a code the appliance asks for.
+/// Digits in a code the server asks for.
 pub const DIGITS: u32 = 6;
 
 /// Steps of clock skew accepted each way.

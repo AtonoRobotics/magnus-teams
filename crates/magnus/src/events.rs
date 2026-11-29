@@ -138,7 +138,7 @@ pub enum Ev {
     BackupsScrubbed {
         through: i64,
     },
-    /// An appliance update began (or a rollback, to the release before):
+    /// A server update began (or a rollback, to the release before):
     /// running tasks are suspended ("update") until a version is running again.
     UpdateStarted {
         from: String,
@@ -150,14 +150,14 @@ pub enum Ev {
         from: String,
         to: String,
     },
-    /// The appliance went back from `from` to `to`, which it runs now;
+    /// The server went back from `from` to `to`, which it runs now;
     /// `from` is not installed again by itself.
     UpdateRolledBack {
         from: String,
         to: String,
         reason: String,
     },
-    /// A release was found and not installed: the appliance stays as it is.
+    /// A release was found and not installed: the server stays as it is.
     UpdateFailed {
         to: String,
         reason: String,
@@ -231,7 +231,7 @@ pub enum Ev {
     PersonDataRead(PersonDataReadPayload),
     /// Root deleted a person's data (admin console spec, Users › Delete):
     /// their tasks, runs, conversations, files, memory, schedules and inbox
-    /// leave the appliance's state; their content leaves the store (the
+    /// leave the server's state; their content leaves the store (the
     /// `Removed` before it names what), and their sign-ins the vault.
     PersonErased {
         person: String,
@@ -339,7 +339,7 @@ pub enum Ev {
         /// "HH:MM" for a daily run, in its person's time zone (the server's when they set none).
         #[serde(default)]
         daily_at: Option<String>,
-        /// Each run's limits, when they are tighter than the appliance's.
+        /// Each run's limits, when they are tighter than the server's.
         #[serde(default)]
         budget: Option<crate::config::Budget>,
         /// The chat card the person confirmed to create it.

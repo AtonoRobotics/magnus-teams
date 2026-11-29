@@ -1,5 +1,5 @@
-// The installed app updates itself from the appliance, in two sessions:
-//   MAGNUS_PHASE=before  sign in; the app finds the appliance's newer release,
+// The installed app updates itself from the server, in two sessions:
+//   MAGNUS_PHASE=before  sign in; the app finds the server's newer release,
 //                        downloads and checks it, and offers "Restart to
 //                        update"; the person restarts. The app replaces
 //                        itself and starts again, outside this session.
@@ -8,7 +8,7 @@
 //                        approved in the inbox and finishes.
 //
 // MAGNUS_WEBDRIVER  tauri-driver's address      MAGNUS_APP  the app (an AppImage)
-// MAGNUS_URL        the appliance (https)       MAGNUS_FINGERPRINT  what it printed
+// MAGNUS_URL        the server (https)       MAGNUS_FINGERPRINT  what it printed
 // MAGNUS_PROVIDER   the identity provider's name on the sign-in button
 // MAGNUS_PERSON     who signs in                MAGNUS_NEW  the version offered
 // MAGNUS_NOTES      after: the release's notes  MAGNUS_SHOTS  optional: where to keep screenshots

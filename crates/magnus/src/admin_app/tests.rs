@@ -62,7 +62,7 @@ pub(crate) async fn server_with(more: &str, extra: impl FnOnce(Arc<Kernel>) -> R
     std::fs::write(
         &p,
         format!(
-            "[appliance]\nstate_dir = {state:?}\nlisten = \"127.0.0.1:0\"\n[database]\nurl = {url:?}\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}\
+            "[server]\nstate_dir = {state:?}\nlisten = \"127.0.0.1:0\"\n[database]\nurl = {url:?}\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}\
              [[people]]\nid = \"sam\"\nname = \"Sam\"\nroles = [\"owner\"]\n[[people]]\nid = \"ana\"\nname = \"Ana\"\nroles = [\"admin\"]\n[[people]]\nid = \"mo\"\nname = \"Mo\"\n{more}"
         ),
     )
@@ -116,7 +116,7 @@ impl Server {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = self.k.cfg.clone();
         cfg.database.url = url;
-        cfg.appliance.state_dir = dir.path().join("state");
+        cfg.server.state_dir = dir.path().join("state");
         let k = Kernel::boot(cfg).await.unwrap();
         serve(k, |_| Router::new(), db, dir).await
     }

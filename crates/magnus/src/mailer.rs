@@ -1,4 +1,4 @@
-//! Sending the appliance's account email: password recovery, invitations.
+//! Sending the server's account email: password recovery, invitations.
 //! One SMTP server from `[mail]`, credentials in the vault; the message is
 //! plain text. Answers whether the email went out: with no `[mail]`, sent
 //! nowhere, so the caller can say so (an admin-relayed link instead of a

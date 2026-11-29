@@ -1,5 +1,5 @@
 // Regressions from the review of master's workspace (2026-10-31), in a real
-// browser (tests/scratch/tests/workspace_review.rs sets the appliance up):
+// browser (tests/scratch/tests/workspace_review.rs sets the server up):
 // - a card shown in two places keeps the focus and the words in the copy
 //   being typed in when the other copy is redrawn;
 // - a decision in Settings > Connectors is sent once;

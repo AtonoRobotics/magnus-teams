@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register the appliance as a client of a Keycloak realm, for sign-in with
+"""Register the server as a client of a Keycloak realm, for sign-in with
 the device-code grant (RFC 8628). Run once, as root, on the Keycloak host,
 naming the live identity's admin origin, admin file and CA (#428: the
 retired deployment's defaults are gone):
@@ -8,7 +8,7 @@ retired deployment's defaults are gone):
 
 It signs in to Keycloak's admin API with the administrator in --admin-file
 (JSON with "username" and "password"), then creates the client or updates it
-to match. The client is public (no secret): the appliance only reads who
+to match. The client is public (no secret): the server only reads who
 signed in from the ID token and keeps no Keycloak token. Prints what to put
 in magnus.toml. Prints no credential.
 
@@ -30,7 +30,7 @@ p.add_argument("--admin-realm", default="master")
 p.add_argument("--ca", required=True, help="CA that signed the administration origin's certificate ([sign_in.oidc] status_admin_ca)")
 p.add_argument("--realm", default="magnus")
 p.add_argument("--client-id", default="magnus-claude")
-p.add_argument("--name", default="Magnus appliance")
+p.add_argument("--name", default="Magnus server")
 a = p.parse_args()
 
 ctx = ssl.create_default_context(cafile=a.ca)
@@ -82,7 +82,7 @@ else:
     print(f"Created client {a.client_id} in realm {a.realm}.")
 
 print(f"""
-Add to magnus.toml, then restart the appliance:
+Add to magnus.toml, then restart the server:
 
 [sign_in.oidc]
 issuer = "{issuer}"

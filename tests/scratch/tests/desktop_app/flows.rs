@@ -8,7 +8,7 @@ use super::*;
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn two_people_sign_in_on_one_installed_app_each_with_their_own_rights() {
-    let (f, _idp, url, fingerprint) = appliance().await;
+    let (f, _idp, url, fingerprint) = server().await;
     let title = format!("Plan the offsite budget {}", canary("people"));
     f.app.api(PERSON).submit(&title).await;
     let d = Driver::start().await;
@@ -25,7 +25,7 @@ async fn two_people_sign_in_on_one_installed_app_each_with_their_own_rights() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn the_owner_connects_an_app_through_its_screen_and_keeps_its_new_tools() {
-    let (f, _idp, url, fingerprint) = appliance().await;
+    let (f, _idp, url, fingerprint) = server().await;
     // It names itself in its answer, as Google does: the app must carry
     // that back (2026-11-02: every Google sign-in from the app was refused
     // because the app dropped it).
@@ -132,17 +132,17 @@ async fn an_appimage_a_test_stops_leaves_no_extraction_behind() {
 }
 
 /// Requested with the update (owner, 2026-10-29): an update downloads,
-/// installs on restart, and a task running on the appliance is unaffected.
+/// installs on restart, and a task running on the server is unaffected.
 /// The app restarts outside the driver's session; the test stops that copy
 /// before it shows anything, and a new session opens the updated app.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs two AppImage builds (MAGNUS_UPDATE_BUILDS), tauri-driver, WebKitWebDriver and xvfb-run"]
-async fn the_installed_app_updates_itself_from_the_appliance_while_a_task_waits() {
+async fn the_installed_app_updates_itself_from_the_server_while_a_task_waits() {
     let builds = PathBuf::from(std::env::var("MAGNUS_UPDATE_BUILDS").expect("MAGNUS_UPDATE_BUILDS: old.AppImage, new.AppImage and its .sig, new.version"));
     let fresh = std::fs::read_to_string(builds.join("new.version")).unwrap().trim().to_string();
     let notes = format!("Tasks now show their sources. {}", canary("notes"));
 
-    // The appliance serves the new release to the apps.
+    // The server serves the new release to the apps.
     let mut f = Flow::start().await;
     let updates = f.app.dir.path().join("updates");
     let path = f.app.dir.path().join("magnus.toml");
@@ -159,7 +159,7 @@ async fn the_installed_app_updates_itself_from_the_appliance_while_a_task_waits(
     let manifest = json!({ "version": fresh, "notes": notes, "platforms": { "linux-x86_64": { "file": file, "signature": signature } } });
     std::fs::write(desktop.join("latest.json"), manifest.to_string()).unwrap();
 
-    // A task waits on the appliance for the person's approval.
+    // A task waits on the server for the person's approval.
     let alice = f.app.api(PERSON);
     let task = alice.submit(TASK).await;
     alice.wait_item(&task, "approval").await;
@@ -218,7 +218,7 @@ async fn the_installed_app_updates_itself_from_the_appliance_while_a_task_waits(
 /// approved there, its result read and its file downloaded there, and a
 /// schedule created and its status checked there, with no navigation. The
 /// decisions are the same cards under Needs you. Checked again on the
-/// appliance afterwards.
+/// server afterwards.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn research_approval_result_file_and_schedule_happen_in_one_conversation_in_the_installed_app() {
@@ -299,7 +299,7 @@ async fn the_owners_installed_app_follows_development() {
     let builds = PathBuf::from(std::env::var("MAGNUS_UPDATE_BUILDS").expect("MAGNUS_UPDATE_BUILDS: old.AppImage, new.AppImage and its .sig, new.version"));
     let fresh = std::fs::read_to_string(builds.join("new.version")).unwrap().trim().to_string();
 
-    // The appliance has a build only on development.
+    // The server has a build only on development.
     let mut f = Flow::start().await;
     let updates = f.app.dir.path().join("updates");
     let path = f.app.dir.path().join("magnus.toml");
@@ -425,7 +425,7 @@ async fn completed_work_links_remain_operable_while_native_content_resizes() {
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn frame_links_remain_aligned_and_open_the_actual_browser_after_table_scrolling() {
     let links = magnus_invariants::FakeWeb::start(&[("/first-link", "<h1>First supplier reference</h1>"), ("/last-link", "<h1>Last supplier reference</h1>")]).await;
-    let (_f, _idp, url, fingerprint) = appliance().await;
+    let (_f, _idp, url, fingerprint) = server().await;
     let d = Driver::start().await;
     let (first, last) = (links.url("/first-link"), links.url("/last-link"));
     let (ok, log) = d.script("app-frame-links.mjs", &url, &fingerprint, &[("MAGNUS_FIRST_LINK", &first), ("MAGNUS_LAST_LINK", &last)]).await;

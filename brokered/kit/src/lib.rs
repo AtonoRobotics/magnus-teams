@@ -3,7 +3,7 @@
 //! Firecracker microVM, which has no network device and no disk: it answers
 //! MCP on vsock, one session per connection, with newline-delimited
 //! JSON-RPC (MCP's stdio framing, carried on vsock), and reaches its
-//! provider only through the appliance's egress proxy, by HTTPS CONNECT to
+//! provider only through the server's egress proxy, by HTTPS CONNECT to
 //! the host on vsock, and only over TLS whose certificate it has checked
 //! for the provider's name (`https`), so no token leaves it in the clear,
 //! not even to the proxy. The access token comes with each call
@@ -20,10 +20,10 @@ pub mod schema;
 
 /// The vsock port the server answers MCP on.
 pub const MCP_PORT: u32 = 5252;
-/// The port on the host (vsock CID 2) where the appliance's egress proxy
+/// The port on the host (vsock CID 2) where the server's egress proxy
 /// answers this microVM, and nothing else does.
 pub const PROXY_PORT: u32 = 3128;
-/// Where the appliance puts the access token in each call.
+/// Where the server puts the access token in each call.
 pub const TOKEN_META: &str = "io.magnus/access-token";
 pub const PROTOCOL: &str = "2025-06-18";
 /// The most a proxy's answer to CONNECT may be (its status line and headers).
@@ -34,7 +34,7 @@ const HEAD_MAX: usize = 8192;
 /// nothing happened).
 pub const OUTCOME_META: &str = "io.magnus/outcome";
 /// The outcome of a call the tool made, whose answer does not match its
-/// output schema: what the provider did is unknown (#193). The appliance
+/// output schema: what the provider did is unknown (#193). The server
 /// knows which tools change things, so it decides what that means: a
 /// write that may have happened, or a read that came back unusable.
 pub const BAD_ANSWER: &str = "bad_answer";
@@ -114,7 +114,7 @@ fn with_meta(mut v: Value, meta: Value) -> Value {
     v
 }
 
-/// One session: answer each line until the appliance closes it.
+/// One session: answer each line until the server closes it.
 pub fn session(r: impl Read, mut w: impl Write, server: &str, tools: &[Tool]) {
     for line in BufReader::new(r).lines() {
         let Ok(line) = line else { return };
@@ -174,11 +174,11 @@ pub fn serve(server: &'static str, tools: Vec<Tool>) -> ! {
     }
 }
 
-/// A connection to `target` (`host:port`) through the appliance's egress
+/// A connection to `target` (`host:port`) through the server's egress
 /// proxy, which admits only the hosts in the connector's manifest: the
 /// proxy's refusal when it does not. Only TLS is carried on it (`https`).
 fn tunnel(target: &str) -> Result<UnixStream, String> {
-    let mut s = vsock(libc::VMADDR_CID_HOST, PROXY_PORT, false).map_err(|e| format!("could not reach the appliance's proxy: {e}"))?;
+    let mut s = vsock(libc::VMADDR_CID_HOST, PROXY_PORT, false).map_err(|e| format!("could not reach the server's proxy: {e}"))?;
     write!(s, "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").map_err(|e| e.to_string())?;
     let mut head = vec![];
     let mut b = [0u8; 1];
@@ -200,14 +200,14 @@ fn tunnel(target: &str) -> Result<UnixStream, String> {
 /// done and the provider's certificate checked for its name.
 pub type Https = rustls::StreamOwned<rustls::ClientConnection, UnixStream>;
 
-/// Where the appliance names roots to trust beside the public ones (an
+/// Where the server names roots to trust beside the public ones (an
 /// organisation whose egress inspects TLS, or a test's stand-in): the
 /// kernel hands a `key=value` from its command line that it does not know
 /// to `/init` as its environment. Base64url DER certificates, separated by
 /// commas.
 pub const ROOTS_ENV: &str = "magnus_roots";
 
-/// The TLS client: the public roots (webpki-roots), and those the appliance
+/// The TLS client: the public roots (webpki-roots), and those the server
 /// names.
 fn tls() -> Result<Arc<rustls::ClientConfig>, String> {
     static C: OnceLock<Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();

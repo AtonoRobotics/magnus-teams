@@ -15,9 +15,9 @@ use std::{net::SocketAddr, sync::Arc};
 /// neither a password nor a session crosses the network unencrypted.
 pub(crate) fn over_tls(k: &Kernel, t: Transport, peer: SocketAddr) -> Result<(), Box<Response>> {
     if t == Transport::Plain && !peer.ip().is_loopback() {
-        let hint = match &k.cfg.appliance.tls_listen {
+        let hint = match &k.cfg.server.tls_listen {
             Some(l) => format!("sign in over https (port {})", l.rsplit(':').next().unwrap_or_default()),
-            None => "sign in over https; the owner has not turned it on (appliance.tls_listen)".into(),
+            None => "sign in over https; the owner has not turned it on (server.tls_listen)".into(),
         };
         return Err(Box::new(err(StatusCode::FORBIDDEN, hint)));
     }
@@ -117,7 +117,7 @@ fn cloudflare_of(k: &Kernel) -> ApiResult<crate::devices::Cloudflare> {
 
 /// Pair this computer. The body is the certificate request the computer
 /// made; the private key stays there. Refused through the tunnel, so the
-/// answer never crosses Cloudflare: pair on the appliance's own network,
+/// answer never crosses Cloudflare: pair on the server's own network,
 /// then the public name accepts the certificate.
 pub(super) async fn enroll_device(State(k): K, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, Body(b): Body<req::Enroll>) -> ApiResult {
     if k.cfg.client_certs.is_none() {
@@ -219,7 +219,7 @@ fn too_many_begins() -> Response {
     err(StatusCode::TOO_MANY_REQUESTS, "Too many sign-ins were started from here; finish one, or try again in a few minutes.")
 }
 
-/// A request made on the appliance's own machine: from a loopback address,
+/// A request made on the server's own machine: from a loopback address,
 /// and not passed on by a proxy or tunnel there, which connects from
 /// loopback for callers anywhere and says so in one of these headers.
 pub(crate) fn on_this_machine(peer: SocketAddr, h: &HeaderMap) -> bool {
@@ -228,10 +228,10 @@ pub(crate) fn on_this_machine(peer: SocketAddr, h: &HeaderMap) -> bool {
 
 /// Username and password, typed in the app. With an identity provider the
 /// provider checks them (and the code from an authenticator app, when the
-/// person uses one); the owner's password set on the appliance is their
-/// backup when the provider is down or refuses, on the appliance's own
+/// person uses one); the owner's password set on the server is their
+/// backup when the provider is down or refuses, on the server's own
 /// machine only, since it asks for no second factor; nobody else's counts.
-/// Without one, only the appliance's own passwords. The check and its
+/// Without one, only the server's own passwords. The check and its
 /// lockout are `password_check`'s; this only answers.
 pub(super) async fn sign_in(State(k): K, Extension(t): Extension<Transport>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, Body(b): Body<req::SignIn>) -> ApiResult {
     use crate::password_check::{Attempt, Checked, Via};
@@ -353,7 +353,7 @@ pub(super) async fn device_poll(State(k): K, Extension(t): Extension<Transport>,
 }
 
 /// What the identity provider answered about a sign-in: wait, a session for
-/// a person of this appliance with the rights the provider gives, or no.
+/// a person of this server with the rights the provider gives, or no.
 async fn provider_answered(k: &Arc<Kernel>, t: Transport, label: String, polled: crate::identity::Polled, device: Option<String>) -> Response {
     use crate::identity::Polled;
     match polled {

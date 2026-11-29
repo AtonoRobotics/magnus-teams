@@ -79,7 +79,7 @@ pub fn configure(cfg: &mut toml::Table, image: &Image, idle_s: u64, name: &str, 
     list.as_array_mut().unwrap().push(c.into());
 }
 
-/// How many brokered microVMs are running on the appliance: each has its
+/// How many brokered microVMs are running on the server: each has its
 /// folder under the state directory while it runs.
 pub fn running(state_dir: &std::path::Path) -> usize {
     std::fs::read_dir(state_dir.join("brk")).map(|d| d.count()).unwrap_or(0)

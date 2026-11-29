@@ -1,5 +1,5 @@
 //! A person deleted is gone for good (admin console spec, Users; connectors
-//! spec, Isolation), against a real Keycloak: nothing the appliance kept for
+//! spec, Isolation), against a real Keycloak: nothing the server kept for
 //! them outlives them, so whoever is later known by their name starts with
 //! nothing of theirs, and nobody else's sign-ins go with them.
 

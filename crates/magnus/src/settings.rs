@@ -19,7 +19,7 @@ type K = State<Arc<Kernel>>;
 
 /// A person's own choices and the defaults they start from: notified when
 /// something needs them now and when the agent changes, not for what can
-/// wait; problem reports leave the appliance only with consent.
+/// wait; problem reports leave the server only with consent.
 /// Without a zone of their own, theirs is the server's (`cadence::zone_of`).
 pub fn preferences(k: &Kernel, person: &str) -> Value {
     let mut p = json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": k.cfg.server_zone, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": k.cfg.proactive.review_every_minutes, "interruptions_per_day": k.cfg.proactive.interruptions_per_day });
@@ -86,7 +86,7 @@ async fn end_session(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> 
     })
 }
 
-/// Everyone on the appliance with their rights and where the rights come from.
+/// Everyone on the server with their rights and where the rights come from.
 async fn people(State(k): K, _: Owner) -> ApiResult {
     let list: Vec<Value> = k
         .cfg

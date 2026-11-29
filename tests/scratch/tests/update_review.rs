@@ -1,5 +1,5 @@
 //! Regression from the review of master (2026-10-29): desktop 0.4.5 names
-//! no version, so the appliance's "update required" never reached it. An
+//! no version, so the server's "update required" never reached it. An
 //! app that signs in without naming its version is told to update.
 
 use magnus_invariants::*;

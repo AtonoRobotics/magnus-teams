@@ -197,7 +197,7 @@ pub fn report(cfg: &crate::config::Config, socket: &Path) -> Value {
     }
     let dir = crate::update::install_dir().unwrap_or_default();
     let (kernel, base) = update_images(&dir, cfg.sandbox.as_ref().map(|s| s.kernel_image.as_path()));
-    let command = update_command(&dir, &kernel, &base, &user_name(), &cfg.updates_dir().join("appliance"));
+    let command = update_command(&dir, &kernel, &base, &user_name(), &cfg.updates_dir().join("server"));
     json!({ "checked": true, "behind": true, "version": version, "expected": shipped.version, "message": BEHIND, "command": command })
 }
 

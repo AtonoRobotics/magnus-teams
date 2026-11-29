@@ -31,7 +31,7 @@ async fn restore_into(s: &Server, from: &Path) -> Restored {
     kernel_url.set_password(Some("restore-test")).unwrap();
     let state = tempfile::tempdir().unwrap();
     let mut cfg = s.k.cfg.clone();
-    cfg.appliance.state_dir = state.path().join("state");
+    cfg.server.state_dir = state.path().join("state");
     cfg.database.url = kernel_url.to_string();
     cfg.backup.dir = Some(s.k.cfg.backup_dir());
     cfg.backup.key_file = Some(s.k.cfg.backup_key_file());
@@ -69,7 +69,7 @@ fn fingerprint(person: &str) -> String {
 
 /// A computer paired for `person`, as the registry keeps it.
 fn pair(s: &Server, person: &str) {
-    let path = crate::devices::file(&s.k.cfg.appliance.state_dir);
+    let path = crate::devices::file(&s.k.cfg.server.state_dir);
     let mut all: BTreeMap<String, Value> = std::fs::read(&path).ok().map(|b| serde_json::from_slice(&b).unwrap()).unwrap_or_default();
     let id = format!("dev-{person}");
     let d = crate::devices::Device {

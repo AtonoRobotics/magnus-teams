@@ -276,7 +276,7 @@ impl Kernel {
 
     /// Where a quote was said: the run's own conversation, or the call it
     /// names, whose result the run read (a read of an app or the web, not
-    /// an error, not the appliance's own chat or memory tools). Or why not.
+    /// an error, not the server's own chat or memory tools). Or why not.
     async fn source_of(&self, run: &Run, who: &str, quote: &str, call: Option<&str>) -> anyhow::Result<Result<Value, String>> {
         let thread = self.read(|s| s.tasks.get(&run.task).and_then(|t| t.chat.as_ref().map(|c| c.thread.clone())));
         if let Some(call) = call {

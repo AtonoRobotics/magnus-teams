@@ -185,7 +185,7 @@ pub fn agent_of(run: &Run) -> String {
 }
 
 /// The app a tool belongs to: a connector's `<app>__<tool>`, or the
-/// appliance's own tool's app.
+/// server's own tool's app.
 pub fn connector_of(tool: &str) -> Option<&str> {
     match tool.split_once("__") {
         Some((app, _)) => Some(app),

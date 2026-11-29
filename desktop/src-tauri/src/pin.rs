@@ -1,7 +1,7 @@
-//! HTTPS to the appliance with its certificate pinned on first use, as SSH
-//! pins a host key. The appliance usually has a self-signed certificate and
+//! HTTPS to the server with its certificate pinned on first use, as SSH
+//! pins a host key. The server usually has a self-signed certificate and
 //! no public name, so there is no authority to ask; the person compares the
-//! fingerprint once with the one the owner sees on the appliance.
+//! fingerprint once with the one the owner sees on the server.
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{ring, CryptoProvider};
@@ -15,7 +15,7 @@ use std::time::Duration;
 
 const CONNECT_TIMEOUT_S: Duration = Duration::from_secs(10);
 
-/// SHA-256 of the certificate as colon-separated hex pairs, as the appliance prints it.
+/// SHA-256 of the certificate as colon-separated hex pairs, as the server prints it.
 pub fn fingerprint(cert: &CertificateDer<'_>) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(cert.as_ref()).iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
@@ -72,7 +72,7 @@ pub fn tls(pin: Option<&str>) -> Result<rustls::ClientConfig, String> {
 fn build(want: Option<String>) -> Result<(reqwest::Client, Seen), String> {
     let seen = Arc::new(Mutex::new(None));
     let tls = config(want, seen.clone())?;
-    // Versions both ways: the appliance answers with its own and refuses an app too old for it.
+    // Versions both ways: the server answers with its own and refuses an app too old for it.
     let mut headers = reqwest::header::HeaderMap::new();
     if let Ok(v) = reqwest::header::HeaderValue::from_str(&crate::app_version()) {
         headers.insert("x-magnus-app", v);
@@ -81,8 +81,8 @@ fn build(want: Option<String>) -> Result<(reqwest::Client, Seen), String> {
     Ok((client, seen))
 }
 
-/// A client that talks only to the appliance holding the pinned certificate
-/// (or plain HTTP, which the appliance accepts for sign-in only from itself).
+/// A client that talks only to the server holding the pinned certificate
+/// (or plain HTTP, which the server accepts for sign-in only from itself).
 pub fn client(pin: Option<&str>) -> Result<reqwest::Client, String> {
     build(pin.map(String::from)).map(|c| c.0)
 }
@@ -100,10 +100,10 @@ pub async fn look(url: &str) -> Result<String, String> {
     }
 }
 
-/// The public appliance. Its certificate is Cloudflare's, which the public
+/// The public server. Its certificate is Cloudflare's, which the public
 /// roots already trust, so it is not pinned. Every other address keeps the
 /// pin: a LAN address, a `.local` name, an IP, Tailscale.
-pub fn is_public_appliance(url: &str) -> bool {
+pub fn is_public_server(url: &str) -> bool {
     let Ok(u) = url::Url::parse(url) else { return false };
     u.scheme() == "https" && u.host_str().is_some_and(|h| h.eq_ignore_ascii_case("magnus.pyrallon.ai"))
 }
@@ -130,7 +130,7 @@ fn identity(cert_pem: &str, key_pem: &str) -> Result<(Vec<CertificateDer<'static
 
 /// TLS that trusts the public roots and presents this computer's device
 /// certificate. Used only for `magnus.pyrallon.ai`.
-/// TLS for the public appliance: the public roots and this computer's device certificate.
+/// TLS for the public server: the public roots and this computer's device certificate.
 pub fn public_tls(cert_pem: &str, key_pem: &str) -> Result<rustls::ClientConfig, String> {
     let provider = Arc::new(ring::default_provider());
     let mut roots = rustls::RootCertStore::empty();

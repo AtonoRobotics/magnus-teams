@@ -149,7 +149,7 @@ impl Accounts {
     }
 
     /// Until when a counter may not try another password, after too many
-    /// wrong ones: the appliance's own and the identity provider's alike.
+    /// wrong ones: the server's own and the identity provider's alike.
     /// Reads the cached rules; async auth entries refresh them first.
     pub(super) fn locked(&self, person: &str) -> Option<DateTime<Utc>> {
         let p = self.policy.lock().unwrap_or_else(|e| e.into_inner()).1;
@@ -157,7 +157,7 @@ impl Accounts {
     }
 
     /// Count a wrong password (`Lockout::failed`). Only for people of this
-    /// appliance, so guessing names cannot grow the table.
+    /// server, so guessing names cannot grow the table.
     pub(super) fn failed(&self, person: &str) {
         let p = self.policy.lock().unwrap_or_else(|e| e.into_inner()).1;
         counters(&self.failures).failed(&key(person), Utc::now(), &p);
@@ -180,7 +180,7 @@ impl Accounts {
 
     /// The counter that guards the owner's backup password: its own, so
     /// wrong passwords sent to the identity provider from anywhere cannot
-    /// lock the owner out of the backup on the appliance's machine.
+    /// lock the owner out of the backup on the server's machine.
     pub(super) fn backup_counter(person: &str) -> String {
         format!("backup:{person}")
     }
@@ -192,9 +192,9 @@ impl Accounts {
         format!("net:{person}")
     }
 
-    /// The counter for attempts made on the appliance's own machine: its own,
+    /// The counter for attempts made on the server's own machine: its own,
     /// so wrong passwords sent from the network cannot lock the person out
-    /// of the appliance itself.
+    /// of the server itself.
     pub(super) fn local_counter(person: &str) -> String {
         format!("local:{person}")
     }

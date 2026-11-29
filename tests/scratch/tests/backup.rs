@@ -1,7 +1,7 @@
 //! Backup and tested restore of the event log and the vault (K10): a
 //! backup is encrypted, restored in memory as soon as it is written, kept
 //! no longer than its keeping time, and after the log and the vault are
-//! lost, `magnus restore` brings back the appliance's history and secrets.
+//! lost, `magnus restore` brings back the server's history and secrets.
 
 use magnus_invariants::appliance::bin;
 use magnus_invariants::*;
@@ -73,11 +73,11 @@ async fn a_backup_restores_the_log_and_the_vault_after_both_are_lost() {
     assert!(!out.status.success(), "a restore wrote over a live log");
 }
 
-/// The appliance's identity provider keeps its accounts in a database of its
+/// The server's identity provider keeps its accounts in a database of its
 /// own (#290); a backup holds it too, so losing it with the log does not
 /// lose everyone's sign-in (#296).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_database_the_appliance_depends_on_comes_back_from_the_backup() {
+async fn a_database_the_server_depends_on_comes_back_from_the_backup() {
     let m = FakeModel::start(script(|_| async move { complete("done") })).await;
     let mut app = Appliance::start(Spec::default(), &m).await;
     let idp = magnus_invariants::pg::TestDb::create().await;
@@ -115,11 +115,11 @@ async fn a_database_the_appliance_depends_on_comes_back_from_the_backup() {
     assert_eq!(name, "magnus", "the identity provider's data did not come back");
 }
 
-/// The appliance's own accounts ride the backup too: after the log, the
+/// The server's own accounts ride the backup too: after the log, the
 /// vault and the accounts tables are lost, `magnus restore` brings back
 /// everyone's sign-in (#466).
 #[tokio::test(flavor = "multi_thread")]
-async fn the_appliances_accounts_come_back_from_the_backup() {
+async fn the_servers_accounts_come_back_from_the_backup() {
     let m = FakeModel::start(script(|_| async move { complete("done") })).await;
     let mut app = Appliance::start(Spec::default(), &m).await;
     let config = app.dir.path().join("magnus.toml");

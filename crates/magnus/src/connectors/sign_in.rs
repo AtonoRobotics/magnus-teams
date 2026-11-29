@@ -413,7 +413,7 @@ impl Kernel {
         // A catalog connector signs in through Alpha Vector's own client
         // with its provider, from the catalog (from a browser, the client
         // that lists this server's return address); its secret, when it has
-        // one, is the one Alpha Vector provisioned to this appliance.
+        // one, is the one Alpha Vector provisioned to this server.
         let shown = c.title.clone().unwrap_or_else(|| c.name.clone());
         let registered: Option<(String, Option<String>)> = match self.sign_in_registration(c, redirect_uri) {
             Some(provider) => Some(crate::registrations::client(&self.vault, provider).map_err(|e| {
@@ -423,7 +423,7 @@ impl Kernel {
             None => None,
         };
         // A client Magnus registered itself is kept and used again for
-        // every later sign-in at that server, by anyone on the appliance:
+        // every later sign-in at that server, by anyone on the server:
         // gitlab.com lets one address register about ten an hour (#208).
         let mut kept: Option<(String, String)> = None;
         let (mut client_id, mut client_secret, fresh) = match (registered, &c.client_id, s("registration_endpoint")) {

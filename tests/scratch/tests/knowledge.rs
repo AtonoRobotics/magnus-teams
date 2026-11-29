@@ -374,7 +374,7 @@ async fn embedder() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
 /// With an embedding server, entries are searched by meaning through
 /// pgvector, and row security still decides what comes back: the nearest
 /// entry someone may not read is never returned. An entry written before
-/// the server was configured is embedded when the appliance starts.
+/// the server was configured is embedded when the server starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn search_by_meaning_keeps_to_the_readers() {
     let mut k = start().await;

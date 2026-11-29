@@ -39,7 +39,7 @@ does.
   to the next: no planted files, no stale taint, no leftover processes.
 - This replaces today's per-run sandbox VM and the host-side browser sidecar
   (`crates/magnus/src/browser.rs`): Chrome moves into the VM, so a browser
-  exploit lands in a throwaway VM instead of on the appliance.
+  exploit lands in a throwaway VM instead of on the server.
 
 ### Network: the boundary proxy
 
@@ -51,7 +51,7 @@ VM's only way out.
   untrusted when read. With private and untrusted taint both held, each new
   destination asks, as `web_fetch` does today (Rule of Two).
 - The proxy resolves names. Loopback, private, link-local and metadata
-  addresses and the appliance's own ports are refused, as `web_fetch`'s SSRF
+  addresses and the server's own ports are refused, as `web_fetch`'s SSRF
   checks do now.
 - Sites can be limited to what the task's contract names, or to a list the
   owner keeps.
@@ -80,7 +80,7 @@ VM's only way out.
 
 ### Live view and hand-off
 
-- The app shows the session's screen, streamed by the appliance over the
+- The app shows the session's screen, streamed by the server over the
   pinned HTTPS connection, with the person's input sent back. Nothing from the
   session runs in the app.
 - One hand on the controls: the agent or the person. Taking control pauses the
@@ -142,7 +142,7 @@ decision 1.
 | --- | --- |
 | Code the agent runs sends data out | No network device; every connection is a boundary action under the Rule of Two |
 | DNS used to carry data out | The guest resolves nothing; the proxy does |
-| The VM reaches the appliance or the LAN | The proxy refuses internal addresses and the appliance's ports |
+| The VM reaches the server or the LAN | The proxy refuses internal addresses and the server's ports |
 | Session cookies stolen from the browser | The cookie jar is in the proxy, not in Chrome |
 | A browser exploit | It lands in a disposable VM with no credentials and no network device |
 | A file planted for a later task | Nothing outlives the session; files in Magnus keep their taint |
@@ -170,7 +170,7 @@ decision 1.
    - (b) reword so that a person's own typing during hand-off, in a VM
      destroyed afterwards, is allowed;
    - (c) refuse sites that keep tokens in page storage.
-4. Logins: only made on the appliance through hand-off, or may a person bring
+4. Logins: only made on the server through hand-off, or may a person bring
    sessions from their own Chrome?
 5. Python and the document tools in the base image, or a shell and Chrome
    only?

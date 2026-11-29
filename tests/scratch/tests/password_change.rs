@@ -1,7 +1,7 @@
 //! A person's own password (owner, 2026-11-10): changing it in Settings with
 //! the current one, which counts a wrong current password as sign-in does,
 //! refuses a short new one, keeps the session that asked and ends the
-//! others, and is recorded; recovery links point at `[appliance]
+//! others, and is recorded; recovery links point at `[server]
 //! public_url`; and `magnus password` on the server's own machine ends every
 //! session it replaces the password of.
 #![allow(clippy::unwrap_used)] // a test file: its helpers are tests too
@@ -120,7 +120,7 @@ async fn a_change_keeps_this_device_and_signs_out_the_others() {
     assert_eq!(laptop.get("/v1/me").await.0, 401, "magnus password left a session signed in");
 }
 
-/// With `[appliance] public_url` and no mail base, the recovery link points
+/// With `[server] public_url` and no mail base, the recovery link points
 /// at the public address; an unknown address answers the same and gets
 /// nothing.
 #[tokio::test(flavor = "multi_thread")]

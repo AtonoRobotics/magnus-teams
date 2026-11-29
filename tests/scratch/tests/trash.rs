@@ -181,7 +181,7 @@ async fn the_trash_empties_itself_after_its_keeping_time() {
     assert_eq!(trash(&alice, &task).await, 204);
     assert!(store(&app).await.contains("narwhal"));
 
-    // Kept for no days: removed when the appliance next looks, at its start.
+    // Kept for no days: removed when the server next looks, at its start.
     app.kill().await;
     let config = app.dir.path().join("magnus.toml");
     let toml = std::fs::read_to_string(&config).unwrap() + "\n[trash]\nkeep_days = 0\n";

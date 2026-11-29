@@ -1,11 +1,11 @@
 // The real desktop app, driven through tauri-driver (W3C WebDriver): connect
-// to the appliance over HTTPS and pin its certificate, sign in through the
+// to the server over HTTPS and pin its certificate, sign in through the
 // identity provider, connect Claude, ask for work in a conversation, approve
 // under Needs you, and see the outcome with its evidence beside the
 // conversation. Behavior, not appearance (U7).
 //
 // MAGNUS_WEBDRIVER  tauri-driver's address      MAGNUS_APP  the app binary
-// MAGNUS_URL        the appliance (https)       MAGNUS_FINGERPRINT  what it printed
+// MAGNUS_URL        the server (https)       MAGNUS_FINGERPRINT  what it printed
 // MAGNUS_PROVIDER   the identity provider's name on the sign-in button
 // MAGNUS_PERSON  MAGNUS_API_KEY  MAGNUS_TASK
 // MAGNUS_SHOTS      optional: where to keep screenshots

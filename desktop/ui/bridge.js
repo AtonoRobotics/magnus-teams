@@ -1,6 +1,6 @@
 // One frontend, two hosts. In the desktop app the Rust side holds the
-// session token, pins the appliance's certificate and makes every request;
-// this page never sees the token. In a browser served by the appliance the
+// session token, pins the server's certificate and makes every request;
+// this page never sees the token. In a browser served by the server the
 // session is an HttpOnly cookie, and changes carry a header another site's
 // page cannot set.
 "use strict";
@@ -170,7 +170,7 @@ const appBridge = tauri && {
     };
   },
   async dataUrl(path, mediaType) { const file = await this.invoke("fetch_bytes", { path }); return `data:${mediaType || file.media_type};base64,${file.data_b64}`; },
-  // The app's own updates, served by the appliance and signed with the release key.
+  // The app's own updates, served by the server and signed with the release key.
   async updateState() { return this.invoke("update_state"); },
   async updateLook() { return this.invoke("update_look"); },
   async updateInstall() { return this.invoke("update_install"); },
@@ -191,7 +191,7 @@ const webBridge = {
     // The server could not answer: the session cookie stands, so not sign-in.
     if (r.status >= 500) return { unavailable: (await r.json().catch(() => null))?.error || `The server answered ${r.status}.` };
     if (!r.ok) return null;
-    return { person: await r.json(), appliance: location.origin };
+    return { person: await r.json(), server: location.origin };
   },
   async connect() { return { status: "trusted", url: location.origin }; },
   async trust() {},
@@ -283,7 +283,7 @@ const webBridge = {
     return name;
   },
   async openExternal(url) { window.open(url, "_blank", "noopener"); },
-  // The appliance serves this page, so it is always the appliance's own version.
+  // The server serves this page, so it is always the server's own version.
   async updateState() { return null; },
   async updateLook() { return null; },
   pageWorks() {},

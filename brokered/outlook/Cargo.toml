@@ -1,6 +1,6 @@
 [package]
 name = "magnus-outlook"
-description = "Outlook mail, brokered: an MCP server over Microsoft Graph's mail API, run in a microVM of its own for each person on the appliance."
+description = "Outlook mail, brokered: an MCP server over Microsoft Graph's mail API, run in a microVM of its own for each person on the server."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

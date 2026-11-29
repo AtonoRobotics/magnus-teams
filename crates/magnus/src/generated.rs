@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_private_address_is_refused_unless_the_appliance_allows_it() {
+    async fn a_private_address_is_refused_unless_the_server_allows_it() {
         let Ok(url) = url::Url::parse("https://127.0.0.1:9/") else { panic!("no url") };
         assert!(pinned_client(&url, false).await.is_err());
         assert!(pinned_client(&url, true).await.is_ok());

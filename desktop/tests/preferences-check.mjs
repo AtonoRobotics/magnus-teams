@@ -59,32 +59,32 @@ const page = { localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, 
   document: { documentElement: { style: { setProperty() {} }, dataset: {} }, querySelectorAll: () => [] },
   addEventListener() {}, dispatchEvent: e => events.push(e), CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o.detail; } } };
 page.window = page; vm.runInNewContext(source, page); const U = page.Theme;
-U.scope('appliance-a', 'alice'); assert.equal(U.prefs().accent, 'amber'); assert.equal(U.prefs().mode, 'dark'); assert.equal(U.prefs().style, 'nova');
-assert.equal('material' in JSON.parse(store.get('magnus.ui.v2.appliance-a.alice')), false);
+U.scope('server-a', 'alice'); assert.equal(U.prefs().accent, 'amber'); assert.equal(U.prefs().mode, 'dark'); assert.equal(U.prefs().style, 'nova');
+assert.equal('material' in JSON.parse(store.get('magnus.ui.v2.server-a.alice')), false);
 U.set({ style: 'nova', background: 'constellation', avatar: 'orb' });
 assert.equal(U.look.style, 'nova'); assert.equal(U.look.background, 'constellation'); assert.equal(page.document.documentElement.dataset.background, 'constellation'); assert.equal(page.document.documentElement.dataset.avatar, 'orb');
 U.set({ style: 'classic', accent: 'blue' });
 assert.equal(U.look.style, 'classic'); assert.equal(U.prefs().style, 'classic'); assert.equal(page.document.documentElement.dataset.style, 'classic');
 U.set({ accent: 'emerald' }); assert.equal(U.prefs().mode, 'dark', 'an accent never changes the mode');
-U.scope('appliance-a', 'bob'); assert.equal(U.prefs().accent, 'amber', 'a new person starts from the legacy record'); assert.equal(U.prefs().style, 'nova');
-U.set({ mode: 'light' }); U.scope('appliance-a', 'alice'); assert.equal(U.prefs().accent, 'emerald'); assert.equal(U.prefs().mode, 'dark'); assert.equal(U.prefs().style, 'classic');
-store.set('magnus.ui.v2.appliance-a.carol', JSON.stringify({ mode: 'dark', material: 'glass', motion: 'full' }));
-U.scope('appliance-a', 'carol'); assert.equal(U.look.mode, 'dark'); assert.equal(U.look.style, 'nova');
-assert.equal('material' in JSON.parse(store.get('magnus.ui.v2.appliance-a.carol')), false, 'saved material: glass is migrated out');
+U.scope('server-a', 'bob'); assert.equal(U.prefs().accent, 'amber', 'a new person starts from the legacy record'); assert.equal(U.prefs().style, 'nova');
+U.set({ mode: 'light' }); U.scope('server-a', 'alice'); assert.equal(U.prefs().accent, 'emerald'); assert.equal(U.prefs().mode, 'dark'); assert.equal(U.prefs().style, 'classic');
+store.set('magnus.ui.v2.server-a.carol', JSON.stringify({ mode: 'dark', material: 'glass', motion: 'full' }));
+U.scope('server-a', 'carol'); assert.equal(U.look.mode, 'dark'); assert.equal(U.look.style, 'nova');
+assert.equal('material' in JSON.parse(store.get('magnus.ui.v2.server-a.carol')), false, 'saved material: glass is migrated out');
 // A record from before the Theme choice: its "blue" was the default then, so
 // it takes today's default; another accent is a choice and stays. A chosen
 // "blue" (stored with a style) stays blue.
-store.set('magnus.ui.v2.appliance-a.dan', JSON.stringify({ mode: 'dark', accent: 'blue', motion: 'full', navigation: 'expanded', conversationWidthPx: 420 }));
-U.scope('appliance-a', 'dan'); assert.equal(U.prefs().accent, 'blue', 'default accent matches Nova Indigo');
+store.set('magnus.ui.v2.server-a.dan', JSON.stringify({ mode: 'dark', accent: 'blue', motion: 'full', navigation: 'expanded', conversationWidthPx: 420 }));
+U.scope('server-a', 'dan'); assert.equal(U.prefs().accent, 'blue', 'default accent matches Nova Indigo');
 assert.equal(U.prefs().panelWidthPx, 360, 'legacy conversationWidthPx record migrates to default panelWidthPx');
-assert.equal(JSON.parse(store.get('magnus.ui.v2.appliance-a.dan')).style, 'nova', 'the record is migrated');
-assert.equal('conversationWidthPx' in JSON.parse(store.get('magnus.ui.v2.appliance-a.dan')), false, 'legacy conversationWidthPx key is removed on migration');
-store.set('magnus.ui.v2.appliance-a.erin', JSON.stringify({ mode: 'dark', accent: 'rose', motion: 'full' }));
-U.scope('appliance-a', 'erin'); assert.equal(U.prefs().accent, 'rose', 'a chosen accent stays');
-U.set({ accent: 'blue' }); U.scope('appliance-a', 'erin'); assert.equal(U.prefs().accent, 'blue', 'Indigo chosen today stays Indigo');
+assert.equal(JSON.parse(store.get('magnus.ui.v2.server-a.dan')).style, 'nova', 'the record is migrated');
+assert.equal('conversationWidthPx' in JSON.parse(store.get('magnus.ui.v2.server-a.dan')), false, 'legacy conversationWidthPx key is removed on migration');
+store.set('magnus.ui.v2.server-a.erin', JSON.stringify({ mode: 'dark', accent: 'rose', motion: 'full' }));
+U.scope('server-a', 'erin'); assert.equal(U.prefs().accent, 'rose', 'a chosen accent stays');
+U.set({ accent: 'blue' }); U.scope('server-a', 'erin'); assert.equal(U.prefs().accent, 'blue', 'Indigo chosen today stays Indigo');
 // Nothing is stored for someone who has chosen nothing, so a new default reaches them.
 store.delete('magnus.appearance');
-U.scope('appliance-b', 'frank'); assert.equal(store.has('magnus.ui.v2.appliance-b.frank'), false, 'defaults are stored as if chosen');
+U.scope('server-b', 'frank'); assert.equal(store.has('magnus.ui.v2.server-b.frank'), false, 'defaults are stored as if chosen');
 store.set('magnus.appearance', JSON.stringify({ mode: 'dark', accent: 'amber', material: 'glass', motion: 'off' }));
 fail = true; U.set({ mode: 'light' }); assert.equal(U.saved, false); assert.equal(U.look.mode, 'light');
 assert.equal(JSON.parse(store.get('magnus.appearance')).accent, 'amber', 'the legacy record is never rewritten');
@@ -93,26 +93,26 @@ assert.ok(events.some(e => e.type === 'magnus-theme'));
 // (written whole by a splitter drag or a pin): it moves to Nova once, keeping
 // everything else. A style chosen after that stays.
 fail = false;
-store.set('magnus.ui.v2.appliance-c.gail', JSON.stringify({ style: 'obsidian', mode: 'light', accent: 'rose', motion: 'full', background: 'off', avatar: 'pip', navigation: 'expanded', sidebar: 'rail', panelWidthPx: 420 }));
-U.scope('appliance-c', 'gail');
+store.set('magnus.ui.v2.server-c.gail', JSON.stringify({ style: 'obsidian', mode: 'light', accent: 'rose', motion: 'full', background: 'off', avatar: 'pip', navigation: 'expanded', sidebar: 'rail', panelWidthPx: 420 }));
+U.scope('server-c', 'gail');
 assert.equal(U.prefs().style, 'nova', 'a record from before Nova moves to Nova');
 assert.equal(U.prefs().accent, 'rose'); assert.equal(U.prefs().mode, 'light'); assert.equal(U.prefs().panelWidthPx, 420);
-assert.equal(JSON.parse(store.get('magnus.ui.v2.appliance-c.gail')).look, 3, 'the move is written once');
-U.set({ style: 'classic' }); U.scope('appliance-c', 'gail');
+assert.equal(JSON.parse(store.get('magnus.ui.v2.server-c.gail')).look, 3, 'the move is written once');
+U.set({ style: 'classic' }); U.scope('server-c', 'gail');
 assert.equal(U.prefs().style, 'classic', 'a style chosen after the move stays');
-U.set({ panelWidthPx: 400 }); U.scope('appliance-c', 'gail');
+U.set({ panelWidthPx: 400 }); U.scope('server-c', 'gail');
 assert.equal(U.prefs().style, 'classic', 'a later splitter drag keeps the chosen style');
 // A record from look 2 holds Particles as the default it was then: it moves
 // to Off once, keeping its chosen style. Ribbons were chosen and stay
 // (decisions/2026-11-28-ui-without-ceremony.md).
-store.set('magnus.ui.v2.appliance-c.hal', JSON.stringify({ style: 'classic', mode: 'dark', accent: 'blue', motion: 'full', background: 'particles', avatar: 'orb', look: 2 }));
-U.scope('appliance-c', 'hal');
+store.set('magnus.ui.v2.server-c.hal', JSON.stringify({ style: 'classic', mode: 'dark', accent: 'blue', motion: 'full', background: 'particles', avatar: 'orb', look: 2 }));
+U.scope('server-c', 'hal');
 assert.deepEqual([U.prefs().background, U.prefs().style, U.prefs().avatar], ['off', 'classic', 'orb'], 'a look-2 record keeps its Particles, or loses its chosen style');
-assert.equal(JSON.parse(store.get('magnus.ui.v2.appliance-c.hal')).look, 3, 'the move to Off is written once');
-U.set({ background: 'particles' }); U.scope('appliance-c', 'hal');
+assert.equal(JSON.parse(store.get('magnus.ui.v2.server-c.hal')).look, 3, 'the move to Off is written once');
+U.set({ background: 'particles' }); U.scope('server-c', 'hal');
 assert.equal(U.prefs().background, 'particles', 'Particles chosen after the move do not stay');
-store.set('magnus.ui.v2.appliance-c.ida', JSON.stringify({ style: 'nova', background: 'ribbons', look: 2 }));
-U.scope('appliance-c', 'ida');
+store.set('magnus.ui.v2.server-c.ida', JSON.stringify({ style: 'nova', background: 'ribbons', look: 2 }));
+U.scope('server-c', 'ida');
 assert.equal(U.prefs().background, 'ribbons', 'a chosen background was taken away');
 // A look-2 record's retired style takes the look that replaced it, once.
 for (const [style, now] of [['prism', 'classic'], ['studio', 'classic'], ['aurora', 'nova']]) {

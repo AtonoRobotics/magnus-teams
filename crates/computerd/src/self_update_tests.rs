@@ -65,7 +65,7 @@ fn release(version: &str, installed: &str) -> Release {
     let root = dir.path();
     let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let paths = Paths {
-        releases: root.join("updates/appliance"),
+        releases: root.join("updates/server"),
         links_from: root.join("bin"),
         key: root.join("etc/release.pub"),
         program_dir: root.join("lib"),
@@ -88,7 +88,7 @@ fn release(version: &str, installed: &str) -> Release {
 
 impl Release {
     fn publish(&self, version: &str, data: &[u8], signature: Option<String>) {
-        let file = format!("magnus-appliance-{version}.tar.gz");
+        let file = format!("magnus-server-{version}.tar.gz");
         std::fs::write(self.paths.releases.join(&file), data).unwrap();
         let signature = signature.unwrap_or_else(|| signed(&self.secret, data, version));
         let m = serde_json::json!({ "version": version, "file": file, "signature": signature });
@@ -96,7 +96,7 @@ impl Release {
     }
 
     fn file(&self, version: &str) -> PathBuf {
-        self.paths.releases.join(format!("magnus-appliance-{version}.tar.gz"))
+        self.paths.releases.join(format!("magnus-server-{version}.tar.gz"))
     }
 
     /// Run the update; what the installer was handed, if it ran.

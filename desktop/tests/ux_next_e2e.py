@@ -38,7 +38,7 @@ class MockMagnusHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split("?", 1)[0]
         if p == "/v1/me":
-            return self._send_json({"id": "u1", "name": "Alex", "role": "owner", "appliance": "magnus-local", "needs_onboarding": False})
+            return self._send_json({"id": "u1", "name": "Alex", "role": "owner", "server": "magnus-local", "needs_onboarding": False})
         if p == "/v1/home":
             return self._send_json({
                 "me": {"id": "u1", "name": "Alex", "role": "owner"},
@@ -97,7 +97,7 @@ class MockMagnusHandler(http.server.SimpleHTTPRequestHandler):
         if p in ("/v1/legal", "/v1/legal/status"):
             return self._send_json({"set_up": True, "terms_due": False, "usage_due": False})
         if p in ("/v1/status", "/v1/version"):
-            return self._send_json({"signed_in": True, "appliance": "magnus-local", "version": "0.27.0"})
+            return self._send_json({"signed_in": True, "server": "magnus-local", "version": "0.27.0"})
         if p == "/v1/versions":
             return self._send_json({"latest_seq": 0, "changes": []})
         if p == "/v1/events":

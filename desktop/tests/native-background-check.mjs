@@ -14,7 +14,7 @@ vm.runInNewContext(readFileSync(new URL('../ui/theme.js', import.meta.url), 'utf
 const T = host.Theme, settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 assert.equal(calls.length, 1);
 assert.deepEqual(calls[0], [true]);
-T.scope('appliance', 'alice');
+T.scope('server', 'alice');
 T.set({ mode: 'light' }); T.set({ accent: 'amber' }); T.set({ panelWidthPx: 420, navigation: 'compact' });
 assert.equal(T.look.mode, 'light', 'tokens apply immediately while a host command is pending');
 assert.equal(calls.length, 1, 'native operations must not overlap');

@@ -121,7 +121,7 @@ async fn a_send_whose_task_is_cancelled_while_the_gate_reads_the_draft_sends_not
 }
 
 /// A resend held back because its task was cancelled is reported as
-/// unknown, never as not sent: the send before the appliance stopped may
+/// unknown, never as not sent: the send before the server stopped may
 /// have gone out (#187).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resend_held_back_for_a_cancelled_task_is_reported_as_unknown() {
@@ -136,7 +136,7 @@ async fn a_resend_held_back_for_a_cancelled_task_is_reported_as_unknown() {
     let (drafts, mut app) = drafts_app(&model).await;
     let alice = app.api("alice");
 
-    // The send goes out, and its answer is lost with the appliance.
+    // The send goes out, and its answer is lost with the server.
     let send = drafts.hold("send_draft");
     let task = alice.submit("Send Bob the Q3 draft.").await;
     tokio::time::timeout(PATIENCE, send.received()).await.expect("the send never reached the app");

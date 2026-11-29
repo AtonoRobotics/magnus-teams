@@ -18,7 +18,8 @@
 set -euo pipefail
 config=$1
 catalog=$(dirname "$0")/../catalog/registrations.toml
-state=$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["appliance"]["state_dir"])' "$config")
+# [appliance] is the section's old name, read until every config says [server].
+state=$(python3 -I -c 'import sys, tomllib; c = tomllib.load(open(sys.argv[1], "rb")); print((c.get("server") or c["appliance"])["state_dir"])' "$config")
 case $state in /*) ;; *) state=$(dirname "$config")/$state ;; esac
 socket=$state/control.sock
 [ -S "$socket" ] || { echo "no control socket at $socket: is the server running?" >&2; exit 1; }

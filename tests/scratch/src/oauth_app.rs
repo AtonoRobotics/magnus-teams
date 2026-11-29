@@ -326,7 +326,7 @@ impl FakeOAuthApp {
     }
 
     /// The authorization server of a provider's own API, for a brokered
-    /// connector (its MCP server is Magnus's, on the appliance).
+    /// connector (its MCP server is Magnus's, on the server).
     pub async fn provider_api(expires_in: i64) -> FakeOAuthApp {
         let a = Self::start_with(expires_in, false).await;
         a.state.lock().unwrap().provider_api = true;

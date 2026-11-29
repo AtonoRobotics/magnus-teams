@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 fn team_root(cfg: &crate::config::Config) -> std::path::PathBuf {
-    cfg.appliance.state_dir.join("team")
+    cfg.server.state_dir.join("team")
 }
 
 fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<()> {

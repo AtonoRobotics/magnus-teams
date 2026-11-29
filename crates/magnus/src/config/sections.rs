@@ -32,7 +32,7 @@ pub struct Oidc {
     pub issuer: String,
     /// A public client with the device-code grant turned on.
     pub client_id: String,
-    /// The ID token claim that holds a person's id on this appliance.
+    /// The ID token claim that holds a person's id on this server.
     #[serde(default = "person_claim")]
     pub person_claim: String,
     #[serde(default = "oidc_scope")]
@@ -41,7 +41,7 @@ pub struct Oidc {
     #[serde(default)]
     pub label: Option<String>,
     /// Sign-ins waiting for approval at once. Starting one needs no
-    /// credential, so this bounds what strangers can make the appliance hold.
+    /// credential, so this bounds what strangers can make the server hold.
     #[serde(default = "max_pending")]
     pub max_pending: usize,
     /// Where the ID token carries the person's groups (a JSON pointer, for
@@ -54,11 +54,11 @@ pub struct Oidc {
     pub roles_claim: Option<String>,
     /// How long a sign-in in the person's browser may take: finding a
     /// password or passkey, two-factor. The app waits as long, from what the
-    /// appliance tells it.
+    /// server tells it.
     #[serde(default = "sign_in_minutes")]
     pub sign_in_minutes: u32,
     /// A confidential client whose service account may only view users
-    /// (Keycloak: `realm-management` → `view-users`). The appliance asks it
+    /// (Keycloak: `realm-management` → `view-users`). The server asks it
     /// who uses a code from an authenticator app, since the password grant
     /// answers the same to a wrong password and a missing code.
     #[serde(default)]
@@ -130,11 +130,11 @@ fn client_cert_days() -> u32 {
 /// Backups of the event log and the vault (K10).
 #[derive(Deserialize, Clone, Debug)]
 pub struct Backup {
-    /// Where backups are written; `<state_dir>/backups` unless set. Set it to another disk: a backup on the appliance's own disk is lost with it.
+    /// Where backups are written; `<state_dir>/backups` unless set. Set it to another disk: a backup on the server's own disk is lost with it.
     #[serde(default)]
     pub dir: Option<std::path::PathBuf>,
     /// The key backups are encrypted with; `<state_dir>/backup.key` unless
-    /// set, made on the first backup. Keep a copy off the appliance.
+    /// set, made on the first backup. Keep a copy off the server.
     #[serde(default)]
     pub key_file: Option<std::path::PathBuf>,
     /// Hours between scheduled backups; 0 turns the schedule off.
@@ -146,7 +146,7 @@ pub struct Backup {
     /// backup within it.
     #[serde(default = "keep_days")]
     pub keep_days: u32,
-    /// The other Postgres databases the appliance depends on (its identity
+    /// The other Postgres databases the server depends on (its identity
     /// provider's, #296), as connection URLs: each backup holds a dump of
     /// each, and `magnus restore` puts them back.
     #[serde(default)]
@@ -300,11 +300,11 @@ fn openers() -> bool {
     true
 }
 
-/// Signed updates of the appliance and of the desktop app (gate item 5).
+/// Signed updates of the server and of the desktop app (gate item 5).
 #[derive(Deserialize, Clone, Debug)]
 pub struct Updates {
-    /// Where release packages arrive (`appliance/` and `desktop/`, each with
-    /// its `latest.json`); `<state_dir>/updates` unless set. The appliance
+    /// Where release packages arrive (`server/` and `desktop/`, each with
+    /// its `latest.json`); `<state_dir>/updates` unless set. The server
     /// installs its own from here and serves the desktop app's to the apps.
     #[serde(default)]
     pub dir: Option<std::path::PathBuf>,
@@ -312,7 +312,7 @@ pub struct Updates {
     /// signed by anything else are refused. The project's key unless set.
     #[serde(default = "release_key")]
     pub public_key: String,
-    /// Install a newer appliance release as soon as it is found.
+    /// Install a newer server release as soon as it is found.
     #[serde(default = "yes")]
     pub automatic: bool,
     /// Minutes between looks for a new release; 0 looks only when asked.
@@ -327,7 +327,7 @@ fn yes() -> bool {
     true
 }
 /// Hourly: a look reads one local file, and a release reaches the
-/// appliance within the hour it is published.
+/// server within the hour it is published.
 fn check_minutes() -> u32 {
     60
 }

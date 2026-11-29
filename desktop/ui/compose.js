@@ -86,7 +86,7 @@ const Compose = (() => {
 
   // A delivered file shown in full, drawn from the same components: Markdown
   // as headings, paragraphs, lists and tables; CSV as a table; other text as
-  // text. `limit` is the appliance's ({chars, rows}); the rest is in the file.
+  // text. `limit` is the server's ({chars, rows}); the rest is in the file.
   function table(columns, rows, limit) {
     const t = { type: "table", columns: columns.map(c => c || " "), rows: rows.slice(0, limit.rows).map(r => columns.map((_, k) => r[k] ?? "")) };
     if (rows.length > limit.rows) t.caption = `The first ${limit.rows} of ${rows.length} rows; the rest are in the file.`;
@@ -105,7 +105,7 @@ const Compose = (() => {
   function localImagePath(raw) {
     try {
       let url;
-      if(raw.startsWith("/v1/files/"))url=new URL(raw,"https://appliance.invalid");
+      if(raw.startsWith("/v1/files/"))url=new URL(raw,"https://server.invalid");
       else {const safe=safeUrl(raw);if(!safe)return null;url=new URL(safe);if(url.origin!==location.origin)return null;}
       return /^\/v1\/files\/[^/?#]+$/.test(url.pathname) ? url.pathname : null;
     } catch {return null;}

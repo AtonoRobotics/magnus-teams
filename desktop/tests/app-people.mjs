@@ -6,7 +6,7 @@
 // signs in again with the username and password in the app alone.
 //
 // MAGNUS_WEBDRIVER  tauri-driver's address      MAGNUS_APP  the app binary
-// MAGNUS_URL        the appliance (https)       MAGNUS_FINGERPRINT  what it printed
+// MAGNUS_URL        the server (https)       MAGNUS_FINGERPRINT  what it printed
 // MAGNUS_PROVIDER   the identity provider's name
 // MAGNUS_PERSON     the owner                   MAGNUS_OTHER  the colleague
 // MAGNUS_TASK_TITLE the owner's task, by title
@@ -32,7 +32,7 @@ await d.step("the owner sees the owner's controls and their task", async () => {
   await d.seen(title);
 });
 
-await d.step("sign out; the next person keeps the pinned appliance", async () => {
+await d.step("sign out; the next person keeps the pinned server", async () => {
   await d.click(d.button("Sign out"));
   await d.css("#addr");
   const kept = await d.run("return document.querySelector('#addr')?.value");

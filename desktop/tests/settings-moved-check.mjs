@@ -47,7 +47,7 @@ async function run(stepUpAnswer) {
   const calls = [];
   let first = true;
   const ctx = {
-    App: { me: { id: "sam" }, appliance: "a", sessionGeneration: 1, seq: 1 },
+    App: { me: { id: "sam" }, server: "a", sessionGeneration: 1, seq: 1 },
     Magnus: { api: async (m, p, b) => { calls.push([m, p]); if (first) { first = false; throw Object.assign(new Error("Confirm your password"), { status: 403, body: { error: "step_up" } }); } return { ok: true }; } },
     stepUp: async () => stepUpAnswer, offerMoreSpend: undefined, Object, Error,
   };

@@ -1,6 +1,6 @@
 [package]
 name = "magnus-outlook-calendar"
-description = "Outlook calendar, brokered: an MCP server over Microsoft Graph's calendar API, run in a microVM of its own for each person on the appliance."
+description = "Outlook calendar, brokered: an MCP server over Microsoft Graph's calendar API, run in a microVM of its own for each person on the server."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

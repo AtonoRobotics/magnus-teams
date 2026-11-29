@@ -34,7 +34,7 @@ assert.match(read("app-polling.js"), /e\.status === 401 && App\.me\) endSession\
 const stopFn = piece(app, "function stop() {");
 assert.ok(stopFn.includes("AuroraBoxes.scope(null, null);"), "stop() keeps the last person's closed boxes");
 assert.ok(stopFn.includes("stopPanelLive();"), "stop() leaves the panel's live stream running");
-assert.ok(piece(app, "async function boot() {").includes("AuroraBoxes.scope(App.appliance, App.me.id);"), "boot does not keep closed boxes for the person");
+assert.ok(piece(app, "async function boot() {").includes("AuroraBoxes.scope(App.server, App.me.id);"), "boot does not keep closed boxes for the person");
 
 // endSession: the app first, then a fresh page, the note carried across.
 {

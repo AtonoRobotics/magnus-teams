@@ -18,7 +18,7 @@ review, 3 interruptions a day), the number is the spec's.
 | Every reply logged with model, instructions version, tools hash | `events.rs` `ModelCall.context`, `ModelReply` |
 | Five providers on two adapters, one system string each | `config/providers.toml`, `adapter-anthropic`, `adapter-openai` |
 | Experiments with pass@k, per-task verdicts | `dev.rs`, `Ev::Verdict`, `eval/` |
-| Kokoro read-aloud, one voice per appliance | `speech.rs`, `[read_aloud] voice` |
+| Kokoro read-aloud, one voice per server | `speech.rs`, `[read_aloud] voice` |
 
 Missing: identity and character, relationship memory, disagreement records,
 message reactions, general suggestion and observation cards with a ledger,

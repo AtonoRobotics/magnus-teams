@@ -1,4 +1,4 @@
-"""Tests for check_tools.py: which check commands are appliance-verified,
+"""Tests for check_tools.py: which check commands are server-verified,
 which self-checked, and which refused. Run with
 `python3 -I sandbox/test_check_tools.py`. Program and module lookups use the
 machine running the tests, so the cases use only what the image and a
@@ -17,10 +17,10 @@ def label(cmd):
     f = ct.check(cmd)
     if f.problems:
         return "refused"
-    return "self-checked" if f.runs else "appliance-verified"
+    return "self-checked" if f.runs else "server-verified"
 
 
-APPLIANCE_VERIFIED = [
+SERVER_VERIFIED = [
     "grep -q ok /workspace/out.txt",
     # Expansion syntax the shell never expands: single-quoted, escaped, or in a comment.
     "printf '%s\\n' '${PATH:=/workspace/bin}'",
@@ -113,7 +113,7 @@ SELF_CHECKED = [
     "xargs sh < /workspace/list",
     "git log",
     "make check",
-    # Review 2026-11-04: each of these was labelled appliance-verified.
+    # Review 2026-11-04: each of these was labelled server-verified.
     # `#` inside a word does not start a comment.
     "cat x#; python3 /workspace/t.py",
     # Process substitution runs its command.
@@ -149,7 +149,7 @@ REFUSED = [
     "PYTHONPATH=/workspace python3 -m pytest -q",
     "source env.sh",
     "python3 -E tests.py",
-    # Review 2026-11-04: each of these was labelled appliance-verified.
+    # Review 2026-11-04: each of these was labelled server-verified.
     # Switching off the check environment, by any route.
     "unset PYTHONSAFEPATH MAGNUS_CHECK; python3 -m json.tool /workspace/r.json",
     "env -i python3 -c 'import json'",
@@ -181,11 +181,11 @@ REFUSED = [
 
 
 class Labels(unittest.TestCase):
-    def test_appliance_verified(self):
-        for cmd in APPLIANCE_VERIFIED:
+    def test_server_verified(self):
+        for cmd in SERVER_VERIFIED:
             with self.subTest(cmd=cmd):
                 f = ct.check(cmd)
-                self.assertEqual(label(cmd), "appliance-verified", f"problems={f.problems} runs={f.runs}")
+                self.assertEqual(label(cmd), "server-verified", f"problems={f.problems} runs={f.runs}")
 
     def test_self_checked(self):
         for cmd in SELF_CHECKED:

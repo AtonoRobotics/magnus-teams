@@ -175,7 +175,7 @@ Each patch applies with `git apply` to commit 87d75e3.
 @@ -413,5 +413,2 @@ impl Kernel {
          }
 -        if f.risk == Risk::Prohibited {
--            return Ok(Err(self.deny(a, "policy", &format!("{} is prohibited on this appliance", a.tool), false, None).await?));
+-            return Ok(Err(self.deny(a, "policy", &format!("{} is prohibited on this server", a.tool), false, None).await?));
 -        }
          if !has_rights(person, f) {
 ```

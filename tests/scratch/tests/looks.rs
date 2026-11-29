@@ -1,5 +1,5 @@
 //! The looks as the design draws them (owner, 2026-11-01: "themes as built
-//! do not match the spec and references exactly"). The appliance is set up
+//! do not match the spec and references exactly"). The server is set up
 //! with the scene of the Magnus Workspace references (a project's
 //! conversation whose request became a finished trip, a supplier search
 //! waiting on an approval, and a weekly schedule set up, with the trip

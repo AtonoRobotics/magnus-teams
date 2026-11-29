@@ -1,5 +1,5 @@
 //! Regressions from the review of master's workspace (2026-10-31): the
-//! appliance is set up here, and the browser checks the app
+//! server is set up here, and the browser checks the app
 //! (`desktop/tests/workspace-review.mjs`): a card's two copies, a decision
 //! in Settings > Connectors sent once, a project's conversations under it,
 //! the backups' disk, and the Library after a sign-out.

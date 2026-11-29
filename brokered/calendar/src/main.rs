@@ -3,7 +3,7 @@
 //! did). An MCP server over Calendar's REST API
 //! (`https://www.googleapis.com/calendar/v3`), the `/init` of its own
 //! microVM for each person: each call comes with the person's access
-//! token, goes to Google through the appliance's egress proxy over TLS
+//! token, goes to Google through the server's egress proxy over TLS
 //! checked here, and leaves nothing behind. Its tools are those a person
 //! uses in Calendar: see their calendars and events, find a time that
 //! works, and add, change, cancel or answer an event. Every tool is

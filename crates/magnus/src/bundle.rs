@@ -47,7 +47,7 @@ pub fn place(path: &str) -> Result<(&'static str, Option<String>), String> {
     Ok((kind, user))
 }
 
-/// A person id as a `/users/` path segment: every id the appliance
+/// A person id as a `/users/` path segment: every id the server
 /// accepts maps to a valid one, and two ids never map to the same one
 /// (#244). Bytes the path rule takes stay (`-` doubles, so it cannot
 /// start an escape); every other byte is `-` with its uppercase hex.

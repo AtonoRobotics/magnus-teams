@@ -1,5 +1,5 @@
 // Compiles the line-based specs the agent writes into the components Compose
-// draws. The catalog comes from the appliance, so there is one definition of
+// draws. The catalog comes from the server, so there is one definition of
 // what each element is; unknown elements are refused, not guessed. Specs
 // arrive as text streams, so what is written so far is drawn line by line.
 "use strict";
@@ -67,7 +67,7 @@ const UiSpec = (() => {
     const o = {}; fill(child.shape, words, o); return o;
   }
 
-  // Throws with why, as the appliance's compiler does.
+  // Throws with why, as the server's compiler does.
   function compile(text) {
     if (!catalog) throw new Error("the catalog has not loaded");
     const out = []; let open = null;

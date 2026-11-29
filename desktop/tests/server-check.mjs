@@ -428,7 +428,7 @@ const stepUpRefusal = () => refused(403, { error: "step_up" });
 // (decisions/2026-11-14-a-database-fault-is-not-a-sign-out.md).
 {
   const unread = "The server could not check your sign-in just now. You are still signed in; try again in a moment.";
-  const App = { me: { id: "sam" }, appliance: "a", sessionGeneration: 1, seq: 1 };
+  const App = { me: { id: "sam" }, server: "a", sessionGeneration: 1, seq: 1 };
   let signIn = 0;
   const { Server } = loadServer({ "GET /v1/workspaces": refused(503, { error: unread }), "POST /v1/workspaces": refused(503, { error: unread }) }, { App, signInScreen: () => { signIn++; } });
   await assert.rejects(Server.workspaces.list(), e => e.status === 503 && e.message === unread);
@@ -447,7 +447,7 @@ const stepUpRefusal = () => refused(403, { error: "step_up" });
 
 // A read answered after the person, the server or the view changed belongs to no view on screen.
 {
-  const App = { me: { id: "sam" }, appliance: "a", sessionGeneration: 1, seq: 1 };
+  const App = { me: { id: "sam" }, server: "a", sessionGeneration: 1, seq: 1 };
   const { Server } = loadServer({ "GET /v1/workspaces": () => { App.seq++; return { workspaces: [] }; }, "POST /v1/workspaces": () => { App.seq++; return { id: "w" }; }, "GET /v1/stops": () => { App.seq++; return { stops: [] }; } }, { App });
   await assert.rejects(Server.workspaces.list(), e => e.cancelled === true && e.message === "This view changed.");
   assert.deepEqual(plain(await Server.workspaces.create("Ops")), { id: "w" }, "a change's answer was dropped with the view");

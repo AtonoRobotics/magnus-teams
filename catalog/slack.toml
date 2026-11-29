@@ -21,7 +21,7 @@ tint = "#4A154B"
 # opted into PKCE (doing so is irreversible and would make the client
 # public), so the sign-in does not send a code challenge. Slack matches
 # the redirect exactly, and a distributed app's redirects are https, so
-# Slack is given the appliance's public callback. The browser is sent on
+# Slack is given the server's public callback. The browser is sent on
 # to the desktop, which is listening at `handoff`.
 kind = "brokered"
 endpoint = "sha256:359cf9d9da4baadc1f45abf1f94fa6c582e2a1d0e0ed6686672b8f082b032091"

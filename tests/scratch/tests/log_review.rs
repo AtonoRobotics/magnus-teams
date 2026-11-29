@@ -51,7 +51,7 @@ async fn a_restore_waits_for_no_kernel_and_a_rolled_back_log_still_backs_up() {
     alice.wait_settled(&t).await;
 
     // A later release wrote a kind this one does not know, then the
-    // appliance went back one release: the log loads, skipping it...
+    // server went back one release: the log loads, skipping it...
     app.kill().await;
     let admin = app.db.admin().await;
     admin

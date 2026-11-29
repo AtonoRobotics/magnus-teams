@@ -192,7 +192,7 @@ pub(crate) fn link_base(cfg: &Config) -> Option<String> {
     if let Some(base) = cfg.mail.as_ref().and_then(|m| m.link_base.clone()) {
         return Some(base.trim_end_matches('/').to_string());
     }
-    if let Some(u) = &cfg.appliance.public_url {
+    if let Some(u) = &cfg.server.public_url {
         return Some(u.as_str().to_string());
     }
     cfg.client_certs.as_ref().map(|c| format!("https://{}", c.hostname))
@@ -248,7 +248,7 @@ pub async fn email_password_link(k: &Arc<Kernel>, email: &str) -> anyhow::Result
     let (Minted::Recovery { person, .. } | Minted::First { person, .. }) = &minted;
     let person = person.clone();
     let Some(base) = link_base(&k.cfg) else {
-        tracing::warn!("password link for {person}: no trusted link base, nothing sent; set [appliance] public_url");
+        tracing::warn!("password link for {person}: no trusted link base, nothing sent; set [server] public_url");
         return Ok(());
     };
     let (subject, text) = match &minted {
@@ -284,12 +284,12 @@ mod tests {
     use super::{first_password_mail, link_base, recovery_mail};
     use crate::legal::TEST_CONFIG as LEGAL;
 
-    /// A config with `appliance` lines added to `[appliance]` and `rest`
+    /// A config with `server` lines added to `[server]` and `rest`
     /// after it.
-    fn load(appliance: &str, rest: &str) -> anyhow::Result<crate::config::Config> {
+    fn load(server: &str, rest: &str) -> anyhow::Result<crate::config::Config> {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("magnus.toml");
-        let text = format!("[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n{appliance}\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}{rest}");
+        let text = format!("[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n{server}\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}{rest}");
         std::fs::write(&p, text).unwrap();
         crate::config::Config::load(&p)
     }

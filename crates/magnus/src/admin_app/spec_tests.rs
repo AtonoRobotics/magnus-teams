@@ -56,7 +56,7 @@ async fn overview_shows_an_agent_stopped() {
 #[tokio::test(flavor = "multi_thread")]
 async fn magnus_kill_on_the_server_stops_everything() {
     let s = server(|_| Router::new()).await;
-    let dir = s.k.cfg.appliance.state_dir.clone();
+    let dir = s.k.cfg.server.state_dir.clone();
     let l = crate::control::bind(&dir).unwrap();
     tokio::spawn(crate::control::serve(s.k.clone(), l));
     let said = crate::kill_cli::kill(&dir, "root", false).await.unwrap();
@@ -142,8 +142,8 @@ async fn settings_routes_take_the_admin_step_up_and_audit() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_admin_sets_the_servers_own_update_channel() {
     let s = server(|_| Router::new()).await;
-    let appliance = s.k.cfg.updates_dir().join("appliance");
-    for (dir, version) in [(appliance.clone(), "9.0.0"), (appliance.join("test"), "9.1.0-test.1")] {
+    let server = s.k.cfg.updates_dir().join("server");
+    for (dir, version) in [(server.clone(), "9.0.0"), (server.join("test"), "9.1.0-test.1")] {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("latest.json"), json!({ "version": version, "file": "x.tar.gz", "signature": "" }).to_string()).unwrap();
     }

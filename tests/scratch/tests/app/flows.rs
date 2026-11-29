@@ -20,7 +20,7 @@ async fn plain_http_on_the_https_port_is_sent_to_https() {
     assert_eq!(me.status(), 200);
 }
 
-/// A browser offers HTTP/2 first; whatever the appliance agrees to, it answers.
+/// A browser offers HTTP/2 first; whatever the server agrees to, it answers.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_that_prefers_http2_is_answered_over_https() {
     let mut f = magnus_scratch::Flow::start().await;
@@ -28,11 +28,11 @@ async fn a_client_that_prefers_http2_is_answered_over_https() {
     let browser = reqwest::Client::builder().danger_accept_invalid_certs(true).build().unwrap();
     let r = browser.get(format!("{url}/v1/health")).send().await.expect("an answer over HTTPS");
     assert_eq!(r.status(), 200);
-    // The appliance offers only HTTP/1.1. A build of the whole workspace
+    // The server offers only HTTP/1.1. A build of the whole workspace
     // can serve h2 (the scratch client's features unify into the server's
     // hyper), so an answer alone would not catch h2 offered again; the
     // protocol it agreed to does.
-    assert_eq!(r.version(), reqwest::Version::HTTP_11, "the appliance agreed to HTTP/2");
+    assert_eq!(r.version(), reqwest::Version::HTTP_11, "the server agreed to HTTP/2");
 }
 
 /// The whole operator flow: plan, no review card, and an outcome with its

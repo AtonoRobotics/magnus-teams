@@ -1,6 +1,6 @@
 [package]
 name = "magnus-slack"
-description = "Slack, brokered: an MCP server over Slack's Web API, run in a microVM of its own for each person on the appliance."
+description = "Slack, brokered: an MCP server over Slack's Web API, run in a microVM of its own for each person on the server."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

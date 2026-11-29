@@ -201,7 +201,7 @@ fn record(dirs: &[PathBuf], mut known: Erased) -> Erased {
 /// Record `known` in the state directory and beside the backups; all that
 /// is recorded there.
 pub fn note(cfg: &Config, known: Erased) -> Erased {
-    record(&[cfg.appliance.state_dir.clone(), cfg.backup_dir()], known)
+    record(&[cfg.server.state_dir.clone(), cfg.backup_dir()], known)
 }
 
 /// Everything erased, as recorded in the state directory, beside the
@@ -209,13 +209,13 @@ pub fn note(cfg: &Config, known: Erased) -> Erased {
 /// state directory too, for later restores. A record that cannot be read
 /// stops the restore, which could otherwise bring back what it names.
 pub fn for_restore(cfg: &Config, from: &Path) -> Result<Erased> {
-    let dirs = [Some(cfg.appliance.state_dir.clone()), Some(cfg.backup_dir()), from.parent().map(Path::to_path_buf)];
+    let dirs = [Some(cfg.server.state_dir.clone()), Some(cfg.backup_dir()), from.parent().map(Path::to_path_buf)];
     let mut all = Erased::default();
     for d in dirs.into_iter().flatten() {
         all.merge(read_record(&d).with_context(|| format!("read the erasures recorded in {}", d.display()))?);
     }
-    std::fs::create_dir_all(&cfg.appliance.state_dir)?;
-    Ok(record(std::slice::from_ref(&cfg.appliance.state_dir), all))
+    std::fs::create_dir_all(&cfg.server.state_dir)?;
+    Ok(record(std::slice::from_ref(&cfg.server.state_dir), all))
 }
 
 /// Take everything erased out of a backup, store by store; whether it
@@ -305,7 +305,7 @@ pub async fn take_accounts(cfg: &Config) -> Result<Value> {
 
 /// The paired devices, as their registry holds them.
 pub fn take_devices(cfg: &Config) -> Result<Value> {
-    let path = crate::devices::file(&cfg.appliance.state_dir);
+    let path = crate::devices::file(&cfg.server.state_dir);
     match std::fs::read(&path) {
         Ok(b) => serde_json::from_slice(&b).with_context(|| format!("{} does not parse", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),

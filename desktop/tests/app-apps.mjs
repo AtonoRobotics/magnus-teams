@@ -3,7 +3,7 @@
 // their own account from its card in the Library: connecting shows the one
 // connect screen (what Magnus can read, change and send, and the risks), and
 // accepting it opens a loopback address on this computer, the app's sign-in
-// page sends its code there, and the shell hands it to the appliance. No
+// page sends its code there, and the shell hands it to the server. No
 // tool is reviewed on its own (spec rev 140). When the app later adds tools
 // that change or send, one card for the app waits on its connector, and the
 // owner keeps them.
@@ -11,7 +11,7 @@
 // its connection flow is gone.
 //
 // MAGNUS_WEBDRIVER  tauri-driver's address      MAGNUS_APP  the app binary
-// MAGNUS_URL        the appliance (https)       MAGNUS_FINGERPRINT  what it printed
+// MAGNUS_URL        the server (https)       MAGNUS_FINGERPRINT  what it printed
 // MAGNUS_PROVIDER   the identity provider's name on the sign-in button
 // MAGNUS_PERSON     the owner                   MAGNUS_APP_URL  the app's MCP address
 // MAGNUS_SHOTS      optional: where to keep screenshots

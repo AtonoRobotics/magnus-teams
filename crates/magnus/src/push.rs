@@ -277,7 +277,7 @@ async fn address(State(k): K, Caller(p): Caller, Path(name): Path<String>) -> Re
     }
     match k.push_path(&p.id, &c.name) {
         Ok(path) => {
-            let url = k.cfg.appliance.public_url.as_ref().map(|u| u.join(&path));
+            let url = k.cfg.server.public_url.as_ref().map(|u| u.join(&path));
             let watches: Vec<String> = c.watch.iter().map(|w| w.tool.clone()).collect();
             Json(json!({ "path": path, "url": url, "automatic": k.push_automatic(&c), "watches": watches })).into_response()
         }

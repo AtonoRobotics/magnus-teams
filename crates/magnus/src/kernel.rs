@@ -42,7 +42,7 @@ pub struct Kernel {
     pub(crate) relay_keys: crate::connectors::relay::Keys, // This server's key with the relay, held once read.
     pub(crate) connecting: crate::connectors::Connecting,  // The apps' sign-ins in flight here.
     pub accounts: crate::accounts::Accounts,
-    /// Computers paired with this appliance, and the certificates Cloudflare issued for them. Empty until device certificates are configured.
+    /// Computers paired with this server, and the certificates Cloudflare issued for them. Empty until device certificates are configured.
     pub devices: crate::devices::Devices,
     /// Sign-in through an identity provider, when one is configured.
     pub oidc: crate::admin_app::identity_provider::Slot,
@@ -81,7 +81,7 @@ pub struct Kernel {
 
 impl Kernel {
     pub async fn boot(cfg: Config) -> Result<Arc<Kernel>> {
-        std::fs::create_dir_all(&cfg.appliance.state_dir)?;
+        std::fs::create_dir_all(&cfg.server.state_dir)?;
         // The kernel before this one (a switch of releases, a restart, a
         // crash) may still be letting go of the log: Postgres frees its lock
         // only once it sees that connection closed.
@@ -94,23 +94,23 @@ impl Kernel {
         for e in log.load().await? {
             state.apply(&e);
         }
-        let vault = Arc::new(Vault::open(&cfg.appliance.state_dir)?);
+        let vault = Arc::new(Vault::open(&cfg.server.state_dir)?);
         vault.bind_unbound()?;
         if state.vault.kill_switch() {
             vault.seal();
         }
         let accounts = crate::accounts::Accounts::open(&cfg.database.url, cfg.sign_in.clone()).await?;
-        let devices = crate::devices::Devices::open(&cfg.appliance.state_dir)?;
+        let devices = crate::devices::Devices::open(&cfg.server.state_dir)?;
         let oidc = crate::admin_app::identity_provider::Slot::at_boot(&cfg, &state, vault.clone())?;
-        let adapters = Adapters::new(&cfg.appliance.state_dir, vault.clone(), &cfg.adapters, cfg.host.clone());
-        let writer = crate::commit::Writer::new(log, state, cfg!(debug_assertions).then(|| cfg.appliance.state_dir.clone()));
+        let adapters = Adapters::new(&cfg.server.state_dir, vault.clone(), &cfg.adapters, cfg.host.clone());
+        let writer = crate::commit::Writer::new(log, state, cfg!(debug_assertions).then(|| cfg.server.state_dir.clone()));
         let initial_seq = writer.last_seq.load(std::sync::atomic::Ordering::Acquire);
         let live_text = Arc::new(Live { tx: tokio::sync::broadcast::channel(1024).0, so_far: Mutex::new(HashMap::new()) });
         let k = Arc::new(Kernel {
             web: Web::new(&cfg.web)?,
-            sandboxes: Sandboxes::new(cfg.sandbox.clone(), &cfg.appliance.state_dir),
-            brokered: crate::brokered::Brokered::new(cfg.sandbox.clone(), cfg.brokered.clone(), &cfg.appliance.state_dir),
-            browser: crate::browser::Browser::new(cfg.browser.clone(), &cfg.appliance.state_dir, cfg.host.clone()),
+            sandboxes: Sandboxes::new(cfg.sandbox.clone(), &cfg.server.state_dir),
+            brokered: crate::brokered::Brokered::new(cfg.sandbox.clone(), cfg.brokered.clone(), &cfg.server.state_dir),
+            browser: crate::browser::Browser::new(cfg.browser.clone(), &cfg.server.state_dir, cfg.host.clone()),
             mcp: Mcp::new()?.allowing_private(cfg.web.allow_private_networks),
             adapters,
             relay_keys: crate::connectors::relay::Keys::at_boot(cfg.relay.as_ref(), &vault),
@@ -259,7 +259,7 @@ impl Kernel {
     /// to `<state_dir>/<ack>` so the test knows it arrived. Removing the gate lets it go on. Release builds, the only ones shipped, have none of this.
     #[cfg(debug_assertions)]
     async fn debug_gate(&self, gate: &str, ack: &str, what: &str) {
-        let dir = &self.cfg.appliance.state_dir;
+        let dir = &self.cfg.server.state_dir;
         if !dir.join(gate).exists() {
             return;
         }
@@ -398,7 +398,7 @@ impl Kernel {
     }
 
     /// A model the person chose, checked against its adapter's catalog. The
-    /// appliance's own default needs no check.
+    /// server's own default needs no check.
     pub async fn check_model(&self, adapter: &str, model: &str) -> std::result::Result<(), String> {
         crate::spend::paid::provider_on(self, adapter)?;
         if self.default_model() == (adapter.to_string(), model.to_string()) {

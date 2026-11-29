@@ -236,7 +236,7 @@ impl Kernel {
     }
 
     /// `browser_*` in a throwaway VM, `browser_as_*` in the named identity's.
-    /// `None` when this appliance has no computers: the host's jail is used.
+    /// `None` when this server has no computers: the host's jail is used.
     async fn browser_vm_tool(&self, run: &str, tool: &str, input: &Value) -> Result<Option<(String, bool, Option<Value>)>> {
         if self.cfg.computer.is_none() {
             return Ok(None);

@@ -4,15 +4,15 @@
 # (the guest program, check_tools.py, the image, and crates/computerd-proto,
 # whose requests the guest reads) and kept by their hash
 # under $MAGNUS_SANDBOX_STORE (default ~/magnus-ci/sandbox): built only when
-# they change, so tests and the appliance always run the image of the code.
+# they change, so tests and the server always run the image of the code.
 # Links sandbox/out to it and prints its directory. The store keeps this
 # image and the ones used just before it, $MAGNUS_SANDBOX_KEEP in all
 # (default 2: master's, while a pull request changes the image; Strix Beta's
 # test runs keep more, as several branches run there at once); older ones are
 # deleted, as each is a few gigabytes. One build at a time per store: two
 # runs that need the same new image wait for one build. Nothing outside CI
-# runs from the store: the appliance keeps its own copy
-# (release/to-appliance.sh).
+# runs from the store: the server keeps its own copy
+# (release/to-server.sh).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/.."

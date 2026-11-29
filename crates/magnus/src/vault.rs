@@ -90,7 +90,7 @@ impl Vault {
 
     /// Entries written before each was bound to its name (or restored from
     /// a backup of then), sealed again bound to it. Only the kernel that
-    /// owns the appliance does this: opening the vault changes nothing, so
+    /// owns the server does this: opening the vault changes nothing, so
     /// a new release's check before an update leaves the running one's
     /// vault as it is.
     pub fn bind_unbound(&self) -> Result<()> {

@@ -113,7 +113,7 @@ function card(i, composed) {
         ${buttons(i, [["approve", `Add ${d.person_name || "them"}`, "primary"], ["decline", "Decline"]])}`;
       break;
     // An entry to make a company fact: what it says, where it came from, and
-    // what the appliance found when it checked its citations.
+    // what the server found when it checked its citations.
     case "endorsement": {
       const ev = d.verification?.evidence || [];
       const how = { corroborated: "found in independent sources", system_of_record: "found in a system of record" }[d.verification?.how];

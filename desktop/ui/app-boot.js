@@ -8,7 +8,7 @@ let eventStream = null;
 let sseConnected = false;
 // ---------- the app's own updates ----------
 
-// `look`: ask the appliance now, as when a session begins (the app's hourly
+// `look`: ask the server now, as when a session begins (the app's hourly
 // look may have run before it was connected).
 async function refreshUpdate(look = false) {
   try { App.update = await (look ? Magnus.updateLook() : Magnus.updateState()); } catch { App.update = await Magnus.updateState().catch(() => null); }
@@ -49,7 +49,7 @@ async function showWhatsNew() {
   document.body.append(box);
 }
 
-// The appliance no longer accepts this version of the app: only updating helps.
+// The server no longer accepts this version of the app: only updating helps.
 let updateScreen = null;
 async function updateRequiredScreen(info) {
   if (updateScreen) return;
@@ -84,9 +84,9 @@ async function boot() {
   App.me = await Server.me();
   // The Terms of Use first, then the usage-data question (agreements.js).
   if (!(await agreementsGate())) return endSession();
-  Theme.scope(App.appliance, App.me.id);
-  AuroraBoxes.scope(App.appliance, App.me.id);
-  MessageDrafts.open(App.appliance, App.me.id);
+  Theme.scope(App.server, App.me.id);
+  AuroraBoxes.scope(App.server, App.me.id);
+  MessageDrafts.open(App.server, App.me.id);
   const host = await Magnus.systemLook().catch(() => ({}));
   const canRead = () => { App.canReadAloud = !!App.me?.read_aloud || !!host.native_speech || ("speechSynthesis" in window && speechSynthesis.getVoices().length > 0); };
   canRead();
@@ -324,7 +324,7 @@ async function start() {
     const r = await Magnus.restore();
     if (r && r.update_required) return updateRequiredScreen(r.update_required);
     if (r && r.unavailable) return unavailableScreen(r.unavailable);
-    if (r && r.person) { App.me = r.person; App.appliance = r.appliance; return boot(); }
+    if (r && r.person) { App.me = r.person; App.server = r.server; return boot(); }
     signInScreen((r && r.note) || ended);
   } catch (e) { signInScreen(e.message || String(e)); }
 }

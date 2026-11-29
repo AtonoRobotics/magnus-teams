@@ -1,12 +1,12 @@
-//! A computer paired with the appliance, and the client certificate
+//! A computer paired with the server, and the client certificate
 //! Cloudflare's managed CA issued for it.
 //!
-//! The private key is made on the computer and never sent. The appliance
+//! The private key is made on the computer and never sent. The server
 //! receives a certificate request, asks Cloudflare to sign it, and keeps
 //! only the certificate's fingerprint. Cloudflare refuses a connection to
 //! the public name that does not present one of these certificates; the
 //! check here is the same rule at the origin, for a request the tunnel
-//! forwarded. A certificate the appliance signed itself would not satisfy
+//! forwarded. A certificate the server signed itself would not satisfy
 //! Cloudflare, and bringing our own CA is an Enterprise feature, so the
 //! zone's managed CA is the one that can enforce this on the plan the zone
 //! is on.

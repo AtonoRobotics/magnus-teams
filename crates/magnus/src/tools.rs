@@ -152,7 +152,7 @@ pub fn person_only_tool(name: &str) -> bool {
 /// What a redacted call's input and result say, so the call stays listed.
 pub const REDACTED_CALL: &str = "redacted: this call is the person's alone";
 
-/// The appliance's own apps; no added app may take one of their names.
+/// The server's own apps; no added app may take one of their names.
 pub fn builtin_apps() -> Vec<&'static str> {
     let mut a: Vec<&str> = crate::families::builtins().map(|b| b.app).collect();
     a.sort();

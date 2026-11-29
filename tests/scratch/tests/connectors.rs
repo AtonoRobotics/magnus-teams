@@ -76,7 +76,7 @@ async fn a_sign_in_waits_for_a_new_client_ten_seconds_at_most() {
 }
 
 /// Magnus registers at an app's authorization server once: every later
-/// sign-in, by anyone on the appliance and from whatever port on their
+/// sign-in, by anyone on the server and from whatever port on their
 /// computer, uses that client. GitLab.com lets one address register about
 /// ten clients an hour (#208).
 #[tokio::test(flavor = "multi_thread")]
@@ -276,7 +276,7 @@ async fn a_kill_switch_cut_short_by_a_crash_is_finished_at_the_next_start() {
     sign_in(&alice, "calendar", callback.local_addr().unwrap().port()).await;
 
     // What the vault holds after the switch took the sign-in out, then the
-    // appliance died: sealed, the sign-in waiting to be revoked.
+    // server died: sealed, the sign-in waiting to be revoked.
     app.kill().await;
     let vault = app.state_dir.join("vault");
     let mut all: serde_json::Map<String, Value> = serde_json::from_slice(&std::fs::read(vault.join("secrets.json")).unwrap()).unwrap();
@@ -286,11 +286,11 @@ async fn a_kill_switch_cut_short_by_a_crash_is_finished_at_the_next_start() {
     std::fs::write(vault.join("sealed"), b"").unwrap();
     app.restart().await;
 
-    // Engaged before the appliance answers anything: until then, scheduled
+    // Engaged before the server answers anything: until then, scheduled
     // and incoming work would run unchecked (review of #151).
     let alice = app.api("alice");
     let (_, first) = alice.get("/v1/kill-switch").await;
-    assert_eq!(first["engaged"], true, "the appliance answered before the cut-short switch was engaged again: {first}");
+    assert_eq!(first["engaged"], true, "the server answered before the cut-short switch was engaged again: {first}");
     let ks = eventually("the cut-short switch is finished", PATIENCE, || async {
         let (_, ks) = alice.get("/v1/kill-switch").await;
         (ks["engaged"] == true && ks["revoked"]["connector_calendar__alice"]["at_provider"] == true).then_some(ks)
@@ -324,9 +324,9 @@ async fn an_app_address_holding_a_secret_is_refused() {
     assert!(st.is_success(), "{v}");
 }
 
-/// `sandbox` is the appliance's own microVM, never an app: an app's tool
+/// `sandbox` is the server's own microVM, never an app: an app's tool
 /// classed so would skip the task contract, the Rule of Two and the
-/// audience rule, as if what it did stayed on the appliance. The owner
+/// audience rule, as if what it did stayed on the server. The owner
 /// cannot class one so, and one an older log classed so is not offered.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_apps_tool_is_never_classed_as_the_sandbox() {

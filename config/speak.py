@@ -1,4 +1,4 @@
-"""Read-aloud for the appliance: text on stdin, MP3 on stdout, with Kokoro.
+"""Read-aloud for the server: text on stdin, MP3 on stdout, with Kokoro.
 
     speak --model kokoro.onnx --voices voices.bin --voice af_heart
 

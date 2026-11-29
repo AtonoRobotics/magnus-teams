@@ -10,12 +10,12 @@
 # images/rootfs.ext4, the name its base image has always had here.
 #
 # Everything root reads afterwards is copied here into root-owned places, so
-# nothing the appliance's own user can write is trusted. It also adds the
+# nothing the server's own user can write is trusted. It also adds the
 # user to the magnus group, which reaches the service's socket; Magnus picks
 # that up when it next starts. Running computers are left alone.
 #
 # Given the release directory Magnus updates itself from (its `[updates]
-# dir`, then `appliance`: by default <state_dir>/updates/appliance), it also
+# dir`, then `server`: by default <state_dir>/updates/server), it also
 # sets up the service's own updates: magnus-computerd-update runs whenever a
 # release is published there (and hourly), and installs a newer one only
 # after checking its signature with the release key root keeps in

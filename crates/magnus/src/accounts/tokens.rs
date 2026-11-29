@@ -8,7 +8,7 @@ use rand::RngCore;
 
 impl Accounts {
     /// A one-time code for the owner's backup password, valid ten minutes.
-    /// Only someone with a shell on the appliance's machine (as its user)
+    /// Only someone with a shell on the server's machine (as its user)
     /// can make one, so a relay or tunnel that delivers remote connections
     /// from loopback cannot carry the backup.
     pub async fn new_machine_code(&self) -> Result<String> {
@@ -275,7 +275,7 @@ impl Accounts {
         c.query_opt("SELECT person FROM public.account_reset_tokens WHERE hash = $1", &[&token_hash(token.trim())]).await.ok().flatten().is_some()
     }
 
-    /// Take a one-time code printed on the appliance's machine
+    /// Take a one-time code printed on the server's machine
     /// (`magnus sign-in-code`): true once, if it is current.
     pub async fn take_machine_code(&self, code: &str) -> Result<bool> {
         let mut g = self.client().await?;

@@ -3,7 +3,7 @@
 //! sends only drafts the person approves). The catalog's Gmail manifest
 //! names the image built from this checkout (`brokered/gmail`), which runs
 //! in each person's own microVM and reaches only `gmail.googleapis.com`,
-//! through the appliance's egress proxy. A local HTTPS host stands in for
+//! through the server's egress proxy. A local HTTPS host stands in for
 //! Gmail's API, with a certificate for its name from the test's own CA, and
 //! FakeOAuthApp for Google's sign-in (the real ones need a Google account:
 //! `gmail_contract.rs` uses the owner's test account).
@@ -19,10 +19,10 @@ fn manifest() -> toml::Table {
     std::fs::read_to_string(magnus_invariants::appliance::workspace_root().join("catalog/google-gmail.toml")).unwrap().parse().unwrap()
 }
 
-/// The appliance with Gmail as its manifest has it, its image built from
+/// The server with Gmail as its manifest has it, its image built from
 /// this checkout, Gmail's address given to the proxy as the stand-in's and
 /// the stand-in's CA trusted in the microVM; Alice signed in. The image is
-/// kept as long as the appliance runs.
+/// kept as long as the server runs.
 async fn gmail_for_alice(m: &FakeModel, gmail: &StandInGmail) -> (Appliance, FakeOAuthApp, Image) {
     let mut app = Appliance::start(Spec::default(), m).await;
     let (provider, image) = brokered_gmail(&mut app, gmail).await;

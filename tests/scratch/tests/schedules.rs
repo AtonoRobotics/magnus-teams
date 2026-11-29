@@ -1,7 +1,7 @@
 //! Schedules cannot run away (owner, 2026-10-30). A test schedule's run
 //! proposed a second schedule, the person accepted it, and both fired every
 //! ten minutes while their earlier runs sat waiting: 75 runs piled up, with
-//! no way to stop them in the app. Each guard on a real appliance, with
+//! no way to stop them in the app. Each guard on a real server, with
 //! schedules allowed every minute (`[schedules] min_every_minutes`) so
 //! they fire within a test:
 //! - a scheduled run cannot propose another schedule; a schedule whose run

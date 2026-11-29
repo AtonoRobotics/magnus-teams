@@ -43,14 +43,14 @@ const AuroraBoxes = (() => {
   }
 
   /**
-   * Whose closed boxes these are: the person signed in at `appliance`, or
+   * Whose closed boxes these are: the person signed in at `server`, or
    * no one (null, signed out). The list an older app kept for everyone on
    * this browser is dropped, not used: nothing says whose it was.
-   * @param {?string} appliance @param {?string} person
+   * @param {?string} server @param {?string} person
    */
-  function scope(appliance, person) {
+  function scope(server, person) {
     try { localStorage.removeItem(STORE); } catch { /* nothing kept to drop */ }
-    key = person ? `${STORE}.${appliance}.${person}` : null;
+    key = person ? `${STORE}.${server}.${person}` : null;
     closed = load();
     since.clear();
     lastContent.clear();

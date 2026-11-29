@@ -1,6 +1,6 @@
 #!/bin/sh
 # The update test's two AppImages (installed-app test
-# `the_installed_app_updates_itself_from_the_appliance_while_a_task_waits`,
+# `the_installed_app_updates_itself_from_the_server_while_a_task_waits`,
 # and the channels test): VERSION and the next, with a key made
 # for the run, so nothing it signs could install anywhere.
 #

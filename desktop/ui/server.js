@@ -27,7 +27,7 @@ const Server = (() => {
    * any of them changed belongs to a view no longer on screen. */
   function stamp() {
     if (typeof App === "undefined") return "";
-    return JSON.stringify([App.me?.id, App.appliance, App.sessionGeneration, App.seq]);
+    return JSON.stringify([App.me?.id, App.server, App.sessionGeneration, App.seq]);
   }
 
   /** Send one request under the page's one error policy:

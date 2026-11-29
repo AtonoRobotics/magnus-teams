@@ -1,5 +1,5 @@
 //! The installed desktop app, driven through tauri-driver against a real
-//! appliance over HTTPS. Each test pins the certificate and signs in through
+//! server over HTTPS. Each test pins the certificate and signs in through
 //! a real Keycloak in the computer's default browser, then does what crosses
 //! into the desktop shell:
 //! - `desktop/tests/app.mjs`: connect Claude, type a task, approve in the
@@ -10,7 +10,7 @@
 //! - `desktop/tests/app-apps.mjs`: the owner adds one of the person's apps
 //!   and signs in to it through a loopback address the shell opens.
 //! - `desktop/tests/app-update.mjs`: the app, an AppImage, updates itself
-//!   from the appliance while a task waits there, and restarts as the new
+//!   from the server while a task waits there, and restarts as the new
 //!   version (two builds signed with a test key: MAGNUS_UPDATE_BUILDS).
 //! - `desktop/tests/app-workspace.mjs`: research, approval, result, file and
 //!   schedule in one conversation, each flow held to its ease-of-use budget
@@ -277,7 +277,7 @@ impl Driver {
             .expect("no display under the driver")
     }
 
-    /// Run an installed-app script against the appliance at `url`; returns
+    /// Run an installed-app script against the server at `url`; returns
     /// whether it passed and what it printed.
     async fn script(&self, name: &str, url: &str, fingerprint: &str, envs: &[(&str, &str)]) -> (bool, String) {
         let out = tokio::process::Command::new("node")
@@ -302,7 +302,7 @@ impl Driver {
 /// The people who can sign in at the test Keycloak.
 const REALM_PEOPLE: [&str; 2] = [PERSON, "carol"];
 
-/// A Keycloak realm with the test's people, which the appliance signs in through.
+/// A Keycloak realm with the test's people, which the server signs in through.
 async fn keycloak(app: &mut magnus_invariants::Appliance) -> Keycloak {
     let kc = Keycloak::start().await;
     for p in REALM_PEOPLE {
@@ -312,8 +312,8 @@ async fn keycloak(app: &mut magnus_invariants::Appliance) -> Keycloak {
     kc
 }
 
-/// An appliance serving HTTPS with sign-in through Keycloak.
-async fn appliance() -> (Flow, Keycloak, String, String) {
+/// A server serving HTTPS with sign-in through Keycloak.
+async fn server() -> (Flow, Keycloak, String, String) {
     let mut f = Flow::start().await;
     let kc = keycloak(&mut f.app).await;
     let (url, fingerprint) = f.with_tls().await;
@@ -323,7 +323,7 @@ async fn appliance() -> (Flow, Keycloak, String, String) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn the_linux_app_pins_signs_in_through_the_provider_approves_and_shows_evidence() {
-    let (f, _idp, url, fingerprint) = appliance().await;
+    let (f, _idp, url, fingerprint) = server().await;
     let d = Driver::start().await;
     let key = canary("anthropic-key");
     let (ok, log) = d.script("app.mjs", &url, &fingerprint, &[("MAGNUS_API_KEY", &key), ("MAGNUS_TASK", TASK)]).await;
@@ -346,7 +346,7 @@ async fn the_linux_app_pins_signs_in_through_the_provider_approves_and_shows_evi
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn the_installed_app_downloads_a_file_from_the_library() {
-    let (f, _idp, url, fingerprint) = appliance().await;
+    let (f, _idp, url, fingerprint) = server().await;
     let (name, content) = ("kitchen-notes.txt", format!("Tiles from the corner shop. {}\n", canary("library")));
     use base64::Engine;
     let (st, v) =
@@ -359,13 +359,13 @@ async fn the_installed_app_downloads_a_file_from_the_library() {
 }
 
 /// Settings in the installed app: every section is there for the owner and
-/// does what it says, checked again on the appliance afterwards.
+/// does what it says, checked again on the server afterwards.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn settings_holds_every_section_and_each_works_in_the_installed_app() {
-    let (f, _idp, url, fingerprint) = appliance().await;
+    let (f, _idp, url, fingerprint) = server().await;
     // The owner is signed in elsewhere too (their backup, with a code from
-    // the appliance's machine): a second device to sign out.
+    // the server's machine): a second device to sign out.
     let r = reqwest::Client::new()
         .post(format!("{}/v1/sign-in", f.app.base))
         .header("x-magnus-app", "0.5.0")
@@ -393,7 +393,7 @@ async fn settings_holds_every_section_and_each_works_in_the_installed_app() {
 }
 
 /// Every message action in the installed app, each checked again on the
-/// appliance: copy, delete, edit and resend, retry, save to the library,
+/// server: copy, delete, edit and resend, retry, save to the library,
 /// export as a file, make a task, share with a colleague, branch.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
@@ -541,11 +541,11 @@ async fn composed_answers_stream_text_first_and_reach_no_network_in_the_installe
 }
 
 /// Requested by the owner (2026-10-29): Magnus reads aloud in its own voice,
-/// made on the appliance, not the system's. A stand-in voice speaks each
+/// made on the server, not the system's. A stand-in voice speaks each
 /// sentence for a second, so the test hears how long the app played.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver, xvfb-run and ffmpeg"]
-async fn the_installed_app_reads_aloud_in_the_appliances_voice() {
+async fn the_installed_app_reads_aloud_in_the_servers_voice() {
     use magnus_invariants::{complete, plan, script, FakeWeb, Reply};
     use std::os::unix::fs::PermissionsExt;
     const SCRIPT: &str = "Revenue went up every quarter. The third was the best, at forty one point seven million. Nothing needs you today.";

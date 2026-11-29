@@ -51,7 +51,7 @@ impl Accounts {
     /// Open a session for a person whose identity is already established.
     /// `device` is the paired computer, when this sign-in presented one.
     /// It lasts the rules' longest session: the lifetimes an admin sets
-    /// govern every member session the appliance issues, however the
+    /// govern every member session the server issues, however the
     /// person signed in (#508).
     pub async fn open_session(&self, person: &str, client: &str, device: Option<&str>) -> Result<(Session, String)> {
         let person = key(person);

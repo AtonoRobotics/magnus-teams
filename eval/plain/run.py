@@ -1,6 +1,6 @@
-"""Run the plain-language suite against a Magnus appliance and grade it.
+"""Run the plain-language suite against a Magnus server and grade it.
 
-    python3 eval/plain/run.py [--url URL] --token-file ~/.magnus-appliance/magnus.toml [--only id,id] [--trials N] [--parallel N] [--experiment ID]
+    python3 eval/plain/run.py [--url URL] --token-file ~/.magnus-teams/magnus.toml [--only id,id] [--trials N] [--parallel N] [--experiment ID]
 
 With a token that holds the developer role, each trial is recorded as an
 experiment trial and its grade posted back, so the developer view compares
@@ -19,9 +19,11 @@ TERMINAL = {"completed", "failed", "cancelled"}
 
 
 def url_from(path):
-    """The appliance's plain-HTTP address from its config, reached on loopback."""
+    """The server's plain-HTTP address from its config, reached on loopback."""
     import tomllib
-    listen = tomllib.load(open(os.path.expanduser(path), "rb"))["appliance"]["listen"]
+    c = tomllib.load(open(os.path.expanduser(path), "rb"))
+    # [appliance] is the section's old name, read until every config says [server].
+    listen = (c.get("server") or c["appliance"])["listen"]
     host, port = listen.rsplit(":", 1)
     return f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '[::]') else host}:{port}"
 
@@ -113,8 +115,8 @@ def grade(t, rdir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default="", help="default: the config's appliance.listen")
-    ap.add_argument("--token-file", default="~/.magnus-appliance/magnus.toml")
+    ap.add_argument("--url", default="", help="default: the config's server.listen")
+    ap.add_argument("--token-file", default="~/.magnus-teams/magnus.toml")
     ap.add_argument("--only", default="")
     ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--parallel", type=int, default=4)

@@ -122,7 +122,7 @@ async fn health(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>) ->
     }
     Json(json!({
         "services": services,
-        "host": host(&k.cfg.appliance.state_dir),
+        "host": host(&k.cfg.server.state_dir),
         "running_tasks": o["running_tasks"],
         "microvms_running": o["microvms_running"],
         "recent_errors": o["recent_errors"],

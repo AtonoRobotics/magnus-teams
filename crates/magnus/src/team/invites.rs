@@ -175,7 +175,7 @@ async fn mail_invitation(k: &Arc<Kernel>, p: &Person, ws: &str, email: &str, per
     let workspace = k.read(|s| s.team.workspace(ws).map(|w| w.name.clone())).unwrap_or_default();
     let sent = match (&link, k.cfg.mail.is_some()) {
         (Some(l), _) => crate::invitations::email(k, &inviter, email, person, &format!("the {workspace} workspace in Magnus"), l).await,
-        (None, true) => Delivery { emailed: false, error: Some("the server has no address to put in the link: set [appliance] public_url".into()) },
+        (None, true) => Delivery { emailed: false, error: Some("the server has no address to put in the link: set [server] public_url".into()) },
         (None, false) => Delivery::default(),
     };
     (link, sent)

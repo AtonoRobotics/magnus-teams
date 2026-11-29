@@ -5,7 +5,7 @@ policy stops, cost and time per request. The owner judges each choice there.
 
     python3 eval/requests/run.py [--model ADAPTER/MODEL ...] [--experiment ID]
 
-Each model runs as its own eval person (eval-1, eval-2, ... in the appliance
+Each model runs as its own eval person (eval-1, eval-2, ... in the server
 config, with the developer role), so no model sees another's memory or
 chats. Requests run in order, one at a time per model; the models run side
 by side. A request is done when its reply and every task it started have
@@ -92,7 +92,7 @@ def one_model(url, token, exp, model, requests, minutes, log):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:7701")
-    ap.add_argument("--config", default=os.path.expanduser("~/.magnus-appliance/magnus.toml"))
+    ap.add_argument("--config", default=os.path.expanduser("~/.magnus-teams/magnus.toml"))
     ap.add_argument("--model", action="append", help="adapter/model; repeat for each (default: the four chosen 2026-10-28)")
     ap.add_argument("--experiment", default="requests-" + datetime.datetime.now().strftime("%Y%m%d-%H%M"))
     ap.add_argument("--minutes", type=float, default=30, help="how long one request may run before it is stopped")
@@ -102,7 +102,7 @@ def main():
     people = {p["id"]: p["token"] for p in tomllib.load(open(a.config, "rb")).get("people", []) if p.get("token")}
     tokens = [people.get(f"eval-{i + 1}") for i in range(len(models))]
     if not all(tokens):
-        sys.exit(f"the appliance config needs people eval-1 to eval-{len(models)} with tokens and the developer role")
+        sys.exit(f"the server config needs people eval-1 to eval-{len(models)} with tokens and the developer role")
     _, listed = Api(a.url, tokens[0]).call("GET", "/v1/models")
     offered = {f"{x['adapter']}/{m}" for x in listed.get("adapters", []) for m in x["models"]}
     missing = [m for m in models if m not in offered]

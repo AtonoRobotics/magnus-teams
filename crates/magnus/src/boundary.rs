@@ -108,7 +108,7 @@ pub fn facts(k: &Kernel, tool: &str) -> Option<Facts> {
     let (app, remote) = tool.split_once("__")?;
     let Some(c) = k.connector(app) else { return crate::desktop::facts(app, remote) };
     let class = c.tools.get(remote)?;
-    // Never the sandbox, which is the appliance's own: an older log may class
+    // Never the sandbox, which is the server's own: an older log may class
     // an app's tool so. A password manager's tools are the kernel's alone.
     let risk = Risk::parse(&class.risk).filter(|r| *r != Risk::Sandbox)?;
     let risk = if k.cfg.computer.as_ref().is_some_and(|c| c.password_manager.as_deref() == Some(app)) { Risk::Prohibited } else { risk };
@@ -124,7 +124,7 @@ pub fn facts(k: &Kernel, tool: &str) -> Option<Facts> {
     })
 }
 
-/// The appliance's own chat tools (`create_task`, `create_schedule`, `suggest`,
+/// The server's own chat tools (`create_task`, `create_schedule`, `suggest`,
 /// `revoke_grant`, the task and schedule controls), never
 /// a connector's, whatever the connector is called.
 /// The rule on an approval card the send reviewer asked for: it flagged

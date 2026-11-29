@@ -187,7 +187,7 @@ impl Kernel {
     }
 
     /// Whether a catalog connector's provider client is complete on this
-    /// appliance: its secret, when it has one, provisioned by Alpha Vector,
+    /// server: its secret, when it has one, provisioned by Alpha Vector,
     /// and its client ID, when the catalog names none. Only a deployment
     /// that has not yet had them is incomplete.
     pub fn provider_ready(&self, c: &Connector) -> bool {

@@ -1,8 +1,8 @@
-//! What the app keeps: the appliance's address, pinned certificates, and the
+//! What the app keeps: the server's address, pinned certificates, and the
 //! session token. The token goes to the OS keyring (Secret Service on Linux,
 //! Credential Manager on Windows); where there is no keyring it goes to a
 //! file only this user can read. Nothing else secret is kept: provider keys
-//! and tool credentials live in the appliance's vault.
+//! and tool credentials live in the server's vault.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -13,11 +13,15 @@ const SERVICE: &str = "magnus-desktop";
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Config {
-    pub appliance: Option<String>,
-    /// Certificate fingerprints by appliance address.
+    /// The server's address. Apps before 2026-11-28 wrote it as `appliance`,
+    /// and those files are never rewritten for the person, so it is read under
+    /// that name for good.
+    #[serde(alias = "appliance")]
+    pub server: Option<String>,
+    /// Certificate fingerprints by server address.
     #[serde(default)]
     pub pins: BTreeMap<String, String>,
-    /// Who is signed in at each appliance address, by their id. What this
+    /// Who is signed in at each server address, by their id. What this
     /// computer keeps for a person (its local agent, its bridge name) is
     /// kept under the address and this id, never under the computer alone.
     #[serde(default)]
@@ -64,16 +68,16 @@ impl Store {
         write_private(&self.dir.join("app.json"), &bytes).map_err(|e| format!("save settings: {e}"))
     }
 
-    pub fn set_appliance(&self, url: &str) -> Result<(), String> {
+    pub fn set_server(&self, url: &str) -> Result<(), String> {
         let mut c = self.cfg.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        c.appliance = Some(url.into());
+        c.server = Some(url.into());
         self.save(&c)
     }
 
     pub fn set_pin(&self, url: &str, fp: &str) -> Result<(), String> {
         let mut c = self.cfg.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         c.pins.insert(url.into(), fp.into());
-        c.appliance = Some(url.into());
+        c.server = Some(url.into());
         self.save(&c)
     }
 

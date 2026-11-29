@@ -1,4 +1,4 @@
-//! The appliance configuration file (TOML), written by the installer.
+//! The server configuration file (TOML), written by the installer.
 
 mod connector;
 mod load;
@@ -16,10 +16,11 @@ pub use crate::mail_config::Mail;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Config {
-    /// `[server]`, still read under its old name `[appliance]`. A config with
-    /// both is refused as a duplicate.
-    #[serde(alias = "server")]
-    pub appliance: Appliance,
+    /// `[server]`, still read under its old name `[appliance]` until
+    /// production's config is renamed. A config with both is refused as a
+    /// duplicate.
+    #[serde(alias = "appliance")]
+    pub server: ServerSection,
     /// `[admin]`, the retired console's (spec rev 141): still read, so a deployed config loads, and ignored.
     #[serde(default)]
     pub admin: Option<toml::Value>,
@@ -84,7 +85,7 @@ pub struct Config {
     /// Local speech to text for voice input (`config/install-whisper.sh`).
     #[serde(default)]
     pub speech: Option<Speech>,
-    /// The read-aloud voice, run on the appliance (`config/install-voice.sh`).
+    /// The read-aloud voice, run on the server (`config/install-voice.sh`).
     #[serde(default)]
     pub read_aloud: Option<ReadAloud>,
     #[serde(default)]
@@ -131,11 +132,11 @@ fn stall_minutes() -> u32 {
 }
 
 #[derive(Deserialize, Clone, Debug)]
-pub struct Appliance {
+pub struct ServerSection {
     pub state_dir: PathBuf,
     /// Plain HTTP. Passwords are refused here except from this machine.
     pub listen: String,
-    /// HTTPS for people's apps on the network. Without `tls_cert` and `tls_key`, the appliance
+    /// HTTPS for people's apps on the network. Without `tls_cert` and `tls_key`, the server
     /// makes its own certificate on first start and apps pin it on first connection.
     #[serde(default)]
     pub tls_listen: Option<String>,
@@ -217,13 +218,13 @@ impl Default for Budget {
 
 impl Config {
     pub fn updates_dir(&self) -> std::path::PathBuf {
-        self.updates.dir.clone().unwrap_or_else(|| self.appliance.state_dir.join("updates"))
+        self.updates.dir.clone().unwrap_or_else(|| self.server.state_dir.join("updates"))
     }
     pub fn backup_dir(&self) -> std::path::PathBuf {
-        self.backup.dir.clone().unwrap_or_else(|| self.appliance.state_dir.join("backups"))
+        self.backup.dir.clone().unwrap_or_else(|| self.server.state_dir.join("backups"))
     }
     pub fn backup_key_file(&self) -> std::path::PathBuf {
-        self.backup.key_file.clone().unwrap_or_else(|| self.appliance.state_dir.join("backup.key"))
+        self.backup.key_file.clone().unwrap_or_else(|| self.server.state_dir.join("backup.key"))
     }
 }
 
@@ -313,7 +314,7 @@ impl Config {
 
 #[derive(Deserialize, Clone, Debug, Default)]
 pub struct Web {
-    /// Allow fetching loopback and private addresses. Off on a real appliance.
+    /// Allow fetching loopback and private addresses. Off on a real server.
     #[serde(default)]
     pub allow_private_networks: bool,
     /// Optional search endpoint (SearXNG JSON API).

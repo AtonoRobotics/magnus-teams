@@ -14,7 +14,7 @@
 # off: Postgres's documentation, "Non-Durable Settings", for data that need
 # not survive a crash). Without durability a power cut can leave its data
 # damaged; dev/services.sh then makes it again by itself (DECISIONS.md, "The
-# test Postgres runs without durability"). Never the appliance's own
+# test Postgres runs without durability"). Never the server's own
 # Postgres (config/install-postgres.sh), which keeps every setting durable.
 set -eu
 here=$(dirname "$0")

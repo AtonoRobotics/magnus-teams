@@ -1,4 +1,4 @@
-// The client's spec compiler against the same cases as the appliance's.
+// The client's spec compiler against the same cases as the server's.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import assert from "node:assert";

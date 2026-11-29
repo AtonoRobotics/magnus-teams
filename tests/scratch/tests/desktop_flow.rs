@@ -1,5 +1,5 @@
 //! The desktop app's frontend, driven in a real browser against a real
-//! appliance: sign in (with a password, or through a real Keycloak),
+//! server: sign in (with a password, or through a real Keycloak),
 //! connect Claude, type a task, approve in the inbox,
 //! see the outcome with its evidence (`desktop/tests/flow.mjs`).
 
@@ -24,7 +24,7 @@ async fn run(how: Sign) {
         }
         Sign::Provider => {
             // Someone with only a Keycloak account: no password set on the
-            // appliance, so their first sign-in goes to Keycloak's page.
+            // server, so their first sign-in goes to Keycloak's page.
             f.app.db.admin().await.execute("DELETE FROM public.account_passwords WHERE person = $1", &[&PERSON]).await.unwrap();
             kc.configure(&mut f.app).await;
             cmd.env("MAGNUS_PROVIDER", IDP_LABEL).env("MAGNUS_PROVIDER_PASSWORD", password_of(PERSON));

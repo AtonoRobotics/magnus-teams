@@ -14,7 +14,7 @@
 # creation time for a realm, so a realm's age is from the first run that
 # saw it, recorded in MAGNUS_CLEAN_SEEN (default
 # ~/magnus-ci/keycloak-realms-seen). Nothing else is touched: not the
-# master realm, not the appliance's own Keycloak. It never fails the run.
+# master realm, not the server's own Keycloak. It never fails the run.
 #
 # It also frees the disk the runs share (#203: the build box filled, and
 # Chromium crashed mid-suite): the AppImage extractions

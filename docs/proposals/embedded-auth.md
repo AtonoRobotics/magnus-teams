@@ -9,7 +9,7 @@ keychain stand; its Keycloak steps go).
 ## Why
 
 One login, one admin panel, invite signup. The realm served only Magnus
-(the appliance API, the desktop app, the admin console), and everything
+(the server API, the desktop app, the admin console), and everything
 around it — realm provisioning, realm SMTP, tunnel exposure of `/realms/`
 and `/resources/`, subject bindings that break when an account is remade —
 existed to keep a second user database alive. The live realm on strix-alpha
@@ -17,7 +17,7 @@ is hand-built; it keeps serving sign-in until the cutover, then it goes.
 
 ## Non-goals
 
-- Open self-registration: every future is a private appliance, so every
+- Open self-registration: every future is a private server, so every
   account starts as an invitation. There is no signup page.
 - Federation now: no "sign in with Google", no SAML, no SCIM. The
   `Identity` trait stays the seam; enterprise federation lands on it later.
@@ -27,7 +27,7 @@ is hand-built; it keeps serving sign-in until the cutover, then it goes.
 
 ### People
 
-People live in the appliance's Postgres: id, email, name, role
+People live in the server's Postgres: id, email, name, role
 (admin/member), status (invited/active/disabled), an argon2id password
 hash, a TOTP secret where enrolled, an invite token with its expiry, and
 the audit already recorded (`user_invited` and the rest). Identity is the
@@ -37,10 +37,10 @@ the subject-binding check goes with Keycloak.
 ### Sign-in
 
 The person types their username and password in the app, as today (owner's
-ruling): the appliance checks the hash, asks for the 6-digit code where
+ruling): the server checks the hash, asks for the 6-digit code where
 enrolled (the same `NeedsCode` screen), and issues its own session. The
 browser code flow and the device-code pairing stay, served by Magnus
-itself: the appliance is the issuer its pages name. A wrong password, an
+itself: the server is the issuer its pages name. A wrong password, an
 unknown name and a wrong code answer alike, and slowly: attempts are
 limited per account and per address.
 
@@ -66,7 +66,7 @@ The console's key goes once nothing proves with it.
 The Users screen reads and writes the local store through the same routes:
 list, invite, resend, cancel, role, disable, end sessions. An invitation
 makes the account and a single-use link (a 128-bit token, 7-day expiry):
-emailed when the appliance can send mail, else shown in the console for
+emailed when the server can send mail, else shown in the console for
 the admin to pass on (the #352 pattern). Accepting sets the password and
 activates. The one-time password stays for people without email.
 
@@ -74,7 +74,7 @@ activates. The one-time password stays for people without email.
 
 The console is structurally complete (71 routes, five sections, live on
 strix-alpha) yet cannot administer end to end: invites need mail the
-realm never had, and users, the appliance and context are not manageable
+realm never had, and users, the server and context are not manageable
 from the panel in practice. #429 makes each area real, not merely
 present, and re-verifies every `docs/admin-console.md` claim live as its
 slice lands; a claim that proves false is fixed, not re-documented.
@@ -85,10 +85,10 @@ the invite link shown in the console (no email dependency) and the
 one-time password staying for people without email. Acceptance: the owner
 adds a tester start to finish using only the panel.
 
-Appliance: updates install and rollback exercised live, health truthful
+Server: updates install and rollback exercised live, health truthful
 on every service it names, the network allowlist and certificate renewal
 usable, the kill switch as today. Acceptance: an update installed and
-rolled back from the panel on the build-box appliance.
+rolled back from the panel on the build-box server.
 
 Context: the bundle sections editable with their content visible, "as
 agents see it" matching the assembled context, memory and activity live
@@ -104,7 +104,7 @@ remove still wait on the owner's open question 22.
 
 Flag day with re-enrollment, not migration: hashes cannot move, and the
 base is the owner plus testers. #429 builds embedded auth, switches the
-appliance's sign-in to it, re-enrolls everyone through fresh invites, then
+server's sign-in to it, re-enrolls everyone through fresh invites, then
 deletes the Keycloak surface below. Until the switch, the live realm and
 every Keycloak test stay green and untouched.
 
@@ -127,7 +127,7 @@ every Keycloak test stay green and untouched.
 ### Test plan (#429)
 
 Unit: hash and verify vectors, TOTP vectors, invite expiry and single
-use, attempt limits. Scratch on a real appliance: invite, accept, sign
+use, attempt limits. Scratch on a real server: invite, accept, sign
 in, disable, access ends within minutes; console login and step-up;
 invite without email. Installed-app and desktop sign-in through embedded
 auth. No fake provider, ever (owner, 2026-10-30).

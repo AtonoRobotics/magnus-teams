@@ -1,4 +1,4 @@
-//! Magnus: an autonomous digital worker that ships as an appliance.
+//! Magnus: an autonomous digital worker that ships as a server.
 //!
 //! Kernel pieces: the event log (`log`, `events`, `state`), the execution
 //! boundary (`boundary`, `policy`, `vault`), and the run loop (`run`).

@@ -1,4 +1,4 @@
-// The desktop app's screens, in a browser against a real appliance with a
+// The desktop app's screens, in a browser against a real server with a
 // real computer. MAGNUS_URL, MAGNUS_TOKEN, MAGNUS_CHROMIUM; MAGNUS_SHOTS optional.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

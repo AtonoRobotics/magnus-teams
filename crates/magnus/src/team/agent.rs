@@ -48,11 +48,11 @@ pub(crate) fn signs_in_per_person(c: &crate::config::Connector) -> bool {
 }
 
 pub(super) fn volume_dir(k: &Kernel, workspace: &str) -> PathBuf {
-    k.cfg.appliance.state_dir.join("team").join(workspace).join("files")
+    k.cfg.server.state_dir.join("team").join(workspace).join("files")
 }
 
 pub(super) fn held_dir(k: &Kernel, workspace: &str, person: &str) -> PathBuf {
-    k.cfg.appliance.state_dir.join("team").join(workspace).join("held").join(hex::encode(person.as_bytes()))
+    k.cfg.server.state_dir.join("team").join(workspace).join("held").join(hex::encode(person.as_bytes()))
 }
 
 /// The bases a prompt carries, each listing the entries `shown` lets in and

@@ -15,7 +15,7 @@ pub struct ChatOrigin {
     #[serde(default)]
     pub conversation: Vec<Value>,
     /// A turn Magnus started itself (behavior spec, cold start and a newly
-    /// connected app): its text is the appliance's instruction, never the
+    /// connected app): its text is the server's instruction, never the
     /// person's message. Absent in logs from before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opener: Option<Box<Opener>>,

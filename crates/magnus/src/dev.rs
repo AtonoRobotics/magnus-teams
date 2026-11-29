@@ -95,7 +95,7 @@ pub struct Module {
 }
 
 /// The removable modules: what each compensates for, its ablation suite,
-/// whether it is on for the appliance's model and each model set apart, and
+/// whether it is on for the server's model and each model set apart, and
 /// how often it acted.
 async fn modules(AxState(k): K, Developer(p): Developer) -> ApiResult {
     let lens = k.lens(&p);

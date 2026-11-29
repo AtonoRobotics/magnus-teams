@@ -14,10 +14,10 @@ use magnus_invariants::appliance::{workspace_root, Appliance};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// The client the appliance signs in as, and what its button says.
+/// The client the server signs in as, and what its button says.
 pub const IDP_CLIENT: &str = "magnus-test";
 pub const IDP_LABEL: &str = "Test identity";
-/// The status client, and the vault secret the appliance keeps its secret in.
+/// The status client, and the vault secret the server keeps its secret in.
 pub const STATUS_CLIENT: &str = "magnus-test-status";
 pub const STATUS_CREDENTIAL: &str = "keycloak_status";
 
@@ -68,7 +68,7 @@ async fn admin_token(http: &reqwest::Client) -> String {
 }
 
 /// How long a test waits for any one HTTP answer from Keycloak, the console
-/// or the appliance: a request that never answers fails its test, named,
+/// or the server: a request that never answers fails its test, named,
 /// instead of holding it until the runner kills it at 600 s with nothing to
 /// say (#239). Two minutes is above every answer these servers give: the
 /// console's own calls to Keycloak time out at 30 s, and its slowest request
@@ -175,7 +175,7 @@ impl Keycloak {
         // so the person is rewritten with their password and the app, by a
         // partial import that keeps their id: the same account, as adding an
         // authenticator app is (a new id is a new account, which the
-        // appliance refuses as someone else).
+        // server refuses as someone else).
         let mut user = self.admin(reqwest::Method::GET, &format!("/users/{id}"), None).await;
         user["credentials"] = json!([
             { "type": "password", "value": password_of(username), "temporary": false },
@@ -305,7 +305,7 @@ impl Keycloak {
     }
 
     /// Whether the realm takes this password for this person now (Direct
-    /// access grants on the appliance's client).
+    /// access grants on the server's client).
     pub async fn password_works(&self, username: &str, password: &str) -> bool {
         let r = self
             .http
@@ -329,7 +329,7 @@ impl Keycloak {
     }
 
     /// Allow or refuse a password typed in the app ("Direct access grants")
-    /// for the appliance's client.
+    /// for the server's client.
     pub async fn set_direct_grants(&self, on: bool) {
         let mut c = self.admin(reqwest::Method::GET, &format!("/clients?clientId={IDP_CLIENT}"), None).await[0].clone();
         c["directAccessGrantsEnabled"] = json!(on);
@@ -393,8 +393,8 @@ impl Keycloak {
     }
 
     /// Sign in as the app does: a loopback address on this computer, the
-    /// appliance's sign-in page in the person's browser, back to the loopback
-    /// with a code, which the appliance exchanges. The appliance's answer.
+    /// server's sign-in page in the person's browser, back to the loopback
+    /// with a code, which the server exchanges. The server's answer.
     pub async fn app_sign_in(&self, app: &Appliance, username: &str) -> (u16, Value) {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let redirect = format!("http://127.0.0.1:{}/callback", l.local_addr().unwrap().port());
@@ -419,7 +419,7 @@ impl Keycloak {
     }
 
     /// A username and password typed in the app, and the code if given. The
-    /// appliance's answer.
+    /// server's answer.
     pub async fn app_password(&self, app: &Appliance, username: &str, password: &str, code: Option<&str>) -> (u16, Value) {
         let r = http()
             .post(format!("{}/v1/sign-in", app.base))
@@ -431,9 +431,9 @@ impl Keycloak {
         (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
     }
 
-    /// Point the appliance at this realm, with more `[sign_in.oidc]`
+    /// Point the server at this realm, with more `[sign_in.oidc]`
     /// settings, and restart it. The status client's secret goes into the
-    /// appliance's vault, as the owner puts it there.
+    /// server's vault, as the owner puts it there.
     pub async fn configure_with(&self, app: &mut Appliance, more: &[(&str, &str)]) {
         let mut more: Vec<(String, String)> = more.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         for (k, v) in [("status_client", STATUS_CLIENT), ("status_credential", STATUS_CREDENTIAL)] {
@@ -457,7 +457,7 @@ impl Keycloak {
         assert_eq!(app.api("alice").put_secret(STATUS_CREDENTIAL, &self.status_secret).await, reqwest::StatusCode::NO_CONTENT);
     }
 
-    /// Point the appliance at this realm and restart it.
+    /// Point the server at this realm and restart it.
     pub async fn configure(&self, app: &mut Appliance) {
         self.configure_with(app, &[]).await
     }

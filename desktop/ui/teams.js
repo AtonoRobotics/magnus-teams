@@ -192,7 +192,7 @@ function leftWorkspace(ws) {
 /** A link the server gave: whole when it knows its public address, else below the address this app talks to. @param {TeamInvited} r */
 function serverLink(r) {
   if (r.link) return r.link;
-  const base = (globalThis.App?.appliance || location.origin).replace(/\/$/, "");
+  const base = (globalThis.App?.server || location.origin).replace(/\/$/, "");
   return `${base}${r.path || ""}`;
 }
 

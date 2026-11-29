@@ -2,7 +2,7 @@
 // Tier 4 Phase 4): seenKey/load/save, pollInbox, and pollVersions.
 "use strict";
 
-function seenKey(k) { return `magnus.${k}.${App.appliance}.${App.me?.id}`; }
+function seenKey(k) { return `magnus.${k}.${App.server}.${App.me?.id}`; }
 function load(k, d) { try { return JSON.parse(localStorage.getItem(seenKey(k))) ?? d; } catch { return d; } }
 function save(k, v) { try { localStorage.setItem(seenKey(k), JSON.stringify(v)); } catch { /* private window */ } }
 

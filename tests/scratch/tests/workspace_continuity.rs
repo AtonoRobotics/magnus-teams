@@ -1,5 +1,5 @@
 //! Unsent messages kept for the session (#544) and reading anchors, through
-//! the real appliance and browser.
+//! the real server and browser.
 //! Fixed replies exercise UI behavior, not agent reasoning.
 use magnus_invariants::*;
 fn workspace_root() -> std::path::PathBuf {

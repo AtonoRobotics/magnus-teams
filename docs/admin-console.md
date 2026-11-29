@@ -4,7 +4,7 @@
 not in a separate console: an owner or admin opens **Admin** in the same app
 the team uses, on desktop and in the browser (`desktop/ui/admin*.js`, server
 side `crates/magnus/src/admin_app/`). The VPN-only console built for the
-retired appliance (`magnus-admin`, `crates/magnus/src/admin/`,
+retired server (`magnus-admin`, `crates/magnus/src/admin/`,
 `desktop/admin/`) is removed, and so is its Knowledge section, at the owner's
 word. `magnus kill` on the server itself still stops everything when the app
 or sign-in is broken; it uses the control socket, which stays:
@@ -43,11 +43,11 @@ Each line names the pull request that built it, or the one building it.
 
 - [x] Its own process, `magnus-admin`, bound only to configured internal addresses: never every address, never loopback (#68; `admin_reach.rs`)
 - [x] Only the organisation's LAN and VPN subnets; loopback refused, so a misrouted tunnel is refused (#68; `admin_reach.rs`)
-- [x] The configured hostname only, else 404; every name it is reached by (#68, #79; `admin_reach.rs`, `admin_on_appliance.rs`)
+- [x] The configured hostname only, else 404; every name it is reached by (#68, #79; `admin_reach.rs`, `admin_on_server.rs`)
 - [x] The tunnel's public names shown under Operations › Network, the console never among them (`admin-operations`); the ingress itself is the tunnel's config
 - [x] TLS 1.3 only (#68; `admin_reach.rs`)
-- [x] A certificate browsers already trust: ACME DNS-01 under the tailnet's domain, issued through tailscaled (Let's Encrypt) for the console's Tailscale name and renewed by the console; or the organisation's own CA (`admin-certificate`; `admin_certificate.rs`, `admin_on_appliance.rs`)
-- [x] The kill switch from the appliance's own console: `magnus kill` / `magnus release` (before #68)
+- [x] A certificate browsers already trust: ACME DNS-01 under the tailnet's domain, issued through tailscaled (Let's Encrypt) for the console's Tailscale name and renewed by the console; or the organisation's own CA (`admin-certificate`; `admin_certificate.rs`, `admin_on_server.rs`)
+- [x] The kill switch from the server's own console: `magnus kill` / `magnus release` (before #68)
 
 ## Authentication and session
 
@@ -62,7 +62,7 @@ Each line names the pull request that built it, or the one building it.
 - [x] An admin turned off at the provider loses the console within 5 minutes (#69; `admin_sign_in.rs`)
 - [x] Step-up within 5 minutes for each action the spec names (#69, and each section's own)
 - [x] Engaging the kill switch never needs step-up (#71)
-- [x] A strict Content-Security-Policy; nothing from anywhere but the appliance (#68)
+- [x] A strict Content-Security-Policy; nothing from anywhere but the server (#68)
 
 ## Authority and audit
 

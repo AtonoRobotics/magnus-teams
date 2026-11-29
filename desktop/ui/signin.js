@@ -15,7 +15,7 @@ async function signInScreen(note) {
       catch (err) { return ask("paired", { ...data, error: err.message || String(err), who: person }); }
     }
     App.me = person;
-    App.appliance = data.url || location.origin;
+    App.server = data.url || location.origin;
     boot();
   }
   const ask = async (stage, data = {}) => {
@@ -54,7 +54,7 @@ async function signInScreen(note) {
         <p class="small" style="color:var(--bad)" role="alert">${esc(data.error)}</p>
         <p class="small muted">You are signed in on this network. ${esc(data.public_url || "")} will not accept this computer until pairing works.</p>
         <div class="row" style="margin-top:14px"><button class="primary" id="go">Continue</button></div>`);
-      $("#go").onclick = () => { App.me = data.who; App.appliance = data.url || location.origin; boot(); };
+      $("#go").onclick = () => { App.me = data.who; App.server = data.url || location.origin; boot(); };
     } else if (stage === "method") {
       paint(box, `<p class="small muted">${esc(data.url || location.origin)}</p><p class="small muted">Connecting…</p>`);
       try {

@@ -266,7 +266,7 @@ fn the_config_refuses_a_transport_it_does_not_know() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("magnus.toml");
         let text = format!(
-            "[appliance]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[[connectors]]\nname = \"mail\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nurl = \"https://a.example/mcp\"\n{transport}"
+            "[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}[[connectors]]\nname = \"mail\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nurl = \"https://a.example/mcp\"\n{transport}"
         );
         std::fs::write(&p, text).unwrap();
         crate::config::Config::load(&p)

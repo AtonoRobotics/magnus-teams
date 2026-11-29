@@ -139,7 +139,7 @@ impl Kernel {
     /// A grant's fields from `v`, or why they cannot be one: a title, one
     /// or more of the person's apps, exclusions lifted among `send` and
     /// `irreversible`, a period, and a budget above 0 and at most the
-    /// appliance's limit for one task.
+    /// server's limit for one task.
     pub fn grant_fields(&self, person: &Person, v: &Value) -> Result<Fields, String> {
         let title = v["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or("title is needed: the kind of work it covers, in a few words")?;
         let mine = self.app_names(person);

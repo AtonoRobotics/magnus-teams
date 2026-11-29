@@ -271,7 +271,7 @@ async fn me(State(k): K, h: HeaderMap) -> ApiResult {
     })
 }
 
-/// What the appliance is running now, and every change to it, so apps can
+/// What the server is running now, and every change to it, so apps can
 /// tell people when the agent they work with has changed (U5).
 async fn versions(State(k): K, Caller(p): Caller, h: HeaderMap) -> ApiResult {
     let etag = global_seq_etag(&k, &p.id);
@@ -622,16 +622,16 @@ async fn health(State(k): K) -> ApiResult {
     Ok(if log { body.into_response() } else { (StatusCode::SERVICE_UNAVAILABLE, body).into_response() })
 }
 
-/// Speech to text on the appliance. The person reviews the text before sending it.
+/// Speech to text on the server. The person reviews the text before sending it.
 async fn transcribe(State(k): K, _: Caller, Body(b): Body<req::Transcribe>) -> ApiResult {
     let Some(data) = b.data_b64.as_deref() else { return refuse(StatusCode::BAD_REQUEST, "no audio") };
-    Ok(match crate::speech::transcribe(k.cfg.speech.as_ref(), &k.cfg.appliance.state_dir, data).await {
+    Ok(match crate::speech::transcribe(k.cfg.speech.as_ref(), &k.cfg.server.state_dir, data).await {
         Ok(text) => Json(json!({ "text": text })).into_response(),
         Err(e) => err(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")),
     })
 }
 
-/// Text to speech on the appliance, so every app and browser hears the same
+/// Text to speech on the server, so every app and browser hears the same
 /// voice. 503 when no voice is installed: the app then uses its system's own.
 async fn speak(State(k): K, _: Caller, Body(b): Body<req::Speak>) -> ApiResult {
     let Some(cfg) = &k.cfg.read_aloud else { return refuse(StatusCode::SERVICE_UNAVAILABLE, "no read-aloud voice is installed on this server") };

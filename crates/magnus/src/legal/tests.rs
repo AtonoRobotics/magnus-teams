@@ -47,7 +47,6 @@ fn the_terms_describe_teams_admins_and_privacy_as_the_owner_set_them() {
     ] {
         assert!(terms.contains(must), "the Terms of Use do not say {must:?}");
     }
-    assert!(!terms.to_lowercase().contains("appliance"), "the terms say appliance");
     let testers = all_text(&documents::testers(&l));
     for must in [
         "in full",

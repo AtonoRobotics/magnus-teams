@@ -1,5 +1,5 @@
 # Model adapters for the supported providers. Append the ones you use to
-# the appliance config; `credential` names the vault secret that sign-in fills.
+# the server config; `credential` names the vault secret that sign-in fills.
 # Endpoints and prices: docs/research/providers-and-tac.md (2026-10-27).
 
 [[adapters]]

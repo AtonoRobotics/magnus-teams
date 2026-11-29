@@ -1,12 +1,12 @@
 [package]
 name = "magnus-desktop"
-description = "Magnus desktop app: a client of the appliance."
+description = "Magnus desktop app: a client of the server."
 version = "0.7.0"
 edition = "2021"
 license = "UNLICENSED"
 publish = false
 
-# Its own workspace: the app is built for Linux and Windows, apart from the appliance.
+# Its own workspace: the app is built for Linux and Windows, apart from the server.
 [workspace]
 
 [lib]

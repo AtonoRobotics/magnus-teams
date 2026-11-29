@@ -306,7 +306,7 @@ const MessageDrafts = (() => {
   }
   function clear() { rows = {}; originals.clear(); epoch++; forgetDevice(); emit(); }
   // Another person signing in on this computer starts with nothing.
-  function open(appliance, who) { const next = `${appliance}/${who}`; forgetDevice(); if (next !== person) { person = next; clear(); } }
+  function open(server, who) { const next = `${server}/${who}`; forgetDevice(); if (next !== person) { person = next; clear(); } }
   function discard(id) { if (!rows[id]) return; for (const f of rows[id].files) originals.delete(f.uid); delete rows[id]; emit(); }
   return {forThread, forKey:id=>row(id), open, clear, discard, changed:emit, uid:()=>crypto.randomUUID(),
     get:id=>rows[id], all:()=>Object.values(rows), originals, epoch:()=>epoch,

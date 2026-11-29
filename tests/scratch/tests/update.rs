@@ -1,13 +1,13 @@
-//! Signed appliance updates with one-step rollback (gate item 5). The
-//! appliance runs from its own install directory; releases arrive in its
+//! Signed server updates with one-step rollback (gate item 5). The
+//! server runs from its own install directory; releases arrive in its
 //! updates directory, signed as `tauri signer sign --app-version` signs them.
 //! A release signed by another key, or announced as a version it was not
-//! signed as, or unable to read this appliance's log, is not installed. A
+//! signed as, or unable to read this server's log, is not installed. A
 //! good one is installed while a task runs: the task is suspended for the
 //! switch and resumed by the new release, and nothing in it is done twice.
 //! The owner goes back one release; a release that cannot serve goes back by
 //! itself; a release gone back from is not installed again. App and
-//! appliance exchange versions, and an app older than the appliance accepts
+//! server exchange versions, and an app older than the server accepts
 //! is told to update.
 
 use base64::Engine;
@@ -58,17 +58,17 @@ fn package(version: &str, files: &[(&str, &Path)]) -> Vec<u8> {
     t.into_inner().unwrap().finish().unwrap()
 }
 
-/// Publish a release into the appliance's updates directory.
+/// Publish a release into the server's updates directory.
 fn publish(updates: &Path, announced: &str, bytes: &[u8], signature: String) {
-    let dir = updates.join("appliance");
+    let dir = updates.join("server");
     std::fs::create_dir_all(&dir).unwrap();
-    let file = format!("magnus-appliance-{announced}.tar.gz");
+    let file = format!("magnus-server-{announced}.tar.gz");
     std::fs::write(dir.join(&file), bytes).unwrap();
     let m = json!({ "version": announced, "notes": format!("Release {announced}."), "file": file, "signature": signature });
     std::fs::write(dir.join("latest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
 }
 
-/// The appliance as installed: its programs in their own directory, which
+/// The server as installed: its programs in their own directory, which
 /// an update swaps, run as one process the whole time (an update replaces
 /// the program in place).
 struct Installed {
@@ -98,20 +98,20 @@ impl Installed {
         let start = std::time::Instant::now();
         loop {
             if let Ok(Some(st)) = self.child.try_wait() {
-                panic!("the appliance exited with {st}:\n{}", std::fs::read_to_string(log).unwrap_or_default());
+                panic!("the server exited with {st}:\n{}", std::fs::read_to_string(log).unwrap_or_default());
             }
             if let Ok(r) = http.get(format!("{}/v1/health", self.base)).send().await {
                 if let Ok(v) = r.json::<Value>().await {
                     return v["release"].as_str().unwrap().to_string();
                 }
             }
-            assert!(start.elapsed() < PATIENCE, "the appliance is not serving:\n{}", std::fs::read_to_string(log).unwrap_or_default());
+            assert!(start.elapsed() < PATIENCE, "the server is not serving:\n{}", std::fs::read_to_string(log).unwrap_or_default());
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
     }
 }
 
-/// The owner's update status once `f` holds; else the appliance's log.
+/// The owner's update status once `f` holds; else the server's log.
 async fn wait_for(alice: &Api, log: &Path, what: &str, f: impl Fn(&Value) -> bool) -> Value {
     let start = std::time::Instant::now();
     let mut last = Value::Null;
@@ -130,7 +130,7 @@ async fn wait_for(alice: &Api, log: &Path, what: &str, f: impl Fn(&Value) -> boo
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
     let log = std::fs::read_to_string(log).unwrap_or_default();
-    panic!("timed out waiting for: {what}\nlast status: {last}\nappliance log:\n{}", &log[log.len().saturating_sub(6000)..]);
+    panic!("timed out waiting for: {what}\nlast status: {last}\nserver log:\n{}", &log[log.len().saturating_sub(6000)..]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -141,7 +141,7 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
             0 => plan("read the inbox"),
             1 => tool("mail__list_inbox", json!({})),
             // The reply in flight when the update comes: it returns once the
-            // appliance is switching releases, or after PATIENCE, so an
+            // server is switching releases, or after PATIENCE, so an
             // update that never starts fails the test's own waits below by
             // name and never holds the reply, and the run, open-ended (run
             // 41782499090 held this test for more than ten minutes).
@@ -182,7 +182,7 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     let pid = a.child.id();
     assert_eq!(a.release(&err_log).await, "0.1.0");
 
-    // Versions both ways; an app older than the appliance accepts is told to update.
+    // Versions both ways; an app older than the server accepts is told to update.
     let (_, v) = alice.get("/v1/version").await;
     let min_app = v["min_app"].as_str().unwrap().to_string();
     assert_eq!(v["version"], "0.1.0", "{v}");
@@ -190,7 +190,7 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     let as_app = |ver: &str| http.get(format!("{}/v1/me", app.base)).bearer_auth(&alice.token).header("x-magnus-app", ver).send();
     let old = as_app("0.4.5").await.unwrap();
     assert_eq!(old.status(), 426);
-    assert_eq!(old.headers()["x-magnus-appliance"], "0.1.0");
+    assert_eq!(old.headers()["x-magnus-server"], "0.1.0");
     let old: Value = old.json().await.unwrap();
     assert_eq!((old["update_required"].clone(), old["min_app"].as_str()), (json!(true), Some(min_app.as_str())), "{old}");
     assert!(as_app(&min_app).await.unwrap().status().is_success());
@@ -212,14 +212,14 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     let v = wait_for(&alice, &err_log, "the relabelled release is refused", |v| v["last"]["to"] == "0.2.0").await;
     assert!(v["last"]["detail"].as_str().unwrap().contains("signed as 0.1.1"), "{v}");
 
-    // A release that cannot read this appliance's log is not switched to.
+    // A release that cannot read this server's log is not switched to.
     let unreadable = root.join("unreadable.sh");
     std::fs::write(&unreadable, "#!/bin/sh\necho 'unknown event kind' >&2\nexit 1\n").unwrap();
     let bad = package("0.1.1", &[("magnus-appliance", &unreadable)]);
     publish(&updates, "0.1.1", &bad, key.sign(&bad, "0.1.1"));
     alice.post("/v1/updates/check", json!({})).await;
     let v = wait_for(&alice, &err_log, "the unreadable release is refused", |v| v["last"]["to"] == "0.1.1").await;
-    assert!(v["last"]["detail"].as_str().unwrap().contains("cannot read this appliance"), "{v}");
+    assert!(v["last"]["detail"].as_str().unwrap().contains("cannot read this server"), "{v}");
     assert_eq!(a.release(&err_log).await, "0.1.0");
 
     // A good release while a task is mid-reply.
@@ -289,7 +289,7 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     assert_eq!(alice.wait_settled(&t).await["status"], "completed");
 
     // The release kept now is the broken one. The owner goes back to it
-    // anyway: it reads the appliance but cannot serve, so the appliance
+    // anyway: it reads the server but cannot serve, so the server
     // comes back to the release that was running, instead of staying down.
     let count = |kind: &'static str| {
         let db = &db;
@@ -298,9 +298,9 @@ async fn a_signed_release_installs_while_a_task_runs_and_goes_back_one_step() {
     let back_before = count("update_rolled_back").await;
     let (st, v) = alice.post("/v1/updates/rollback", json!({})).await;
     assert_eq!((st.as_u16(), v["to"].clone()), (202, json!("0.1.2")), "{v}");
-    eventually("the appliance is back on 0.1.0", PATIENCE, || async { (count("update_rolled_back").await > back_before).then_some(()) }).await;
+    eventually("the server is back on 0.1.0", PATIENCE, || async { (count("update_rolled_back").await > back_before).then_some(()) }).await;
     assert_eq!(a.release(&err_log).await, "0.1.0");
-    assert_eq!(a.child.id(), pid, "the appliance stopped");
+    assert_eq!(a.child.id(), pid, "the server stopped");
     drop(a);
     drop(held);
     let _: PathBuf = inst;

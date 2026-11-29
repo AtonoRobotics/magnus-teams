@@ -4,25 +4,25 @@
 //! restart the run goes on, acting once.
 //!
 //! The crash is placed with the debug build's `crash-after` file in the
-//! state directory: the appliance ends itself right after a write that put
+//! state directory: the server ends itself right after a write that put
 //! an event of the named kind in the log.
 
 use magnus_invariants::{mcp, *};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-/// Ends the appliance right after the next write that logs `kind`.
+/// Ends the server right after the next write that logs `kind`.
 fn crash_after(app: &Appliance, kind: &str) {
     std::fs::write(app.state_dir.join("crash-after"), kind).unwrap();
 }
 
-/// Answer a card, through a crash: the appliance may end before it answers.
+/// Answer a card, through a crash: the server may end before it answers.
 /// Then wait for the crash, and start it again.
 async fn respond_through_crash(app: &mut Appliance, item: &str, body: Value) {
     let url = format!("{}/v1/inbox/{item}", app.base);
     let _ = reqwest::Client::new().post(url).bearer_auth(app.spec.token("alice")).json(&body).send().await;
     let path = app.state_dir.join("crash-after");
-    eventually("the appliance crashes where the test placed it", Duration::from_secs(30), || {
+    eventually("the server crashes where the test placed it", Duration::from_secs(30), || {
         let crashed = !path.exists() && app.logs().contains("crash-after: ending the process");
         async move { crashed.then_some(()) }
     })

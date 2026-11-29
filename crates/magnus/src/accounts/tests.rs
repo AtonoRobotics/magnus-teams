@@ -327,7 +327,7 @@ async fn last_admin_keeps_role_and_signin() {
 }
 
 /// With no admin records the switch is unmanaged: disabling works, so
-/// the guard never locks an appliance that never assigned roles (#429).
+/// the guard never locks a server that never assigned roles (#429).
 #[tokio::test(flavor = "multi_thread")]
 async fn no_admin_records_leaves_the_switch_unguarded() {
     let (_db, url) = db().await;

@@ -13,7 +13,7 @@
 //!   computer and its volume deleted, their sessions and their own sign-ins
 //!   to apps revoked, their team messages deleted for everyone, their
 //!   content out of the store and the backups, and their records out of
-//!   the appliance's state. What is left of them is the log's record that they existed.
+//!   the server's state. What is left of them is the log's record that they existed.
 
 use crate::config::Person;
 use crate::events::Ev;
@@ -208,7 +208,7 @@ impl Kernel {
     /// Delete a person's data, as `actor`. Their runs stop, their schedules
     /// end, their computer is deleted, their sessions and their own sign-ins to apps are revoked, their
     /// content leaves the store and the backups, and their records leave
-    /// the appliance's state. What it did, counted. Only as the account rule
+    /// the server's state. What it did, counted. Only as the account rule
     /// lets `actor` (`Kernel::may_change_account`).
     pub async fn erase_person(&self, actor: &str, person: &str) -> Result<Value, Refusal> {
         // The account rule: an admin erases no owner, and no one but an
@@ -281,7 +281,7 @@ impl Kernel {
             self.log.delete_content(&seqs).await.map_err(failed)?;
         }
         let runs: Vec<String> = self.read(|s| s.runs.values().filter(|r| r.person == person).map(|r| r.id.clone()).collect());
-        crate::ui::images::forget_runs(&self.cfg.appliance.state_dir, &runs);
+        crate::ui::images::forget_runs(&self.cfg.server.state_dir, &runs);
         // Files still held for any run of theirs go with them.
         for run in &runs {
             self.sandboxes.release_inputs(run);

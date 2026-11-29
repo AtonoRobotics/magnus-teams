@@ -1,4 +1,4 @@
-//! The appliance's operations as an admin runs them (admin console spec,
+//! The server's operations as an admin runs them (admin console spec,
 //! Operations), as the kernel's own operations: the run modules (what each
 //! provides, on or off for the organisation), the model providers (enabled,
 //! where they answer, the models they offer, a connection test, the last

@@ -1,4 +1,4 @@
-//! Brokered connectors run on the appliance (connectors spec, Brokered API
+//! Brokered connectors run on the server (connectors spec, Brokered API
 //! connectors), each person's instance in its own Firecracker microVM
 //! booted from the server image its manifest names by digest: the test
 //! server (`brokered/test-server`), built from this checkout. A local HTTPS
@@ -150,7 +150,7 @@ async fn each_person_has_their_own_microvm_called_with_their_current_token_reach
 
 /// A connector reaches its provider only over TLS whose certificate it has
 /// checked: a manifest host that answers in the clear, or with a
-/// certificate from a CA the appliance does not trust, is sent nothing, its
+/// certificate from a CA the server does not trust, is sent nothing, its
 /// token least of all.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connector_sends_its_token_only_over_tls_it_has_checked() {
@@ -171,7 +171,7 @@ async fn a_connector_sends_its_token_only_over_tls_it_has_checked() {
     let mut app = Appliance::start(Spec::default(), &m).await;
     let provider = FakeOAuthApp::provider_api(3600).await;
     let image = image("magnus-brokered-test");
-    // The appliance trusts a CA, but not the one `untrusted` was given.
+    // The server trusts a CA, but not the one `untrusted` was given.
     let other = TestCa::new("Another test CA");
     reconfigure(&mut app, |cfg| {
         configure(cfg, &image, 3600, "testapp", &[clear.host.clone(), untrusted.host.clone()], &provider.base, TOOLS);
@@ -249,7 +249,7 @@ async fn disconnecting_erasing_and_the_kill_switch_stop_the_persons_microvm() {
 /// The provider did what it was asked, once, and answered with valid JSON
 /// that breaks the tool's output schema (#193). Its answer is checked by
 /// the server's kit (`send`) or, from a server that does not check it, by
-/// the appliance (`send_unchecked`). A read that answers so is an ordinary
+/// the server (`send_unchecked`). A read that answers so is an ordinary
 /// failure, and the run goes on. A write that answers so may have
 /// happened: its outcome is unknown, as after a crash. It is never failed as
 /// if nothing happened: the person is told to check, no one is asked (spec
@@ -321,11 +321,11 @@ async fn a_write_whose_answer_breaks_its_schema_at_the_server_is_unknown_never_s
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_write_whose_answer_breaks_its_schema_at_the_appliance_is_unknown_never_sent_again() {
+async fn a_write_whose_answer_breaks_its_schema_at_magnus_is_unknown_never_sent_again() {
     a_write_whose_answer_breaks_its_schema("send_unchecked", "/json/write").await;
 }
 
-/// The appliance's own check names what is wrong with an answer, a property
+/// The server's own check names what is wrong with an answer, a property
 /// name too; when the provider put the caller's token there, the message
 /// says the token nowhere: not in the logs, the person's card or the task.
 #[tokio::test(flavor = "multi_thread")]
@@ -335,6 +335,6 @@ async fn a_bad_answer_that_names_the_token_never_shows_it() {
     assert!(!token.is_empty());
     let alice = app.api("alice");
     let shown = format!("{}\n{}", serde_json::to_string(&alice.inbox().await).unwrap(), serde_json::to_string(&alice.tasks().await).unwrap());
-    assert!(!app.logs().contains(&token), "the appliance logged the provider's token from a bad answer");
+    assert!(!app.logs().contains(&token), "the server logged the provider's token from a bad answer");
     assert!(!shown.contains(&token), "the token from a bad answer was shown: {shown}");
 }

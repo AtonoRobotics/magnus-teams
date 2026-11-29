@@ -13,7 +13,7 @@ async fn a_cancelled_browser_sign_in_stops_waiting() {
 }
 
 /// Only the latest sign-in, not cancelled, finishes: a Cancel at any
-/// point, even before the appliance answered the first request, stops it,
+/// point, even before the server answered the first request, stops it,
 /// and an older one never takes a newer one's place (review of #160).
 #[test]
 fn only_the_latest_uncancelled_sign_in_finishes() {
@@ -82,12 +82,12 @@ fn an_address_is_reduced_to_its_origin() {
 
 #[test]
 fn the_public_name_is_not_pinned_and_the_device_key_stays_here() {
-    assert!(pin::is_public_appliance("https://magnus.pyrallon.ai"));
-    assert!(pin::is_public_appliance("https://Magnus.Pyrallon.ai/v1/me"));
-    assert!(!pin::is_public_appliance("https://10.1.1.5:7700"));
-    assert!(!pin::is_public_appliance("https://magnus.local:7700"));
-    assert!(!pin::is_public_appliance("https://strix.tailnet.ts.net"));
-    assert!(!pin::is_public_appliance("http://magnus.pyrallon.ai"));
+    assert!(pin::is_public_server("https://magnus.pyrallon.ai"));
+    assert!(pin::is_public_server("https://Magnus.Pyrallon.ai/v1/me"));
+    assert!(!pin::is_public_server("https://10.1.1.5:7700"));
+    assert!(!pin::is_public_server("https://magnus.local:7700"));
+    assert!(!pin::is_public_server("https://strix.tailnet.ts.net"));
+    assert!(!pin::is_public_server("http://magnus.pyrallon.ai"));
     let (key, csr) = pin::begin_device().unwrap();
     assert!(key.contains("PRIVATE KEY"));
     assert!(csr.contains("BEGIN CERTIFICATE REQUEST"));

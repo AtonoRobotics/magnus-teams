@@ -1,5 +1,5 @@
 //! Alpha Vector's client with each catalog provider, as this server holds
-//! it (connectors spec rev 46: "the appliance getting client IDs from the
+//! it (connectors spec rev 46: "the server getting client IDs from the
 //! relay"; until the relay exists, the release provisions them). The vault
 //! entry `registration_<provider>` holds the client's secret and, when the
 //! release provisioned one, its client ID: the server's own registration

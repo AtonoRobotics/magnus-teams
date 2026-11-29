@@ -1,6 +1,6 @@
 //! HTTPS for people's apps on the network.
 //!
-//! The owner can name a certificate and key. Otherwise the appliance makes a
+//! The owner can name a certificate and key. Otherwise the server makes a
 //! self-signed certificate on first start and keeps it; apps pin its SHA-256
 //! fingerprint on their first connection, as SSH pins a host key.
 

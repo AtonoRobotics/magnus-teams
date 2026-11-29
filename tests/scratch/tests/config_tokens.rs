@@ -1,5 +1,5 @@
 //! The config's long-lived tokens (the owner's scripts, the evaluation
-//! runner) work only on the appliance's plain listener, from this machine;
+//! runner) work only on the server's plain listener, from this machine;
 //! over HTTPS, where the LAN and a tunnel reach it, they are refused, and
 //! people sign in instead (owner's ruling 13, 2026-11-01).
 
@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 async fn config_tokens_work_only_on_this_machines_plain_listener() {
     let m = FakeModel::start(steps(vec![])).await;
     let mut app = Appliance::start(Spec::default(), &m).await;
-    // HTTPS on a port the appliance picks and logs, as `Flow::with_tls`.
+    // HTTPS on a port the server picks and logs, as `Flow::with_tls`.
     magnus_scratch::reconfigure(&mut app, |c| {
         c["appliance"].as_table_mut().unwrap().insert("tls_listen".into(), "127.0.0.1:0".into());
     })

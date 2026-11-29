@@ -47,7 +47,7 @@ pub enum CardRefusal {
 impl Kernel {
     /// The person writes in a thread of theirs, or starts one (in a project
     /// of theirs, if they chose one), with the model they chose for this
-    /// message (the appliance's when none) and any files they added to it.
+    /// message (the server's when none) and any files they added to it.
     #[allow(clippy::too_many_arguments)]
     pub async fn chat_say(
         self: &Arc<Self>,

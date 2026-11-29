@@ -188,7 +188,7 @@ impl State {
             // A message's title is what the person said, recalled when listed.
             let opener = t.chat.as_ref().and_then(|c| c.opener.as_deref()).map(crate::openers::title);
             let (title, from) = match item.starts_with("m:") {
-                // Magnus's own opening: its text is the appliance's, not theirs.
+                // Magnus's own opening: its text is the server's, not theirs.
                 true if opener.is_some() => (opener.unwrap_or_default(), None),
                 true => (String::new(), Some(TitleFrom::Text(t.seq))),
                 false => (self.runs.get(&t.run_id).and_then(|r| r.summary.clone()).unwrap_or_default(), None),
@@ -215,7 +215,7 @@ impl State {
             let branch = self.thread_extras.take_branch(item);
             // A conversation's title is its first message, recalled when
             // listed; one Magnus opened is called what the app calls it, not
-            // by the appliance's instruction (review of #274).
+            // by the server's instruction (review of #274).
             let (title, from) = match turns.first() {
                 Some((t, _)) => match t.chat.as_ref().and_then(|c| c.opener.as_deref()) {
                     Some(o) => (crate::openers::title(o), None),

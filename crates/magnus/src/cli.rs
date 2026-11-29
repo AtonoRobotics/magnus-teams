@@ -1,6 +1,6 @@
 //! `magnus migrate --config <file> --admin-url <url>`: create the event log
 //! and the kernel's database role.
-//! `magnus serve --config <file>`: run the appliance.
+//! `magnus serve --config <file>`: run the server.
 //! `magnus password --config <file> --person <id>`: set a person's sign-in
 //! password, read from standard input.
 //! `magnus kill --config <file> [--release]`: stop everything on the server
@@ -65,7 +65,7 @@ pub fn main() {
 async fn kill(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
     let release = args.iter().any(|a| a == "--release");
-    println!("{}", crate::kill_cli::kill(&cfg.appliance.state_dir, &crate::kill_cli::operator(), release).await?);
+    println!("{}", crate::kill_cli::kill(&cfg.server.state_dir, &crate::kill_cli::operator(), release).await?);
     Ok(())
 }
 
@@ -84,7 +84,7 @@ async fn restore(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// A new release proves it can read this appliance before it is switched to.
+/// A new release proves it can read this server before it is switched to.
 async fn check(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
     if let Some(browser) = &cfg.browser {
@@ -101,7 +101,7 @@ async fn migrate(args: &[String]) -> Result<()> {
     // Once: the JSON accounts files into the new tables, so the cutover
     // keeps everyone signing in; a rerun changes nothing (#466).
     let mut kernel = crate::log::connect(&cfg.database.url).await?;
-    let n = crate::accounts::import_json(&mut kernel, &cfg.appliance.state_dir).await?;
+    let n = crate::accounts::import_json(&mut kernel, &cfg.server.state_dir).await?;
     if n > 0 {
         eprintln!("migrated {n} account rows from the JSON files");
     }
@@ -183,10 +183,10 @@ pub(crate) fn release_listen_socket_for_exec() {
 async fn run(cfg: Config) -> Result<()> {
     use crate::api::{router, Transport};
     use std::net::SocketAddr;
-    let listen = cfg.appliance.listen.clone();
-    let tls = match &cfg.appliance.tls_listen {
+    let listen = cfg.server.listen.clone();
+    let tls = match &cfg.server.tls_listen {
         Some(addr) => {
-            let (server, fingerprint) = crate::tls::load(&cfg.appliance.state_dir, cfg.appliance.tls_cert.as_deref(), cfg.appliance.tls_key.as_deref())?;
+            let (server, fingerprint) = crate::tls::load(&cfg.server.state_dir, cfg.server.tls_cert.as_deref(), cfg.server.tls_key.as_deref())?;
             Some((addr.clone(), server, fingerprint))
         }
         None => None,
@@ -222,7 +222,7 @@ async fn run(cfg: Config) -> Result<()> {
     tokio::spawn(k.clone().sweep());
     // The admin console's way to the kernel: a local socket, never the
     // network, listening before the network is answered.
-    match crate::control::bind(&k.cfg.appliance.state_dir) {
+    match crate::control::bind(&k.cfg.server.state_dir) {
         Ok(l) => {
             let k = k.clone();
             tokio::spawn(async move {
@@ -253,7 +253,7 @@ async fn run(cfg: Config) -> Result<()> {
 }
 
 /// Open the accounts store for a person managed here: in the config, or
-/// kept by the appliance itself (#429).
+/// kept by the server itself (#429).
 async fn managed_accounts(cfg: &crate::config::Config, person: &str) -> Result<crate::accounts::Accounts> {
     let accounts = crate::accounts::Accounts::open(&cfg.database.url, cfg.sign_in.clone()).await?;
     anyhow::ensure!(crate::people::exists(&cfg.people, &accounts, person), "{person} is not a person here");
@@ -261,12 +261,12 @@ async fn managed_accounts(cfg: &crate::config::Config, person: &str) -> Result<c
 }
 
 /// Whether the person signs in with a local password: anyone the
-/// appliance itself keeps, or a config person allowed one.
+/// server itself keeps, or a config person allowed one.
 fn local_password(cfg: &crate::config::Config, accounts: &crate::accounts::Accounts, person: &str) -> bool {
     accounts.is_local(person) || crate::people::may_use_password(cfg.person(person), cfg.sign_in.oidc.is_some())
 }
 
-/// Add a person to the appliance's own directory: they sign in with a
+/// Add a person to the server's own directory: they sign in with a
 /// local password once invited or given one (#429). Refuses an id the
 /// config already has, which would never resolve to them.
 async fn person_add(args: &[String]) -> Result<()> {
@@ -283,7 +283,7 @@ async fn person_add(args: &[String]) -> Result<()> {
     eprintln!("added {person}");
     // Their computer is there from now on: made by a running server at once,
     // else by the server's start.
-    match crate::computer::tell_server(&cfg.appliance.state_dir, &person).await {
+    match crate::computer::tell_server(&cfg.server.state_dir, &person).await {
         Ok(true) => eprintln!("made {person}'s computer"),
         Ok(false) => eprintln!("the server makes {person}'s computer when it starts"),
         Err(e) => eprintln!("the server makes {person}'s computer within a minute ({e:#})"),
@@ -291,7 +291,7 @@ async fn person_add(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Remove a person from the appliance's own directory, with every local
+/// Remove a person from the server's own directory, with every local
 /// trace: password, authenticator, status, role, invites, sessions.
 /// Refuses the organisation's last enabled admin.
 async fn person_remove(args: &[String]) -> Result<()> {
@@ -330,7 +330,7 @@ async fn password(args: &[String]) -> Result<()> {
 
 /// Enroll a person's authenticator app for local password sign-in: print
 /// the enrollment URI (scan it or type its secret into the app). Only
-/// someone with a shell on the appliance's machine can run this, so the
+/// someone with a shell on the server's machine can run this, so the
 /// secret it prints never crosses the network.
 async fn totp_enroll(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
@@ -395,7 +395,7 @@ async fn person_role(args: &[String]) -> Result<()> {
 }
 
 /// A one-time code for the owner's backup password, printed on the
-/// appliance's own machine: with it, the backup works when the identity
+/// server's own machine: with it, the backup works when the identity
 /// provider is down.
 async fn sign_in_code(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
@@ -405,7 +405,7 @@ async fn sign_in_code(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Run an adapter's conformance suite with the appliance's vault, for release
+/// Run an adapter's conformance suite with the server's vault, for release
 /// checks. Prints the report; exits 1 unless every check passes.
 async fn conformance(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
@@ -415,9 +415,9 @@ async fn conformance(args: &[String]) -> Result<()> {
         None if cfg.model.adapter == id => cfg.model.name.clone(),
         None => anyhow::bail!("--model is required: the configured model belongs to adapter {}", cfg.model.adapter),
     };
-    let vault = std::sync::Arc::new(crate::vault::Vault::open(&cfg.appliance.state_dir)?);
+    let vault = std::sync::Arc::new(crate::vault::Vault::open(&cfg.server.state_dir)?);
     let a = cfg.adapters.iter().find(|a| a.id == id).context("no such adapter in the config")?.clone();
-    let adapters = crate::adapters::Adapters::new(&cfg.appliance.state_dir, vault, &cfg.adapters, cfg.host.clone());
+    let adapters = crate::adapters::Adapters::new(&cfg.server.state_dir, vault, &cfg.adapters, cfg.host.clone());
     let r = adapters.launch(&a).await?;
     let report = adapters.conformance(&r, &model).await;
     println!("{}", serde_json::to_string_pretty(&report)?);

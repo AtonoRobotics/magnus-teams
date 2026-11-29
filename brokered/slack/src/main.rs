@@ -1,7 +1,7 @@
 //! Slack, brokered (connectors spec, Brokered API connectors). An MCP
 //! server over Slack's Web API (`https://slack.com/api`), the `/init` of
 //! its own microVM for each person: each call comes with the person's
-//! user access token, goes to Slack through the appliance's egress proxy
+//! user access token, goes to Slack through the server's egress proxy
 //! over TLS checked here, and leaves nothing behind. It searches messages,
 //! reads channels and direct messages the person is in, and posts as that
 //! person. Every tool is classified in the catalog manifest

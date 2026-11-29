@@ -74,7 +74,7 @@ pub fn request_body(p: &CompleteParams) -> Value {
     let s = &p.settings;
     let input = input(p);
     // No prefix: what the provider is sent is what the kernel logged, with
-    // no appliance-config text outside the version (#269).
+    // no server-config text outside the version (#269).
     let mut body = json!({
         "model": p.model,
         "instructions": p.system,
@@ -240,7 +240,7 @@ mod tests {
     use super::*;
 
     /// No prefix is prepended to the instructions: what the provider is
-    /// sent is what the kernel logged, with no appliance-config text
+    /// sent is what the kernel logged, with no server-config text
     /// outside the version (#269).
     #[test]
     fn no_prefix_is_prepended_to_instructions() {

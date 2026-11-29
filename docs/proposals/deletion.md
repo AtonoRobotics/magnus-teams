@@ -94,7 +94,7 @@ not the kernel.
 
 Postgres does not shrink its files when rows are deleted; it reuses the
 space. The migration ends with `VACUUM FULL` on both tables, which locks
-them while it runs, so it runs while the appliance is stopped. Routine
+them while it runs, so it runs while the server is stopped. Routine
 removals need only the regular vacuum.
 
 ### Backups
