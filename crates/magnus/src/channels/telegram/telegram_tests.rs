@@ -20,6 +20,15 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// The kernel's futures are deep: the server runs them on worker threads
+/// of this size (`cli.rs`), and so do these tests.
+const WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn on_big_stacks(f: impl std::future::Future<Output = ()> + Send + 'static) {
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(WORKER_STACK_BYTES).build().unwrap();
+    rt.block_on(async { tokio::spawn(f).await.unwrap() })
+}
+
 const TOKEN: &str = "123456:test-token";
 const NO_WAIT: Duration = Duration::from_secs(0);
 const EMPTY_POLL_MS: Duration = Duration::from_millis(20);
@@ -124,60 +133,64 @@ async fn link(s: &Server, f: &Fake, tg: &Telegram, from: i64) {
     tg.poll_once(&s.k, NO_WAIT).await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_link_binds_once_and_an_expired_or_used_one_does_not() {
-    let (s, f, tg) = server().await;
-    let mo = s.token("mo").await;
-    let (_, v) = s.get(&mo, "/v1/channels").await;
-    let slack = json!({ "id": "slack", "configured": false, "available": false, "linked": false });
-    assert_eq!(v, json!({ "channels": [{ "id": "telegram", "configured": true, "available": true, "linked": false }, slack] }));
-    link(&s, &f, &tg, 42).await;
-    assert_eq!(f.texts_to(42).last().map(String::as_str), Some(LINKED));
-    assert_eq!(s.k.read(|st| st.channels.bound(CHANNEL, "42").map(|b| b.person.clone())), Some("mo".into()));
-    let (_, v) = s.get(&mo, "/v1/channels").await;
-    assert_eq!(v["channels"][0]["linked"], true);
-    assert_eq!(v["channels"][0]["account"], "@mo_tg");
+#[test]
+fn a_link_binds_once_and_an_expired_or_used_one_does_not() {
+    on_big_stacks(async {
+        let (s, f, tg) = server().await;
+        let mo = s.token("mo").await;
+        let (_, v) = s.get(&mo, "/v1/channels").await;
+        let slack = json!({ "id": "slack", "configured": false, "available": false, "linked": false });
+        assert_eq!(v, json!({ "channels": [{ "id": "telegram", "configured": true, "available": true, "linked": false }, slack] }));
+        link(&s, &f, &tg, 42).await;
+        assert_eq!(f.texts_to(42).last().map(String::as_str), Some(LINKED));
+        assert_eq!(s.k.read(|st| st.channels.bound(CHANNEL, "42").map(|b| b.person.clone())), Some("mo".into()));
+        let (_, v) = s.get(&mo, "/v1/channels").await;
+        assert_eq!(v["channels"][0]["linked"], true);
+        assert_eq!(v["channels"][0]["account"], "@mo_tg");
 
-    // The same link again, from another account: used.
-    let token = s.k.channel_links.make(Holder::Person("mo".into()), CHANNEL, Utc::now());
-    f.queue(message(43, &format!("/start {token}")));
-    f.queue(message(44, &format!("/start {token}")));
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    assert_eq!(f.texts_to(44).last().map(String::as_str), Some(LINK_USED));
-    assert!(s.k.read(|st| st.channels.bound(CHANNEL, "44").is_none()));
-    // 43 took it: mo's account is 43 now, and 42 is no one's.
-    assert_eq!(s.k.read(|st| st.channels.binding_of("mo", CHANNEL).map(|b| b.account.clone())), Some("43".into()));
-    assert!(s.k.read(|st| st.channels.bound(CHANNEL, "42").is_none()));
+        // The same link again, from another account: used.
+        let token = s.k.channel_links.make(Holder::Person("mo".into()), CHANNEL, Utc::now());
+        f.queue(message(43, &format!("/start {token}")));
+        f.queue(message(44, &format!("/start {token}")));
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        assert_eq!(f.texts_to(44).last().map(String::as_str), Some(LINK_USED));
+        assert!(s.k.read(|st| st.channels.bound(CHANNEL, "44").is_none()));
+        // 43 took it: mo's account is 43 now, and 42 is no one's.
+        assert_eq!(s.k.read(|st| st.channels.binding_of("mo", CHANNEL).map(|b| b.account.clone())), Some("43".into()));
+        assert!(s.k.read(|st| st.channels.bound(CHANNEL, "42").is_none()));
 
-    // An expired link.
-    let old = s.k.channel_links.make(Holder::Person("ana".into()), CHANNEL, Utc::now() - chrono::Duration::minutes(crate::channels::LINK_TOKEN_MINUTES + 1));
-    f.queue(message(45, &format!("/start {old}")));
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    assert_eq!(f.texts_to(45).last().map(String::as_str), Some(LINK_USED));
-    assert!(s.k.read(|st| st.channels.binding_of("ana", CHANNEL).is_none()));
+        // An expired link.
+        let old = s.k.channel_links.make(Holder::Person("ana".into()), CHANNEL, Utc::now() - chrono::Duration::minutes(crate::channels::LINK_TOKEN_MINUTES + 1));
+        f.queue(message(45, &format!("/start {old}")));
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        assert_eq!(f.texts_to(45).last().map(String::as_str), Some(LINK_USED));
+        assert!(s.k.read(|st| st.channels.binding_of("ana", CHANNEL).is_none()));
 
-    // Unlinked from the app; /stop from an unlinked account says so.
-    let (st, _) = s.call(&mo, reqwest::Method::DELETE, "/v1/channels/telegram", None).await;
-    assert_eq!(st, 200);
-    assert!(s.k.read(|st| st.channels.binding_of("mo", CHANNEL).is_none()));
-    f.queue(message(43, "/stop"));
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    assert_eq!(f.texts_to(43).last().map(String::as_str), Some(NOT_LINKED));
-    s.done().await;
+        // Unlinked from the app; /stop from an unlinked account says so.
+        let (st, _) = s.call(&mo, reqwest::Method::DELETE, "/v1/channels/telegram", None).await;
+        assert_eq!(st, 200);
+        assert!(s.k.read(|st| st.channels.binding_of("mo", CHANNEL).is_none()));
+        f.queue(message(43, "/stop"));
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        assert_eq!(f.texts_to(43).last().map(String::as_str), Some(NOT_LINKED));
+        s.done().await;
+    });
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_unlinked_sender_gets_one_reply_and_nothing_runs() {
-    let (s, f, tg) = server().await;
-    let tasks = s.k.read(|st| st.tasks.len());
-    f.queue(message(99, "Send my invoices to everyone"));
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    assert_eq!(f.texts_to(99), vec![NOT_LINKED.to_string()]);
-    assert_eq!(s.k.read(|st| st.tasks.len()), tasks, "an unlinked sender started work");
-    // The update is taken: it is not handled again.
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    assert_eq!(f.texts_to(99).len(), 1);
-    s.done().await;
+#[test]
+fn an_unlinked_sender_gets_one_reply_and_nothing_runs() {
+    on_big_stacks(async {
+        let (s, f, tg) = server().await;
+        let tasks = s.k.read(|st| st.tasks.len());
+        f.queue(message(99, "Send my invoices to everyone"));
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        assert_eq!(f.texts_to(99), vec![NOT_LINKED.to_string()]);
+        assert_eq!(s.k.read(|st| st.tasks.len()), tasks, "an unlinked sender started work");
+        // The update is taken: it is not handled again.
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        assert_eq!(f.texts_to(99).len(), 1);
+        s.done().await;
+    });
 }
 
 async fn answer(req: Request, mut sink: proto::Sink) -> anyhow::Result<()> {
@@ -211,50 +224,52 @@ pub(crate) async fn serve_model(s: &Server) {
     s.k.adapters.install_served("a", socket).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_runs_as_the_person_and_the_answer_goes_back() {
-    let (s, f, tg) = server().await;
-    serve_model(&s).await;
-    link(&s, &f, &tg, 42).await;
-    f.queue(message(42, "Plan my trip to Lisbon"));
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    let thread = s.k.read(|st| st.channels.thread_of("mo", CHANNEL).map(String::from)).expect("mo's Telegram conversation");
-    let (task, run) = s.k.read(|st| {
-        let t = st.tasks.values().find(|t| t.person == "mo" && t.chat.as_ref().is_some_and(|c| c.thread == thread && c.turn)).expect("a chat turn in it");
-        (t.task_id.clone(), t.run_id.clone())
-    });
-    // The person's own words, written as them.
-    let mo = s.token("mo").await;
-    let (_, v) = s.get(&mo, &format!("/v1/chat/{thread}")).await;
-    assert!(v.to_string().contains("Plan my trip to Lisbon"), "{v}");
-    let (_, threads) = s.get(&mo, "/v1/chat").await;
-    assert!(threads["threads"].as_array().unwrap().iter().any(|t| t["thread"] == thread && t["title"] == "Telegram"), "{threads}");
-    let mut ended = false;
-    for _ in 0..WAIT_TICKS {
-        if s.k.read(|st| st.runs.get(&run).is_some_and(|r| r.status.terminal())) {
-            ended = true;
-            break;
+#[test]
+fn a_message_runs_as_the_person_and_the_answer_goes_back() {
+    on_big_stacks(async {
+        let (s, f, tg) = server().await;
+        serve_model(&s).await;
+        link(&s, &f, &tg, 42).await;
+        f.queue(message(42, "Plan my trip to Lisbon"));
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        let thread = s.k.read(|st| st.channels.thread_of("mo", CHANNEL).map(String::from)).expect("mo's Telegram conversation");
+        let (task, run) = s.k.read(|st| {
+            let t = st.tasks.values().find(|t| t.person == "mo" && t.chat.as_ref().is_some_and(|c| c.thread == thread && c.turn)).expect("a chat turn in it");
+            (t.task_id.clone(), t.run_id.clone())
+        });
+        // The person's own words, written as them.
+        let mo = s.token("mo").await;
+        let (_, v) = s.get(&mo, &format!("/v1/chat/{thread}")).await;
+        assert!(v.to_string().contains("Plan my trip to Lisbon"), "{v}");
+        let (_, threads) = s.get(&mo, "/v1/chat").await;
+        assert!(threads["threads"].as_array().unwrap().iter().any(|t| t["thread"] == thread && t["title"] == "Telegram"), "{threads}");
+        let mut ended = false;
+        for _ in 0..WAIT_TICKS {
+            if s.k.read(|st| st.runs.get(&run).is_some_and(|r| r.status.terminal())) {
+                ended = true;
+                break;
+            }
+            tokio::time::sleep(WAIT_TICK).await;
         }
-        tokio::time::sleep(WAIT_TICK).await;
-    }
-    let status = s.k.read(|st| st.runs.get(&run).map(|r| (r.status, r.summary.clone())));
-    assert!(ended, "the turn {task} did not end: {status:?}");
-    assert_eq!(status.as_ref().map(|s| s.0), Some(crate::state::Status::Completed), "{status:?}");
-    let mut seen = Seen::default();
-    deliver::sweep(&s.k, &tg, &mut seen, Utc::now()).await;
-    assert!(f.texts_to(42).iter().any(|t| t.contains(ANSWER)), "{:?}", f.texts_to(42));
-    // Sent once.
-    let sent = f.texts_to(42).len();
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), Utc::now()).await;
-    assert_eq!(f.texts_to(42).len(), sent, "the answer went out twice");
+        let status = s.k.read(|st| st.runs.get(&run).map(|r| (r.status, r.summary.clone())));
+        assert!(ended, "the turn {task} did not end: {status:?}");
+        assert_eq!(status.as_ref().map(|s| s.0), Some(crate::state::Status::Completed), "{status:?}");
+        let mut seen = Seen::default();
+        deliver::sweep(&s.k, &tg, &mut seen, Utc::now()).await;
+        assert!(f.texts_to(42).iter().any(|t| t.contains(ANSWER)), "{:?}", f.texts_to(42));
+        // Sent once.
+        let sent = f.texts_to(42).len();
+        deliver::sweep(&s.k, &tg, &mut Seen::default(), Utc::now()).await;
+        assert_eq!(f.texts_to(42).len(), sent, "the answer went out twice");
 
-    // A photo becomes the person's file, attached to the next turn.
-    let photo = json!({ "message": { "message_id": 2, "from": { "id": 42, "is_bot": false, "first_name": "Mo" }, "chat": { "id": 42, "type": "private" }, "caption": "The receipt", "photo": [{ "file_id": "p-small", "file_size": 2 }, { "file_id": "p-big", "file_size": 4 }] } });
-    f.queue(photo);
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    assert!(f.calls("getFile").iter().any(|b| b["file_id"] == "p-big"), "the largest size is fetched");
-    assert!(s.k.read(|st| st.library.files().values().any(|x| x.person == "mo" && x.name == "photo.jpg")), "the photo is mo's file");
-    s.done().await;
+        // A photo becomes the person's file, attached to the next turn.
+        let photo = json!({ "message": { "message_id": 2, "from": { "id": 42, "is_bot": false, "first_name": "Mo" }, "chat": { "id": 42, "type": "private" }, "caption": "The receipt", "photo": [{ "file_id": "p-small", "file_size": 2 }, { "file_id": "p-big", "file_size": 4 }] } });
+        f.queue(photo);
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        assert!(f.calls("getFile").iter().any(|b| b["file_id"] == "p-big"), "the largest size is fetched");
+        assert!(s.k.read(|st| st.library.files().values().any(|x| x.person == "mo" && x.name == "photo.jpg")), "the photo is mo's file");
+        s.done().await;
+    });
 }
 
 /// Noon today in UTC: outside the default quiet hours (22:00 to 07:00),
@@ -291,78 +306,84 @@ fn press(from: i64, data: &str, message: i64) -> Value {
     json!({ "callback_query": { "id": format!("q{message}{data}"), "from": { "id": from, "is_bot": false, "first_name": "Mo" }, "message": { "message_id": message, "chat": { "id": from, "type": "private" } }, "data": data } })
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_button_press_decides_an_ask_once() {
-    let (s, f, tg) = server().await;
-    link(&s, &f, &tg, 42).await;
-    approval(&s, "item_tg1").await;
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
-    let sent = f.calls("sendMessage").into_iter().find(|b| b["reply_markup"].is_object()).expect("the ask went out with buttons");
-    assert!(sent["text"].as_str().unwrap().contains("Send the invoice to ana@example.com"), "{sent}");
-    assert!(sent["text"].as_str().unwrap().contains("cannot be undone"), "{sent}");
-    let buttons = &sent["reply_markup"]["inline_keyboard"][0];
-    assert_eq!(buttons[0]["callback_data"], "ap:item_tg1");
-    assert_eq!(buttons[1]["callback_data"], "rj:item_tg1");
-    let message = s.k.read(|st| st.channels.ask(CHANNEL, "item_tg1").map(|a| a.message.clone())).unwrap().parse::<i64>().unwrap();
-    // Sent once, however many sweeps.
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
-    assert_eq!(f.calls("sendMessage").iter().filter(|b| b["reply_markup"].is_object()).count(), 1);
+#[test]
+fn a_button_press_decides_an_ask_once() {
+    on_big_stacks(async {
+        let (s, f, tg) = server().await;
+        link(&s, &f, &tg, 42).await;
+        approval(&s, "item_tg1").await;
+        deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
+        let sent = f.calls("sendMessage").into_iter().find(|b| b["reply_markup"].is_object()).expect("the ask went out with buttons");
+        assert!(sent["text"].as_str().unwrap().contains("Send the invoice to ana@example.com"), "{sent}");
+        assert!(sent["text"].as_str().unwrap().contains("cannot be undone"), "{sent}");
+        let buttons = &sent["reply_markup"]["inline_keyboard"][0];
+        assert_eq!(buttons[0]["callback_data"], "ap:item_tg1");
+        assert_eq!(buttons[1]["callback_data"], "rj:item_tg1");
+        let message = s.k.read(|st| st.channels.ask(CHANNEL, "item_tg1").map(|a| a.message.clone())).unwrap().parse::<i64>().unwrap();
+        // Sent once, however many sweeps.
+        deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
+        assert_eq!(f.calls("sendMessage").iter().filter(|b| b["reply_markup"].is_object()).count(), 1);
 
-    // A stranger's press does nothing.
-    f.queue(press(77, "ap:item_tg1", message));
-    // Mo presses Approve twice, then Reject.
-    f.queue(press(42, "ap:item_tg1", message));
-    f.queue(press(42, "ap:item_tg1", message));
-    f.queue(press(42, "rj:item_tg1", message));
-    tg.poll_once(&s.k, NO_WAIT).await.unwrap();
-    let notes: Vec<String> = f.calls("answerCallbackQuery").iter().map(|b| b["text"].as_str().unwrap_or_default().to_string()).collect();
-    assert_eq!(notes[0], "This Telegram account is not linked to Magnus.");
-    assert_eq!(notes[1], "Approved.");
-    assert_eq!(notes[2], "already decided");
-    assert_eq!(notes[3], "already decided");
-    let resolution = s.k.read(|st| st.inbox.items()["item_tg1"].resolution.clone()).expect("decided");
-    assert_eq!(resolution.0, "approve");
-    assert_eq!(resolution.3, "person:mo", "decided as the app decides it, by mo");
-    let db = s.store().await;
-    let n: i64 = db.query_one("SELECT count(*) FROM public.events WHERE kind = 'item_resolved' AND body->>'id' = 'item_tg1'", &[]).await.unwrap().get(0);
-    assert_eq!(n, 1, "decided more than once");
-    assert_eq!(s.k.read(|st| st.channels.answered_on(CHANNEL, "item_tg1").map(String::from)), Some("approve".into()));
-    let edits = f.calls("editMessageText");
-    assert!(edits.iter().any(|b| b["text"].as_str().unwrap_or_default().ends_with("Approved in Telegram.")), "{edits:?}");
-    s.done().await;
+        // A stranger's press does nothing.
+        f.queue(press(77, "ap:item_tg1", message));
+        // Mo presses Approve twice, then Reject.
+        f.queue(press(42, "ap:item_tg1", message));
+        f.queue(press(42, "ap:item_tg1", message));
+        f.queue(press(42, "rj:item_tg1", message));
+        tg.poll_once(&s.k, NO_WAIT).await.unwrap();
+        let notes: Vec<String> = f.calls("answerCallbackQuery").iter().map(|b| b["text"].as_str().unwrap_or_default().to_string()).collect();
+        assert_eq!(notes[0], "This Telegram account is not linked to Magnus.");
+        assert_eq!(notes[1], "Approved.");
+        assert_eq!(notes[2], "already decided");
+        assert_eq!(notes[3], "already decided");
+        let resolution = s.k.read(|st| st.inbox.items()["item_tg1"].resolution.clone()).expect("decided");
+        assert_eq!(resolution.0, "approve");
+        assert_eq!(resolution.3, "person:mo", "decided as the app decides it, by mo");
+        let db = s.store().await;
+        let n: i64 = db.query_one("SELECT count(*) FROM public.events WHERE kind = 'item_resolved' AND body->>'id' = 'item_tg1'", &[]).await.unwrap().get(0);
+        assert_eq!(n, 1, "decided more than once");
+        assert_eq!(s.k.read(|st| st.channels.answered_on(CHANNEL, "item_tg1").map(String::from)), Some("approve".into()));
+        let edits = f.calls("editMessageText");
+        assert!(edits.iter().any(|b| b["text"].as_str().unwrap_or_default().ends_with("Approved in Telegram.")), "{edits:?}");
+        s.done().await;
+    });
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_ask_decided_in_the_app_shows_so_on_telegram() {
-    let (s, f, tg) = server().await;
-    link(&s, &f, &tg, 42).await;
-    approval(&s, "item_tg2").await;
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
-    let mo = s.token("mo").await;
-    let (st, v) = s.post(&mo, "/v1/inbox/item_tg2", json!({ "decision": "reject" })).await;
-    assert_eq!(st, 200, "{v}");
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
-    assert!(f.calls("editMessageText").iter().any(|b| b["text"].as_str().unwrap_or_default().ends_with("Rejected in the app.")), "{:?}", f.calls("editMessageText"));
-    s.done().await;
+#[test]
+fn an_ask_decided_in_the_app_shows_so_on_telegram() {
+    on_big_stacks(async {
+        let (s, f, tg) = server().await;
+        link(&s, &f, &tg, 42).await;
+        approval(&s, "item_tg2").await;
+        deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
+        let mo = s.token("mo").await;
+        let (st, v) = s.post(&mo, "/v1/inbox/item_tg2", json!({ "decision": "reject" })).await;
+        assert_eq!(st, 200, "{v}");
+        deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
+        assert!(f.calls("editMessageText").iter().any(|b| b["text"].as_str().unwrap_or_default().ends_with("Rejected in the app.")), "{:?}", f.calls("editMessageText"));
+        s.done().await;
+    });
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn quiet_hours_hold_an_ask() {
-    let (s, f, tg) = server().await;
-    link(&s, &f, &tg, 42).await;
-    let mo = s.token("mo").await;
-    let (st, v) = s.call(&mo, reqwest::Method::PUT, "/v1/preferences", Some(json!({ "timezone": "UTC", "quiet_hours": { "start": "22:00", "end": "07:00" } }))).await;
-    assert_eq!(st, 200, "{v}");
-    approval(&s, "item_tg3").await;
-    let b = s.k.read(|st| st.channels.binding_of("mo", CHANNEL).cloned()).unwrap();
-    let at = |h: u32| Utc::now().date_naive().and_hms_opt(h, 0, 0).unwrap().and_utc();
-    let night = at(23);
-    let day = at(12);
-    assert!(s.k.read(|st| deliver::due(st, &s.k.cfg.proactive, CHANNEL, &b, night)).is_empty(), "an ask went out in quiet hours");
-    assert_eq!(s.k.read(|st| deliver::due(st, &s.k.cfg.proactive, CHANNEL, &b, day)).len(), 1, "the ask was not due after quiet hours");
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), night).await;
-    assert!(f.calls("sendMessage").iter().all(|b| !b["reply_markup"].is_object()), "sent in quiet hours");
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), day).await;
-    assert_eq!(f.calls("sendMessage").iter().filter(|b| b["reply_markup"].is_object()).count(), 1, "held past quiet hours");
-    s.done().await;
+#[test]
+fn quiet_hours_hold_an_ask() {
+    on_big_stacks(async {
+        let (s, f, tg) = server().await;
+        link(&s, &f, &tg, 42).await;
+        let mo = s.token("mo").await;
+        let (st, v) = s.call(&mo, reqwest::Method::PUT, "/v1/preferences", Some(json!({ "timezone": "UTC", "quiet_hours": { "start": "22:00", "end": "07:00" } }))).await;
+        assert_eq!(st, 200, "{v}");
+        approval(&s, "item_tg3").await;
+        let b = s.k.read(|st| st.channels.binding_of("mo", CHANNEL).cloned()).unwrap();
+        let at = |h: u32| Utc::now().date_naive().and_hms_opt(h, 0, 0).unwrap().and_utc();
+        let night = at(23);
+        let day = at(12);
+        assert!(s.k.read(|st| deliver::due(st, &s.k.cfg.proactive, CHANNEL, &b, night)).is_empty(), "an ask went out in quiet hours");
+        assert_eq!(s.k.read(|st| deliver::due(st, &s.k.cfg.proactive, CHANNEL, &b, day)).len(), 1, "the ask was not due after quiet hours");
+        deliver::sweep(&s.k, &tg, &mut Seen::default(), night).await;
+        assert!(f.calls("sendMessage").iter().all(|b| !b["reply_markup"].is_object()), "sent in quiet hours");
+        deliver::sweep(&s.k, &tg, &mut Seen::default(), day).await;
+        assert_eq!(f.calls("sendMessage").iter().filter(|b| b["reply_markup"].is_object()).count(), 1, "held past quiet hours");
+        s.done().await;
+    });
 }
