@@ -11,8 +11,8 @@ for(const part of ['<h1>Heading</h1>','<strong>bold</strong>','<em>emphasis</em>
 assert.ok(!html.includes('<script>'));assert.ok(!html.includes('href="javascript:'));assert.ok(!html.includes('<img src=x'));
 assert.ok(markdown('```\n<img onerror=evil>\n').includes('&lt;img onerror=evil&gt;'));
 const fchip = markdown('Updated `desktop/ui/app-logos.js` and `assets.rs`.');
-assert.ok(fchip.includes('class="fchip-inline" data-ext="js"'), 'inline JS filename gets file badge');
-assert.ok(fchip.includes('class="fchip-tag" aria-hidden="true">RS</span>assets.rs</code>'), 'inline RS filename gets file badge');
+assert.ok(fchip.includes('<code class="fchip-inline" data-ext="js">desktop/ui/app-logos.js</code>'), 'an inline JS filename is marked as a file');
+assert.ok(fchip.includes('<code class="fchip-inline" data-ext="rs">assets.rs</code>'), 'an inline RS filename is marked as a file');
 const frame=documentFor([{type:'file',file:'result.md'}],{'result.md':{text:source,media_type:'text/markdown'}},'',{chars:160000,rows:200});
 assert.ok(frame.includes('data-code-copy'));assert.ok(frame.includes("default-src 'none'"));assert.ok(!frame.includes('<script>'));
 console.log('shared Markdown: required structures, raw HTML/URL rejection, incomplete fences and sandboxed file previews passed');
