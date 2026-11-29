@@ -12,6 +12,10 @@ use crate::oauth::{challenge, loopback, random};
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+
+/// Where every Microsoft sign-in's authorize endpoint lives, whatever its
+/// authority (`common`, `organizations`, `consumers` or one tenant).
+const MICROSOFT_SIGN_IN: &str = "https://login.microsoftonline.com/";
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -233,6 +237,12 @@ pub(crate) fn authorize_url(a: &Authorize, client_id: &str) -> Result<url::Url> 
     // offline access).
     if a.endpoint.starts_with("https://accounts.google.com/") {
         q.append_pair("access_type", "offline").append_pair("prompt", "consent");
+    }
+    // Microsoft otherwise signs in silently with whichever account the
+    // browser already has: someone with a work and a personal account
+    // must get to pick one, or add another.
+    if a.endpoint.starts_with(MICROSOFT_SIGN_IN) {
+        q.append_pair("prompt", "select_account");
     }
     drop(q);
     Ok(u)

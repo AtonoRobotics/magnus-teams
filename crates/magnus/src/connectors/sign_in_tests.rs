@@ -65,6 +65,25 @@ fn the_sign_in_address_carries_the_challenge_and_the_resource() {
     assert_eq!((q["access_type"].as_str(), q["prompt"].as_str()), ("offline", "consent"), "Google's lasting refresh token");
 }
 
+/// Someone with a work and a personal Microsoft account picks which one to
+/// connect, or adds another, instead of being signed in silently with the
+/// one the browser has; and no other server is asked to show a picker.
+#[test]
+fn a_microsoft_sign_in_lets_the_person_pick_the_account() {
+    let ask = Authorize {
+        endpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        redirect_uri: "http://127.0.0.1:4711/callback",
+        state: "st",
+        verifier: Some("v"),
+        resource: "",
+        scopes: &[],
+    };
+    let q = query(&authorize_url(&ask, "c").unwrap());
+    assert_eq!(q.get("prompt").map(String::as_str), Some("select_account"), "Microsoft signs in with the browser's account: {q:?}");
+    let other = Authorize { endpoint: "https://auth.example.com/authorize", ..ask };
+    assert!(!query(&authorize_url(&other, "c").unwrap()).contains_key("prompt"));
+}
+
 #[test]
 fn the_scopes_are_the_manifests_else_the_listed_and_what_was_asked_since() {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
