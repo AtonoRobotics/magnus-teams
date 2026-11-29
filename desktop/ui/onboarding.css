@@ -45,9 +45,12 @@ span.onb-back { width: 32px; height: 32px; }
 .onb-privacy svg.ic { width: 16px; height: 16px; margin-top: 1px; }
 .onb-wait { display: flex; align-items: center; gap: 10px; margin: 0; padding: 16px 18px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); color: var(--fg2); }
 
-.onb-hours { max-width: 440px; }
-.onb-hours label { margin: 18px 0 6px; color: var(--fg2); }
-.onb-hours select { width: 100%; min-height: 40px; }
+.onb-form { max-width: 480px; display: flex; flex-direction: column; }
+.onb-form label { margin: 18px 0 6px; color: var(--fg2); }
+.onb-form > select, .onb-form > input, .onb-form > textarea { width: 100%; min-height: 40px; }
+.onb-lines { display: flex; flex-direction: column; gap: 8px; }
+.onb-lines input { min-height: 40px; }
+.onb-list + .onb-form, .onb-wait + .onb-form { margin-top: 10px; }
 .onb-range { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .onb-range input { flex: 1; min-height: 40px; }
 
@@ -90,6 +93,6 @@ span.onb-back { width: 32px; height: 32px; }
 
 /* Touch: everything tapped is 44px. */
 @media (pointer: coarse) {
-  .onb-foot button, .onb-row button, .onb-more > a, .onb-more > button, .you-acts button, .onb-hours select, .onb-range input { min-height: 44px; }
+  .onb-foot button, .onb-row button, .onb-more > a, .onb-more > button, .you-acts button, .onb-form > select, .onb-form > input, .onb-lines input, .onb-range input { min-height: 44px; }
   .onb-top .icon-btn { min-width: 44px; min-height: 44px; }
 }

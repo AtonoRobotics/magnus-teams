@@ -1,10 +1,12 @@
-// The onboarding flow (decisions/2026-11-28-onboarding-in-magnus.md): four
-// screens in a full window, shown once to a newcomer and reopened from
-// Settings › Account. Your accounts, Reach your Magnus, Your hours and Your
-// Magnus. Each saves through what the app already uses: the connect flow
-// (app-library.js), Channels, the preferences, and the card's own answers
-// for Magnus's ideas (app-inbox.js respond). Finishing lands in the welcome
-// conversation (welcome.js).
+// The onboarding flow (decisions/2026-11-28-onboarding-in-magnus.md,
+// 2026-11-29-onboarding-gathers-context.md): screens in a full window, shown
+// once to a newcomer and reopened from Settings › Account. Connect your
+// work, About you, Your company (an admin or owner, while the company
+// context is empty), Reach Magnus anywhere, How you work and Let Magnus get
+// to work. Each saves through what the app already uses: the connect flow
+// (app-library.js), the context screens' stores (onboarding-context.js),
+// Channels, and the card's own answers for Magnus's ideas (app-inbox.js
+// respond). Finishing lands in the welcome conversation (welcome.js).
 "use strict";
 
 UI.back = '<path d="m15 6-6 6 6 6"/>';
@@ -28,18 +30,28 @@ const Onboarding = (() => {
     { name: "microsoft-outlook", label: "Work Outlook", sub: "Your Microsoft mail" },
     { name: "microsoft-calendar", label: "Outlook Calendar", sub: "Your Microsoft calendar" },
   ];
-  /** The four screens: the headline on the left, and what it is for. */
+  /** The screens: the headline on the left, and what it is for. */
   const STEPS = [
     { key: "accounts", title: "Connect your work.", sub: "Magnus works in your own mail and calendar: it reads what is waiting, drafts your replies and keeps your meetings straight." },
+    { key: "about", title: "About you.", sub: "Magnus does better work when it knows what you do, what matters now and who you work with. Keep what it found, or say it in your own words." },
+    { key: "company", title: "Your company.", sub: "What the company does, who it works with and who handles what, so Magnus fits the work of everyone here." },
     { key: "reach", title: "Reach Magnus anywhere.", sub: "Answer what Magnus asks from your phone, or talk to it in the apps you already use." },
-    { key: "hours", title: "Your hours.", sub: "Magnus works around your day: what needs you arrives in your working hours, and dates follow your time zone." },
+    { key: "work", title: "How you work.", sub: "Magnus works around your day: what needs you arrives in your working hours, dates follow your time zone, and meetings are booked the way you like." },
     { key: "magnus", title: "Let Magnus get to work.", sub: "What Magnus could take over, from what it saw in your apps. Start one now, or find them later in Explore." },
   ];
+  /** The screens whose answers are context for Magnus (onboarding-context.js). */
+  const CONTEXT = ["about", "company", "work"];
   const PRIVACY = "Magnus reads your mail where it is kept. It doesn't copy your mailbox, and nothing you connect trains a model.";
   const IDEAS_WAIT = "Magnus is looking at your apps. Its ideas will appear here and in Explore.";
   const FIND_PROMPT = "Look at my last few weeks of mail and calendar and suggest three things you could take over for me, each with the evidence.";
 
-  const state = { step: 0, connectors: /** @type {any[]} */ ([]), channels: /** @type {any[]} */ ([]), tz: "", drawn: "" };
+  const state = { step: 0, connectors: /** @type {any[]} */ ([]), channels: /** @type {any[]} */ ([]), drawn: "", company: false };
+
+  /** The screens this person sees: Your company only for an admin or owner while it is empty. */
+  const steps = () => STEPS.filter(s => s.key !== "company" || state.company);
+  const key = () => steps()[state.step].key;
+  /** The context screen on view, if one is. */
+  const context = () => /** @type {?("about"|"company"|"work")} */ (CONTEXT.includes(key()) ? key() : null);
 
   /** A newcomer: no tasks yet, and no conversation but Magnus's own openers. */
   const newcomer = () => !(App.tasks || []).length && (App.threads || []).every((/** @type {any} */ t) => t.opener);
@@ -123,18 +135,6 @@ const Onboarding = (() => {
     return `<ul class="onb-list">${rows}</ul>${privacy}`;
   }
 
-  function hoursBody() {
-    const wh = App.prefs?.working_hours || { start: "09:00", end: "17:00" };
-    const zones = Array.from(new Set([state.tz, deviceTimezone(), ...COMMON_TIMEZONES]));
-    return `<div class="onb-hours">
-      <label for="onb-tz">Time zone</label>
-      <select id="onb-tz" data-onb-tz>${zones.map(z => `<option value="${esc(z)}"${z === state.tz ? " selected" : ""}>${esc(z)}</option>`).join("")}</select>
-      <label for="onb-start">Working hours</label>
-      <div class="onb-range"><input type="time" id="onb-start" data-onb-start value="${esc(wh.start || "09:00")}"><span class="muted">to</span><input type="time" aria-label="Working hours end" data-onb-end value="${esc(wh.end || "17:00")}"></div>
-      <p class="small muted">Schedules, morning briefings and quiet hours follow this time zone. Morning briefings run at the start of your working hours.</p>
-    </div>`;
-  }
-
   /** One idea, with the card's own answers. @param {any} i */
   function ideaRow(i) {
     const d = i.details || {}, what = keeps(d) ? rule(d) : d.plan || d.text || "";
@@ -152,7 +152,8 @@ const Onboarding = (() => {
 
   /** What the current screen shows, to draw it again only when that changed. */
   function signature() {
-    const k = STEPS[state.step].key;
+    const k = key(), c = context();
+    if (c) return JSON.stringify([k, OnbContext.signature(c)]);
     if (k === "accounts") return JSON.stringify([k, accounts().map(a => [a.c.name, stateOf(a.c), a.c.account])]);
     if (k === "reach") return JSON.stringify([k, state.channels]);
     if (k === "magnus") return JSON.stringify([k, ExploreIdeas.open(App.inbox).map(i => [i.id, i.can_respond])]);
@@ -161,24 +162,24 @@ const Onboarding = (() => {
 
   /** The button that leaves a screen: Continue once something is done there. */
   function foot() {
-    const k = STEPS[state.step].key;
+    const k = key();
     if (k === "magnus") return `<button type="button" class="primary" data-onb-finish>Finish setup</button>`;
-    if (k === "hours") return `<button type="button" data-onb-next>Skip for now</button><button type="button" class="primary" data-onb-hours>Confirm</button>`;
+    if (context()) return `<button type="button" data-onb-next>Skip for now</button><button type="button" class="primary" data-ctx-save>Save and continue</button>`;
     const done = k === "accounts" ? accounts().some(a => stateOf(a.c) === "connected") : state.channels.some(c => c.linked);
     return done ? `<button type="button" class="primary" data-onb-next>Continue</button>` : `<button type="button" data-onb-next>Skip for now</button>`;
   }
 
   /** @param {HTMLDialogElement} d */
   function draw(d) {
-    const s = STEPS[state.step], k = s.key;
-    const body = k === "accounts" ? accountsBody() : k === "reach" ? reachHtml(state.channels) : k === "hours" ? hoursBody() : magnusBody();
-    const dots = STEPS.map((_, n) => `<span class="onb-dot${n === state.step ? " on" : n < state.step ? " done" : ""}"></span>`).join("");
+    const list = steps(), s = list[state.step], k = s.key, c = context();
+    const body = c ? OnbContext.body(c, d) : k === "accounts" ? accountsBody() : k === "reach" ? reachHtml(state.channels) : magnusBody();
+    const dots = list.map((_, n) => `<span class="onb-dot${n === state.step ? " on" : n < state.step ? " done" : ""}"></span>`).join("");
     state.drawn = signature();
     paint(d, `<div class="onb" data-step="${esc(k)}">
       <header class="onb-top">${state.step ? `<button type="button" class="icon-btn onb-back" data-onb-back aria-label="Back">${icon("back")}</button>` : `<span class="onb-back"></span>`}
-        <div class="onb-dots" role="img" aria-label="Step ${state.step + 1} of ${STEPS.length}">${dots}</div>
+        <div class="onb-dots" role="img" aria-label="Step ${state.step + 1} of ${list.length}">${dots}</div>
         <button type="button" class="icon-btn onb-close" data-onb-close aria-label="Close setup">${icon("close")}</button></header>
-      <section class="onb-lead"><p class="onb-step">Step ${state.step + 1} of ${STEPS.length}</p><h1>${esc(s.title)}</h1><p class="onb-sub">${esc(s.sub)}</p></section>
+      <section class="onb-lead"><p class="onb-step">Step ${state.step + 1} of ${list.length}</p><h1>${esc(s.title)}</h1><p class="onb-sub">${esc(s.sub)}</p></section>
       <section class="onb-pane">${body}</section>
       <footer class="onb-foot">${foot()}</footer>
     </div>`);
@@ -186,22 +187,11 @@ const Onboarding = (() => {
 
   /** Show another screen; the channels are asked again on the way in. @param {HTMLDialogElement} d @param {number} step */
   async function go(d, step) {
-    state.step = Math.max(0, Math.min(STEPS.length - 1, step));
-    if (STEPS[state.step].key === "reach") state.channels = await channels();
+    state.step = Math.max(0, Math.min(steps().length - 1, step));
+    if (key() === "reach") state.channels = await channels();
     draw(d);
-  }
-
-  /** @param {HTMLDialogElement} d */
-  async function confirmHours(d) {
-    const tz = /** @type {HTMLSelectElement} */ ($("[data-onb-tz]", d)).value;
-    const start = /** @type {HTMLInputElement} */ ($("[data-onb-start]", d)).value || "09:00";
-    const end = /** @type {HTMLInputElement} */ ($("[data-onb-end]", d)).value || "17:00";
-    try {
-      App.prefs = await Server.preferences.set({ timezone: tz, working_hours: { start, end } });
-      state.tz = tz;
-      toast("Saved.");
-      await go(d, state.step + 1);
-    } catch (err) { toast(/** @type {Error} */ (err).message); }
+    // While Magnus reads, a context screen shows what it finds as it arrives.
+    OnbContext.poll(() => d.open && !!context(), () => { if (d.open && context() && signature() !== state.drawn) draw(d); });
   }
 
   /** Close, and land in the welcome conversation, or a new one. @param {HTMLDialogElement} d */
@@ -226,7 +216,9 @@ const Onboarding = (() => {
       if (t.closest("[data-onb-close]")) { dlg.close(); return; }
       if (t.closest("[data-onb-back]")) { await go(dlg, state.step - 1); return; }
       if (t.closest("[data-onb-next]")) { await go(dlg, state.step + 1); return; }
-      if (t.closest("[data-onb-hours]")) { await confirmHours(dlg); return; }
+      const c = context();
+      if (c && t.closest("[data-ctx-save]")) { if (await OnbContext.save(c, dlg)) await go(dlg, state.step + 1); return; }
+      if (c && await OnbContext.click(e, c, dlg, () => draw(dlg))) return;
       if (t.closest("[data-onb-finish]")) { await finish(dlg); return; }
       if (t.closest("[data-onb-routines]")) { dlg.close(); return; }
       if (t.closest("[data-onb-find]")) { dlg.close(); await startChatWith(FIND_PROMPT); return; }
@@ -249,7 +241,8 @@ const Onboarding = (() => {
     state.channels = chans;
     if (!App.prefs) App.prefs = await Server.preferences.get().catch(() => null);
     // The zone the person chose stands; otherwise this device's.
-    state.tz = explicit && App.prefs?.timezone ? App.prefs.timezone : deviceTimezone();
+    await OnbContext.load({ tz: explicit && App.prefs?.timezone ? App.prefs.timezone : deviceTimezone() });
+    state.company = OnbContext.companyDue();
     state.step = 0;
     const d = dialog();
     draw(d);

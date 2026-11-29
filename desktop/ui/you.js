@@ -1,30 +1,29 @@
-// The person's own page, #/you (decisions/2026-11-28-onboarding-in-magnus.md):
-// what Magnus knows and uses about them, drawn from where each is kept.
-// Magnus noticed (proposals from their mail and calendar, each kept or
-// called wrong here), their hours and time zone, how to reach them, their
+// The person's own page, #/you (decisions/2026-11-28-onboarding-in-magnus.md,
+// 2026-11-29-onboarding-gathers-context.md): what Magnus knows and uses about
+// them, drawn from where each is kept. Magnus noticed (proposals from their
+// apps, each kept or called wrong here, with the onboarding's rows and Keep,
+// onboarding-context.js), About you, how they work, how to reach them, their
 // connected accounts, what Magnus remembers, and their routines.
 "use strict";
 
 const YouPage = (() => {
-  /** @typedef {{ handle: string, label: string, quote: string }} NoticedSource */
-  /** @typedef {{ id: string, kind: string, statement: string, sources: NoticedSource[], at: string }} Noticed */
-
-  /** What Magnus noticed and has not been answered yet; none on a server without it. @returns {Promise<Noticed[]>} */
+  /** What Magnus noticed and has not been answered yet; none on a server without it. */
   async function noticed() {
-    try { return (await Server.call("GET", "/v1/memory/noticed", undefined, { background: true }))?.noticed || []; }
+    try { return (await Server.onboarding.noticed())?.noticed || []; }
     catch { return []; }
   }
 
-  /** @param {string} id @param {"keep"|"wrong"} act */
-  const answer = (id, act) => Server.call("POST", `/v1/memory/noticed/${enc(id)}/${act}`, {});
+  /** About you as saved; empty on a server without it. */
+  async function about() {
+    try { return await Server.onboarding.about(); }
+    catch { return null; }
+  }
 
-  /** @param {Noticed} n */
-  function noticedRow(n) {
-    const quotes = (n.sources || []).map(s => `<li><span class="small muted">${esc(s.label)}</span><q>${esc(s.quote)}</q></li>`).join("");
-    return `<li class="you-noticed" data-noticed="${esc(n.id)}"><div class="onb-row-text"><strong>${esc(n.statement)}</strong>
-      <span class="small muted">${n.kind ? `${esc(n.kind)} · ` : ""}${esc(when(n.at))}</span></div>
-      ${quotes ? `<ul class="you-quotes">${quotes}</ul>` : ""}
-      <div class="you-acts"><button type="button" class="primary" data-noticed-act="keep">Keep</button><button type="button" data-noticed-act="wrong">Wrong</button></div></li>`;
+  /** About you's answers, each with its label. @param {any} a */
+  function aboutList(a) {
+    const rows = [["Role", a?.role], ["Looks after", a?.looks_after], ["Priorities now", (a?.priorities || []).join("; ")], ["Deals with most", a?.deals_with], ["How Magnus works with you", a?.work_with]].filter(([, v]) => v);
+    return rows.length ? `<dl class="you-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`
+      : `<p class="small muted">Nothing yet. Tell Magnus your role, what you look after and who you work with.</p>`;
   }
 
   /** @param {any} m */
@@ -46,27 +45,33 @@ const YouPage = (() => {
     // A kept fact shows at once, before the memory list has it.
     /** @type {any[]} */
     const kept = [];
+    /** The proposals as last drawn. @type {any[]} */
+    let shown = [];
     const draw = async () => {
-      const [prefs, mem, list, seen, chans] = await Promise.all([
+      const [prefs, mem, list, seen, chans, mine] = await Promise.all([
         Server.preferences.get().catch(() => App.prefs || {}),
         Server.memory.list().catch(() => ({ memory: [] })),
         Resources.read("Apps", "/v1/connectors", "connectors", true).catch(() => null),
         noticed(),
         Onboarding.channels(),
+        about(),
         Welcome.refresh(),
       ]);
+      shown = seen;
       App.prefs = prefs;
       const stored = [...(mem.memory || [])].reverse(); // newest first
       const facts = [...kept.filter(f => !stored.some((/** @type {any} */ m) => m.id === f.id)), ...stored];
       const apps = (Array.isArray(list) ? list : App.connectors || []).filter((/** @type {any} */ c) => c.for_you !== false && c.state === "connected");
       const wh = prefs?.working_hours || { start: "09:00", end: "17:00" };
+      const sched = OnbContext.scheduleLine(prefs?.scheduling || null);
       const routines = (App.schedules || []).filter((/** @type {any} */ sc) => !sc.ended);
       const reading = Welcome.reading() ? `<p class="onb-wait">${icon("sparkles")}<span>Magnus is still reading your mail and calendar.</span></p>` : "";
       paint(main, `<div class="you-page"><h1>You</h1><p class="muted">What Magnus knows and uses about you. Change any of it here or in Settings.</p>
-        ${section("Magnus noticed", "", `${reading}${seen.length ? `<ul class="onb-list">${seen.map(noticedRow).join("")}</ul>`
+        ${section("Magnus noticed", "", `${reading}${seen.length ? `<ul class="onb-list">${seen.map(n => OnbContext.row(n)).join("")}</ul>`
           : reading ? "" : `<p class="small muted">Nothing new. What Magnus notices in your mail and calendar waits here until you keep it or call it wrong.</p>`}`)}
-        ${section("Your hours and time zone", "", `<dl class="you-kv"><dt>Time zone</dt><dd>${esc(prefs?.timezone || "UTC")} <a href="#/settings/account">Edit</a></dd>
-          <dt>Working hours</dt><dd>${esc(wh.start || "09:00")}–${esc(wh.end || "17:00")} <a href="#/settings/notifications">Edit</a></dd></dl>`)}
+        ${section("About you", `<a href="#/start">Edit</a>`, aboutList(mine))}
+        ${section("How you work", `<a href="#/start">Edit</a>`, `<dl class="you-kv"><dt>Time zone</dt><dd>${esc(prefs?.timezone || "UTC")} <a href="#/settings/account">Edit</a></dd>
+          <dt>Working hours</dt><dd>${esc(wh.start || "09:00")}–${esc(wh.end || "17:00")} <a href="#/settings/notifications">Edit</a></dd>${sched ? `<dt>Meetings</dt><dd>${esc(sched)}</dd>` : ""}</dl>`)}
         ${section("How to reach you", "", Onboarding.reachHtml(chans))}
         ${section("Connected accounts", `<a href="#/library">Apps</a>`, apps.length ? `<ul class="onb-list">${apps.map(accountRow).join("")}</ul>` : `<p class="small muted">Nothing connected yet. <a href="#/start">Connect your work</a>.</p>`)}
         ${section("What Magnus remembers", `<a href="#/settings/memory">Memory &amp; Promises</a>`, facts.length ? `<ul class="onb-list">${facts.map(factRow).join("")}</ul>` : `<p class="small muted">Nothing yet. Tell Magnus something to remember in any conversation.</p>`)}
@@ -83,8 +88,10 @@ const YouPage = (() => {
         if (b.dataset.act === "mem-forget") { await Server.memory.forget(b.dataset.id); kept.splice(0, kept.length, ...kept.filter(f => f.id !== b.dataset.id)); toast("Forgotten."); }
         else {
           const id = b.closest("[data-noticed]")?.getAttribute("data-noticed") || "";
-          if (b.dataset.noticedAct === "keep") { const r = await answer(id, "keep"); if (r?.fact) kept.unshift(r.fact); toast("Kept. Magnus remembers it."); }
-          else { await answer(id, "wrong"); toast("Marked wrong."); }
+          // One drawn before the list was last asked for is answered by its id.
+          const n = shown.find(x => x.id === id) || { id, kind: "", statement: "", sources: [], at: "" };
+          if (b.dataset.noticedAct === "keep") { const r = await OnbContext.keep(n); if (r?.fact) kept.unshift(r.fact); toast("Kept."); }
+          else { await OnbContext.wrong(n); toast("Marked wrong."); }
         }
         await draw();
       } catch (err) { toast(/** @type {Error} */ (err).message); b.disabled = false; }

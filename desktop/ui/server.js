@@ -216,6 +216,25 @@ const Server = (() => {
       report: (/** @type {string} */ id, /** @type {?string} */ channel) => put(`/v1/slack/workspaces/${enc(id)}/report`, { channel }),
     },
 
+    /** The onboarding (decisions/2026-11-29-onboarding-gathers-context.md):
+     * its state, Finish setup, About you, the company context, and what
+     * Magnus noticed with Keep and Wrong. Reads and Finish run in the
+     * background, so a server without them answers 404 to the caller. */
+    onboarding: {
+      state: () => get("/v1/onboarding", { background: true }),
+      start: () => call("POST", "/v1/onboarding/start", undefined, { background: true }),
+      about: () => get("/v1/onboarding/about", { background: true }),
+      /** @param {Record<string, any>} body */
+      setAbout: body => put("/v1/onboarding/about", body),
+      company: () => get("/v1/onboarding/company", { background: true }),
+      /** @param {Record<string, any>} body */
+      setCompany: body => put("/v1/onboarding/company", body),
+      noticed: () => get("/v1/memory/noticed", { background: true }),
+      /** @param {Id} id @param {{text?: string, prefs?: Record<string, any>}} [body] */
+      keep: (id, body = {}) => post(`/v1/memory/noticed/${enc(id)}/keep`, body),
+      wrong: (/** @type {Id} */ id) => post(`/v1/memory/noticed/${enc(id)}/wrong`, {}),
+    },
+
     preferences: {
       get: () => get("/v1/preferences"),
       set: (/** @type {Record<string, any>} */ changes) => put("/v1/preferences", changes),

@@ -27,8 +27,9 @@ const failures = [];
 const check = (/** @type {string} */ what, /** @type {() => void} */ fn) => { try { fn(); console.log(`ok - ${what}`); } catch (e) { failures.push(`${what}: ${/** @type {Error} */ (e).message}`); } };
 const shot = async (/** @type {string} */ name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
 
-const HEADLINES = ["Connect your work.", "Reach Magnus anywhere.", "Your hours.", "Let Magnus get to work."];
-const SECTIONS = ["Magnus noticed", "Your hours and time zone", "How to reach you", "Connected accounts", "What Magnus remembers", "Your routines"];
+// carol is a member: Your company is an admin's or owner's screen, so she does not see it.
+const HEADLINES = ["Connect your work.", "About you.", "Reach Magnus anywhere.", "How you work.", "Let Magnus get to work."];
+const SECTIONS = ["Magnus noticed", "About you", "How you work", "How to reach you", "Connected accounts", "What Magnus remembers", "Your routines"];
 
 /** What the flow shows now, measured. */
 const measure = () => page.evaluate(() => {
@@ -66,7 +67,7 @@ try {
       const m = await measure();
       await shot(`onboarding-${mode}-${n + 1}`);
       check(`${mode}: screen ${n + 1} is a full window with its headline`, () => assert.ok(m.open && m.w === m.vw && m.h === m.vh && m.headline === HEADLINES[n] && !m.wide && m.smallest >= 32, JSON.stringify(m)));
-      if (n < 3) await page.locator("#onboarding [data-onb-next]").click();
+      if (n < HEADLINES.length - 1) await page.locator("#onboarding [data-onb-next]").click();
       await page.waitForTimeout(400);
     }
     const grouped = await page.evaluate(() => [...document.querySelectorAll("#onboarding .onb-group")].map(h => h.textContent));

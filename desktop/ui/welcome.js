@@ -7,7 +7,7 @@
 "use strict";
 
 const Welcome = (() => {
-  /** @typedef {{ welcome_thread: ?string, discovery: "running"|"done"|"none" }} OnboardingState */
+  /** @typedef {{ welcome_thread: ?string, discovery: "running"|"done"|"none", company_due?: boolean }} OnboardingState */
   /** @type {?OnboardingState} */
   let info = null;
   /** @type {?Promise<?OnboardingState>} */
@@ -15,8 +15,8 @@ const Welcome = (() => {
 
   /** GET /v1/onboarding again. A server without it has no welcome thread. */
   async function refresh() {
-    try { info = await Server.call("GET", "/v1/onboarding", undefined, { background: true }); }
-    catch (err) { if (/** @type {any} */ (err)?.status === 404) info = { welcome_thread: null, discovery: "none" }; }
+    try { info = await Server.onboarding.state(); }
+    catch (err) { if (/** @type {any} */ (err)?.status === 404) info = { welcome_thread: null, discovery: "none", company_due: false }; }
     return info;
   }
 
@@ -31,7 +31,7 @@ const Welcome = (() => {
    * A server without the route falls back to reading the state.
    */
   async function start() {
-    try { info = await Server.call("POST", "/v1/onboarding/start", undefined, { background: true }); }
+    try { info = await Server.onboarding.start(); }
     catch (err) { if (/** @type {any} */ (err)?.status !== 404) throw err; return (asking = Promise.resolve(await refresh())); }
     // The welcome opens even with nothing connected ("discovery": "none"), so wait for its thread whatever discovery says.
     for (let waited = 0; !info?.welcome_thread && waited < WELCOME_WAIT_MS; waited += WELCOME_POLL_MS) {

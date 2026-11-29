@@ -1,6 +1,8 @@
-// The onboarding flow (onboarding.js), the welcome conversation's groups
-// (welcome.js) and the You page (you.js), run against a small fake page
-// (decisions/2026-11-28-onboarding-in-magnus.md).
+// The onboarding flow (onboarding.js) and its context screens
+// (onboarding-context.js), the welcome conversation's groups (welcome.js)
+// and the You page (you.js), run against a small fake page
+// (decisions/2026-11-28-onboarding-in-magnus.md,
+// 2026-11-29-onboarding-gathers-context.md).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -52,6 +54,17 @@ const sandbox = {
     account: { totp: async () => ({ timezone_explicit: false }) },
     preferences: { get: async () => sandbox.App.prefs, set: async c => { calls.push(["prefs", c]); return { ...sandbox.App.prefs, ...c }; } },
     memory: { list: async () => ({ memory: memory.slice() }), forget: async id => { calls.push(["forget", id]); } },
+    onboarding: {
+      state: () => call("GET", "/v1/onboarding"),
+      start: () => call("POST", "/v1/onboarding/start"),
+      about: () => call("GET", "/v1/onboarding/about"),
+      setAbout: b => call("PUT", "/v1/onboarding/about", b),
+      company: () => call("GET", "/v1/onboarding/company"),
+      setCompany: b => call("PUT", "/v1/onboarding/company", b),
+      noticed: () => call("GET", "/v1/memory/noticed"),
+      keep: (id, b = {}) => call("POST", `/v1/memory/noticed/${id}/keep`, b),
+      wrong: id => call("POST", `/v1/memory/noticed/${id}/wrong`, {}),
+    },
   },
   MobileApprove: { approveUrl: () => "https://m.example/#/approve" },
   rule: d => (d.daily_at ? `Daily at ${d.daily_at}` : `Every ${d.every_minutes} minutes`),
@@ -68,7 +81,7 @@ const sandbox = {
 let memory = [];
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
-for (const f of ["explore-ideas.js", "onboarding.js", "welcome.js", "you.js"]) vm.runInContext(ui(f), sandbox, { filename: f });
+for (const f of ["explore-ideas.js", "onboarding-context.js", "onboarding.js", "welcome.js", "you.js"]) vm.runInContext(ui(f), sandbox, { filename: f });
 vm.runInContext("globalThis.Onboarding = Onboarding; globalThis.Welcome = Welcome; globalThis.YouPage = YouPage;", sandbox);
 const { Onboarding, Welcome, App } = sandbox;
 
@@ -109,9 +122,33 @@ listeners["magnus-render"]();
 html = dlg().innerHTML;
 assert.match(html, /<strong>ann@work\.example<\/strong><span class="small muted">Work Gmail/, "a connected account is labelled with its address");
 assert.match(html, /class="primary" data-onb-next>Continue/);
+assert.match(html, /Step 1 of 5/, "a member sees five screens: no Your company");
 
-// 3. Reach your Magnus: the phone row, and no channel row while the app has no Channels.
+// 2b. About you: nothing noticed yet, so every field; only what was typed is saved, as the person's words.
 await click({ "data-onb-next": "" });
+html = dlg().innerHTML;
+assert.match(html, /About you\./);
+assert.match(html, /Only you see these, and Magnus when it works for you\./);
+for (const f of ["role", "looks_after", "priority-0", "priority-1", "priority-2", "deals_with", "work_with"]) assert.match(html, new RegExp(`data-ctx-field="${f}"`), `About you has no ${f}`);
+assert.match(html, /placeholder="Head of purchasing at Acme"/);
+assert.match(html, /data-onb-next>Skip for now/);
+assert.doesNotMatch(html, /Magnus is reading your mail/, "the reading line while nothing reads");
+assert.doesNotMatch(html, /Your company\./, "a member was shown Your company");
+fields['[data-ctx-field="role"]'] = { value: "Head of purchasing at Acme" };
+fields['[data-ctx-field="priority-0"]'] = { value: "Close the Q1 supplier contracts" };
+fields['[data-ctx-field="work_with"]'] = { value: " Short replies. " };
+answers["PUT /v1/onboarding/about"] = b => ({ role: b.role, looks_after: "", priorities: b.priorities, deals_with: "", work_with: b.work_with });
+await click({ "data-ctx-save": "" });
+same(calls.filter(c => c[0] === "PUT" && c[1] === "/v1/onboarding/about").at(-1), ["PUT", "/v1/onboarding/about", { role: "Head of purchasing at Acme", work_with: "Short replies.", priorities: ["Close the Q1 supplier contracts"] }]);
+//    Saved again unchanged, nothing is sent; Back shows what is saved.
+await click({ "data-onb-back": "" });
+assert.match(dlg().innerHTML, /value="Head of purchasing at Acme"/);
+const aboutPuts = calls.filter(c => c[1] === "/v1/onboarding/about" && c[0] === "PUT").length;
+await click({ "data-ctx-save": "" });
+assert.equal(calls.filter(c => c[1] === "/v1/onboarding/about" && c[0] === "PUT").length, aboutPuts, "an unchanged About you was sent again");
+for (const k of Object.keys(fields)) delete fields[k];
+
+// 3. Reach your Magnus (the unchanged Save above moved on): the phone row, and no channel row while the app has no Channels.
 html = dlg().innerHTML;
 assert.match(html, /Reach Magnus anywhere\./);
 assert.match(html, /Approve from your phone/);
@@ -145,16 +182,23 @@ sandbox.Channels.list = async () => { throw Object.assign(new Error("no"), { sta
 assert.equal((await Onboarding.channels()).length, 0, "a server without channels draws none");
 sandbox.Channels.list = async () => [];
 
-// 4. Your hours: filled from the device and the saved hours, saved with one tap.
+// 4. How you work: filled from the device and the saved hours, with how meetings are booked, saved in one preference.
 await click({ "data-onb-next": "" });
 html = dlg().innerHTML;
+assert.match(html, /How you work\./);
+assert.doesNotMatch(html, /Your hours/, "the old screen's name");
+assert.match(html, /Only you see these; Magnus follows them when it books or proposes meetings\./);
 assert.match(html, /<option value="Europe\/Berlin" selected>/, "the device's time zone is filled in");
 assert.match(html, /value="08:30"/);
-fields["[data-onb-tz]"] = { value: "Europe/Berlin" };
-fields["[data-onb-start]"] = { value: "08:30" };
-fields["[data-onb-end]"] = { value: "16:30" };
-await click({ "data-onb-hours": "" });
-same(calls.filter(c => c[0] === "prefs").at(-1), ["prefs", { timezone: "Europe/Berlin", working_hours: { start: "08:30", end: "16:30" } }]);
+for (const f of ["meetings", "lunch_rule", "focus_rule", "nmd_rule", "nmd_day", "buffer", "cap", "video"]) assert.match(html, new RegExp(`data-ctx-field="${f}"`), `How you work has no ${f}`);
+assert.match(html, /<option value="google_meet">Google Meet<\/option>/);
+assert.match(html, /data-onb-next>Skip for now/);
+const set = (f, v) => { fields[`[data-ctx-field="${f}"]`] = { value: v }; };
+[["timezone", "Europe/Berlin"], ["start", "08:30"], ["end", "16:30"], ["meetings", "consolidate"], ["lunch_rule", "avoid"], ["lunch_start", "12:00"], ["lunch_end", "13:00"], ["buffer", "10"], ["cap", "5"], ["video", "zoom"]].forEach(([f, v]) => set(f, v));
+await click({ "data-ctx-save": "" });
+same(calls.filter(c => c[0] === "prefs").at(-1), ["prefs", { timezone: "Europe/Berlin", working_hours: { start: "08:30", end: "16:30" },
+  scheduling: { meetings: "consolidate", lunch: { rule: "avoid", start: "12:00", end: "13:00" }, focus: null, no_meeting_day: null, buffer_minutes: 10, max_meetings_per_day: 5, video: "zoom" } }]);
+for (const k of Object.keys(fields)) delete fields[k];
 
 // 5. Your Magnus: ideas grouped, answered with the card's own buttons; a wait line when none.
 html = dlg().innerHTML;
@@ -214,14 +258,21 @@ assert.equal(other.beforeItem(entries[1], 1, entries, {}), "");
 memory = [{ id: "f1", fact: "Prefers short updates", at: "old" }];
 answers["GET /v1/memory/noticed"] = { noticed: [{ id: "n1", kind: "role", statement: "You handle supplier invoices", sources: [{ handle: "gmail:1", label: "Mail to Acme, 3 Nov", quote: "I'll pay the invoice Friday" }, { handle: "gmail:2", label: "Mail to Brio", quote: "Sending the PO now" }], at: "now" }] };
 answers["POST /v1/memory/noticed/n1/keep"] = () => { answers["GET /v1/memory/noticed"] = { noticed: [] }; return { fact: { id: "f2", fact: "You handle supplier invoices", at: "now" } }; };
+answers["GET /v1/onboarding/about"] = { role: "Head of purchasing at Acme", looks_after: "", priorities: ["Close the Q1 supplier contracts"], deals_with: "", work_with: "Short replies." };
+App.prefs = { ...App.prefs, scheduling: { meetings: "consolidate", lunch: { rule: "avoid", start: "12:00", end: "13:00" }, focus: null, no_meeting_day: { rule: "never", day: "wednesday" }, buffer_minutes: 10, max_meetings_per_day: null, video: "zoom" } };
 App.schedules = [{ id: "sc1", title: "Morning brief", daily_at: "08:00" }, { id: "sc2", title: "Old", ended: "done" }];
 App.connectors = connectors;
 const main = { innerHTML: "" };
 await routes.find(([re]) => re.test("#/you"))[1](main);
 html = main.innerHTML;
-const order = ["Magnus noticed", "Your hours and time zone", "How to reach you", "Connected accounts", "What Magnus remembers", "Your routines"].map(t => html.indexOf(`<h2>${t}</h2>`));
+const order = ["Magnus noticed", "About you", "How you work", "How to reach you", "Connected accounts", "What Magnus remembers", "Your routines"].map(t => html.indexOf(`<h2>${t}</h2>`));
 assert.ok(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), `the You page's sections, in order: ${order}`);
 assert.match(html, /Magnus is still reading your mail and calendar\./);
+assert.match(html, /<dt>Role<\/dt><dd>Head of purchasing at Acme<\/dd>/, "About you does not show the role");
+assert.match(html, /<dt>Priorities now<\/dt><dd>Close the Q1 supplier contracts<\/dd>/);
+assert.match(html, /<dt>How Magnus works with you<\/dt><dd>Short replies\.<\/dd>/);
+assert.match(html, /Meetings consolidated onto busier days · Lunch 12:00–13:00 \(avoid meetings\) · No meetings on Wednesday \(never book\) · 10 min between meetings · Zoom/, "How you work does not sum up the scheduling");
+assert.doesNotMatch(html, /Your hours and time zone/);
 assert.match(html, /You handle supplier invoices/);
 assert.match(html, /<q>I&#39;ll pay the invoice Friday<\/q>/);
 assert.match(html, /ann@work\.example/);
@@ -246,5 +297,118 @@ answers["GET /v1/onboarding"] = { welcome_thread: null, discovery: "done" };
 await routes.find(([re]) => re.test("#/you"))[1](main);
 assert.match(main.innerHTML, /Nothing new\./);
 assert.doesNotMatch(main.innerHTML, /still reading/);
+
+// 8. Evidence first, for an admin while Magnus reads: proposals arrive on the
+//    context screens with Keep, Edit and Wrong; Your company only for an admin
+//    whose company context is empty; the fields below are for what was not found.
+const tick = () => new Promise(r => setTimeout(r, 5));
+const last = (method, path) => calls.filter(c => c[0] === method && c[1] === path).at(-1);
+for (const k of Object.keys(fields)) delete fields[k];
+const src = [{ handle: "m1", label: "Mail: PO 114", quote: "Head of Purchasing, Acme GmbH" }];
+const role = { id: "r1", kind: "role", statement: "You are head of purchasing at Acme", sources: src, at: "now" };
+const prio = { id: "p1", kind: "priority", statement: "Renewing the freight contract before March", sources: src, at: "now" };
+const contact = { id: "k1", kind: "contact", statement: "You deal most with Brio Freight", sources: src, at: "now" };
+const company = { id: "c1", kind: "company_name", statement: "Acme GmbH", sources: src, at: "now" };
+const schedule = { id: "s1", kind: "schedule", statement: "08:00–16:00 Europe/London, no meetings before 09:00", sources: src, at: "now",
+  prefs: { timezone: "Europe/London", working_hours: { start: "08:00", end: "16:00" }, scheduling: { meetings: "consolidate", lunch: null, focus: { rule: "never", start: "08:00", end: "09:00" }, no_meeting_day: null, buffer_minutes: null, max_meetings_per_day: null, video: "microsoft_teams" } } };
+const emptyAbout = { role: "", looks_after: "", priorities: [], deals_with: "", work_with: "" };
+const emptyCompany = { name: "", does: "", website: "", customers: "", suppliers: "", who: "" };
+answers["GET /v1/onboarding"] = { welcome_thread: "t-welcome", discovery: "running", company_due: true };
+answers["GET /v1/onboarding/about"] = emptyAbout;
+answers["GET /v1/onboarding/company"] = emptyCompany;
+answers["GET /v1/memory/noticed"] = { noticed: [role, contact, company, schedule] };
+answers["POST /v1/memory/noticed/r1/keep"] = () => { answers["GET /v1/onboarding/about"] = { ...emptyAbout, role: role.statement }; return { fact: { id: "f9", fact: role.statement } }; };
+answers["POST /v1/memory/noticed/k1/wrong"] = {};
+answers["PUT /v1/onboarding/about"] = b => ({ ...emptyAbout, role: role.statement, ...b });
+answers["PUT /v1/onboarding/company"] = b => ({ ...emptyCompany, name: "Acme GmbH", ...b, kept: undefined });
+answers["POST /v1/memory/noticed/s1/keep"] = b => ({ prefs: { ...App.prefs, ...b.prefs } });
+await Onboarding.open();
+assert.match(dlg().innerHTML, /Step 1 of 6/, "an admin with no company context sees six screens");
+await click({ "data-onb-next": "" });
+html = dlg().innerHTML;
+assert.match(html, /About you\./);
+assert.match(html, /Magnus is reading your mail and calendar\. What it finds appears here\./);
+assert.match(html, /Magnus noticed from your mail and calendar/);
+assert.match(html, /data-noticed="r1".*You are head of purchasing at Acme.*<q>Head of Purchasing, Acme GmbH<\/q>.*data-noticed-act="keep">Keep.*data-noticed-act="edit">Edit.*data-noticed-act="wrong">Wrong/s);
+assert.doesNotMatch(html, /data-ctx-field="role"/, "the role field beside a role Magnus found");
+assert.doesNotMatch(html, /data-ctx-field="deals_with"/);
+assert.match(html, /data-ctx-field="looks_after"/, "a field nothing was found for is hidden");
+assert.doesNotMatch(html, /Acme GmbH<\/strong>|Magnus noticed from your calendar/, "another screen's proposal on About you");
+//    A proposal that arrives while the person is on the screen appears there.
+answers["GET /v1/memory/noticed"] = { noticed: [role, prio, contact, company, schedule] };
+await tick();
+html = dlg().innerHTML;
+assert.match(html, /data-noticed="p1"/, "a proposal that arrived later is not shown");
+//    Keep writes the fact; Wrong says so; Edit puts the words in the field, and Save keeps them as the person's.
+await click({ "data-noticed-act": "keep", "data-noticed": "r1" });
+same(last("POST", "/v1/memory/noticed/r1/keep"), ["POST", "/v1/memory/noticed/r1/keep", {}]);
+await click({ "data-noticed-act": "wrong", "data-noticed": "k1" });
+same(last("POST", "/v1/memory/noticed/k1/wrong"), ["POST", "/v1/memory/noticed/k1/wrong", {}]);
+await click({ "data-noticed-act": "edit", "data-noticed": "p1" });
+html = dlg().innerHTML;
+assert.match(html, /data-ctx-field="role" placeholder="[^"]*" value="You are head of purchasing at Acme"/, "a kept role is not in its field");
+assert.match(html, /data-ctx-field="priority-0" aria-label="Priority 1" value="Renewing the freight contract before March"/, "Edit did not fill the priority");
+assert.doesNotMatch(html, /data-noticed="p1"|data-noticed="k1"|data-noticed="r1"/, "an answered or edited proposal is still listed");
+fields['[data-ctx-field="priority-0"]'] = { value: "Renewing the freight contract before April" };
+await click({ "data-ctx-save": "" });
+same(last("PUT", "/v1/onboarding/about"), ["PUT", "/v1/onboarding/about", { priorities: ["Renewing the freight contract before April"], kept: ["p1"] }]);
+// Your company: its proposal, its fields, Keep into the company document, and Save.
+html = dlg().innerHTML;
+assert.match(html, /Your company\./);
+assert.match(html, /Everyone in the company sees this, and Magnus uses it for all of them\./);
+assert.match(html, /data-noticed="c1".*Acme GmbH/s);
+assert.doesNotMatch(html, /data-ctx-field="name"/);
+for (const f of ["does", "website", "customers", "suppliers", "who"]) assert.match(html, new RegExp(`data-ctx-field="${f}"`), `Your company has no ${f}`);
+assert.match(html, /placeholder="Ana: invoices and payments; Lee: purchasing"/);
+assert.match(html, /data-onb-next>Skip for now/);
+await click({ "data-noticed-act": "keep", "data-noticed": "c1" });
+same(last("PUT", "/v1/onboarding/company"), ["PUT", "/v1/onboarding/company", { name: "Acme GmbH", kept: ["c1"] }]);
+assert.ok(!calls.some(c => c[1] === "/v1/memory/noticed/c1/keep"), "a company proposal was kept as a memory");
+fields['[data-ctx-field="does"]'] = { value: "Industrial valves for water utilities" };
+await click({ "data-ctx-save": "" });
+same(last("PUT", "/v1/onboarding/company"), ["PUT", "/v1/onboarding/company", { does: "Industrial valves for water utilities" }]);
+// Reach, then How you work: the schedule Magnus noticed, its form hidden until Edit, and Save keeps it edited.
+assert.match(dlg().innerHTML, /Reach Magnus anywhere\./);
+await click({ "data-onb-next": "" });
+html = dlg().innerHTML;
+assert.match(html, /Magnus noticed from your calendar: 08:00–16:00 Europe\/London, no meetings before 09:00/);
+assert.doesNotMatch(html, /data-ctx-field="timezone"/, "the form beside the schedule Magnus found");
+await click({ "data-noticed-act": "edit", "data-noticed": "s1" });
+html = dlg().innerHTML;
+assert.match(html, /<option value="Europe\/London" selected>/, "Edit did not fill the time zone");
+assert.match(html, /data-ctx-field="start" value="08:00"/);
+assert.match(html, /data-ctx-field="focus_rule"[^>]*><option value="">No rule<\/option><option value="prefer">Prefer free<\/option><option value="avoid">Avoid meetings<\/option><option value="never" selected>/);
+fields['[data-ctx-field="end"]'] = { value: "16:30" };
+const prefsSets = calls.filter(c => c[0] === "prefs").length;
+await click({ "data-ctx-save": "" });
+same(last("POST", "/v1/memory/noticed/s1/keep"), ["POST", "/v1/memory/noticed/s1/keep", { prefs: { timezone: "Europe/London", working_hours: { start: "08:00", end: "16:30" },
+  scheduling: { meetings: "consolidate", lunch: null, focus: { rule: "never", start: "08:00", end: "09:00" }, no_meeting_day: null, buffer_minutes: null, max_meetings_per_day: null, video: "microsoft_teams" } } }]);
+assert.equal(calls.filter(c => c[0] === "prefs").length, prefsSets, "an edited schedule was saved beside its proposal");
+assert.match(dlg().innerHTML, /Let Magnus get to work\./);
+//    Reading ends: the line goes, and the screens stop asking.
+answers["GET /v1/onboarding"] = { welcome_thread: "t-welcome", discovery: "done", company_due: false };
+await click({ "data-onb-back": "" });
+await tick();
+await tick();
+assert.doesNotMatch(dlg().innerHTML, /Magnus is reading your mail and calendar/);
+const asked = calls.filter(c => c[1] === "/v1/memory/noticed" && c[0] === "GET").length;
+await tick();
+assert.equal(calls.filter(c => c[1] === "/v1/memory/noticed" && c[0] === "GET").length, asked, "the screens still ask once Magnus has read");
+dlg().close();
+//    An admin whose company context exists, and a member, see no Your company.
+answers["GET /v1/onboarding"] = { welcome_thread: "t-welcome", discovery: "done", company_due: false };
+await Onboarding.open();
+assert.match(dlg().innerHTML, /Step 1 of 5/);
+dlg().close();
+
+// 9. On the You page, Keep answers a schedule into the preferences and a company proposal into the company document.
+answers["GET /v1/memory/noticed"] = { noticed: [{ ...schedule, id: "s2" }, { ...company, id: "c2", kind: "company_website", statement: "acme.example" }] };
+answers["POST /v1/memory/noticed/s2/keep"] = b => ({ prefs: { ...App.prefs, ...b.prefs } });
+await routes.find(([re]) => re.test("#/you"))[1](main);
+assert.match(main.innerHTML, /Magnus noticed from your calendar: 08:00–16:00/);
+await main.onclick(target({ "data-noticed-act": "keep", "data-noticed": "s2" }));
+same(last("POST", "/v1/memory/noticed/s2/keep"), ["POST", "/v1/memory/noticed/s2/keep", { prefs: schedule.prefs }]);
+await main.onclick(target({ "data-noticed-act": "keep", "data-noticed": "c2" }));
+same(last("PUT", "/v1/onboarding/company"), ["PUT", "/v1/onboarding/company", { website: "acme.example", kept: ["c2"] }]);
 
 console.log("onboarding check passed");
