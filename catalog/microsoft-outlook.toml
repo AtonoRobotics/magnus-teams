@@ -23,7 +23,7 @@ tint = "#0F6CBD"
 # that reaches only Graph, and people sign in at Microsoft, through
 # "common": from any organisation, or with a personal account.
 kind = "brokered"
-endpoint = "sha256:23f2ed99368556e4a14d56511d4efd97ef3bd0310a8f4d9264d04fb4154acff0"
+endpoint = "sha256:f4572294a287a0da0334dee6939a122c39ec9b7a0bf709ce23bdb8c9dcf7badc"
 hosts = ["graph.microsoft.com"]
 issuer = "https://login.microsoftonline.com/common/v2.0"
 # A draft it sends reaches anyone the person writes to. What comes back is

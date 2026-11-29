@@ -20,13 +20,12 @@
 use crate::kernel::Kernel;
 use crate::public_url::PublicUrl;
 use anyhow::{bail, Result};
-use axum::extract::{Query, State};
+use axum::extract::{RawQuery, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Where the document is served on the server's public address. Its full
@@ -101,12 +100,25 @@ async fn served(State(k): State<Arc<Kernel>>) -> Response {
 
 /// The provider's browser comes back here. A sign-in waiting for this
 /// answer is handed it at the address it was started from; anything else
-/// is an empty 404. The code is not logged or kept.
-async fn came_back(State(k): State<Arc<Kernel>>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let state = q.get("state").map(String::as_str).unwrap_or_default();
+/// is an empty 404. A store's answer is handed on only once its signature
+/// and its store are checked (`store`); otherwise the sign-in is told why,
+/// with no code. The code is not logged or kept.
+async fn came_back(State(k): State<Arc<Kernel>>, RawQuery(raw): RawQuery) -> Response {
+    let raw = raw.unwrap_or_default();
+    let q: Vec<(String, String)> = url::form_urlencoded::parse(raw.as_bytes()).into_owned().collect();
+    let field = |k: &str| q.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let state = field("state").unwrap_or_default();
     let Some(to) = k.connecting.sign_ins.hand_on(state) else { return StatusCode::NOT_FOUND.into_response() };
-    let field = |k: &str| q.get(k).map(String::as_str);
-    let answer = super::sign_in::Answer { state, code: field("code"), iss: field("iss"), error: field("error"), error_description: field("error_description") };
+    let mut answer = super::sign_in::Answer { state, code: field("code"), iss: field("iss"), error: field("error"), error_description: field("error_description") };
+    if let Some((store, secret)) = k.connecting.sign_ins.store_of(state) {
+        match super::store::answer_problem(&raw, &store, secret.as_deref()) {
+            None => k.connecting.sign_ins.mark_signed(state),
+            Some(why) => {
+                tracing::warn!("a sign-in to {store} came back refused: {why}");
+                answer = super::sign_in::Answer { state, code: None, iss: None, error: Some("access_denied"), error_description: Some(why) };
+            }
+        }
+    }
     super::sign_in::send_on(&answer.at(&to))
 }
 

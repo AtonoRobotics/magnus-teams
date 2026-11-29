@@ -157,6 +157,9 @@ async fn card(k: &Kernel, c: &Connector, person: &str) -> Value {
         // registered one exactly. Not shown.
         "redirect_uri": c.redirect_uri,
         "handoff": c.handoff,
+        // A per-store app: the person names their store, under this
+        // domain, when they connect it. Shown as the store's address.
+        "store_domain": c.store_domain,
         // Whether a browser can connect it here, and where its sign-in
         // comes back to on the server's public address (`web.rs`). Not shown.
         "web_sign_in": k.web_sign_in(c), "web_return": k.web_return(c),
@@ -219,7 +222,11 @@ async fn sign_in(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, Bod
     if k.read(|s| s.vault.kill_switch()) {
         return refuse(StatusCode::CONFLICT, "the kill switch is engaged");
     }
-    Ok(match k.connector_sign_in(&c, &p.id, &b.redirect_uri).await {
+    let begun = match c.store_domain {
+        Some(_) => k.store_sign_in(&c, &p.id, &b.redirect_uri, b.store.as_deref()).await,
+        None => k.connector_sign_in(&c, &p.id, &b.redirect_uri).await,
+    };
+    Ok(match begun {
         Ok((url, state)) => Json(json!({ "authorize_url": url, "state": state })).into_response(),
         Err(e) => err(StatusCode::BAD_GATEWAY, format!("{e:#}")),
     })

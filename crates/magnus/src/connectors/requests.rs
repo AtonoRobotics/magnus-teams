@@ -15,6 +15,10 @@ pub(super) struct Registration {
 pub(crate) struct SignIn {
     #[serde(default)]
     pub redirect_uri: String,
+    /// A per-store app's store, as the person names it; none signs in
+    /// again to the one they connected before.
+    #[serde(default)]
+    pub store: Option<String>,
 }
 
 /// The provider's answer to a sign-in, as the app passes it on.

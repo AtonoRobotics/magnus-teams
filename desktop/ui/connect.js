@@ -65,6 +65,56 @@ async function consentToConnect(name) {
 }
 
 /**
+ * A per-store app's store, as the person typed it: the host under its
+ * domain (`acme` or `acme.myshopify.com` → `acme.myshopify.com`), or null
+ * when it is not one. The server checks it again.
+ * @param {string} typed @param {string} domain
+ * @returns {string|null}
+ */
+function storeHost(typed, domain) {
+  let t = String(typed || "").trim().toLowerCase().replace(/^https:\/\//, "").replace(/\/$/, "");
+  if (t.endsWith(`.${domain}`)) t = t.slice(0, -domain.length - 1);
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(t) ? `${t}.${domain}` : null;
+}
+
+/** The question a per-store app asks first: which store. @param {string} title @param {string} domain */
+function storeAskHtml(title, domain) {
+  return `<form method="dialog" class="connect-screen" data-store-ask><h2>Connect ${esc(title)}</h2>
+    <label>Your store's address <input name="store" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="your-store.${esc(domain)}" required></label>
+    <p class="small muted">The name in your store's address at Shopify, your-store.${esc(domain)}. Magnus reaches that store alone.</p>
+    <p class="small" data-store-wrong hidden>That is not a store's address: it ends .${esc(domain)}.</p>
+    <div class="row"><button type="button" data-store-answer="no">Back</button><button class="primary" data-store-answer="yes">Next</button></div></form>`;
+}
+
+/**
+ * Ask which store; its host, or null when the person went back.
+ * @param {string} title @param {string} domain
+ * @returns {Promise<string|null>}
+ */
+function askStore(title, domain) {
+  return new Promise(done => {
+    const d = document.createElement("dialog");
+    d.className = "ask connect";
+    d.innerHTML = storeAskHtml(title, domain);
+    const input = /** @type {HTMLInputElement} */ (d.querySelector("input[name=store]"));
+    let host = /** @type {string|null} */ (null);
+    d.addEventListener("click", e => {
+      const b = /** @type {HTMLElement} */ (e.target).closest("[data-store-answer]");
+      if (!b) return;
+      e.preventDefault();
+      if (/** @type {HTMLElement} */ (b).dataset.storeAnswer === "no") { d.close(); return; }
+      host = storeHost(input.value, domain);
+      /** @type {HTMLElement} */ (d.querySelector("[data-store-wrong]")).hidden = !!host;
+      if (host) d.close();
+    });
+    d.addEventListener("close", () => { d.remove(); done(host); });
+    document.body.append(d);
+    d.showModal();
+    input.focus();
+  });
+}
+
+/**
  * The one card for an app's new tools that change or send: what they do in
  * plain words, never their descriptions; keep them, or disconnect the app.
  * @param {{ id: string, can_respond: boolean, details: AppToolsDetails }} i

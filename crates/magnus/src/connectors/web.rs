@@ -25,11 +25,11 @@ pub const RETURN_PATH: &str = "/connected";
 /// Whether the app's provider sends the browser back to an address Magnus
 /// names at sign-in: Magnus registers its own client there, for that
 /// address, or the provider sends it to this server's callback, which
-/// hands it on there (`client_metadata`). A fixed redirect, a client
+/// hands it on there (`client_metadata`; a store's sign-in, `store`). A fixed redirect, a client
 /// registered beforehand, or a client id given in the config each mean a
 /// list of addresses set elsewhere.
 pub(crate) fn takes_a_named_return(c: &Connector) -> bool {
-    c.cimd || (c.redirect_uri.is_none() && c.registration.is_none() && c.client_id.is_none())
+    c.cimd || c.store_domain.is_some() || (c.redirect_uri.is_none() && c.registration.is_none() && c.client_id.is_none())
 }
 
 /// The catalog registration a browser's sign-in to `c` goes through when

@@ -88,7 +88,14 @@ impl Config {
                     std::fs::read(r).map_err(|e| anyhow::anyhow!("[brokered] roots: {}: {e}", r.display()))?;
                 }
                 crate::brokered::digest(&c.url).map_err(|e| anyhow::anyhow!("connector {}: {e}", c.name))?;
-                anyhow::ensure!(!c.hosts.is_empty(), "connector {}: a brokered connector names the provider hosts it may reach", c.name);
+                anyhow::ensure!(
+                    !c.hosts.is_empty() || c.store_domain.is_some(),
+                    "connector {}: a brokered connector names the provider hosts it may reach, or the domain its stores are under",
+                    c.name
+                );
+                if let Some(d) = &c.store_domain {
+                    anyhow::ensure!(crate::brokered::store_domain_ok(d), "connector {}: store_domain is a domain, such as myshopify.com", c.name);
+                }
                 // Its calls carry no idempotency key to its server, so one
                 // whose outcome is unknown cannot be sent again blindly: the
                 // person is asked (`none`).

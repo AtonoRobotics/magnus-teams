@@ -357,7 +357,7 @@ one commit), 2026-11-02.
 - [ ] Vercel: a place on Vercel's allowlist of approved MCP clients (a public client, "Magnus by Alpha Vector", `catalog/vercel.toml`; its callback must be `http://127.0.0.1:17321/callback`)
 - [ ] Atlassian: the relay callback on Atlassian's supported client domains
 - [ ] Asana: a registered client ID and secret for the V2 server (the repository's `ASANA_CLIENT_ID` and `ASANA_CLIENT_SECRET`, provisioned by the release; the catalog names no ID). Its redirect must be `http://127.0.0.1:17322/callback` until the relay cutover (decisions/2026-11-10-asana-and-shopify.md)
-- [ ] Shopify: setup.shopify.com signs clients in only by a client ID metadata document (not built) or a redirect on Shopify's allowlist; `catalog/shopify.toml` is held until then
+- [x] Shopify: brokered over each store's Admin API with Alpha Vector's Shopify app (`SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`, provisioned by the release); owner steps in decisions/2026-11-29-shopify-brokered.md
 - [ ] Sentry (in the launch catalog; a client ID exists, "not yet published", confidential)
 - [ ] The public material at pyrallon.ai: homepage, privacy policy, terms, support contact, and Google's demo videos
 - [ ] Providers accepting Client ID Metadata Documents (Autodesk's cloud Fusion servers) need no registration (CIMD built for catalog manifests, `registration = "cimd"`; none ships yet)
@@ -410,7 +410,7 @@ Work management (Remote)
 - [ ] Notion (in the mockup, drawn needing attention)
 - [ ] Linear
 - [ ] Asana (manifest `asana`: the V2 server, Alpha Vector's client at `http://127.0.0.1:17322/callback`, all 44 tools classed; no sign-in test against Asana)
-- [ ] Shopify (manifest `shopify`, held: all 37 tools of setup.shopify.com classed; sign-in needs client ID metadata documents)
+- [x] Shopify (manifest `shopify`, brokered `brokered/shopify`: 9 read tools, per-store host from the sign-in)
 - [ ] Jira (in the mockup, "by Atlassian")
 - [ ] Confluence
 - [ ] monday.com

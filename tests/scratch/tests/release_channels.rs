@@ -617,10 +617,12 @@ async fn the_provisioning_sends_each_client_and_never_prints_a_value() {
         ("MICROSOFT_CLIENT_SECRET", "secret-microsoft-web".into()),
         ("ASANA_CLIENT_ID", "id-asana-teams".into()),
         ("ASANA_CLIENT_SECRET", "secret-asana".into()),
+        ("SHOPIFY_CLIENT_ID", "id-shopify-teams".into()),
+        ("SHOPIFY_CLIENT_SECRET", "secret-shopify".into()),
     ];
     let mut cmd = tokio::process::Command::new(root.join("release/provision-registrations.sh"));
     cmd.arg(&config);
-    for v in ["GOOGLE", "GOOGLE_DESKTOP", "GOOGLE_WEB", "MICROSOFT", "GH_OAUTH", "VERCEL", "SLACK", "SENTRY", "ASANA"] {
+    for v in ["GOOGLE", "GOOGLE_DESKTOP", "GOOGLE_WEB", "MICROSOFT", "GH_OAUTH", "VERCEL", "SLACK", "SENTRY", "ASANA", "SHOPIFY"] {
         cmd.env_remove(format!("{v}_CLIENT_ID")).env_remove(format!("{v}_CLIENT_SECRET"));
     }
     cmd.env_remove("MICROSOFT_TENANT_ID");
@@ -654,6 +656,8 @@ async fn the_provisioning_sends_each_client_and_never_prints_a_value() {
     assert_eq!(body("slack"), serde_json::json!({ "actor": "release", "client_secret": "secret-slack" }));
     // Asana's client is only ever provisioned: the catalog names no ID.
     assert_eq!(body("asana"), serde_json::json!({ "actor": "release", "client_id": "id-asana-teams", "client_secret": "secret-asana" }));
+    // So is Shopify's app, for each store's own sign-in.
+    assert_eq!(body("shopify"), serde_json::json!({ "actor": "release", "client_id": "id-shopify-teams", "client_secret": "secret-shopify" }));
     // A browser's sign-in goes through Google's web client, and Microsoft's
     // registration with its secret (decisions/2026-11-21-connect-registered-apps-on-the-web.md).
     assert_eq!(body("google_web"), serde_json::json!({ "actor": "release", "client_id": "id-google-web", "client_secret": "secret-google-web" }));

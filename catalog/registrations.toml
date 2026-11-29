@@ -90,3 +90,13 @@ kind = "confidential"
 name = "Magnus (Asana MCP app)"
 web = "asana"
 returns = ["https://teams.pyrallon.ai/connected"]
+
+[shopify]
+# Alpha Vector's Shopify app, for each store's own sign-in (Admin API
+# authorization code grant; decisions/2026-11-29-shopify-brokered.md). Its
+# client ID is the repository's SHOPIFY_CLIENT_ID, provisioned with its
+# secret by the release, and named nowhere here. Its one redirect is
+# https://teams.pyrallon.ai/v1/connections/callback, where the store's
+# signed answer is checked and handed on.
+kind = "confidential"
+name = "Magnus (Shopify app)"

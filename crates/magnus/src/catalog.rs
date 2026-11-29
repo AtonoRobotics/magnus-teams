@@ -33,6 +33,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../catalog/microsoft-onedrive.toml"),
     include_str!("../../../catalog/linear.toml"),
     include_str!("../../../catalog/notion.toml"),
+    include_str!("../../../catalog/shopify.toml"),
 ];
 
 #[derive(Deserialize, Clone, Debug)]
@@ -65,6 +66,11 @@ pub struct Manifest {
     pub hosts: Vec<String>,
     #[serde(default)]
     pub issuer: Option<String>,
+    /// Brokered, per store: the domain each connection's own store is
+    /// under (`myshopify.com`). Its sign-in is at the store, so it names no
+    /// issuer, and its microVM reaches that store's host alone.
+    #[serde(default)]
+    pub store_domain: Option<String>,
     pub audience: String,
     pub label: String,
     /// `dcr` (Magnus registers itself), `preregistered` (Alpha Vector's
@@ -215,6 +221,7 @@ pub fn connector(m: &Manifest) -> Connector {
         catalog: true,
         hosts: m.hosts.clone(),
         issuer: m.issuer.clone(),
+        store_domain: m.store_domain.clone(),
         pkce: m.pkce,
         redirect_uri: m.redirect_uri.clone(),
         handoff: m.handoff.clone(),
@@ -228,22 +235,28 @@ pub fn connector(m: &Manifest) -> Connector {
 /// What is wrong with a manifest's kind and where it points, if anything:
 /// a remote one names its MCP address and nothing a brokered one does; a
 /// brokered one names its image by digest, the hosts it may reach and
-/// where people sign in.
+/// where people sign in, or, per store, the domain its stores are under
+/// (each store is its own sign-in, and its own one host).
 pub fn kind_problem(m: &Manifest) -> Option<String> {
     match m.kind.as_str() {
         "remote" if !m.endpoint.starts_with("https://") => Some(format!("{}: a remote connector's endpoint is its https address", m.id)),
-        "remote" if !m.hosts.is_empty() || m.issuer.is_some() => Some(format!("{}: a remote connector names no hosts or issuer: its server says where to sign in", m.id)),
+        "remote" if !m.hosts.is_empty() || m.issuer.is_some() || m.store_domain.is_some() => {
+            Some(format!("{}: a remote connector names no hosts, issuer or store domain: its server says where to sign in", m.id))
+        }
         "remote" => None,
         "brokered" => {
             if let Err(e) = crate::brokered::digest(&m.endpoint) {
                 return Some(format!("{}: {e}", m.id));
             }
-            if m.hosts.is_empty() || m.hosts.iter().any(|h| h.is_empty() || h.contains('/') || h.contains('*')) {
+            if m.hosts.iter().any(|h| h.is_empty() || h.contains('/') || h.contains('*')) || (m.hosts.is_empty() && m.store_domain.is_none()) {
                 return Some(format!("{}: a brokered connector names each provider host its microVM may reach, exactly", m.id));
             }
-            match &m.issuer {
-                Some(i) if i.starts_with("https://") => None,
-                _ => Some(format!("{}: a brokered connector names the https address where people sign in", m.id)),
+            match (&m.store_domain, &m.issuer) {
+                (Some(d), _) if !crate::brokered::store_domain_ok(d) => Some(format!("{}: store_domain is a domain, such as myshopify.com", m.id)),
+                (Some(_), None) => None,
+                (Some(_), Some(_)) => Some(format!("{}: a store's sign-in is at the store: it names no issuer", m.id)),
+                (None, Some(i)) if i.starts_with("https://") => None,
+                (None, _) => Some(format!("{}: a brokered connector names the https address where people sign in", m.id)),
             }
         }
         k => Some(format!("{}: unknown kind {k}", m.id)),
@@ -252,12 +265,6 @@ pub fn kind_problem(m: &Manifest) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    /// Manifests written and checked, but not shipped: their provider does
-    /// not yet let Magnus sign in. Shopify takes only the client ID
-    /// metadata documents on its own list, and Magnus's is not on it
-    /// (decisions/2026-11-29-shopify-client-metadata.md).
-    const HELD: &[&str] = &[include_str!("../../../catalog/shopify.toml")];
-
     /// Every manifest parses, names a known kind, registration, audience,
     /// label and tool class, and a preregistered one names its provider.
     #[test]
@@ -288,28 +295,25 @@ mod tests {
         }
     }
 
-    /// A held manifest is checked like a shipped one, and ships nowhere.
-    /// Shopify's signs in with the server's client ID metadata document,
-    /// and asks by default for every read its store context needs: the
-    /// shop, its products and collections (write_products, which Shopify
-    /// offers in place of read_products) and its sales (ShopifyQL, which
-    /// needs read_reports).
+    /// Shopify is brokered over each store's own Admin API: the store is
+    /// named at sign-in, its microVM reaches that one store, and it asks by
+    /// default for the reads its store context needs and nothing that
+    /// writes. The tools discovery calls keep their names.
     #[test]
-    fn every_held_manifest_is_well_formed_and_not_shipped() {
-        for s in HELD {
-            let m: super::Manifest = toml::from_str(s).unwrap();
-            assert!(super::manifest(&m.id).is_none(), "{} is held and shipped", m.id);
-            well_formed(&m, &["dcr", "preregistered", "cimd"]);
+    fn shopify_reads_each_connected_store_and_writes_nothing() {
+        let m = super::manifest("shopify").unwrap();
+        let c = super::connector(m);
+        assert_eq!((m.kind.as_str(), c.store_domain.as_deref(), c.registration.as_deref(), c.issuer.as_deref()), ("brokered", Some("myshopify.com"), Some("shopify"), None));
+        assert!(c.hosts.is_empty(), "a store's host comes from its sign-in alone");
+        assert_eq!(m.scopes, ["read_products", "read_orders", "read_reports", "read_inventory"]);
+        assert!(m.scopes.iter().all(|s| s.starts_with("read_")));
+        for tool in ["get-shop-info", "search_products", "search_collections", "run-analytics-query"] {
+            assert_eq!(m.tools.get(tool).map(String::as_str), Some("read"), "{tool}");
         }
-        let shopify: super::Manifest = toml::from_str(HELD[0]).unwrap();
-        let c = super::connector(&shopify);
-        assert_eq!((shopify.id.as_str(), c.cimd, c.registration.as_deref(), c.pkce), ("shopify", true, None, true));
-        for scope in ["read_reports", "read_analytics", "write_products"] {
-            assert!(shopify.scopes.iter().any(|s| s == scope), "{scope}");
-        }
-        for tool in ["get-shop-info", "search_products", "search_collections", "get-collection", "run-analytics-query"] {
-            assert_eq!(shopify.tools.get(tool).map(String::as_str), Some("read"), "{tool}");
-        }
+        assert!(m.tools.values().all(|r| r == "read"), "every tool reads");
+        assert_eq!(m.label, "private+untrusted");
+        let client = super::client("shopify").unwrap();
+        assert_eq!((client.client_id.as_deref(), client.needs_secret()), (None, true));
     }
 
     /// Asana's V2 server takes only a registered client, and matches its
@@ -423,6 +427,8 @@ mod tests {
         };
         let digest = format!("sha256:{}", "ab".repeat(32));
         let ok = base("brokered", &digest, "hosts = [\"gmail.googleapis.com\"]\nissuer = \"https://accounts.google.com\"");
+        let store = base("brokered", &digest, "store_domain = \"myshopify.com\"");
+        assert_eq!(super::kind_problem(&store), None);
         assert_eq!(super::kind_problem(&ok), None);
         let c = super::connector(&ok);
         assert_eq!((c.transport.as_str(), c.url.as_str(), c.hosts.as_slice()), ("brokered", digest.as_str(), &["gmail.googleapis.com".to_string()][..]));
@@ -432,6 +438,9 @@ mod tests {
             (digest.as_str(), "issuer = \"https://accounts.google.com\""),
             (digest.as_str(), "hosts = [\"*.googleapis.com\"]\nissuer = \"https://accounts.google.com\""),
             (digest.as_str(), "hosts = [\"gmail.googleapis.com\"]"),
+            (digest.as_str(), "store_domain = \"myshopify.com\"\nissuer = \"https://accounts.google.com\""),
+            (digest.as_str(), "store_domain = \"*.myshopify.com\""),
+            (digest.as_str(), "store_domain = \"com\""),
         ] {
             assert!(super::kind_problem(&base("brokered", endpoint, rest)).is_some(), "{endpoint} {rest}");
         }

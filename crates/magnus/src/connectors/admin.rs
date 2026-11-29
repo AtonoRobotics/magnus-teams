@@ -196,6 +196,7 @@ impl Kernel {
             catalog: false,
             hosts: vec![],
             issuer: None,
+            store_domain: None,
             pkce: true,
             redirect_uri: None,
             handoff: None,

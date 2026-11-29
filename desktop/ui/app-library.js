@@ -241,13 +241,17 @@ async function connectApp(name) {
   // the server's own address instead, where it is finished (connect-web.js).
   const web = signsIn && !Magnus.loopbackOpen, back = web ? ConnectWeb.returnFor(card) : null;
   if (web && !back) { toast(ConnectWeb.why(card, name)); return; }
+  // A per-store app (Shopify) asks which store first; signing in again
+  // goes to the one connected before.
+  const store = card && card.store_domain && !again ? await askStore(card.title || name, card.store_domain) : null;
+  if (card && card.store_domain && !again && !store) return;
   if (!again && !await consentToConnect(name)) return;
   if (!signsIn) { toast("Connected."); connectorsChanged(); return; }
-  if (back) return ConnectWeb.go({ name, title: card?.title || name }, back, redirect => Server.connectors.signIn(name, redirect)).catch(e => toast(e.body?.message || e.message));
+  if (back) return ConnectWeb.go({ name, title: card?.title || name }, back, redirect => Server.connectors.signIn(name, redirect, store)).catch(e => toast(e.body?.message || e.message));
   const listenAt = card && (card.handoff || (onThisComputer(card.redirect_uri) ? card.redirect_uri : null));
   const caught = await Magnus.loopbackOpen(listenAt || null);
   const redirect = card && card.redirect_uri && !onThisComputer(card.redirect_uri) ? card.redirect_uri : caught;
-  const r = await Server.connectors.signIn(name, redirect);
+  const r = await Server.connectors.signIn(name, redirect, store);
   Connecting[name] = r.authorize_url;
   connectorsChanged();
   Magnus.openExternal(r.authorize_url).catch(() => {});

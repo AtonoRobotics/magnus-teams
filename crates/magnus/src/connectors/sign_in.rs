@@ -41,6 +41,10 @@ pub(crate) struct Pending {
     /// whose redirect is that callback (`client_metadata`): the address
     /// the desktop app or the browser started it from.
     pub(crate) hand_on: Option<String>,
+    /// A per-store app's sign-in: the store it went to, whose answer must
+    /// come back signed by the provider (`store`), and whether it has.
+    pub(crate) store: Option<String>,
+    pub(crate) signed: bool,
     pub(crate) at: Instant,
 }
 
@@ -87,6 +91,10 @@ pub(crate) struct Tokens {
     /// step-up challenge): the next sign-in asks for it too.
     #[serde(default)]
     pub(crate) wants: Vec<String>,
+    /// A per-store app's store host, from the sign-in: the one host its
+    /// calls reach (`brokered::hosts_for`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) store: Option<String>,
 }
 
 /// The account a sign-in's answer names, from its ID token's claims, for
@@ -152,6 +160,7 @@ pub(crate) fn fresh_tokens(g: Grant, client: Client) -> Tokens {
         account: g.account,
         lapsed: false,
         wants: vec![],
+        store: None,
     }
 }
 
@@ -173,7 +182,7 @@ impl SignIns {
 
     /// Keep a sign-in until its code comes back, dropping any left
     /// unfinished too long.
-    fn wait(&self, state: String, p: Pending) {
+    pub(super) fn wait(&self, state: String, p: Pending) {
         let mut m = self.lock();
         m.retain(|_, x| x.at.elapsed() < PENDING_FOR);
         m.insert(state, p);
@@ -196,6 +205,20 @@ impl SignIns {
     /// person's own session finishes it there.
     pub(crate) fn hand_on(&self, state: &str) -> Option<String> {
         self.lock().get(state).filter(|p| p.at.elapsed() < PENDING_FOR).and_then(|p| p.hand_on.clone())
+    }
+
+    /// The store a waiting per-store sign-in went to, and the secret its
+    /// answer is signed with, to check the answer at this server's
+    /// callback before it is handed on.
+    pub(crate) fn store_of(&self, state: &str) -> Option<(String, Option<String>)> {
+        self.lock().get(state).filter(|p| p.at.elapsed() < PENDING_FOR).and_then(|p| p.store.clone().map(|s| (s, p.client.client_secret.clone())))
+    }
+
+    /// The provider signed the answer to `state`: it may be finished.
+    pub(crate) fn mark_signed(&self, state: &str) {
+        if let Some(p) = self.lock().get_mut(state) {
+            p.signed = true;
+        }
     }
 
     /// Whether `state` is a Slack sign-in still waiting, started with the
@@ -434,6 +457,11 @@ impl Kernel {
     /// Start signing in to an app: register if needed, and return the
     /// address to open in the person's browser.
     pub async fn connector_sign_in(&self, c: &Connector, person: &str, redirect_uri: &str) -> Result<(String, String)> {
+        // A per-store app signs in at the store, the one connected before
+        // unless the person names another (`store_sign_in`).
+        if c.store_domain.is_some() {
+            return self.store_sign_in(c, person, redirect_uri, None).await;
+        }
         // A confidential client the relay holds: the redirect is the relay's callback, whatever the app sent.
         if let Some(s) = self.via_relay(c) {
             return self.relay_sign_in(c, person, s).await;
@@ -538,6 +566,8 @@ impl Kernel {
                 pkce: c.pkce,
                 kept: kept.map(|(name, _)| name),
                 hand_on,
+                store: None,
+                signed: false,
                 at: Instant::now(),
             },
         );
@@ -551,8 +581,13 @@ impl Kernel {
         // leaves it waiting for them.
         let p = self.connecting.sign_ins.take(state, app, person).ok_or_else(|| anyhow!("this sign-in expired or is unknown; start again"))?;
         check_answer_issuer(iss, &p.issuer, p.iss_required)?;
+        // A store's answer is finished only once its signature was checked
+        // at this server's callback, where the provider sent it.
+        if p.store.is_some() && !p.signed {
+            bail!("the store's answer did not come back signed by it; start again");
+        }
         let c = &p.client;
-        let form = token_form(code, &p);
+        let form = if p.store.is_some() { super::store::token_form(code, c) } else { token_form(code, &p) };
         let r = crate::token_endpoint::post(&self.app_egress(), &c.token_endpoint, &form).await?;
         if !r.status().is_success() {
             let status = r.status();
@@ -565,7 +600,12 @@ impl Kernel {
             bail!("the app's authorization server refused the sign-in: HTTP {status}");
         }
         let v: Value = r.json().await?;
-        self.keep_sign_in(app, person, fresh_tokens(granted(&v).map_err(|e| anyhow!(e))?, p.client)).await
+        let mut t = fresh_tokens(granted(&v).map_err(|e| anyhow!(e))?, p.client);
+        if let Some(store) = p.store {
+            t.account = Some(store.clone());
+            t.store = Some(store);
+        }
+        self.keep_sign_in(app, person, t).await
     }
 
     /// Keep a person's new sign-in to an app, made here or through the

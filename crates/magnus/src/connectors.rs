@@ -27,6 +27,7 @@ mod sign_in_store;
 mod sign_in_target;
 mod slack;
 mod standing;
+mod store;
 pub(crate) mod web;
 
 pub use admin::{org_credential, OrgCredential, Refusal};
@@ -196,6 +197,12 @@ impl Kernel {
         // Its client ID is this server's document, on its public address.
         if c.cimd {
             return self.cfg.server.public_url.is_some();
+        }
+        // A store's answer comes back to this server, and its code is
+        // exchanged here with the client's secret.
+        if c.store_domain.is_some() {
+            return self.cfg.server.public_url.is_some()
+                && c.registration.as_deref().is_some_and(|p| crate::registrations::client(&self.vault, p).is_ok_and(|(_, secret)| secret.is_some()));
         }
         match c.registration.as_deref() {
             None => true,

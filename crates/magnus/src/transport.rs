@@ -7,7 +7,6 @@
 //! kernel hands out for a connector, never by comparing the string.
 
 use crate::apps::{AppTool, CallError, CallOutput, Mcp};
-use crate::brokered::Brokered;
 use crate::config::Connector;
 use anyhow::Result;
 use serde_json::Value;
@@ -83,7 +82,7 @@ pub(crate) enum Transport<'a> {
         url: &'a str,
     },
     Brokered {
-        brokered: &'a Brokered,
+        k: &'a crate::kernel::Kernel,
         c: &'a Connector,
     },
     #[cfg(test)]
@@ -96,7 +95,7 @@ impl Transport<'_> {
     pub(crate) async fn tools(&self, bearer: Option<&str>) -> Result<Vec<AppTool>> {
         match self {
             Transport::Mcp { mcp, url } => mcp.list_tools(url, bearer).await,
-            Transport::Brokered { brokered, c } => brokered.list_tools(c).await,
+            Transport::Brokered { k, c } => k.brokered.list_tools(c).await,
             #[cfg(test)]
             Transport::Fake(f) => {
                 if let Some(all) = &f.listing {
@@ -115,7 +114,11 @@ impl Transport<'_> {
     pub(crate) async fn call(&self, person: &str, bearer: Option<&str>, tool: &str, args: &Value, fence: &Fence<'_>, key: Option<&str>) -> Result<CallOutput, CallError> {
         match self {
             Transport::Mcp { mcp, url } => mcp.call(url, bearer, tool, args, key).await,
-            Transport::Brokered { brokered, c } => brokered.call(c, person, bearer, tool, args, fence).await,
+            Transport::Brokered { k, c } => {
+                // A per-store app's store, as the person's sign-in keeps it.
+                let host = c.store_domain.as_ref().and_then(|_| k.connection_store(&c.name, person));
+                k.brokered.call(c, person, bearer, host.as_deref(), tool, args, fence).await
+            }
             #[cfg(test)]
             Transport::Fake(f) => f.call(person, bearer, tool, args, fence, key).await,
         }
@@ -156,7 +159,7 @@ impl crate::kernel::Kernel {
         }
         match c.kind() {
             Kind::McpHttp => Transport::Mcp { mcp: &self.mcp, url: &c.url },
-            Kind::Brokered => Transport::Brokered { brokered: &self.brokered, c },
+            Kind::Brokered => Transport::Brokered { k: self, c },
         }
     }
 

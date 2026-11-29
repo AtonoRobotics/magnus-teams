@@ -50,6 +50,16 @@ sandbox.connectScreen = async () => false;
 assert.equal(await sandbox.consentToConnect("crm"), false);
 assert.ok(!calls.some(([m]) => m === "POST"), "going back recorded a consent");
 
+// A per-store app asks which store first, and only a store's address is one.
+for (const [typed, host] of [["acme", "acme.myshopify.com"], [" Acme-Coffee.myshopify.com ", "acme-coffee.myshopify.com"], ["https://acme2.myshopify.com/", "acme2.myshopify.com"]]) {
+  assert.equal(sandbox.storeHost(typed, "myshopify.com"), host, typed);
+}
+for (const typed of ["", "a.b.myshopify.com", "evil.com", "acme.myshopify.com.evil.com", "-acme", "acme_x", "acme.myshopify.com:8443"]) {
+  assert.equal(sandbox.storeHost(typed, "myshopify.com"), null, typed);
+}
+assert.match(sandbox.storeAskHtml("Shopify", "myshopify.com"), /Your store's address[\s\S]*your-store\.myshopify\.com/, "the store is not asked for");
+assert.match(readAppBundle(), /card\.store_domain && !again \? await askStore\([\s\S]*Server\.connectors\.signIn\(name, redirect, store\)/, "connecting a store does not name it");
+
 // One card per app: the new tools in plain words, keep or disconnect.
 const item = { id: "i1", kind: "app_tools", can_respond: true, details: { app: "crm", title: "Crm", tools: [{ tool: "send_quote", risk: "irreversible", does: "send quote" }, { tool: "void_quote", risk: "irreversible", does: "void quote" }] } };
 const card = sandbox.appToolsCard(item);

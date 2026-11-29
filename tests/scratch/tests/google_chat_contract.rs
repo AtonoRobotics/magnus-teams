@@ -89,7 +89,7 @@ async fn chat_s_tools_do_what_they_say_against_chat() {
 
     // Chat itself, reached from the microVM over TLS it checks: a token
     // Google does not know is said as a sign-in to do again.
-    let r = b.call(&c, "contract", Some("ya29.not-a-token"), "search_conversations", &json!({}), &|| Ok(())).await.unwrap();
+    let r = b.call(&c, "contract", Some("ya29.not-a-token"), None, "search_conversations", &json!({}), &|| Ok(())).await.unwrap();
     assert!(r.is_error && r.text.contains("Google Chat rejected the sign-in"), "{}", r.text);
 
     let Some([refresh, secret, space]) = account else {
@@ -101,7 +101,7 @@ async fn chat_s_tools_do_what_they_say_against_chat() {
     let call = |tool: &'static str, args: Value| {
         let (b, c, token) = (&b, &c, token.clone());
         async move {
-            let r: Result<CallOutput, CallError> = b.call(c, "contract", Some(&token), tool, &args, &|| Ok(())).await;
+            let r: Result<CallOutput, CallError> = b.call(c, "contract", Some(&token), None, tool, &args, &|| Ok(())).await;
             let r = r.unwrap_or_else(|e| panic!("{tool}: {e:?}"));
             assert!(!r.is_error, "{tool}: {}", r.text);
             r.structured.unwrap_or_else(|| panic!("{tool}: no structured answer"))

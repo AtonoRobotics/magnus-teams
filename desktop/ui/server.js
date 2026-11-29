@@ -321,7 +321,8 @@ const Server = (() => {
       setToken: (/** @type {string} */ name, /** @type {string} */ token) => put(`/v1/connectors/${enc(name)}/token`, { token }),
       removeGenerated: (/** @type {string} */ name) => del(`/v1/connectors/${enc(name)}/generated`),
       disconnect: (/** @type {string} */ name) => del(`/v1/connectors/${enc(name)}/connection`),
-      signIn: (/** @type {string} */ name, /** @type {string} */ redirect) => post(`/v1/connectors/${enc(name)}/sign-in`, { redirect_uri: redirect }),
+      // A per-store app's sign-in names the store (`store`); none signs in again to the one before.
+      signIn: (/** @type {string} */ name, /** @type {string} */ redirect, /** @type {?string=} */ store) => post(`/v1/connectors/${enc(name)}/sign-in`, store ? { redirect_uri: redirect, store } : { redirect_uri: redirect }),
       /** @param {string} name @param {{state: string, code: string, iss?: string}} body */
       completeSignIn: (name, body) => post(`/v1/connectors/${enc(name)}/sign-in/complete`, body),
       terms: (/** @type {string} */ name) => get(`/v1/connectors/${enc(name)}/terms`),

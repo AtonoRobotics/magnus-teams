@@ -13,14 +13,15 @@
 //!   refresh token; what comes back is cleaned of it.
 //! - Network: the microVM's only way out is vsock to its own egress proxy
 //!   here, which admits CONNECT to the hosts its manifest names and nothing
-//!   else.
+//!   else; for a per-store app, to the one store the person's sign-in is
+//!   for, beside them (`store_host`).
 //! - Tools: inputs are checked against the server's schemas before they are
 //!   sent and answers after they come back, as the server checks both too.
 
 use crate::apps::{AppTool, CallError, CallOutput, Mcp};
 use crate::config::{Brokered as Cfg, Connector, Sandbox};
 use anyhow::{anyhow, Context, Result};
-use magnus_brokered_kit::{schema, BAD_ANSWER, MCP_PORT, OUTCOME_META, PROTOCOL, PROXY_PORT, ROOTS_ENV, SCOPES_META, TOKEN_META};
+use magnus_brokered_kit::{schema, BAD_ANSWER, HOST_META, MCP_PORT, OUTCOME_META, PROTOCOL, PROXY_PORT, ROOTS_ENV, SCOPES_META, TOKEN_META};
 use serde_json::{json, Value};
 use sha2::Digest;
 use std::collections::HashMap;
@@ -75,6 +76,44 @@ pub fn admits(hosts: &[String], target: &str) -> bool {
     hosts.iter().map(|h| h.to_ascii_lowercase()).any(|h| if h.contains(':') { h == t } else { format!("{h}:443") == t })
 }
 
+/// The most one label of a store's host may be (RFC 1035).
+const STORE_LABEL_MAX: usize = 63;
+
+/// Whether `d` can be a per-store app's domain: lowercase labels of
+/// letters, digits and hyphens, two at least, no wildcard.
+pub fn store_domain_ok(d: &str) -> bool {
+    let labels: Vec<&str> = d.split('.').collect();
+    labels.len() >= 2 && labels.iter().all(|l| label_ok(l))
+}
+
+fn label_ok(l: &str) -> bool {
+    !l.is_empty() && l.len() <= STORE_LABEL_MAX && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The host of a store under `domain` as a person names it: `acme`,
+/// `acme.myshopify.com` or its address, in any case. One label directly
+/// under the domain (`^[a-z0-9-]+\.myshopify\.com$` for Shopify), and
+/// nothing else: no port, no path, no deeper name. None when it is not one.
+pub fn store_host(domain: &str, named: &str) -> Option<String> {
+    let n = named.trim().to_ascii_lowercase();
+    let n = n.strip_prefix("https://").unwrap_or(&n);
+    let n = n.strip_suffix('/').unwrap_or(n);
+    let label = n.strip_suffix(&format!(".{domain}")).unwrap_or(n);
+    (store_domain_ok(domain) && label_ok(label)).then(|| format!("{label}.{domain}"))
+}
+
+/// The hosts `c`'s microVM may reach for a person whose sign-in is for
+/// `host`: its manifest's, and for a per-store app that store's, checked
+/// again here as it came from the sign-in. An error when a per-store app
+/// has no store to reach.
+pub fn hosts_for(c: &Connector, host: Option<&str>) -> std::result::Result<Vec<String>, String> {
+    let Some(domain) = &c.store_domain else { return Ok(c.hosts.clone()) };
+    match host.filter(|h| store_host(domain, h).as_deref() == Some(*h)) {
+        Some(h) => Ok(c.hosts.iter().cloned().chain([h.to_string()]).collect()),
+        None => Err(format!("{} has no store of the person's to reach: they connect it again, naming their store", c.name)),
+    }
+}
+
 /// The Firecracker configuration of an instance: the sandbox's kernel, the
 /// image as its initramfs, no drives and no network device, and vsock.
 pub fn vm_config(sb: &Sandbox, cfg: &Cfg, image: &Path, vsock: &Path) -> Value {
@@ -113,6 +152,8 @@ fn boot_args(cfg: &Cfg) -> String {
 /// One person's instance of one connector (or, with no proxy, an instance
 /// that only lists its tools).
 struct Instance {
+    /// What its proxy admits.
+    hosts: Vec<String>,
     dir: PathBuf,
     vsock: PathBuf,
     child: Mutex<Option<Child>>,
@@ -185,12 +226,14 @@ impl Brokered {
         let dir = self.root.join(&uuid::Uuid::new_v4().simple().to_string()[..12]);
         std::fs::create_dir_all(&dir)?;
         let vsock = dir.join("v.sock");
+        let admitted = hosts.clone().unwrap_or_default();
         let proxy = match hosts {
             // Where Firecracker sends the guest's connections to the host's port.
             Some(h) => Some(tokio::spawn(proxy(UnixListener::bind(dir.join(format!("v.sock_{PROXY_PORT}")))?, h, c.name.clone(), Arc::new(self.cfg.resolve.clone())))),
             None => None,
         };
-        let inst = Instance { dir: dir.clone(), vsock: vsock.clone(), child: Mutex::new(None), proxy, used: Mutex::new(Instant::now()), busy: AtomicUsize::new(0) };
+        let inst =
+            Instance { hosts: admitted, dir: dir.clone(), vsock: vsock.clone(), child: Mutex::new(None), proxy, used: Mutex::new(Instant::now()), busy: AtomicUsize::new(0) };
         // Booted from the bytes checked, never from a file that could change after.
         let image = dir.join("image.cpio");
         std::fs::write(&image, &bytes)?;
@@ -265,18 +308,23 @@ impl Brokered {
         [(None, None), (a.clone(), None), (None, p.clone()), (a, p)].iter().map(|k| s.get(k).copied().unwrap_or(0)).sum()
     }
 
-    /// The person's instance, running: the one they have, or a new one,
-    /// once `fence` says the call may still go ahead.
-    async fn instance(&self, c: &Connector, person: &str, fence: &Fence<'_>) -> Result<Arc<Instance>> {
+    /// The person's instance, running and reaching `hosts`: the one they
+    /// have, or a new one, once `fence` says the call may still go ahead.
+    /// One that reaches other hosts (the person connected another store)
+    /// is stopped first.
+    async fn instance(&self, c: &Connector, person: &str, hosts: Vec<String>, fence: &Fence<'_>) -> Result<Arc<Instance>> {
         let key = (c.name.clone(), person.to_string());
         let mut m = self.instances.lock().await;
         // A stop that took the lock first has run by now.
         fence().map_err(|e| anyhow!(e))?;
         if let Some(i) = m.get(&key).filter(|i| i.alive()) {
-            *i.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-            return Ok(i.clone());
+            if i.hosts == hosts {
+                *i.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                return Ok(i.clone());
+            }
+            i.stop();
         }
-        let i = Arc::new(self.launch(c, Some(c.hosts.clone())).await?);
+        let i = Arc::new(self.launch(c, Some(hosts)).await?);
         m.insert(key.clone(), i.clone());
         tracing::info!("{}: started {person}'s microVM", c.name);
         self.watch(key, Arc::downgrade(&i));
@@ -312,22 +360,29 @@ impl Brokered {
         });
     }
 
-    /// Call a tool for `person` with their current access token, unless
+    /// Call a tool for `person` with their current access token, and for a
+    /// per-store app the store their sign-in is for (`host`), unless
     /// `fence` says otherwise once the call has its microVM and again just
     /// before it sends.
-    pub async fn call(&self, c: &Connector, person: &str, bearer: Option<&str>, tool: &str, args: &Value, fence: &Fence<'_>) -> Result<CallOutput, CallError> {
+    #[allow(clippy::too_many_arguments)]
+    pub async fn call(&self, c: &Connector, person: &str, bearer: Option<&str>, host: Option<&str>, tool: &str, args: &Value, fence: &Fence<'_>) -> Result<CallOutput, CallError> {
         let Some(token) = bearer else { return Err(CallError::NotSent(format!("{} has no sign-in of the person's to call with", c.name))) };
+        let hosts = hosts_for(c, host).map_err(CallError::NotSent)?;
         let listing = self.listing(c).await.map_err(|e| CallError::NotSent(format!("{e:#}")))?;
         let def = listing.iter().find(|t| t["name"] == tool).ok_or_else(|| CallError::NotSent(format!("{} offers no {tool}", c.name)))?;
         if let Err(e) = schema::check(def.get("inputSchema").unwrap_or(&json!({})), args) {
             return Err(CallError::NotSent(format!("{tool}: the input does not match its schema: {e}")));
         }
-        let inst = self.instance(c, person, fence).await.map_err(|e| CallError::NotSent(format!("{e:#}")))?;
+        let inst = self.instance(c, person, hosts, fence).await.map_err(|e| CallError::NotSent(format!("{e:#}")))?;
         inst.busy.fetch_add(1, Ordering::SeqCst);
         let out = tokio::time::timeout(CALL_WAIT_SECS, async {
             let mut s = Session::open(&inst.vsock).await?;
             fence().map_err(CallError::NotSent)?;
-            s.rpc("tools/call", json!({ "name": tool, "arguments": args, "_meta": { TOKEN_META: token } })).await
+            let mut meta = json!({ TOKEN_META: token });
+            if let Some(h) = host.filter(|_| c.store_domain.is_some()) {
+                meta[HOST_META] = json!(h);
+            }
+            s.rpc("tools/call", json!({ "name": tool, "arguments": args, "_meta": meta })).await
         })
         .await
         .unwrap_or_else(|_| Err(CallError::Unknown(format!("{} did not answer within {}s", c.name, CALL_WAIT_SECS.as_secs()))));
@@ -557,7 +612,7 @@ mod tests {
         tokio::task::yield_now().await;
         let call = tokio::spawn(async move {
             let fence = || if b2.generation("mail", "alice") == stops { Ok(()) } else { Err("stopped while this call waited".to_string()) };
-            b2.call(&c, "alice", Some("tok"), "fetch", &json!({}), &fence).await
+            b2.call(&c, "alice", Some("tok"), None, "fetch", &json!({}), &fence).await
         });
         tokio::task::yield_now().await;
         drop(booting);
@@ -599,6 +654,56 @@ mod tests {
                 Err(CallError::NotSent(m)) if !unknown => assert!(m.contains("upstream timed out"), "{m}"),
                 other => panic!("{method}: {:?}", other.err()),
             }
+        }
+    }
+
+    /// A store is one label directly under its app's domain, however the
+    /// person names it; anything that would reach another host is not one.
+    #[test]
+    fn a_store_is_one_name_under_its_apps_domain() {
+        let d = "myshopify.com";
+        for (named, host) in [("acme", "acme.myshopify.com"), ("Acme-Coffee.myshopify.com", "acme-coffee.myshopify.com"), (" https://acme2.myshopify.com/ ", "acme2.myshopify.com")]
+        {
+            assert_eq!(store_host(d, named).as_deref(), Some(host), "{named}");
+        }
+        for named in [
+            "",
+            "a.b.myshopify.com",
+            "acme.myshopify.com:8443",
+            "acme.myshopify.com/admin",
+            "evil.com",
+            "acme.myshopify.com.evil.com",
+            "-acme",
+            "acme_x",
+            "*.myshopify.com",
+            "127.0.0.1",
+            "acme@evil.com",
+            &"a".repeat(64),
+        ] {
+            assert_eq!(store_host(d, named), None, "{named}");
+        }
+        assert!(store_domain_ok(d) && !store_domain_ok("com") && !store_domain_ok("*.myshopify.com") && !store_domain_ok("MyShopify.com"));
+    }
+
+    /// A per-store app's microVM reaches its manifest's hosts and the one
+    /// store the person's sign-in is for, checked again; with no store, or
+    /// a host that is not one, it reaches nothing and the call is not sent.
+    /// The proxy then refuses every other store.
+    #[test]
+    fn a_store_apps_microvm_reaches_only_its_store() {
+        let c: Connector = toml::from_str(&format!(
+            "name = \"shopify\"\ntransport = \"brokered\"\nurl = \"sha256:{}\"\naudience = \"private\"\nlabel = \"private+untrusted\"\nstore_domain = \"myshopify.com\"",
+            "0a".repeat(32)
+        ))
+        .unwrap();
+        let hosts = hosts_for(&c, Some("acme.myshopify.com")).unwrap();
+        assert_eq!(hosts, ["acme.myshopify.com"]);
+        assert!(admits(&hosts, "acme.myshopify.com:443"));
+        for t in ["other.myshopify.com:443", "myshopify.com:443", "admin.shopify.com:443", "acme.myshopify.com:80"] {
+            assert!(!admits(&hosts, t), "{t}");
+        }
+        for h in [None, Some("evil.com"), Some("a.b.myshopify.com"), Some("ACME.myshopify.com")] {
+            assert!(hosts_for(&c, h).is_err(), "{h:?}");
         }
     }
 

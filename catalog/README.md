@@ -18,16 +18,17 @@ manifest version classifies it.
   ID and secret are the organisation's registration for `provider`, set
   once by the owner (Settings, Connectors), kept in the vault. The connector
   is in no one's Library until it is set.
+- `cimd`: this server's client ID metadata document is the client ID (no
+  catalog connector uses it now).
 
 A preregistered provider's client ID may be absent from
 `registrations.toml`: then only the ID the release provisions is used
-(Asana's), and the connector cannot be connected until it is.
+(Asana's, Shopify's), and the connector cannot be connected until it is.
 
-A manifest whose provider does not yet let Magnus sign in is held:
-written, checked by the catalog's tests (`HELD`), and not shipped.
-`shopify.toml` signs in with `cimd`, this server's client ID metadata
-document, and is held because Shopify takes only the documents on its own
-list (decisions/2026-11-29-shopify-client-metadata.md).
+A brokered connector names the hosts its microVM may reach, or, per store,
+`store_domain`: each connection's store is named at sign-in, signed in to
+at the store, and is the one host that person's microVM reaches
+(`shopify.toml`; decisions/2026-11-29-shopify-brokered.md).
 
 Classes: `read`, `reversible_write`, `irreversible`, `financial`, and
 `prohibited` (listed by the server, never offered to Magnus and refused

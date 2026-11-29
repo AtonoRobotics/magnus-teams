@@ -1,5 +1,7 @@
 # 2026-11-29 — Client ID metadata documents are built; Shopify stays held, because it takes only documents on its own list
 
+> Superseded for Shopify by 2026-11-29-shopify-brokered.md: the held manifest is removed and Shopify ships brokered. Client ID metadata documents stay, as a general way to sign in.
+
 Supersedes the Shopify half of 2026-11-10-asana-and-shopify.md (its plan:
 build client ID metadata documents, publish one, then ship Shopify).
 

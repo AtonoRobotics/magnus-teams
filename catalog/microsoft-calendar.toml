@@ -21,7 +21,7 @@ tint = "#0F6CBD"
 # own that reaches only Graph, and people sign in at Microsoft, through
 # "common": from any organisation, or with a personal account.
 kind = "brokered"
-endpoint = "sha256:9bea7f939fd6a6a2c6e4c24edc589cf0365c4dfa6c6e6cd9711e907938ee0d58"
+endpoint = "sha256:4b07f7575c0748ae4a739c6f6597807b354819175cffc06cdab36d55358bb352"
 hosts = ["graph.microsoft.com"]
 issuer = "https://login.microsoftonline.com/common/v2.0"
 # Events and answers reach their attendees, who may be anyone.

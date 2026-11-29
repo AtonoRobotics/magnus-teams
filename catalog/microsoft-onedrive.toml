@@ -23,7 +23,7 @@ tint = "#0364B8"
 # itself (`contentStream`), never from the organisation's SharePoint host,
 # which differs for each organisation and so cannot be named here.
 kind = "brokered"
-endpoint = "sha256:6094b952d18f4e9b1d21b0b6e5c63c7a977e79eb068a92b3eaf1dc20d348411c"
+endpoint = "sha256:60a026006231bdc41c7b2872ad057a972f6d76fabab0bee9c7220cd2a79f6db9"
 hosts = ["graph.microsoft.com"]
 issuer = "https://login.microsoftonline.com/common/v2.0"
 # Its one write puts a new file in the person's own OneDrive (it cannot

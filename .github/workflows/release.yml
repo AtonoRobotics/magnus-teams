@@ -203,5 +203,7 @@ jobs:
           SENTRY_CLIENT_SECRET: ${{ secrets.SENTRY_CLIENT_SECRET }}
           ASANA_CLIENT_ID: ${{ secrets.ASANA_CLIENT_ID }}
           ASANA_CLIENT_SECRET: ${{ secrets.ASANA_CLIENT_SECRET }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           MICROSOFT_TENANT_ID: ${{ secrets.MICROSOFT_TENANT_ID }}
         run: release/provision-registrations.sh "$CONFIG"

@@ -172,6 +172,7 @@ fn connector_of(person: &str, d: &Definition) -> Result<Connector> {
         catalog: false,
         hosts: vec![],
         issuer: None,
+        store_domain: None,
         pkce: true,
         redirect_uri: None,
         handoff: None,

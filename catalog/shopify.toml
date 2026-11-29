@@ -1,14 +1,7 @@
 id = "shopify"
-version = "1.0.0"
+version = "2.0.0"
 name = "Shopify"
-summary = "Magnus can look into your Shopify store's products, orders, customers, stock and sales, and change products, prices, stock and discounts when your request needs it."
-# Held out of the shipped catalog (`catalog.rs`, HELD): Shopify's server
-# signs clients in only by a client ID metadata document, and takes only
-# the documents on its own list. Magnus's is not on it, so every sign-in
-# would be refused (decisions/2026-11-29-shopify-client-metadata.md).
-# Checked like every shipped manifest, so it ships once Shopify lists
-# Magnus's document.
-#
+summary = "Magnus can read your Shopify store: its products, collections, stock, orders and sales."
 # The Library's card and page (connectors spec, Catalog and connector
 # manifests; Library): who makes it, its category chip, what Magnus can do
 # with it, each scope in plain words (in the order of `scopes`), and what it
@@ -16,92 +9,48 @@ summary = "Magnus can look into your Shopify store's products, orders, customers
 # until the provider's own mark is in its listing.
 publisher = "Shopify"
 category = "work"
-abilities = ["Answer questions about your store's orders, customers, stock and sales", "Find a product or collection and read its details", "Change products, collections and stock, when your request needs it", "Set prices and create discount codes, when you allow each one"]
-asks = ["See your store's sales reports", "Run reports on your store's sales, orders and visitors", "See all your store's orders, older ones too", "Read and change your store's orders", "Read and change your products and collections", "Read and change your stock levels", "Read and change your customers", "Create discounts", "Put products and collections on your online store", "Create digital products"]
-can = "Read your store's products, collections, orders, customers, stock and sales reports, and change products, collections, stock, prices and discounts when you allow each one"
-cannot = "Refund an order, change your live theme or your staff, switch to another of your stores, or change anything you did not ask for without asking you first"
+abilities = ["Answer questions about your store's sales, orders and stock", "Find a product or collection and read its details", "Learn what your company sells and how sales are going"]
+asks = ["See your products and collections", "See your store's orders from the last 60 days", "See your store's sales reports", "See your stock levels"]
+can = "Read your store's products, collections, stock, orders and sales totals"
+cannot = "Change anything in your store, see who your customers are, or reach any store but the one you connect"
 letters = "Sh"
 tint = "#007A5A"
-kind = "remote"
-# Shopify's own server for running a store (server "shopify-mcp-server",
-# streamable HTTP, POST only), probed 2026-11-10. Its authorization server
-# is setup.shopify.com/auth, in front of admin.shopify.com's sign-in.
-endpoint = "https://setup.shopify.com/mcp"
-# Products, collections, prices and discounts go on the public storefront.
-# What comes back includes customers' names, addresses and orders.
-audience = "public"
+# Brokered over each store's own Admin GraphQL API (`brokered/shopify`),
+# its image named by digest (decisions/2026-11-29-shopify-brokered.md).
+# Each store is its own sign-in: the person names their store when they
+# connect, signs in there with Alpha Vector's Shopify app, and the store
+# sends the browser back to this server's callback with an answer signed
+# with the app's secret, checked there. The store is kept with the
+# sign-in, and it is the one host the person's microVM reaches: one name
+# directly under `store_domain`, so no manifest host is named.
+kind = "brokered"
+endpoint = "sha256:350cf16e00c46a9efb6d0cbdbd521fc3a5ab531b8aaec82cc81d120aea382bd2"
+store_domain = "myshopify.com"
+# What comes back is the store's own data, and other people's words in
+# it (product descriptions, order notes are not read). Nothing goes out.
+audience = "private"
 label = "private+untrusted"
-# No registration endpoint; `client_id_metadata_document_supported: true`,
-# and `token_endpoint_auth_methods_supported: ["none"]`. The client ID is
-# this server's document, `<public_url>/v1/connections/client-metadata.json`,
-# and its one redirect is `<public_url>/v1/connections/callback`
-# (`connectors::client_metadata`). Shopify refuses any document not on its
-# own list before fetching it (probed 2026-11-29).
-registration = "cimd"
+registration = "preregistered"
+provider = "shopify"
+# Where a person removes Magnus from the store: Shopify has no way for an
+# app to end its own sign-in from here.
 remove_access = "https://admin.shopify.com/settings/apps"
-# Of the 37 its metadata offers, the ones its built-in tools need. Shopify
-# has no read-only scope for orders or customers beyond these: a write
-# scope also reads. `write_orders` and `write_customers` are asked for to
-# read; the tools that would change orders or customers are classed below.
-# The store context Magnus reads is asked for by default, with no step
-# after: the shop (`get-shop-info`, no scope), products and collections
-# (`write_products`, as Shopify offers no `read_products` here) and sales
-# (`run-analytics-query` runs ShopifyQL, whose `shopifyqlQuery` requires
-# `read_reports`, Shopify's Admin GraphQL reference).
-scopes = ["read_analytics", "read_reports", "read_all_orders", "write_orders", "write_products", "write_inventory", "write_customers", "write_discounts", "write_publications", "write_digital_products_product"]
+# The least the tools read, asked for by default with no step after
+# (Admin GraphQL reference, each field's access): products, collections
+# and variants read_products; orders read_orders (the last 60 days; older
+# ones need read_all_orders, which Shopify approves per app); ShopifyQL
+# (`shopifyqlQuery`) read_reports; stock read_inventory. The shop itself
+# needs none. Nothing writes, so no write scope.
+scopes = ["read_products", "read_orders", "read_reports", "read_inventory"]
 
-# The 37 tools setup.shopify.com/mcp lists to anyone (tools/list,
-# 2026-11-10), with Shopify's own hints read but not trusted. On 2026-11-29
-# the list it gives with no sign-in had changed (36 tools: theme, file and
-# new-store tools added, and the product, order and customer tools gone);
-# a signed-in list may differ, so it is read again, signed in, before this
-# ships. The classes: anything that
-# sets or changes a price, or puts priced products on sale, is financial;
-# anything public on the storefront is irreversible.
+# Every tool reads.
 [tools]
-find-mock-shop-catalogs = "read"
-generate-business-names = "read"
-generate-domain-names = "read"
 get-shop-info = "read"
 search_products = "read"
 get-product = "read"
+search_collections = "read"
+get-inventory-levels = "read"
 list-orders = "read"
 get-order = "read"
-list-customers = "read"
-get-inventory-levels = "read"
+orders-summary = "read"
 run-analytics-query = "read"
-search_collections = "read"
-get-collection = "read"
-graphql_schema = "read"
-graphql_query = "read"
-search_docs_chunks = "read"
-validate_graphql_codeblocks = "read"
-get-digital-products-install-status = "read"
-get-digital-product = "read"
-test-digital-products-connection = "read"
-# These two return a link to Shopify's admin and change nothing.
-upload-digital-product-file = "read"
-upload-digital-product-media = "read"
-# Returns an install link; Shopify's hint says it is not read-only.
-open-digital-products-install = "reversible_write"
-# Drafts, not on sale.
-create-digital-product = "reversible_write"
-create-digital-product-from-link = "reversible_write"
-# Up to 16 priced products, published to the online store.
-import-mock-shop-catalog = "financial"
-# Sets variants' prices and can make the product active.
-create-product = "financial"
-update-product = "financial"
-create-discount = "financial"
-# Any Admin mutation (Shopify blocks refunds, gift cards, staff and the
-# live theme): orders, draft orders, prices and deletions included.
-graphql_mutation = "financial"
-set-inventory = "irreversible"
-bulk-update-product-status = "irreversible"
-add-to-collection = "irreversible"
-create-collection = "irreversible"
-update-collection = "irreversible"
-publish-digital-product = "irreversible"
-# Revokes the connection's token mid-run and asks for a sign-in to another
-# store. A different store is a different connection in Magnus.
-switch-shop = "prohibited"

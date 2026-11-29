@@ -84,6 +84,7 @@ provision vercel VERCEL
 provision slack SLACK
 provision sentry SENTRY
 provision asana ASANA
+provision shopify SHOPIFY
 
 # The repository's other Google client and Microsoft's tenant, compared
 # only, so a mismatch is seen: the catalog's Google client is a desktop one.

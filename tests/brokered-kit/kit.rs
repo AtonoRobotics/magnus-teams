@@ -263,3 +263,32 @@ fn nothing_is_sent_until_the_provider_proves_its_name() {
     let sent = String::from_utf8(seen.recv().unwrap()).unwrap();
     assert!(sent.starts_with("GET /v1/x HTTP/1.1\r\nHost: api.example\r\nAuthorization: Bearer tok-secret\r\n"), "{sent}");
 }
+
+fn whose_store(_: &Value, _: &str) -> Result<Value, Failure> {
+    Ok(json!({ "store": call_host() }))
+}
+
+/// A per-store app's call names its store, and the tool running it sees
+/// that store alone; a call without one sees none, and nothing is left of
+/// it once the call is done.
+#[test]
+fn a_call_carries_its_store_to_its_tool_alone() {
+    let tools = vec![Tool { name: "whose", description: "d", input: json!({ "type": "object" }), output: json!({ "type": "object" }), run: whose_store }];
+    let with =
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "whose", "arguments": {}, "_meta": { TOKEN_META: "t", HOST_META: "acme.myshopify.com" } } });
+    let without = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "whose", "arguments": {}, "_meta": { TOKEN_META: "t" } } });
+    assert_eq!(answer(&with, "s", &tools).unwrap()["result"]["structuredContent"]["store"], "acme.myshopify.com");
+    assert_eq!(call_host(), None, "the store outlived its call");
+    assert_eq!(answer(&without, "s", &tools).unwrap()["result"]["structuredContent"]["store"], Value::Null);
+}
+
+/// A provider that takes its token in a header of its own is sent it
+/// there, and no Authorization header.
+#[test]
+fn a_token_goes_in_the_providers_own_header() {
+    let mut p = Peer(vec![], std::io::Cursor::new(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec()), None);
+    let r = exchange_as_over(&mut p, "POST", "acme.myshopify.com", "/admin/api/2026-10/graphql.json", ("X-Shopify-Access-Token", "shpat_x"), Some(&json!({ "q": 1 }))).unwrap();
+    let sent = String::from_utf8(p.0).unwrap();
+    assert!(sent.contains("\r\nX-Shopify-Access-Token: shpat_x\r\n") && !sent.contains("Authorization"), "{sent}");
+    assert_eq!(r.status, 200);
+}

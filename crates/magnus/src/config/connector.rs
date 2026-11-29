@@ -71,6 +71,12 @@ pub struct Connector {
     pub hosts: Vec<String>,
     #[serde(default)]
     pub issuer: Option<String>,
+    /// A per-store app (Shopify): each connection reaches its own store,
+    /// `<store>.<store_domain>`, named by the person at sign-in and kept
+    /// with the connection. Its microVM reaches that one host beside
+    /// `hosts`, and the sign-in is the store's own (`connectors::store`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_domain: Option<String>,
     /// The sign-in sends PKCE (S256). Off only for a confidential client
     /// whose provider rejects a code challenge until the app opts in, and
     /// whose opt-in cannot be undone.

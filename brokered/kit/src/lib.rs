@@ -11,6 +11,7 @@
 //! alone: nothing is kept between calls and nothing is written anywhere.
 
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::FromRawFd;
 use std::os::unix::net::UnixStream;
@@ -25,6 +26,10 @@ pub const MCP_PORT: u32 = 5252;
 pub const PROXY_PORT: u32 = 3128;
 /// Where the server puts the access token in each call.
 pub const TOKEN_META: &str = "io.magnus/access-token";
+/// Where the server puts, for a per-store app, the store the person's
+/// sign-in is for (`acme.myshopify.com`): the one host its proxy admits
+/// beside the manifest's.
+pub const HOST_META: &str = "io.magnus/host";
 pub const PROTOCOL: &str = "2025-06-18";
 /// The most a proxy's answer to CONNECT may be (its status line and headers).
 const HEAD_MAX: usize = 8192;
@@ -98,7 +103,14 @@ fn call(params: &Value, tools: &[Tool]) -> Value {
     let Some(token) = params["_meta"][TOKEN_META].as_str().filter(|t| !t.is_empty()) else {
         return failed(format!("{name}: no access token came with this call"));
     };
-    match (t.run)(&args, token) {
+    let host = params["_meta"][HOST_META].as_str().map(String::from);
+    let out = CALL_HOST.with(|h| {
+        *h.borrow_mut() = host;
+        let out = (t.run)(&args, token);
+        *h.borrow_mut() = None;
+        out
+    });
+    match out {
         Ok(v) => match schema::check(&t.output, &v) {
             Ok(()) => json!({ "content": [{ "type": "text", "text": v.to_string() }], "structuredContent": v, "isError": false }),
             Err(e) => with_meta(failed(format!("{name}: the answer does not match its schema: {e}")), json!({ OUTCOME_META: BAD_ANSWER })),
@@ -107,6 +119,18 @@ fn call(params: &Value, tools: &[Tool]) -> Value {
         Err(Failure::Unknown(e)) => with_meta(failed(e), json!({ OUTCOME_META: "unknown" })),
         Err(Failure::NeedsScope(e, scopes)) => with_meta(failed(e), json!({ OUTCOME_META: "needs_scope", SCOPES_META: scopes })),
     }
+}
+
+thread_local! {
+    /// The store of the call this thread is running, for a per-store app.
+    static CALL_HOST: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// The store the call being run is for (`HOST_META`), for a per-store
+/// app; None for any other. Each session runs its calls one at a time on
+/// its own thread, so this is the running call's alone.
+pub fn call_host() -> Option<String> {
+    CALL_HOST.with(|h| h.borrow().clone())
 }
 
 fn with_meta(mut v: Value, meta: Value) -> Value {
@@ -288,9 +312,27 @@ pub fn send(s: Https, method: &str, host: &str, path: &str, token: &str, accept:
     send_over(s, method, host, path, token, accept, body)
 }
 
-fn send_over(mut s: impl Read + Write, method: &str, host: &str, path: &str, token: &str, accept: &str, body: Option<Body>) -> Result<Response, String> {
+fn send_over(s: impl Read + Write, method: &str, host: &str, path: &str, token: &str, accept: &str, body: Option<Body>) -> Result<Response, String> {
+    send_as_over(s, method, host, path, ("Authorization", &format!("Bearer {token}")), accept, body)
+}
+
+/// One JSON request to a provider that takes its token in a header of its
+/// own (`(name, value)`, as Shopify's `X-Shopify-Access-Token`): as
+/// [`exchange`] otherwise.
+pub fn exchange_as(s: Https, method: &str, host: &str, path: &str, auth: (&str, &str), body: Option<&Value>) -> Result<Response, String> {
+    exchange_as_over(s, method, host, path, auth, body)
+}
+
+/// [`exchange_as`] over any stream: a test's stand-in for the provider.
+pub fn exchange_as_over(s: impl Read + Write, method: &str, host: &str, path: &str, auth: (&str, &str), body: Option<&Value>) -> Result<Response, String> {
+    let data = body.map(|b| b.to_string());
+    send_as_over(s, method, host, path, auth, "application/json", data.as_deref().map(|d| Body { kind: "application/json", bytes: d.as_bytes() }))
+}
+
+fn send_as_over(mut s: impl Read + Write, method: &str, host: &str, path: &str, auth: (&str, &str), accept: &str, body: Option<Body>) -> Result<Response, String> {
     let n = body.as_ref().map_or(0, |b| b.bytes.len());
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nAccept: {accept}\r\nConnection: close\r\nContent-Length: {n}\r\n");
+    let (auth_name, auth_value) = auth;
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth_name}: {auth_value}\r\nAccept: {accept}\r\nConnection: close\r\nContent-Length: {n}\r\n");
     if let Some(b) = &body {
         req.push_str(&format!("Content-Type: {}\r\n", b.kind));
     }
