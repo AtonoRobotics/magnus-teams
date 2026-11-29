@@ -25,6 +25,7 @@ assert.match(row("acme"), /Needs its credential/);
 assert.match(row("acme"), /No one/);
 assert.match(el.html, /use the kill switch above/, "suspending does not point at the kill switch");
 assert.doesNotMatch(el.html, /data-connector-suspend/, "a second switch is kept here");
+assert.match(el.html, /data-slack-admin/, "there is no place for Magnus in Slack");
 
 const acme = node({ "data-connector": "acme" });
 const allow = node({ "data-connector-allow": "" }, acme);

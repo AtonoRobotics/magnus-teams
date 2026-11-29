@@ -45,6 +45,8 @@ export function node(attrs = {}, parent = null) {
     },
     /** @param {string} sel */
     closest(sel) { let x = this; while (x) { if (x.matches(sel)) return x; x = x.parent; } return null; },
+    /** No children are built from `html`: a section that looks for one finds none. */
+    querySelector: () => null,
   };
   return n;
 }
