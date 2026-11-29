@@ -11,7 +11,6 @@ lanes | (?<![A-Za-z])[Ll]anes?(?![a-z])|(?<=[a-z])Lanes?(?![a-z]) | - | went wit
 orchestrator | [Oo]rchestrat | - | went with missions (2026-11-27-retire-missions-from-projects)
 airlock | [Aa]irlock | - | went with missions (2026-11-27-retire-missions-from-projects)
 team_runs | TeamRun|team_run | - | each member's own Magnus answers (2026-11-22-retire-team-agent-runs)
-bento | [Bb]ento | - | retired with missions (2026-11-27-retire-missions-from-projects)
 aurora | [Aa]urora | - | the Nova look (theme.js maps it to nova)
 obsidian | [Oo]bsidian | - | the Nova and Classic looks (theme.js maps it)
 appliance | [Aa]ppliance | - | "server" (teams-says-server-not-appliance)
