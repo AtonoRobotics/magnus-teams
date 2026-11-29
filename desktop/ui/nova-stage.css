@@ -1,5 +1,5 @@
 /* Nova standalone Bento Stage, Artifact Canvas & Explore card media.
-   Completely independent of Aurora stylesheets: Nova's own keyframes. */
+   Completely independent of Nova stylesheets: Nova's own keyframes. */
 
 @keyframes novaArtifactIn {
   from { opacity: 0; transform: translateX(18px); }
@@ -27,7 +27,7 @@
 
 html[data-style="nova"] body:not([data-workspace="single"][data-region="work"]) .shell > main:has(> section.conv) {
   container-type: inline-size;
-  container-name: aurora-main;
+  container-name: nova-main;
   display: flex;
   flex-direction: column;
   background: transparent;
@@ -80,7 +80,7 @@ html[data-style="nova"] .stage-bento > .stage-tile:first-child:is([data-tone="ne
    The side column is as narrow as a tile needs and as tall as its tiles:
    the conversation keeps the rest, and no tinted band runs on below them
    (decisions/2026-11-28-stage-column-fits-its-tiles.md). */
-@container aurora-main (min-width: 820px) {
+@container nova-main (min-width: 820px) {
   html[data-style="nova"] section.conv[data-stage-mode="composed"]:not(:has(.hello-hero)) {
     display: grid;
     grid-template-columns: minmax(360px, 1fr) clamp(280px, 30%, 360px);
@@ -108,7 +108,7 @@ html[data-style="nova"] .stage-bento > .stage-tile:first-child:is([data-tone="ne
     max-width: none;
     margin: 0;
     padding: 10px 20px;
-    border-top: 1px solid var(--aurora-rim);
+    border-top: 1px solid var(--nova-rim);
     background: color-mix(in srgb, var(--fg) 1.5%, transparent);
   }
   html[data-style="nova"] section.conv[data-stage-mode="composed"]:not(:has(.hello-hero)) > .stage-bento-bottom[data-count="0"] { padding: 0; border-top: 0; }
@@ -250,8 +250,8 @@ html[data-style="nova"] .stage-tile .mini-dot {
 }
 
 html[data-style="nova"] .stage-tile[data-tone="run"] .mini-dot {
-  background: var(--aurora-beam-a);
-  box-shadow: 0 0 10px var(--aurora-beam-a);
+  background: var(--nova-beam-a);
+  box-shadow: 0 0 10px var(--nova-beam-a);
 }
 
 html[data-style="nova"] .stage-tile[data-tone="needs"] .mini-dot {
@@ -265,11 +265,11 @@ html[data-style="nova"] .stage-tile[data-tone="done"] .mini-dot {
 }
 
 html[data-style="nova"] .stage-tile[data-tone="talk"] .mini-dot {
-  background: var(--aurora-beam-b);
-  box-shadow: 0 0 10px var(--aurora-beam-b);
+  background: var(--nova-beam-b);
+  box-shadow: 0 0 10px var(--nova-beam-b);
 }
 
-html[data-style="nova"] .stage-tile[data-tone="done"]:has(.aurora-confirmed-row) {
+html[data-style="nova"] .stage-tile[data-tone="done"]:has(.nova-confirmed-row) {
   border-color: color-mix(in srgb, var(--ok) 50%, transparent);
   box-shadow: 0 0 22px color-mix(in srgb, var(--ok) 14%, transparent);
 }
@@ -295,7 +295,7 @@ html[data-style="nova"] .stage-tile .ask-answers button {
   font-size: 12px;
 }
 
-html[data-style="nova"] .stage-tile .aurora-confirmed-row {
+html[data-style="nova"] .stage-tile .nova-confirmed-row {
   justify-content: flex-start;
   padding-top: 2px;
   border-top: 0;
@@ -334,21 +334,21 @@ html[data-style="nova"] .stream-word {
   animation: novaWordIn .34s var(--ease) both;
 }
 
-html[data-style="nova"] .aurora-stream-in:has(.stream-word) {
+html[data-style="nova"] .nova-stream-in:has(.stream-word) {
   animation: none;
 }
 
-html[data-style="nova"] .aurora-canvas-row {
+html[data-style="nova"] .nova-canvas-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid var(--aurora-rim);
+  border-top: 1px solid var(--nova-rim);
 }
 
-html[data-style="nova"] .aurora-canvas-meta {
+html[data-style="nova"] .nova-canvas-meta {
   flex: 1;
   min-width: 0;
   font-size: 12px;
@@ -358,7 +358,7 @@ html[data-style="nova"] .aurora-canvas-meta {
   white-space: nowrap;
 }
 
-html[data-style="nova"] .aurora-verified-pill {
+html[data-style="nova"] .nova-verified-pill {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -370,7 +370,7 @@ html[data-style="nova"] .aurora-verified-pill {
   color: var(--ok);
 }
 
-html[data-style="nova"] .aurora-canvas-open {
+html[data-style="nova"] .nova-canvas-open {
   flex: none;
   min-height: 28px;
   padding: 4px 12px;
@@ -384,7 +384,7 @@ html[data-style="nova"] .aurora-canvas-open {
   transition: border-color .2s var(--ease), color .2s var(--ease), background-color .2s var(--ease);
 }
 
-html[data-style="nova"] .aurora-canvas-open:is(:hover, :focus-visible) {
+html[data-style="nova"] .nova-canvas-open:is(:hover, :focus-visible) {
   border-color: var(--line-strong);
   color: var(--fg);
   background: color-mix(in srgb, var(--fg) 8%, transparent);
@@ -530,7 +530,7 @@ html[data-style="nova"] .stage-decision .decision-preview-val { color: var(--fg)
 html[data-style="nova"] .stage-decision .decision-preview-body {
   margin: 2px 0 0;
   padding-top: 8px;
-  border-top: 1px solid var(--aurora-rim);
+  border-top: 1px solid var(--nova-rim);
   font-size: 13px;
   line-height: 1.5;
   color: var(--fg2);
@@ -661,10 +661,10 @@ html[data-style="nova"] .explore-grid > .explore-card.explore-leaving {
 
 html[data-style="nova"] section.conv {
   container-type: inline-size;
-  container-name: aurora-conv;
+  container-name: nova-conv;
 }
 
-@container aurora-conv (max-width: 680px) {
+@container nova-conv (max-width: 680px) {
   html[data-style="nova"] .conv-head .computer-chip-words {
     position: absolute;
     width: 1px;
@@ -683,7 +683,7 @@ html[data-style="nova"] section.conv {
   }
 }
 
-@container aurora-conv (max-width: 500px) {
+@container nova-conv (max-width: 500px) {
   html[data-style="nova"] .conv-head {
     flex-wrap: wrap;
     row-gap: 6px;

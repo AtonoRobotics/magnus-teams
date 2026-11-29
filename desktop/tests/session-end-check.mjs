@@ -5,7 +5,7 @@
 //   everything else that ran for the person), then the page loads afresh,
 //   so nothing one person had in it (stage notes and files, shared previews,
 //   workspace state, a live stream) reaches whoever signs in next;
-// - closed boxes are kept for the person signed in (aurora-boxes-check.mjs),
+// - closed boxes are kept for the person signed in (nova-boxes-check.mjs),
 //   scoped at boot and dropped at the end;
 // - the share dialog reads its conversation under its own name, so the
 //   chat's redraw cannot leave it empty.
@@ -32,9 +32,9 @@ assert.match(app, /if \(!\(await agreementsGate\(\)\)\) return endSession\(\);/,
 assert.match(app, /error\?\.status===401 && App\.me\)endSession\("Your session ended\. Sign in again\."\)/, "a session the server ended keeps the page");
 assert.match(read("app-polling.js"), /e\.status === 401 && App\.me\) endSession\("Your session ended\. Sign in again\."\)/, "a session the server ended keeps the page");
 const stopFn = piece(app, "function stop() {");
-assert.ok(stopFn.includes("AuroraBoxes.scope(null, null);"), "stop() keeps the last person's closed boxes");
+assert.ok(stopFn.includes("NovaBoxes.scope(null, null);"), "stop() keeps the last person's closed boxes");
 assert.ok(stopFn.includes("stopPanelLive();"), "stop() leaves the panel's live stream running");
-assert.ok(piece(app, "async function boot() {").includes("AuroraBoxes.scope(App.server, App.me.id);"), "boot does not keep closed boxes for the person");
+assert.ok(piece(app, "async function boot() {").includes("NovaBoxes.scope(App.server, App.me.id);"), "boot does not keep closed boxes for the person");
 
 // endSession: the app first, then a fresh page, the note carried across.
 {

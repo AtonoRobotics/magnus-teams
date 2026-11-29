@@ -62,7 +62,7 @@ assert.equal(Theme.has("topBar", "classic"), false, "Classic must not declare to
 assert.equal(Theme.get("prism").id, "nova", "A style that is not a look is the default look");
 
 // 4. Shared JS modules must query Theme capabilities instead of hardcoding `=== "nova"`.
-const SHARED_JS = ["app.js", "aurora-rail.js", "aurora-avatar.js", "discover.js"];
+const SHARED_JS = ["app.js", "nova-rail.js", "nova-avatar.js", "discover.js"];
 for (const file of SHARED_JS) {
   const src = ui(file);
   assert.doesNotMatch(src, /dataset\.style\s*[!=]==?\s*"nova"/, `Shared module ${file} must use Theme.has()/Theme.get() instead of hardcoding dataset.style === "nova"`);

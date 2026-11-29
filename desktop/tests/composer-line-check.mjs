@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../ui/aurora-reasoning.js"), "utf8");
+const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../ui/nova-reasoning.js"), "utf8");
 
 /** A small element: its classes and attributes, matched by simple selectors. */
 const el = (/** @type {string} */ cls, /** @type {Record<string, string>} */ attrs = {}) => ({ cls: new Set(cls.split(" ").filter(Boolean)), attrs, dataset: Object.fromEntries(Object.entries(attrs).filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase()), v])), hasAttribute: function (/** @type {string} */ a) { return a in this.attrs; } });
@@ -36,34 +36,34 @@ const root = { dataset: /** @type {Record<string, string>} */ ({}) };
 const document = { readyState: "loading", documentElement: root, addEventListener() {}, getElementById: (/** @type {string} */ id) => (id === "thread" ? thread : null), querySelectorAll: () => [] };
 const sandbox = { document, window: { addEventListener() {} }, setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: () => 0 };
 vm.createContext(sandbox);
-vm.runInContext(`${src}; this.AuroraReasoning = AuroraReasoning;`, sandbox);
-const state = () => sandbox.AuroraReasoning.threadState();
+vm.runInContext(`${src}; this.NovaReasoning = NovaReasoning;`, sandbox);
+const state = () => sandbox.NovaReasoning.threadState();
 
 // A running task elsewhere makes the app "working"; this conversation, its
 // answer in, stays at rest.
-root.dataset.auroraAvatarState = "working";
-thread = node([el("aurora-reason", { "data-phase": "done" })]);
+root.dataset.novaAvatarState = "working";
+thread = node([el("nova-reason", { "data-phase": "done" })]);
 assert.equal(state(), "ready", "work elsewhere says this answered conversation is working");
 // Its own answer at work, its own task card running, its own ask waiting.
-thread = node([el("aurora-reason", { "data-phase": "working" })]);
+thread = node([el("nova-reason", { "data-phase": "working" })]);
 assert.equal(state(), "working");
-thread = node([el("aurora-reason", { "data-phase": "working", "data-planned": "" })]);
+thread = node([el("nova-reason", { "data-phase": "working", "data-planned": "" })]);
 assert.equal(state(), "planning");
-thread = node([el("aurora-reason", { "data-phase": "done" }), el("tcard", { "data-status": "running" })]);
+thread = node([el("nova-reason", { "data-phase": "done" }), el("tcard", { "data-status": "running" })]);
 assert.equal(state(), "working", "this conversation's running task is not said");
-thread = node([el("aurora-reason", { "data-phase": "thinking" })]);
+thread = node([el("nova-reason", { "data-phase": "thinking" })]);
 assert.equal(state(), "thinking");
 thread = node([el("st need")]);
 assert.equal(state(), "waiting");
 // The person's own states hold wherever they are.
-root.dataset.auroraAvatarState = "control";
+root.dataset.novaAvatarState = "control";
 thread = node([]);
 assert.equal(state(), "control");
-root.dataset.auroraAvatarState = "listening";
+root.dataset.novaAvatarState = "listening";
 assert.equal(state(), "listening");
 // The words for work say no more than is known.
 assert.doesNotMatch(src, /Working across your apps/, "the line claims work across apps it does not know of");
 // Its look follows its own state, not the app's.
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../ui/nova-widgets.css"), "utf8") + readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../ui/nova.css"), "utf8");
-assert.doesNotMatch(css, /data-aurora-(avatar-)?state[^{]*\.aurora-say-state/, "the line's look follows the app's state");
+assert.doesNotMatch(css, /data-nova-(avatar-)?state[^{]*\.nova-say-state/, "the line's look follows the app's state");
 console.log("composer-line-check: ok");

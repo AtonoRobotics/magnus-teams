@@ -147,9 +147,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
   assert.match(sHtml, /data-act="delete-schedule" data-id="sc-end">Delete schedule<\/button>/, "ended schedule offers Delete schedule");
 }
 
-// 5. Right sidebar top-bar tabs (both standard & Aurora), keeping sidebar open on task delete, and dynamic bento wiring.
+// 5. Right sidebar top-bar tabs (both standard & Nova), keeping sidebar open on task delete, and dynamic bento wiring.
 const app = readAppBundle();
-const stage = read("aurora-stage.js") + "\n" + read("aurora-stage-view.js");
+const stage = read("nova-stage.js") + "\n" + read("nova-stage-view.js");
 const chatCss = read("chat.css");
 
 assert.doesNotMatch(chatCss, /\.chatcard\s+\.rg-main\s+\.sub\s*\{\s*display:\s*none/, "chat.css no longer hides task/sub-agent status subtitles");
@@ -160,9 +160,9 @@ assert.match(app, /if \(Panel\.what === `schedule:\$\{id\}`\) await openPanel\("
 for (const tab of ['["activity", "Activity"', '["tasks", "Tasks"', '["schedules", "Routines"', '["needs", "Approvals"', '["files", "Files"', '["apps", "Apps"']) {
   assert.ok(app.includes(tab), `right sidebar top bar includes tab ${tab}`);
 }
-assert.match(app, /AuroraStage\.shell\(\{ kind, title, head, backBtn, tabsHtml, body[,} ]/, "Aurora right sidebar receives top-bar tabsHtml");
-assert.match(stage, /MAX_CONCURRENT_TASK_BOXES/, "Aurora bento surfaces concurrent autonomous tasks");
-assert.match(stage, /MAX_APPROVAL_BOXES/, "Aurora bento surfaces multiple approvals");
+assert.match(app, /NovaStage\.shell\(\{ kind, title, head, backBtn, tabsHtml, body[,} ]/, "Nova right sidebar receives top-bar tabsHtml");
+assert.match(stage, /MAX_CONCURRENT_TASK_BOXES/, "Nova bento surfaces concurrent autonomous tasks");
+assert.match(stage, /MAX_APPROVAL_BOXES/, "Nova bento surfaces multiple approvals");
 assert.match(stage, /t\.receipts_count > 0 \|\| t\.has_deliverable/, "Verified badge checks server-returned receipts_count/has_deliverable");
 assert.ok(stage.indexOf("slide(bento, 1);") < stage.indexOf("grow(bento, was);"), "FLIP slide runs before container height animation");
 

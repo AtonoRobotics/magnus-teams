@@ -279,8 +279,8 @@ function askText(msg, placeholder = "", yes = "Submit", danger = false) {
 }
 
 function toast(msg, ms = 3200, action = null) {
-  // Aurora says it on its stage, in the line above the composer (unless an action button is needed).
-  if (!action && typeof AuroraReasoning !== "undefined" && AuroraReasoning.tell(String(msg), ms)) return;
+  // Nova says it on its stage, in the line above the composer (unless an action button is needed).
+  if (!action && typeof NovaReasoning !== "undefined" && NovaReasoning.tell(String(msg), ms)) return;
   const t = document.createElement("div");
   t.className = "toast"; t.setAttribute("role", "status");
   const text = document.createElement("span");
@@ -510,7 +510,7 @@ async function syncUiAfterRefresh(tasksChanged) {
   lastRefreshMs = Date.now();
   sidebar();
   banners();
-  await Promise.all([App.redraw?.(), drawPanel(), typeof AuroraStage !== "undefined" && AuroraStage.refresh()]);
+  await Promise.all([App.redraw?.(), drawPanel(), typeof NovaStage !== "undefined" && NovaStage.refresh()]);
 }
 
 async function refreshDomains(domains) {

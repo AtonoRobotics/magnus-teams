@@ -7,7 +7,7 @@
 // (decisions/2026-11-28-ui-without-ceremony.md).
 import assert from "node:assert/strict";
 import { readAppBundle } from "./app-bundle.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -17,8 +17,8 @@ const read = f => readFileSync(join(here, "../ui", f), "utf8");
 const app = readAppBundle();
 const pages = read("nova-pages.js");
 const ux = read("nova-ux.js");
-const rail = read("aurora-rail.js");
-const stage = read("aurora-stage.js") + "\n" + read("aurora-stage-view.js");
+const rail = read("nova-rail.js");
+const stage = read("nova-stage.js") + "\n" + read("nova-stage-view.js");
 const discover = read("discover.js");
 
 // 1. Batch approval: ⌘K passes ids then body, as Server.inbox.batch takes them.
@@ -90,7 +90,6 @@ assert.match(app, /<div class="row">\$\{nova \? "" : `\$\{chip\}\$\{shareBtn\}`\
 assert.doesNotMatch(app + ux, /topBarHtml/, "the conversation head no longer paints the quick controls");
 assert.doesNotMatch(frame, /data-nova-set-avatar|data-nova-toggle-mode/, "the top bar offers the companion or Light / Dark on every screen");
 assert.match(frame, /Spend this month: /, "the top bar shows the month's spend, the only period the server keeps");
-assert.ok(!existsSync(join(here, "../ui", "aurora-pages.js")), "retired aurora-pages.js is removed");
 assert.match(read("index.html"), /<script src="nova-frame\.js"><\/script>/, "the app loads the top bar");
 assert.match(read("nova-shell.css"), /\.shell > \.nova-frame-bar \{[^}]*grid-row: 1;[^}]*grid-column: 2 \/ -1;/, "the bar is the shell's first row, beside the rail");
 

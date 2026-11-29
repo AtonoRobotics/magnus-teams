@@ -159,7 +159,7 @@ def main():
             except Exception:
                 raise AssertionError(f"#msg not found. v1_paths={v1_paths} req_failed={req_failed} page_errors={page_errors} console_errors={console_errors} failed_assets={failed_assets}")
 
-            # 0. Verify zero asset/runtime errors and retired aurora files are gone.
+            # 0. Verify zero asset/runtime errors.
             assert not failed_assets, f"Failed asset loads: {failed_assets}"
             assert not page_errors, f"Uncaught page errors: {page_errors}"
             assert not console_errors, f"Console errors: {console_errors}"

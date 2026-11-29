@@ -1,5 +1,5 @@
 /* Nova standalone Left Rail, Slide-out Drawer & Compact Thread History.
-   Completely independent of Aurora stylesheets: Nova's own keyframes. */
+   Completely independent of Nova stylesheets: Nova's own keyframes. */
 
 @keyframes novaRailIn {
   from { opacity: 0; transform: translateX(-14px); }
@@ -12,7 +12,7 @@
 }
 
 /* The compact rail is a 60px column (spec 4.1). app.js writes the shared
-   compact width (Aurora's 64px) inline on .shell, so Nova's own width has to
+   compact width (Nova's 64px) inline on .shell, so Nova's own width has to
    outrank that inline value. */
 @media (min-width: 761px) {
   html[data-style="nova"] body[data-navigation=compact] .shell {
@@ -43,7 +43,7 @@ html[data-style="nova"] body[data-navigation=compact] .shell > nav.side .new-cha
   order: -1;
 }
 
-html[data-style="nova"] body[data-navigation=compact] .shell > nav.side .aurora-rail-open {
+html[data-style="nova"] body[data-navigation=compact] .shell > nav.side .nova-rail-open {
   position: relative;
   display: inline-grid;
 }
@@ -55,7 +55,7 @@ html[data-style="nova"] body[data-navigation=compact] .shell > nav.side .rail-tr
 /* The rail's order: the companion, New chat and Projects; then, at the
    foot, the sidebar, the rest of the app's icons, search and the person's
    initial, which opens Settings. */
-html[data-style="nova"] body[data-navigation=compact] .shell > nav.side .aurora-rail-open {
+html[data-style="nova"] body[data-navigation=compact] .shell > nav.side .nova-rail-open {
   order: 2;
   margin-top: auto;
 }
@@ -110,14 +110,14 @@ html[data-style="nova"] body[data-navigation=compact] .shell > nav.side :is(.ico
   min-height: 40px;
 }
 
-html[data-style="nova"] body[data-navigation=expanded] nav.side .aurora-rail-pin {
+html[data-style="nova"] body[data-navigation=expanded] nav.side .nova-rail-pin {
   display: inline-grid;
 }
 
 /* Docked, the sidebar is the mockup's: its header collapses it back to the
    rail, Quick Jump (⌘K) and the person sit at its foot, the person's initial
    opens Settings, and no search field or icon row crowds it. */
-html[data-style="nova"] body[data-navigation=expanded] nav.side .aurora-rail-pin[aria-pressed="true"] {
+html[data-style="nova"] body[data-navigation=expanded] nav.side .nova-rail-pin[aria-pressed="true"] {
   color: var(--muted);
 }
 
@@ -190,8 +190,8 @@ html[data-style="nova"][data-motion="full"] body:not([data-navigation=drawer]) .
   }
 }
 
-html[data-style="nova"][data-motion="full"] .aurora-avatar[data-state="listening"]::before,
-html[data-style="nova"][data-motion="full"] .aurora-avatar[data-state="listening"]::after {
+html[data-style="nova"][data-motion="full"] .nova-avatar[data-state="listening"]::before,
+html[data-style="nova"][data-motion="full"] .nova-avatar[data-state="listening"]::after {
   content: "";
   position: absolute;
   inset: 2px;
@@ -201,20 +201,20 @@ html[data-style="nova"][data-motion="full"] .aurora-avatar[data-state="listening
   animation: novaVoiceRipple 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
-html[data-style="nova"][data-motion="full"] .aurora-avatar[data-state="listening"]::after {
+html[data-style="nova"][data-motion="full"] .nova-avatar[data-state="listening"]::after {
   animation-delay: 0.65s;
 }
 
-html[data-style="nova"] nav.side .brand .logo:has(> .aurora-avatar) {
+html[data-style="nova"] nav.side .brand .logo:has(> .nova-avatar) {
   width: auto;
   height: auto;
 }
 
-html[data-style="nova"] nav.side .brand .logo:has(> .aurora-avatar) > svg {
+html[data-style="nova"] nav.side .brand .logo:has(> .nova-avatar) > svg {
   display: none;
 }
 
-html[data-style="nova"] body[data-navigation=drawer] .aurora-avatar-bar {
+html[data-style="nova"] body[data-navigation=drawer] .nova-avatar-bar {
   display: inline-grid;
 }
 
@@ -422,7 +422,7 @@ html[data-style="nova"] .stage-bento-bottom[data-count="0"] {
 
 html[data-style="nova"] #thread [data-history="1"] {
   border: 0;
-  border-left: 2px solid var(--aurora-rim);
+  border-left: 2px solid var(--nova-rim);
   border-radius: 0;
   background: transparent;
   box-shadow: none;

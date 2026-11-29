@@ -1,16 +1,16 @@
-// Expressive client-side companion avatars for Magnus (Nova & Aurora):
+// Expressive client-side companion avatars for Magnus (Nova & Nova):
 // - "pip":   glass-ceramic companion with cursor-tracking eyes, natural blink,
 //            listening ripples, scanning working eyes, waiting head-tilt, and
 //            celebratory done bounce.
 // - "prism": faceted luminous 4-point star sprite with orbital shard.
-// Both implement AuroraAvatar.define's contract with zero server cost and full
+// Both implement NovaAvatar.define's contract with zero server cost and full
 // reduced-motion support (static high-craft frame per state).
 "use strict";
 
 const COMPANION_TURN_MS = 480;
 
 (() => {
-  if (typeof AuroraAvatar === "undefined") return;
+  if (typeof NovaAvatar === "undefined") return;
 
   /** @typedef {[number, number, number]} Rgb */
   /** @typedef {{ c1: Rgb, c2: Rgb, glow: Rgb }} Pal */
@@ -41,11 +41,11 @@ const COMPANION_TURN_MS = 480;
     const sec = now / 1000;
     for (const o of live) o.draw(sec);
   }
-  // AuroraCore's one clock draws them, and pauses it while the window is hidden.
+  // NovaCore's one clock draws them, and pauses it while the window is hidden.
   const wake = () => {
-    if (live.size && !unsubCore) unsubCore = AuroraCore.onFrame(now => tickAll(now));
+    if (live.size && !unsubCore) unsubCore = NovaCore.onFrame(now => tickAll(now));
     else if (!live.size && unsubCore) { unsubCore(); unsubCore = null; }
-    AuroraCore.wake();
+    NovaCore.wake();
   };
   window.addEventListener("magnus-theme", () => { wake(); tickAll(performance.now()); });
 
@@ -116,7 +116,7 @@ const COMPANION_TURN_MS = 480;
     ctx.closePath();
   }
 
-  AuroraAvatar.define("pip", makeCanvasCompanion((ctx, s, t, st, p, lx, ly) => {
+  NovaAvatar.define("pip", makeCanvasCompanion((ctx, s, t, st, p, lx, ly) => {
     const cx = s / 2, cy = s / 2;
     const bob = st === "done" ? Math.abs(Math.sin(t * 5)) * -s * 0.065 : Math.sin(t * 2.4) * s * 0.03;
     const tilt = st === "waiting" ? Math.sin(t * 2.1) * 0.12 : lx * 0.1;
@@ -228,7 +228,7 @@ const COMPANION_TURN_MS = 480;
     ctx.restore();
   }));
 
-  AuroraAvatar.define("prism", makeCanvasCompanion((ctx, s, t, st, p, lx, ly) => {
+  NovaAvatar.define("prism", makeCanvasCompanion((ctx, s, t, st, p, lx, ly) => {
     const cx = s / 2 + lx * s * 0.05;
     const cy = s / 2 + ly * s * 0.05 + Math.sin(t * 2.5) * s * 0.03;
     const r = s * 0.34;
@@ -266,7 +266,7 @@ const COMPANION_TURN_MS = 480;
     ctx.restore();
   }));
 
-  AuroraAvatar.define("mochi", makeCanvasCompanion((ctx, s, t, st, p, lx, ly) => {
+  NovaAvatar.define("mochi", makeCanvasCompanion((ctx, s, t, st, p, lx, ly) => {
     const cx = s / 2, cy = s / 2;
     const bounce = st === "done" ? Math.abs(Math.sin(t * 5.4)) * -s * 0.08 : Math.sin(t * 2.6) * s * 0.032;
     const squashX = st === "done" ? 1 + Math.sin(t * 10.8) * 0.06 : 1 + Math.sin(t * 2.6) * 0.025;

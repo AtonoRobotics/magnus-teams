@@ -9,8 +9,8 @@
 const Panel = { anchors:{}, layers:{}, unwatch:null, opener:null, focusNext:false, drawn:null, what: null, layer: "outcome", seq: 0, live: null, liveFor: null, liveText: "", autoOpened: false, userClosed: false, lib: { q: "", project: "", kind: "all" } };
 
 function openPanel(what, options={}) {
-  // Aurora's automatic overview is the bento under the conversation; explicit Activity tab clicks still open it.
-  if (what === "activity" && options.auto && typeof AuroraStage !== "undefined" && AuroraStage.on()) { if (Panel.what) closePanel(false); return; }
+  // Nova's automatic overview is the bento under the conversation; explicit Activity tab clicks still open it.
+  if (what === "activity" && options.auto && typeof NovaStage !== "undefined" && NovaStage.on()) { if (Panel.what) closePanel(false); return; }
   if (options.history && Panel.what!==what) {
     history.replaceState({...history.state,work:Panel.what},"",location.href);
     history.pushState({...history.state,work:what},"",location.href);
@@ -52,7 +52,7 @@ function closePanel(restoreFocus=false) {
   stopPanelLive();
   hush();
   Panel.what = null; Panel.drawn=null;
-  if (typeof AuroraStage !== "undefined") AuroraStage.closed();
+  if (typeof NovaStage !== "undefined") NovaStage.closed();
   Panel.rendered=null;Resources.forget("Work");
   const el = $("#detail");
   if (!el) return;
@@ -120,13 +120,13 @@ async function drawPanel() {
   const entry=Panel.anchors[Panel.what] ||= {anchor:{follow:false,top:0}};
   if (Panel.drawn===Panel.what) { const current=ReadingAnchors.capture($(".detail-body",el)); if(current){entry.anchor=current;entry.anchor.follow=false;} }
   const prior=entry.anchor;
-  // An Aurora stage (aurora-stage.js) shows what is open as a canvas beside
+  // An Nova stage (nova-stage.js) shows what is open as a canvas beside
   // the conversation and its cards, with the same top-bar tabs.
-  const stage = typeof AuroraStage !== "undefined" && AuroraStage.on();
-  const markup = stage ? AuroraStage.shell({ kind, title, head, backBtn, tabsHtml, body, foot: isRootCompanion ? companionFooter() : "" }) : SidePanel.shell({ headHtml, panelKey: kind, bodyHtml: body, footHtml: isRootCompanion ? companionFooter() : "" });
+  const stage = typeof NovaStage !== "undefined" && NovaStage.on();
+  const markup = stage ? NovaStage.shell({ kind, title, head, backBtn, tabsHtml, body, foot: isRootCompanion ? companionFooter() : "" }) : SidePanel.shell({ headHtml, panelKey: kind, bodyHtml: body, footHtml: isRootCompanion ? companionFooter() : "" });
   if (n !== Panel.seq || !Panel.what) return;
   const changed = paint(el, markup); liveStatusLines(el);
-  if (stage) AuroraStage.settle(el, changed);
+  if (stage) NovaStage.settle(el, changed);
   if (typeof showKillControl === "function" && typeof AdminState !== "undefined" && AdminState.standing?.admin) showKillControl();
   if (!changed) {
     reportOpenedSoon();

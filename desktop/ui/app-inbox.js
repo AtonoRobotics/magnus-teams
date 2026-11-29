@@ -205,7 +205,7 @@ async function respond(btn, root) {
   btn.disabled = true;
   try {
     await Server.inbox.answer(id, body);
-    // Said as given only now the server took it (aurora-alerts.js, aurora-stage.js).
+    // Said as given only now the server took it (nova-alerts.js, nova-stage.js).
     document.dispatchEvent(new CustomEvent("magnus:answered", { detail: { item: id, decision, button: btn } }));
     delete drafts[`ans-${id}`]; delete drafts[`rev-${id}`]; delete drafts[`cc-${id}`];
     if (decision === "approve" && scope === "always") toast("Allowed from now on. You can review or remove this anytime in Rules.", 5000);
@@ -402,8 +402,8 @@ function schedRows(scheds) {
   }).join("") : `<div class="gbox-empty"><span class="small muted">No scheduled tasks yet</span></div>`;
 }
 const guardrailsRow = () => `<div class="gbox companion-guard"><a class="gbox-row" href="#/rules" data-open="rules"><span class="gbox-ic">${icon("shield")}</span><span class="gbox-main"><span class="gbox-lbl">Safety Guardrails</span><span class="small muted">Ask before external actions &amp; payments</span></span>${icon("chev", "chev")}</a></div>`;
-// The overview's parts, which the panel stacks and an Aurora stage
-// (aurora-stage.js) lays out as cards.
+// The overview's parts, which the panel stacks and an Nova stage
+// (nova-stage.js) lays out as cards.
 // What Magnus noticed on its own and queued for the person: observations,
 // and interruptions it already delivered. Clear all dismisses every open one.
 const OBSERVATION_KINDS = new Set(["observation", "interrupt"]);

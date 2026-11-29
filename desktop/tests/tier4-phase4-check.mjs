@@ -1,5 +1,5 @@
 // Regression tests for Tier 4 Phase 4:
-//   - aurora-alerts.js, aurora-compact.js, aurora-pages.js, and aurora-explore.js
+//   - nova-alerts.js, nova-compact.js, nova-pages.js, and nova-explore.js
 //     retired their standalone MutationObserver fallbacks in favor of UIStore + magnus-render
 //   - app-polling.js extracted cleanly from app.js and registered in index.html + assets.rs
 import assert from "node:assert/strict";
@@ -10,9 +10,9 @@ const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 for (const file of [
-  "desktop/ui/aurora-alerts.js",
-  "desktop/ui/aurora-compact.js",
-  "desktop/ui/aurora-explore.js",
+  "desktop/ui/nova-alerts.js",
+  "desktop/ui/nova-compact.js",
+  "desktop/ui/nova-explore.js",
 ]) {
   const src = read(file);
   assert.doesNotMatch(src, /new MutationObserver/, `${file} must not instantiate a standalone MutationObserver`);

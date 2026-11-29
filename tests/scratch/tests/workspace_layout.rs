@@ -80,10 +80,10 @@ async fn activity_updates_record_only_presented_items_and_retry_failures() {
     println!("{}", String::from_utf8_lossy(&out.stdout));
 }
 
-/// Aurora's navigation is a rail whose full sidebar slides in over the stage
-/// when asked for and can be pinned (`desktop/tests/aurora-rail.mjs`).
+/// Nova's navigation is a rail whose full sidebar slides in over the stage
+/// when asked for and can be pinned (`desktop/tests/nova-rail.mjs`).
 #[tokio::test(flavor = "multi_thread")]
-async fn aurora_navigation_is_a_rail_with_a_sidebar_that_slides_in() {
+async fn nova_navigation_is_a_rail_with_a_sidebar_that_slides_in() {
     let model = FakeModel::start(script(|_| async move { Reply::Text("Recorded.".into()) })).await;
     let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
@@ -93,7 +93,7 @@ async fn aurora_navigation_is_a_rail_with_a_sidebar_that_slides_in() {
     }
     assert!(set_password(&app, "alice", PASSWORD));
     let out = tokio::process::Command::new("node")
-        .arg(workspace_root().join("desktop/tests/aurora-rail.mjs"))
+        .arg(workspace_root().join("desktop/tests/nova-rail.mjs"))
         .env("MAGNUS_URL", &app.base)
         .env("MAGNUS_PASSWORD", PASSWORD)
         .env("MAGNUS_CHROMIUM", chromium())
@@ -106,9 +106,9 @@ async fn aurora_navigation_is_a_rail_with_a_sidebar_that_slides_in() {
 }
 
 /// Every screen scrolls to its end and every page has a way out
-/// (`desktop/tests/aurora-pages.mjs`).
+/// (`desktop/tests/nova-pages.mjs`).
 #[tokio::test(flavor = "multi_thread")]
-async fn aurora_every_screen_scrolls_and_has_a_way_out() {
+async fn nova_every_screen_scrolls_and_has_a_way_out() {
     let model = FakeModel::start(script(|_| async move { Reply::Text("Recorded.".into()) })).await;
     let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");
@@ -118,7 +118,7 @@ async fn aurora_every_screen_scrolls_and_has_a_way_out() {
     }
     assert!(set_password(&app, "alice", PASSWORD));
     let out = tokio::process::Command::new("node")
-        .arg(workspace_root().join("desktop/tests/aurora-pages.mjs"))
+        .arg(workspace_root().join("desktop/tests/nova-pages.mjs"))
         .env("MAGNUS_URL", &app.base)
         .env("MAGNUS_PASSWORD", PASSWORD)
         .env("MAGNUS_CHROMIUM", chromium())

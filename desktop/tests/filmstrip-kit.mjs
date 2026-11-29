@@ -1,4 +1,4 @@
-// What the Aurora filmstrips share (aurora-filmstrip.mjs, aurora-filmstrip-alerts.mjs):
+// What the Nova filmstrips share (nova-filmstrip.mjs, nova-filmstrip-alerts.mjs):
 // Chrome's screencast made into an MP4, and the sheet of moments with the
 // mockup left and the app right. Evidence, never a check.
 import { writeFileSync, mkdirSync, rmSync } from "node:fs";
@@ -43,7 +43,7 @@ export async function screencast(context, page, out, name) {
  * @param {Array<{ title: string, mockup: ?Buffer, app: Buffer, note?: string }>} rows
  * @param {[string, string]} [heads] the two columns' names
  */
-export async function sheet(browser, out, rows, heads = ["Mockup (website/)", "App, Aurora"]) {
+export async function sheet(browser, out, rows, heads = ["Mockup (website/)", "App, Nova"]) {
   const img = (/** @type {Buffer} */ b) => `<img src="data:image/png;base64,${b.toString("base64")}">`;
   const html = rows.map((r, i) => `<tr><th colspan="2">${i + 1}. ${r.title}</th></tr><tr><td>${r.mockup ? img(r.mockup) : `<p class="none">${r.note || "The mockup has no such moment."}</p>`}</td><td>${img(r.app)}</td></tr>`).join("");
   const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });

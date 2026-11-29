@@ -1,8 +1,8 @@
 /* Nova's widgets, in Nova's own matte look (spec 2 and 4.4): what the shared
-   stage engines draw while Nova is the style (aurora-reasoning.js,
-   aurora-stage.js, aurora-alerts.js, aurora.js) and what the conversation's
+   stage engines draw while Nova is the style (nova-reasoning.js,
+   nova-stage.js, nova-alerts.js, nova.js) and what the conversation's
    overflow menu and the right panel's footer hold. Nothing here depends on an
-   Aurora sheet, and no Aurora sheet styles Nova (spec 1.1). */
+   Nova sheet, and no Nova sheet styles Nova (spec 1.1). */
 
 @keyframes novaReasonIn {
   from { opacity: 0; transform: translateY(3px); }
@@ -33,7 +33,7 @@
 }
 
 /* ---------- 1. An answer being written: the thinking disclosure ---------- */
-html[data-style="nova"] .aurora-reason {
+html[data-style="nova"] .nova-reason {
   margin: 2px 0 10px;
   border-radius: var(--r-md);
   border: 1px solid var(--hair);
@@ -42,11 +42,11 @@ html[data-style="nova"] .aurora-reason {
   transition: border-color .25s var(--ease);
 }
 
-html[data-style="nova"] .msg:has(> .aurora-reason):has(> [data-live]) > .small.faint {
+html[data-style="nova"] .msg:has(> .nova-reason):has(> [data-live]) > .small.faint {
   display: none;
 }
 
-html[data-style="nova"] .aurora-reason-toggle {
+html[data-style="nova"] .nova-reason-toggle {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -63,17 +63,17 @@ html[data-style="nova"] .aurora-reason-toggle {
   cursor: pointer;
 }
 
-html[data-style="nova"] .aurora-reason-toggle:hover {
+html[data-style="nova"] .nova-reason-toggle:hover {
   color: var(--fg);
   background: var(--raised);
 }
 
-html[data-style="nova"] .aurora-reason-toggle:focus-visible {
+html[data-style="nova"] .nova-reason-toggle:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
-html[data-style="nova"] .aurora-reason-summary {
+html[data-style="nova"] .nova-reason-summary {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -81,7 +81,7 @@ html[data-style="nova"] .aurora-reason-summary {
   white-space: nowrap;
 }
 
-html[data-style="nova"] .aurora-reason-spark {
+html[data-style="nova"] .nova-reason-spark {
   width: 7px;
   height: 7px;
   flex: none;
@@ -90,23 +90,23 @@ html[data-style="nova"] .aurora-reason-spark {
   transition: background .3s var(--ease);
 }
 
-html[data-style="nova"] .aurora-reason:is([data-phase="thinking"], [data-phase="working"], [data-phase="writing"]) .aurora-reason-spark {
+html[data-style="nova"] .nova-reason:is([data-phase="thinking"], [data-phase="working"], [data-phase="writing"]) .nova-reason-spark {
   background: var(--accent);
 }
 
-html[data-style="nova"] .aurora-reason[data-phase="needs"] .aurora-reason-spark {
+html[data-style="nova"] .nova-reason[data-phase="needs"] .nova-reason-spark {
   background: var(--warn);
 }
 
-html[data-style="nova"] .aurora-reason[data-phase="done"] .aurora-reason-spark {
+html[data-style="nova"] .nova-reason[data-phase="done"] .nova-reason-spark {
   background: var(--ok);
 }
 
-html[data-style="nova"][data-motion="full"] .aurora-reason:is([data-phase="thinking"], [data-phase="working"], [data-phase="writing"], [data-phase="needs"]) .aurora-reason-spark {
+html[data-style="nova"][data-motion="full"] .nova-reason:is([data-phase="thinking"], [data-phase="working"], [data-phase="writing"], [data-phase="needs"]) .nova-reason-spark {
   animation: novaSpark 2.4s ease-in-out infinite;
 }
 
-html[data-style="nova"] .aurora-reason-chev {
+html[data-style="nova"] .nova-reason-chev {
   width: 15px;
   height: 15px;
   flex: none;
@@ -119,25 +119,25 @@ html[data-style="nova"] .aurora-reason-chev {
   transition: transform .3s var(--ease);
 }
 
-html[data-style="nova"] .aurora-reason:not([data-steps]) .aurora-reason-chev {
+html[data-style="nova"] .nova-reason:not([data-steps]) .nova-reason-chev {
   visibility: hidden;
 }
 
-html[data-style="nova"] .aurora-reason[data-open] .aurora-reason-chev {
+html[data-style="nova"] .nova-reason[data-open] .nova-reason-chev {
   transform: rotate(180deg);
 }
 
-html[data-style="nova"] .aurora-reason-body {
+html[data-style="nova"] .nova-reason-body {
   display: grid;
   grid-template-rows: 0fr;
   transition: grid-template-rows .38s var(--ease);
 }
 
-html[data-style="nova"] .aurora-reason[data-open] .aurora-reason-body {
+html[data-style="nova"] .nova-reason[data-open] .nova-reason-body {
   grid-template-rows: 1fr;
 }
 
-html[data-style="nova"] .aurora-reason-steps {
+html[data-style="nova"] .nova-reason-steps {
   min-height: 0;
   margin: 0;
   padding: 0 14px;
@@ -146,11 +146,11 @@ html[data-style="nova"] .aurora-reason-steps {
   transition: padding .38s var(--ease);
 }
 
-html[data-style="nova"] .aurora-reason[data-open] .aurora-reason-steps {
+html[data-style="nova"] .nova-reason[data-open] .nova-reason-steps {
   padding: 2px 14px 10px;
 }
 
-html[data-style="nova"] .aurora-reason-steps > li {
+html[data-style="nova"] .nova-reason-steps > li {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -162,19 +162,19 @@ html[data-style="nova"] .aurora-reason-steps > li {
   transition: color .3s var(--ease);
 }
 
-html[data-style="nova"] .aurora-reason-steps > li[data-state="active"] {
+html[data-style="nova"] .nova-reason-steps > li[data-state="active"] {
   color: var(--fg);
 }
 
-html[data-style="nova"] .aurora-reason-steps > li[data-state="done"] {
+html[data-style="nova"] .nova-reason-steps > li[data-state="done"] {
   color: var(--fg2);
 }
 
-html[data-style="nova"][data-motion="full"] .aurora-reason-steps > li.aurora-reason-in {
+html[data-style="nova"][data-motion="full"] .nova-reason-steps > li.nova-reason-in {
   animation: novaReasonIn .34s var(--ease) both;
 }
 
-html[data-style="nova"] .aurora-reason-check {
+html[data-style="nova"] .nova-reason-check {
   flex: none;
   color: var(--ok);
   font-weight: 600;
@@ -183,19 +183,19 @@ html[data-style="nova"] .aurora-reason-check {
   transition: opacity .25s var(--ease), transform .3s var(--ease);
 }
 
-html[data-style="nova"] .aurora-reason-steps > li[data-state="done"] .aurora-reason-check {
+html[data-style="nova"] .nova-reason-steps > li[data-state="done"] .nova-reason-check {
   opacity: 1;
   transform: none;
 }
 
 @media (pointer: coarse) {
-  html[data-style="nova"] .aurora-reason-toggle {
+  html[data-style="nova"] .nova-reason-toggle {
     min-height: 44px;
   }
 }
 
 /* ---------- 2. The composer's status line: the state Magnus is in ---------- */
-html[data-style="nova"] .aurora-say-state {
+html[data-style="nova"] .nova-say-state {
   position: relative;
   z-index: 1;
   display: flex;
@@ -209,23 +209,23 @@ html[data-style="nova"] .aurora-say-state {
 }
 
 /* Keyed on the line's own state: its conversation's, not the whole app's. */
-html[data-style="nova"] .aurora-say-state:is([data-state="thinking"], [data-state="planning"], [data-state="working"]) {
+html[data-style="nova"] .nova-say-state:is([data-state="thinking"], [data-state="planning"], [data-state="working"]) {
   color: var(--accent-text);
 }
 
-html[data-style="nova"] .aurora-say-state[data-state="listening"] {
+html[data-style="nova"] .nova-say-state[data-state="listening"] {
   color: var(--ok);
 }
 
-html[data-style="nova"] .aurora-say-state:is([data-state="waiting"], [data-state="control"]) {
+html[data-style="nova"] .nova-say-state:is([data-state="waiting"], [data-state="control"]) {
   color: var(--warn);
 }
 
-html[data-style="nova"] .aurora-say-state[data-state="failed"] {
+html[data-style="nova"] .nova-say-state[data-state="failed"] {
   color: var(--bad);
 }
 
-html[data-style="nova"] .aurora-state-dot {
+html[data-style="nova"] .nova-state-dot {
   width: 7px;
   height: 7px;
   flex: none;
@@ -233,24 +233,24 @@ html[data-style="nova"] .aurora-state-dot {
   background: currentColor;
 }
 
-html[data-style="nova"][data-motion="full"] .aurora-say-state:not([data-state="ready"]) .aurora-state-dot {
+html[data-style="nova"][data-motion="full"] .nova-say-state:not([data-state="ready"]) .nova-state-dot {
   animation: novaDotPulse 2.4s ease-in-out infinite;
 }
 
-html[data-style="nova"] .aurora-say-told {
+html[data-style="nova"] .nova-say-told {
   display: none;
   color: var(--fg);
 }
 
-html[data-style="nova"] .aurora-say-state[data-told] .aurora-say-told {
+html[data-style="nova"] .nova-say-state[data-told] .nova-say-told {
   display: inline;
 }
 
-html[data-style="nova"] .aurora-say-state[data-told] .aurora-say-text {
+html[data-style="nova"] .nova-say-state[data-told] .nova-say-text {
   display: none;
 }
 
-html[data-style="nova"][data-motion="full"] .aurora-say-state[data-told] .aurora-say-told {
+html[data-style="nova"][data-motion="full"] .nova-say-state[data-told] .nova-say-told {
   animation: novaToldIn .3s var(--ease) both;
 }
 
@@ -259,7 +259,7 @@ html[data-style="nova"] section.conv .card.item[data-id] {
   display: none;
 }
 
-html[data-style="nova"] .aurora-decision-line {
+html[data-style="nova"] .nova-decision-line {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -274,11 +274,11 @@ html[data-style="nova"] .aurora-decision-line {
   transition: border-color .3s var(--ease);
 }
 
-html[data-style="nova"] .aurora-decision-line[data-state="answered"] {
+html[data-style="nova"] .nova-decision-line[data-state="answered"] {
   border-color: color-mix(in srgb, var(--ok) 38%, var(--hair));
 }
 
-html[data-style="nova"] .aurora-decision-dot {
+html[data-style="nova"] .nova-decision-dot {
   width: 7px;
   height: 7px;
   flex: none;
@@ -286,21 +286,21 @@ html[data-style="nova"] .aurora-decision-dot {
   background: var(--warn);
 }
 
-html[data-style="nova"] .aurora-decision-line[data-state="answered"] .aurora-decision-dot {
+html[data-style="nova"] .nova-decision-line[data-state="answered"] .nova-decision-dot {
   background: var(--ok);
 }
 
-html[data-style="nova"] .aurora-decision-said {
+html[data-style="nova"] .nova-decision-said {
   flex: none;
   font-weight: 600;
   color: var(--warn);
 }
 
-html[data-style="nova"] .aurora-decision-line[data-state="answered"] .aurora-decision-said {
+html[data-style="nova"] .nova-decision-line[data-state="answered"] .nova-decision-said {
   color: var(--ok);
 }
 
-html[data-style="nova"] .aurora-decision-what {
+html[data-style="nova"] .nova-decision-what {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -308,7 +308,7 @@ html[data-style="nova"] .aurora-decision-what {
   white-space: nowrap;
 }
 
-html[data-style="nova"] .aurora-decision-meta {
+html[data-style="nova"] .nova-decision-meta {
   flex: 0 1 40%;
   min-width: 0;
   overflow: hidden;
@@ -318,31 +318,31 @@ html[data-style="nova"] .aurora-decision-meta {
   color: var(--muted);
 }
 
-html[data-style="nova"] .aurora-decision-meta:empty {
+html[data-style="nova"] .nova-decision-meta:empty {
   display: none;
 }
 
-html[data-style="nova"] .aurora-decision-open {
+html[data-style="nova"] .nova-decision-open {
   flex: none;
   font-weight: 600;
   color: var(--fg);
 }
 
-html[data-style="nova"] .aurora-leaving {
+html[data-style="nova"] .nova-leaving {
   overflow: hidden;
   pointer-events: none;
 }
 
-html[data-style="nova"][data-motion="full"] .card.item.aurora-alert-in {
+html[data-style="nova"][data-motion="full"] .card.item.nova-alert-in {
   animation: novaAlertIn .6s var(--ease) both;
 }
 
-html[data-style="nova"] .card.item.aurora-confirmed {
+html[data-style="nova"] .card.item.nova-confirmed {
   border-color: color-mix(in srgb, var(--ok) 50%, var(--hair));
   transition: border-color .3s var(--ease);
 }
 
-html[data-style="nova"] .aurora-confirmed-row {
+html[data-style="nova"] .nova-confirmed-row {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -353,7 +353,7 @@ html[data-style="nova"] .aurora-confirmed-row {
   color: var(--fg2);
 }
 
-html[data-style="nova"] .aurora-confirmed-pill {
+html[data-style="nova"] .nova-confirmed-pill {
   padding: 5px 12px;
   border-radius: var(--r-pill);
   background: var(--ok-soft);
@@ -496,15 +496,15 @@ html[data-style="nova"] .stage-bento-overflow:hover {
 }
 
 /* ---------- 5. Entrances, and a closed panel sliding out ---------- */
-html[data-style="nova"][data-motion="full"] :is(.entry.enter, .aurora-view-in, .aurora-stream-in:not(:has(.stream-word))) {
+html[data-style="nova"][data-motion="full"] :is(.entry.enter, .nova-view-in, .nova-stream-in:not(:has(.stream-word))) {
   animation: novaRise .36s var(--ease) both;
 }
 
-html[data-style="nova"][data-motion="full"] .aurora-stagger {
-  animation: novaRise .4s var(--ease) var(--aurora-delay, 0ms) both;
+html[data-style="nova"][data-motion="full"] .nova-stagger {
+  animation: novaRise .4s var(--ease) var(--nova-delay, 0ms) both;
 }
 
-html[data-style="nova"] aside.aurora-detail-ghost {
+html[data-style="nova"] aside.nova-detail-ghost {
   position: fixed;
   z-index: 5;
   margin: 0;
@@ -574,11 +574,11 @@ html[data-style="nova"] .conv-more-menu .conv-more-del {
 }
 
 @media (forced-colors: active) {
-  html[data-style="nova"] :is(.aurora-reason, .aurora-decision-line, .stage-tile-preview, .stage-artifact > .companion-computer) {
+  html[data-style="nova"] :is(.nova-reason, .nova-decision-line, .stage-tile-preview, .stage-artifact > .companion-computer) {
     border-color: CanvasText;
     background: Canvas;
   }
-  html[data-style="nova"] :is(.aurora-state-dot, .aurora-reason-spark, .aurora-decision-dot, .stage-step-dot) {
+  html[data-style="nova"] :is(.nova-state-dot, .nova-reason-spark, .nova-decision-dot, .stage-step-dot) {
     background: CanvasText;
   }
 }

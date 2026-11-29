@@ -1,6 +1,6 @@
 // Reactive UIStore (Tier 3 Phase 1):
-// Single source of truth for Magnus UI runtime state so AuroraCore,
-// aurora-reasoning, Nova chrome, and mobile approval views subscribe to
+// Single source of truth for Magnus UI runtime state so NovaCore,
+// nova-reasoning, Nova chrome, and mobile approval views subscribe to
 // structured state transitions instead of scraping DOM classes or duplicating
 // Server.tasks.get() polling loops.
 "use strict";

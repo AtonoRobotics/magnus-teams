@@ -4,9 +4,9 @@
 //   answer, and never when it refused it (answered by someone else first,
 //   expired, the network);
 // - the thread's line for a decision reads "✓ Allowed" only for an answer
-//   told so, not for a tap (aurora-alerts.js): Mo's "Don't allow" taken just
+//   told so, not for a tap (nova-alerts.js): Mo's "Don't allow" taken just
 //   before Sam's "Allow" leaves no "✓ Allowed" on Sam's thread;
-// - an approval box says the answer only once it is told (aurora-stage.js).
+// - an approval box says the answer only once it is told (nova-stage.js).
 import assert from "node:assert/strict";
 import { readAppBundle } from "./app-bundle.mjs";
 import { readFileSync } from "node:fs";
@@ -79,7 +79,7 @@ class El {
 const IN_THREAD = "section.conv .card.item[data-id]";
 const DECISION = ".card.item:has(.ask-answers)";
 
-/** A page with aurora-alerts.js and aurora-stage.js on it, in the Aurora style. */
+/** A page with nova-alerts.js and nova-stage.js on it, in the Nova style. */
 function page() {
   /** @type {Array<{ type: string, fn: Function, capture: boolean }>} */
   const listeners = [];
@@ -116,8 +116,8 @@ function page() {
     window: { addEventListener() {} },
     location: { hash: "#/" },
     Theme: { stage: s => s === "nova" },
-    AuroraCore: { onDom: fn => { onDom = fn; } },
-    AuroraBoxes: { isClosed: () => false, sign: () => "" },
+    NovaCore: { onDom: fn => { onDom = fn; } },
+    NovaBoxes: { isClosed: () => false, sign: () => "" },
     MutationObserver: Observer,
     ResizeObserver: Observer,
     HTMLElement: El,
@@ -128,11 +128,11 @@ function page() {
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${read("aurora-alerts.js")}\nthis.AuroraAlerts = AuroraAlerts;`, ctx);
-  vm.runInContext(read("aurora-stage.js"), ctx);
+  vm.runInContext(`${read("nova-alerts.js")}\nthis.NovaAlerts = NovaAlerts;`, ctx);
+  vm.runInContext(read("nova-stage.js"), ctx);
   const event = (type, o) => ({ type, preventDefault() {}, stopImmediatePropagation() { this.stopped = true; }, ...o });
   return {
-    alerts: ctx.AuroraAlerts,
+    alerts: ctx.NovaAlerts,
     state,
     /** The page changed: the scripts look again. */
     changed: () => onDom?.([{ addedNodes: [1], removedNodes: [], target: {} }]),
@@ -159,7 +159,7 @@ function decision(id) {
   card.querySelector(".ask-answers")?.append(allow);
   return { entry, card, allow };
 }
-const said = (/** @type {El} */ line) => line.querySelector(".aurora-decision-said")?.textContent;
+const said = (/** @type {El} */ line) => line.querySelector(".nova-decision-said")?.textContent;
 
 // 1. respond() tells the answer only once the server took it.
 {

@@ -15,8 +15,8 @@ const noticesSrc = read("notices.js");
 const exploreIdeasSrc = read("explore-ideas.js");
 const appSrc = readAppBundle();
 const tasksSchedSrc = read("tasks-schedules.js");
-const railSrc = read("aurora-rail.js");
-const stageSrc = read("aurora-stage.js");
+const railSrc = read("nova-rail.js");
+const stageSrc = read("nova-stage.js");
 
 // 1. Verify Notices.syncInbox prunes resolved items and stale routine/ideas notices.
 const removed = [];
@@ -40,7 +40,7 @@ const ctx = vm.createContext({
   $: () => null,
   esc: s => String(s ?? ""),
   Magnus: { kind: "desktop", notifyPermission: () => "denied" },
-  AuroraStage: { notes: new Map([["inbox:i_ideas", {}]]), takes: () => false, refresh() {} },
+  NovaStage: { notes: new Map([["inbox:i_ideas", {}]]), takes: () => false, refresh() {} },
 });
 vm.runInContext(`${exploreIdeasSrc}\n${noticesSrc}\nthis.Notices = Notices; this.ExploreIdeas = ExploreIdeas;`, ctx);
 const { Notices } = ctx;
@@ -59,7 +59,7 @@ const changed = Notices.syncInbox([
 assert.equal(changed, true, "syncInbox reports pruning");
 assert.deepEqual(Notices.history.map(n => n.key), ["inbox:i_open"], "resolved routine & stale ideas notices disappear from history while real pending approval stays");
 assert.ok(removed.includes("inbox:i_done") && removed.includes("inbox:i_ideas") && !removed.includes("inbox:i_open"), "live popups for resolved/stale items removed");
-assert.equal(ctx.AuroraStage.notes.has("inbox:i_ideas"), false, "stale ideas note cleared from AuroraStage.notes");
+assert.equal(ctx.NovaStage.notes.has("inbox:i_ideas"), false, "stale ideas note cleared from NovaStage.notes");
 
 // 2. The heartbeat is retired (decisions/2026-11-26-the-heartbeat-is-retired.md):
 // nothing offers to start one, and a system schedule still listed stays out of quiet UI surfaces.
@@ -67,7 +67,7 @@ assert.doesNotMatch(appSrc + tasksSchedSrc, /data-enable-heartbeat|Enable Heartb
 assert.match(appSrc, /const isQuietSystemTask =/, "app.js defines isQuietSystemTask helper");
 assert.doesNotMatch(tasksSchedSrc, /data-system-heartbeat/, "schedulesView has no Heartbeat card");
 assert.match(tasksSchedSrc, /const list = sorted\.filter\(sc => !isSys\(sc\)\)/, "schedulesView does not duplicate System Heartbeat into user routines");
-assert.match(railSrc, /!t\.routine && !t\.system/, "aurora-rail excludes quiet system tasks from rail badge");
-assert.match(stageSrc, /!\(t\.system && !waits\(t\) && t\.status !== "failed"\)/, "aurora-stage excludes quiet system tasks unless user is needed");
+assert.match(railSrc, /!t\.routine && !t\.system/, "nova-rail excludes quiet system tasks from rail badge");
+assert.match(stageSrc, /!\(t\.system && !waits\(t\) && t\.status !== "failed"\)/, "nova-stage excludes quiet system tasks unless user is needed");
 
 console.log("heartbeat-routine-notices-check: ok");
