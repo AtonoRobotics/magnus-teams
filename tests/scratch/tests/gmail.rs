@@ -36,7 +36,7 @@ async fn brokered_gmail(app: &mut TestServer, gmail: &StandInGmail) -> (FakeOAut
     let image = image("magnus-gmail");
     assert_eq!(mf["endpoint"].as_str(), Some(image.digest.as_str()), "catalog/google-gmail.toml names another image than the one built from this commit");
     let hosts: Vec<String> = mf["hosts"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect();
-    assert_eq!(hosts, [HOST]);
+    assert_eq!(hosts, [HOST, "people.googleapis.com"]);
     let classes: Vec<(String, String)> = mf["tools"].as_table().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
     let tools: Vec<(&str, &str)> = classes.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let provider = FakeOAuthApp::provider_api(3600).await;

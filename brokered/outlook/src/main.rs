@@ -6,7 +6,9 @@
 //! token, goes to Graph through the server's egress proxy over TLS
 //! checked here, and leaves nothing behind. Its tools are those a person
 //! uses in Outlook: find and read mail, write drafts and replies, and send
-//! a draft. Every tool is classified in the catalog manifest
+//! a draft; and who the person is and who they work with, from their
+//! profile, the people they work with most and their contacts (`profile`).
+//! Every tool is classified in the catalog manifest
 //! (`catalog/microsoft-outlook.toml`); sending asks the person first, and
 //! the gate reads who it reaches from the draft itself.
 
@@ -15,6 +17,8 @@ use base64::Engine;
 use magnus_brokered_kit::{serve, Failure, Tool};
 use magnus_brokered_microsoft::{addresses, id, list, next_page, obj, opt_num, page, people, query, s, Graph};
 use serde_json::{json, Value};
+
+mod profile;
 
 /// `Mail.ReadWrite` reads, searches and writes drafts; `Mail.Send` sends
 /// (Microsoft Graph permissions reference: each method's least privileged
@@ -279,7 +283,7 @@ fn tools() -> Vec<Tool> {
     let mut change = fields.clone();
     change["draft_id"] = st.clone();
     let tool = |name, description, input, output, run| Tool { name, description, input, output, run };
-    vec![
+    let mut all = vec![
         tool(
             "list_messages",
             "List the messages in a folder, newest first: inbox unless named (sentitems, drafts, archive, deleteditems, junkemail, or a folder's id).",
@@ -338,7 +342,9 @@ fn tools() -> Vec<Tool> {
             whole,
             get_sent_message,
         ),
-    ]
+    ];
+    all.extend(profile::tools());
+    all
 }
 
 fn main() {

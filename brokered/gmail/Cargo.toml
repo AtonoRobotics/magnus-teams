@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 magnus-brokered-kit = { path = "../kit" }
+magnus-brokered-google = { path = "../google" }
 base64 = "0.22"
 serde_json = "1"
 sha2 = "0.10"

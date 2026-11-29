@@ -1,5 +1,5 @@
 id = "microsoft-outlook"
-version = "1.0.0"
+version = "1.1.0"
 name = "Outlook"
 summary = "Magnus can search and read your Outlook email, write drafts and replies, and send one when your request needs it."
 # The Library's card and page (connectors spec, Catalog and connector
@@ -9,10 +9,10 @@ summary = "Magnus can search and read your Outlook email, write drafts and repli
 # until the provider's own mark is in its listing.
 publisher = "Microsoft"
 category = "email"
-abilities = ["Find an email when you ask about it", "Read messages and catch you up", "Write drafts and replies, and send one when your request needs it"]
-asks = ["Read your email and write drafts", "Send email as you", "Stay connected, so you do not sign in again each hour"]
-can = "Read and search your email, and write drafts and replies, and send a draft (each send is checked against what you asked for)"
-cannot = "Delete, move or file email, or change your mailbox settings"
+abilities = ["Find an email when you ask about it", "Read messages and catch you up", "Write drafts and replies, and send one when your request needs it", "Learn who you are and who you work with, from your profile, the people you work with most and your contacts"]
+asks = ["Read your email and write drafts", "Send email as you", "See your profile: your name, job title, department and company, and who your manager and direct reports are", "See the names and email addresses of people in your organisation", "See your mailbox settings: your time zone, working hours and language", "See the people you work with most", "See your contacts", "Stay connected, so you do not sign in again each hour"]
+can = "Read and search your email, write drafts and replies, and send a draft (each send is checked against what you asked for), and read your profile, your working hours, the people you work with most and your contacts"
+cannot = "Delete, move or file email, or change your mailbox settings, profile or contacts"
 letters = "Ol"
 tint = "#0F6CBD"
 # Brokered (Microsoft has no remote mail server that a public client can
@@ -23,11 +23,12 @@ tint = "#0F6CBD"
 # that reaches only Graph, and people sign in at Microsoft, through
 # "common": from any organisation, or with a personal account.
 kind = "brokered"
-endpoint = "sha256:d6f3f24941ef95d4d908bc1caaee45327a8469eaaa47ad23bf8da95e4c9d5464"
+endpoint = "sha256:23f2ed99368556e4a14d56511d4efd97ef3bd0310a8f4d9264d04fb4154acff0"
 hosts = ["graph.microsoft.com"]
 issuer = "https://login.microsoftonline.com/common/v2.0"
 # A draft it sends reaches anyone the person writes to. What comes back is
-# their private mail, written by others.
+# their private mail, written by others, and their contacts and colleagues:
+# other people's details, which those people or their organisation wrote.
 audience = "public"
 label = "private+untrusted"
 registration = "preregistered"
@@ -38,9 +39,24 @@ remove_access = "https://myapps.microsoft.com"
 # Least privilege (Microsoft Graph permissions reference, each method's
 # least privileged delegated permission): `Mail.ReadWrite` lists, searches
 # and reads mail and writes drafts; `Mail.Send` sends. `offline_access`
-# keeps the sign-in past the hour an access token lasts. None of them is
-# the mailbox's settings, and no tool deletes or moves mail.
-scopes = ["https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send", "offline_access"]
+# keeps the sign-in past the hour an access token lasts. No tool deletes or
+# moves mail or changes a setting. The profile tools'
+# (decisions/2026-11-29-connector-profile-contacts.md), none of which needs
+# an admin's consent: `User.Read` reads /me and finds the person's own
+# manager and reports, `User.ReadBasic.All` gives those their names and
+# addresses (List directReports: "User.Read and User.ReadBasic.All"),
+# `MailboxSettings.Read` the time zone, working hours and language,
+# `People.Read` the people they work with most, `Contacts.Read` contacts.
+scopes = [
+  "https://graph.microsoft.com/Mail.ReadWrite",
+  "https://graph.microsoft.com/Mail.Send",
+  "https://graph.microsoft.com/User.Read",
+  "https://graph.microsoft.com/User.ReadBasic.All",
+  "https://graph.microsoft.com/MailboxSettings.Read",
+  "https://graph.microsoft.com/People.Read",
+  "https://graph.microsoft.com/Contacts.Read",
+  "offline_access",
+]
 
 # Exactly the tools its image lists (`every_tool_is_classed_in_the_manifest`).
 [tools]
@@ -50,6 +66,10 @@ get_message = "read"
 list_drafts = "read"
 get_draft = "read"
 get_sent_message = "read"
+# Who the person is and who they work with (`brokered/outlook/src/profile.rs`).
+get_profile = "read"
+list_people = "read"
+list_contacts = "read"
 create_draft = "reversible_write"
 update_draft = "reversible_write"
 reply_draft = "reversible_write"

@@ -1752,6 +1752,7 @@ name = "magnus-gmail"
 version = "0.2.5"
 dependencies = [
  "base64 0.22.1",
+ "magnus-brokered-google",
  "magnus-brokered-kit",
  "serde_json",
  "sha2 0.10.9",

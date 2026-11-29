@@ -1,5 +1,5 @@
 id = "google-gmail"
-version = "1.5.0"
+version = "1.6.0"
 name = "Gmail"
 summary = "Magnus can search and read your email, write drafts and send one when your request needs it, and file, label or trash messages."
 # The Library's card and page (connectors spec, Catalog and connector
@@ -9,10 +9,10 @@ summary = "Magnus can search and read your email, write drafts and send one when
 # until the provider's own mark is in its listing.
 publisher = "Google"
 category = "email"
-abilities = ["Find an email or a thread when you ask about it", "Summarize long threads and catch you up", "Write drafts, replies and forwards, and send one when your request needs it", "Label, file or trash messages"]
-asks = ["Read, write, send and label your email"]
-can = "Read, write, send, reply to and forward your email (each send is checked against what you asked for), and label, file or trash messages"
-cannot = "Delete an email for good"
+abilities = ["Find an email or a thread when you ask about it", "Summarize long threads and catch you up", "Write drafts, replies and forwards, and send one when your request needs it", "Label, file or trash messages", "Learn who you are and who you work with, from your profile, contacts and company directory"]
+asks = ["Read, write, send and label your email", "See your name and profile picture", "See your job title, department and company", "See your phone numbers", "See your contacts", "See the people Gmail saved from your email (Other contacts)", "See your company's directory of people"]
+can = "Read, write, send, reply to and forward your email (each send is checked against what you asked for), label, file or trash messages, and read your profile, signature, contacts and company directory"
+cannot = "Delete an email for good, or change your profile or contacts"
 letters = "Gm"
 tint = "#B3261E"
 # Brokered (owner, 2026-11-03: Google's hosted Gmail server cannot send
@@ -21,21 +21,39 @@ tint = "#B3261E"
 # each person's runs in a microVM of its own that reaches only Gmail's API,
 # and people sign in at Google.
 kind = "brokered"
-endpoint = "sha256:a3519123940ad84f7bac75b6d9417110c3c13c6cca76ef0a863f9ef7019e6656"
-hosts = ["gmail.googleapis.com"]
+endpoint = "sha256:a67ada7897772eb20fae77679ae14dcb35f64195853a9e9f95c09bb4dc1c9012"
+hosts = ["gmail.googleapis.com", "people.googleapis.com"]
 issuer = "https://accounts.google.com"
 # A draft it sends reaches anyone the person writes to. What comes back is
-# their private mail, written by others.
+# their private mail, written by others, and their contacts and colleagues:
+# other people's details, which those people wrote or Google gathered.
 audience = "public"
 label = "private+untrusted"
 registration = "preregistered"
 provider = "google"
 # Where a person removes Magnus at Google when Disconnect could not revoke it.
 remove_access = "https://myaccount.google.com/connections"
-# `gmail.modify` alone: it is among the scopes of every method the tools use
-# (Gmail API reference, each method's Authorization scopes), and it never
-# deletes mail for good (only `https://mail.google.com/` can).
-scopes = ["https://www.googleapis.com/auth/gmail.modify"]
+# `gmail.modify` is among the scopes of every Gmail method the tools use,
+# `settings.sendAs.list` and `settings.getLanguage` too (Gmail API
+# reference, each method's Authorization scopes), and it never deletes mail
+# for good (only `https://mail.google.com/` can). The rest are the People
+# API's, each the least its reads need (People API reference and discovery
+# document; decisions/2026-11-29-connector-profile-contacts.md): the
+# profile's names and photos (`userinfo.profile`), its organizations
+# (`user.organization.read`) and phone numbers (`user.phonenumbers.read`);
+# contacts (`connections.list`, `searchContacts`: `contacts.readonly`);
+# "Other contacts" (`otherContacts.list` and `search`:
+# `contacts.other.readonly`); the Workspace directory
+# (`listDirectoryPeople`, `searchDirectoryPeople`: `directory.readonly`).
+scopes = [
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://www.googleapis.com/auth/userinfo.profile",
+  "https://www.googleapis.com/auth/user.organization.read",
+  "https://www.googleapis.com/auth/user.phonenumbers.read",
+  "https://www.googleapis.com/auth/contacts.readonly",
+  "https://www.googleapis.com/auth/contacts.other.readonly",
+  "https://www.googleapis.com/auth/directory.readonly",
+]
 
 # Exactly the tools its image lists (`every_tool_is_classed_in_the_manifest`).
 [tools]
@@ -48,6 +66,10 @@ get_attachment = "read"
 list_drafts = "read"
 get_draft = "read"
 list_labels = "read"
+# Who the person is and who they work with (`brokered/gmail/src/profile.rs`).
+get_profile = "read"
+list_contacts = "read"
+list_directory = "read"
 create_draft = "reversible_write"
 update_draft = "reversible_write"
 reply_draft = "reversible_write"

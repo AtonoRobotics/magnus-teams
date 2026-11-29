@@ -6,7 +6,9 @@
 //! proxy over TLS checked here, and leaves nothing behind. Its tools are
 //! those a person uses in Gmail: find and read mail, write drafts (new,
 //! replies and forwards), send a draft they approved, and label, file,
-//! trash or report it. Every tool is classified in the catalog manifest
+//! trash or report it; and who the person is and who they work with, from
+//! their Google profile, contacts and directory (`profile`). Every tool is
+//! classified in the catalog manifest
 //! (`catalog/google-gmail.toml`); sending a draft and deleting one for good
 //! ask the person first.
 
@@ -15,9 +17,11 @@ use base64::Engine;
 use magnus_brokered_kit::{exchange, https, serve, Failure, Response, Tool};
 use serde_json::{json, Value};
 
+mod profile;
+
 const HOST: &str = "gmail.googleapis.com";
 
-/// The scope every tool here works with (Gmail API, each method's
+/// The scope every mail tool here works with (Gmail API, each method's
 /// Authorization scopes: `gmail.modify` is among those of every one).
 const SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
 
@@ -524,7 +528,7 @@ fn tools() -> Vec<Tool> {
     update["properties"]["draft_id"] = st.clone();
     update["required"] = json!(["draft_id", "to", "subject", "body"]);
     let tool = |name, description, input, output, run| Tool { name, description, input, output, run };
-    vec![
+    let mut all = vec![
         tool(
             "search_threads",
             "Find threads in the person's mail with Gmail's search (from:, subject:, is:unread, after:, ...).",
@@ -612,7 +616,9 @@ fn tools() -> Vec<Tool> {
         tool("unmark_message_spam", "Move a message out of spam, to the inbox.", one("message_id"), changed.clone(), unmark_message_spam),
         tool("mark_thread_spam", "Report a thread as spam.", one("thread_id"), changed.clone(), mark_thread_spam),
         tool("unmark_thread_spam", "Move a thread out of spam, to the inbox.", one("thread_id"), changed, unmark_thread_spam),
-    ]
+    ];
+    all.extend(profile::tools());
+    all
 }
 
 fn main() {
@@ -741,7 +747,7 @@ mod tests {
     #[test]
     fn every_tool_names_its_schemas() {
         let ts = tools();
-        assert_eq!(ts.len(), 27);
+        assert_eq!(ts.len(), 30);
         for t in &ts {
             assert_eq!(t.input["type"], "object", "{}", t.name);
             assert_eq!(t.output["type"], "object", "{}", t.name);
