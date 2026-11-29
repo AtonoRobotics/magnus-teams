@@ -92,7 +92,6 @@ const table = [
   ["preferences.get", [], "GET", "/v1/preferences", undefined],
   ["preferences.set", [{ notify: true }], "PUT", "/v1/preferences", { notify: true }],
   ["memory.list", [], "GET", "/v1/memory", undefined],
-  ["memory.summary", [], "GET", "/v1/memory/summary", undefined],
   ["memory.add", [{ fact: "Prefers brief replies", topic: "style" }], "POST", "/v1/memory", { fact: "Prefers brief replies", topic: "style" }],
   ["memory.forget", ["m 1"], "DELETE", "/v1/memory/m%201", undefined],
   ["memory.playbook", [], "GET", "/v1/playbook", undefined],

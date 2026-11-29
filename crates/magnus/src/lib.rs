@@ -104,7 +104,6 @@ pub mod memory_context;
 pub mod memory_forget;
 pub mod memory_fresh_start;
 pub mod memory_index;
-pub mod mental_model;
 pub mod message_file;
 pub(crate) mod net_guard;
 pub mod news_backlog;

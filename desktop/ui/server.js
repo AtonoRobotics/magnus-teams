@@ -243,7 +243,6 @@ const Server = (() => {
     /** What the agent keeps about the person, and what they asked it to forget. */
     memory: {
       list: () => get("/v1/memory"),
-      summary: () => get("/v1/memory/summary"),
       /** @param {{fact: string, topic?: string}} body */
       add: body => post("/v1/memory", body),
       forget: (/** @type {Id} */ id) => del(`/v1/memory/${enc(id)}`),

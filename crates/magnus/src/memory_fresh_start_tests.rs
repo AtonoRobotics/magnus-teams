@@ -51,7 +51,7 @@ async fn count(s: &Server, sql: &str) -> i64 {
     s.store().await.query_one(sql, &[]).await.unwrap().get(0)
 }
 
-/// Not listed, summarised, searched, offered to the memory pass, taken as
+/// Not listed, searched, offered to the memory pass, taken as
 /// a duplicate, forgotten, trashed or put back from the trash: the old
 /// memory is history. Its event and content are still in the log.
 #[tokio::test(flavor = "multi_thread")]
@@ -60,9 +60,6 @@ async fn an_old_memory_is_not_served_after_the_boot() {
     let mo = r.token("mo").await;
     let (_, list) = r.get(&mo, "/v1/memory").await;
     assert!(ids(&list["memory"]).is_empty(), "{list}");
-    let (_, summary) = r.get(&mo, "/v1/memory/summary").await;
-    assert!(ids(&summary["clean_facts"]).is_empty() && ids(&summary["untrusted_facts"]).is_empty(), "{summary}");
-    assert!(summary.get("archived_facts").is_none(), "archived facts are not served either: {summary}");
     assert!(served(&r, "peanuts").await.is_empty());
     assert!(served(&r, "").await.is_empty(), "nor listed as the newest");
     assert!(r.k.remembered("mo", |_| true).await.unwrap().is_empty(), "the memory pass's \"Already remembered\" and the duplicate check read this");

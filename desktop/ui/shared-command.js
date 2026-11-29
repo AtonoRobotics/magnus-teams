@@ -35,7 +35,7 @@ function commandsFor(home, place, q) {
   const actions = [
     { label: "Activity: mentions and replies", run: { kind: "go", place: { kind: "activity" } } },
     { label: "People and invites", run: { kind: "go", place: { kind: "people" } } },
-    { label: "Add people, remove them, or leave this workspace", run: { kind: "go", place: { kind: "people" } } },
+    { label: "Add people, remove them, or leave this shared project", run: { kind: "go", place: { kind: "people" } } },
     { label: "All projects", run: { kind: "hash", hash: "#/projects" } },
   ];
   if (here && !here.direct && member) {

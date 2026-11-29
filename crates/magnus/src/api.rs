@@ -181,7 +181,6 @@ pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
         .route("/v1/adapters/{id}/sign-in", post(sign_in_begin))
         .route("/v1/adapters/{id}/sign-in/complete", post(sign_in_complete))
         .route("/v1/memory", get(memory).post(add_memory))
-        .route("/v1/memory/summary", get(memory_summary))
         .route("/v1/memory/{id}", axum::routing::delete(forget))
         .route("/v1/playbook", get(playbook_list))
         .route("/v1/playbook/{id}", axum::routing::delete(playbook_retire))
@@ -349,10 +348,6 @@ async fn add_memory(State(k): K, Caller(p): Caller, Body(b): Body<Value>) -> Api
     )
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
-}
-
-async fn memory_summary(State(k): K, Caller(p): Caller) -> ApiResult {
-    Ok(Json(k.memory_summary_json(&p.id).await).into_response())
 }
 
 /// The person's active playbook lessons (user-facing, not gated behind Developer).

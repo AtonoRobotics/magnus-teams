@@ -17,7 +17,7 @@ function connectorRow(c) {
     <td><strong>${esc(c.title)}</strong><div class="small muted mono">${esc(c.name)} · ${esc(c.source)}</div></td>
     <td><label class="small"><input type="checkbox" data-connector-allow${c.enabled ? " checked" : ""}> People may connect it</label>
       <div class="small"><input data-connector-groups value="${esc(groups)}" placeholder="Every group" aria-label="Only these groups" size="18"></div></td>
-    <td class="small">${ws.length ? ws.map(w => `${esc(w.name)} <span class="muted">(${esc(w.roles.join(", "))})</span>`).join("<br>") : `<span class="muted">No workspace</span>`}</td>
+    <td class="small">${ws.length ? ws.map(w => `${esc(w.name)} <span class="muted">(${esc(w.roles.join(", "))})</span>`).join("<br>") : `<span class="muted">None</span>`}</td>
     <td class="small">${who.length ? who.map(p => esc(p.name)).join(", ") : `<span class="muted">No one</span>`}</td>
     <td class="small">${c.credential?.kind !== "none" ? (c.credential?.set ? "Credential set" : `<span class="bad">Needs its credential</span>`) : ""}
       ${c.credential?.kind === "key" ? `<button data-connector-key>${c.credential.set ? "Replace key" : "Set key"}</button>` : ""}</td>
@@ -28,7 +28,7 @@ function connectorRow(c) {
 function connectorsHtml(list) {
   return `<h2>Connectors</h2>
     <p class="small muted">To cut a connector off from every agent at once, use the kill switch above and choose the connector: running work that needs it stops.</p>
-    <table class="t" data-connectors><thead><tr><th>Connector</th><th>Who may connect it</th><th>Connected for workspaces</th><th>Connected by</th><th></th></tr></thead>
+    <table class="t" data-connectors><thead><tr><th>Connector</th><th>Who may connect it</th><th>Open in shared projects</th><th>Connected by</th><th></th></tr></thead>
       <tbody>${list.map(connectorRow).join("")}</tbody></table>
     <div data-slack-admin></div>`;
 }

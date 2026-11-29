@@ -124,7 +124,7 @@ impl Kernel {
     }
 
     /// A person's own agent asked in a project's channel has that project's
-    /// base, cited, as the team agent there had (2026-11-23-lane-project-knowledge).
+    /// base, cited (2026-11-28-projects-without-hoops).
     /// Words from outside, and others' words in a run not already marked
     /// untrusted, are left to `team_read_knowledge`, which marks it.
     fn ask_knowledge(&self, run: &Run) -> Option<String> {

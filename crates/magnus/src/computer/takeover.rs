@@ -62,9 +62,7 @@ pub(super) fn redeem(raw: &str, computer: &str) -> Option<String> {
     (t.computer == computer && t.issued.elapsed() < TICKET_LIFETIME_SECS).then_some(t.person)
 }
 
-/// The runs that use a computer with this owner: a person's own runs. No
-/// run uses a workspace's computer since the team agent's runs ended
-/// (2026-11-28-team-run-code-removed).
+/// The runs that use a computer with this owner: a person's own runs.
 pub(super) fn runs_on<'a>(s: &'a crate::state::State, owner: &'a Owner) -> impl Iterator<Item = &'a crate::state::Run> {
     s.runs.values().filter(move |r| matches!(owner, Owner::Person(p) if r.person == *p))
 }
