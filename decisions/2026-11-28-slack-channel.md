@@ -90,7 +90,8 @@ At api.slack.com/apps, in the Slack app whose client id is
 2. **OAuth & Permissions**:
    - Bot Token Scopes: `app_mentions:read`, `chat:write`, `im:history`,
      `im:write`, `users:read`, `users:read.email`, `channels:history`,
-     `groups:history`, `mpim:history`, `commands`, `files:read`.
+     `groups:history`, `mpim:history`, `commands`, `files:read`,
+     `channels:read`, `groups:read`.
    - Redirect URLs: add `<public_url>/oauth/slack/install` (for this
      server, `https://teams.pyrallon.ai/oauth/slack/install`).
 3. **Basic Information → Signing Secret**: put it in the server's vault
@@ -122,8 +123,8 @@ secret, provisioned), `slack_bot_<workspace id>` (written by Add to Slack).
 ## Left
 
 - ~~Socket Mode~~: built, `2026-11-29-slack-socket-mode.md`.
-- **A report channel** an admin picks for the company's routines. It
-  waits for the company's Magnus and its routines (C2).
+- ~~A report channel~~ an admin picks for the company's routines: built,
+  `2026-11-29-slack-report-channel.md`.
 - ~~Files and voice notes in a Slack DM~~: built, `2026-11-29-slack-dm-files.md`.
 - Answering a question or giving a reason on Reject from Slack: those open
   the app, as on Telegram.
