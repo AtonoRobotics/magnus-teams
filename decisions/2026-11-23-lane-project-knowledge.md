@@ -1,5 +1,7 @@
 # A person's agent asked in a project's channel has that project's knowledge
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 **Choice.** When a member's-agent lane runs for an ask in a channel tied to
 a project, its prompt (`index_for`) carries that project's knowledge base
 with the cite instruction, as the retired team-agent run had. It does so

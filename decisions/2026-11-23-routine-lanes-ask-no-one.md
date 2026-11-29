@@ -1,5 +1,7 @@
 # A routine's lane asks no one
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 **Choice.** A lane that a routine fires is marked as that routine's when it
 is dispatched: `LaneSpec::routine` (server-set only, never read from a
 lane's body), recorded on `LaneDispatched` as an optional `routine` field and

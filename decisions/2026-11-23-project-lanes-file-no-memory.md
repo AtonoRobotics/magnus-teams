@@ -1,5 +1,7 @@
 # A person's agent in a project's channel files nothing into their memory
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 **Choice.** The memory pass does not run for a person's own agent at work in
 a project's channel: a member's lane asked there, or a whisper there, and
 any sub-agent of either (`State::in_project_channel`). It still runs

@@ -1,5 +1,7 @@
 # 2026-11-22: Pure peer collaboration powered by each user's personal Magnus
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 ## Decision
 Shared projects are now pure peer collaboration spaces without a workspace Admin role hierarchy, Shared Computer VM, Shared Team Agent, Shared OAuth Apps, or Shared Spend limits:
 

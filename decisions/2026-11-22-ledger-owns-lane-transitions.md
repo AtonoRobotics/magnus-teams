@@ -1,5 +1,7 @@
 # The mission ledger owns lane transitions
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 **Choice.** One table, `LaneStatus::next(step)` in `team/missions.rs`, says what a mission lane can do next. The steps are `Draft`, `AutoRelease`, `OwnerRelease` and `Fail`:
 
 | from \ step     | Draft          | AutoRelease | OwnerRelease | Fail   |

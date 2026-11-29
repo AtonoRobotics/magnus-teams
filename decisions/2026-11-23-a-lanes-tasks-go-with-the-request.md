@@ -1,5 +1,7 @@
 # 2026-11-23: A lane's tasks go with the request that made them
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 **Choice.** A mission lane's task and every steer of the lane are tasks
 of the lane's owner whose text quotes the requester's objective (and, for
 a lane, their name). `team/copies.rs` now names their `TaskCreated` rows

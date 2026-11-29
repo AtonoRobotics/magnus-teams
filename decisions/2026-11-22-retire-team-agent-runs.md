@@ -1,5 +1,7 @@
 # 2026-11-22: Retire the team-agent run path
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 ## Decision
 Nothing starts a team-agent run any more. The pure-peer decision
 (`2026-11-22-pure-peer-collaboration-personal-agents.md`) moved `@Magnus`

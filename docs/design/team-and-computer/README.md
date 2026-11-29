@@ -1,5 +1,7 @@
 # Team workspace and computer: mockups
 
+> **Retired.** The team agent and the shared project's own computer in these mockups were removed on 2026-11-22. In a shared project, each member's own Magnus answers whoever asks, on that member's computer. Treat these mockups as history.
+
 Design references for the desktop app, made 2026-11-09. The live canvas is
 https://claude.ai/artifact/ALYy7H52hVKVWefQ2ZgBtP. These files are copies of
 its artboards, kept here so the design and the spec change together. They are

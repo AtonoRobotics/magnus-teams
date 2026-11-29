@@ -1,5 +1,7 @@
 # Team Missions: Async Fan-Out/Fan-In, Release Airlock, and Member Capabilities (Phase 1)
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 **Choice.** Introduce the Phase 1 backend foundation for the Teams redesign:
 
 1. **Rollback-safe event log (`crates/magnus/src/events/mission.rs`, `Ev::TeamMission`):**

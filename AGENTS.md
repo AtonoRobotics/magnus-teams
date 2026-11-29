@@ -1,7 +1,12 @@
 # Magnus: an autonomous digital worker that runs on a server and is used through a desktop app
 
+## What Magnus is today
+Each person has their own Magnus: an agent with its own computer (a desktop, files and a browser), their connected apps, schedules and memory, used from the desktop app, a browser, or a chat channel such as Telegram or Slack. A shared project is that same chat with more people in it. Whoever asks gets an answer from their own Magnus, with only their own access, and the reply passes the outbound checks before the others see it. Shared files and knowledge belong to the project. The Admin section covers people, spend and models.
+
+This checkout's code is the product. `decisions/` and `docs/proposals/` also keep designs that were later retired, among them a separate agent per shared project and the staged multi-step shared work that came with it. Read them as history, and check the code before calling anything a feature. `ci/retired.txt` lists the retired names.
+
 ## Read first
-- `decisions/`, newest last: every choice since 2026-11-06 with its reason. `DECISIONS.md` and `PROGRESS.md` are the record before that.
+- `decisions/`, newest last: every choice since 2026-11-06 with its reason. `DECISIONS.md` and `PROGRESS.md` are the record before that. A later decision overrides an earlier one.
 - `docs/`: connectors, the retired admin console, remote access, proposals and research. The product spec is the Magnus Agent Computer spec; where a document here disagrees with it, the spec wins.
 - `tests/invariants/`: the eight invariants as tests. `.claude/settings.json` denies edits to them. A change needs the owner.
 

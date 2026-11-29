@@ -1,5 +1,7 @@
 # A lane's automatic release passes the checks any send to other people gets
 
+> **Retired.** Missions, their lanes and the Release Airlock were removed on 2026-11-27 (`2026-11-27-retire-missions-from-projects.md`). Whoever asks in a shared project now gets a direct reply from their own Magnus. This record is history.
+
 **Choice.** A finished lane's answer that would post itself into a shared
 room goes through one function, `Kernel::release_automatically`
 (`crates/magnus/src/team/lane_release.rs`). The lane watcher calls it for
