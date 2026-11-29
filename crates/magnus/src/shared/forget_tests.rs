@@ -16,7 +16,7 @@ async fn say(s: &Server, t: &str, ws: &str, channel: &str, text: &str, thread: O
 /// Before, the erasure kept mo's messages in the shared channel, words
 /// and edits, in the state and in the log.
 #[tokio::test(flavor = "multi_thread")]
-async fn erasing_a_person_deletes_their_team_messages_and_leaves_everyone_elses() {
+async fn erasing_a_person_deletes_their_shared_messages_and_leaves_everyone_elses() {
     let s = server_with("", |_| Router::new()).await;
     let sam = s.token("sam").await;
     let (st, v) = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await;

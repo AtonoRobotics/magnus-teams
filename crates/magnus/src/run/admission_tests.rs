@@ -47,7 +47,7 @@ fn a_persons_app_named_team_something_is_offered_as_it_is_admitted() {
 /// it was offered only to someone in a workspace, but let through for
 /// anyone. Now it is refused to someone in none.
 #[test]
-fn reading_team_knowledge_needs_a_workspace() {
+fn reading_shared_knowledge_needs_a_workspace() {
     let mut s = State::default();
     task(&mut s, "person:carol", "plain", Value::Null);
     assert!(denied(admits(&s, "r_plain", "team_read_knowledge")).contains("in no workspace"));

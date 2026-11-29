@@ -1,8 +1,8 @@
 //! What the app tells a person about as it happens, in every workspace they
 //! are in, so it can pop up wherever they are in the app and in the
 //! computer's own notifications: a message to them, a mention, a message in
-//! a channel they follow in full, and the team agent's answer to their
-//! request. Each channel's setting (all, mentions or off) decides, as the
+//! a channel they follow in full, and their own Magnus's answer to what
+//! they asked. Each channel's setting (all, mentions or off) decides, as the
 //! spec's per-channel notifications say; their own messages never count.
 use super::chat::{mentions, Notify};
 use super::chat_routes::name_of;
@@ -39,7 +39,7 @@ pub enum Kind {
     Mention,
     /// In a channel they follow in full.
     Message,
-    /// The team agent finished what they asked.
+    /// Their own Magnus finished what they asked.
     Answer,
 }
 

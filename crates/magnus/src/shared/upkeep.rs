@@ -127,7 +127,7 @@ async fn audit(State(k): K, _: Member<at::Admin>, Path(ws): Path<String>) -> Api
 impl Kernel {
     /// Stops these tasks whoever is asking: a removal is what ends them,
     /// not the removed person's own say.
-    pub(super) async fn end_team_tasks(&self, actor: &str, tasks: &[String]) {
+    pub(super) async fn end_shared_tasks(&self, actor: &str, tasks: &[String]) {
         for task in tasks {
             let run = self.read(|s| s.tasks.get(task).and_then(|t| s.runs.get(&t.run_id)).filter(|r| !r.status.terminal()).map(|r| r.id.clone()));
             let Some(run) = run else { continue };
@@ -190,7 +190,7 @@ impl Kernel {
         let actor = actor.to_string();
         // Its shared chats' asks (`reply_in_room`).
         let tasks: Vec<String> = self.read(|s| s.shared.whispers_of(ws).into_iter().map(|w| w.task.clone()).collect());
-        self.end_team_tasks(&actor, &tasks).await;
+        self.end_shared_tasks(&actor, &tasks).await;
         // What was held for a member is theirs, not the workspace's.
         self.keep_all_held(&actor, ws).await;
         // Its own sign-ins to apps, revoked at each app and deleted before

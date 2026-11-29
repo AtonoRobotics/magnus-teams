@@ -5,8 +5,8 @@
 //! workspace (spec rev 145, Shared files: it "goes to that member's space"),
 //! is copied into their own library when they share it, when they leave or
 //! are removed, and when the workspace is deleted: whatever then happens to
-//! the shared project's copy, theirs is untouched. And nobody, the team agent acting
-//! for someone included, writes over a file someone else put on the volume.
+//! the shared project's copy, theirs is untouched. And nobody, a person's own agent
+//! acting for them included, writes over a file someone else put on the volume.
 use super::agent::held_dir;
 use super::{File, Workspace};
 use crate::events::Ev;

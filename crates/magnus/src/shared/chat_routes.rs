@@ -179,7 +179,7 @@ struct Mode {
     mode: AgentMode,
 }
 
-/// Any member sets how the team agent takes part in a channel.
+/// Any member sets how Magnus takes part in a channel.
 async fn set_mode(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((ws, channel)): Path<(String, String)>, Json(b): Json<Mode>) -> ApiResult {
     if !has_channel(&k, &ws, &channel, &p.id) {
         return refuse(StatusCode::NOT_FOUND, "no such channel");

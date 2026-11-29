@@ -34,7 +34,7 @@ fn the_content_list_names_real_kinds_and_fields() {
 /// The shared project's events are one kind with many shapes: every use of a content
 /// field in any of them has a default.
 #[test]
-fn the_teams_content_fields_all_read_once_deleted() {
+fn the_shared_content_fields_all_read_once_deleted() {
     let src = include_str!("shared/change.rs");
     let src = &src[src.find("pub enum Change {").unwrap()..src.find("/// Scratch for one request").unwrap()];
     let (_, fields) = super::CONTENT.iter().find(|(k, _)| *k == "team").unwrap();

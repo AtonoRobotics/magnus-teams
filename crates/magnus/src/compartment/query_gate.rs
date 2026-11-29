@@ -361,7 +361,7 @@ mod tests {
             "fixed in 3c62246a9e0f5b1d7c4e8a2f6b0d9c1e5a7f3b2d",
             "digest 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
             "run 123e4567-e89b-12d3-a456-426614174000 failed",
-            "see decisions/2026-11-23-lane-project-knowledge-md",
+            "see decisions/2026-11-24-the-scrubber-lets-identifiers-through-md",
             "the worktree /home/samuel/magnus-teams-wt/r9-team-staging",
             "close task-12345 and the risk-free plan",
             "commit `3C62246A9E0F5B1D7C4E8A2F6B0D9C1E5A7F3B2D`",

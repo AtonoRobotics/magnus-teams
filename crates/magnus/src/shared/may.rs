@@ -114,7 +114,7 @@ mod act_tests {
 
     /// Each workspace rule by role, for oneself and for another member.
     #[test]
-    fn each_role_may_what_the_team_rules_say() {
+    fn each_role_may_what_the_shared_rules_say() {
         let roles = [Role::Guest, Role::Member, Role::Admin, Role::Owner];
         for role in roles {
             let admin = role >= Role::Admin;

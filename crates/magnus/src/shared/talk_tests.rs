@@ -9,7 +9,7 @@ use serde_json::json;
 /// a read of it reaches only the shared project. A member's private work goes to
 /// their own agent.
 #[tokio::test(flavor = "multi_thread")]
-async fn posting_in_the_team_workspace_asks_no_one() {
+async fn posting_in_a_shared_project_asks_no_one() {
     let s = server_with("", |_| Router::new()).await;
     for tool in ["team_read_knowledge", "web_fetch"] {
         assert!(!crate::boundary::facts(&s.k, tool).unwrap().reaches_self, "{tool} reaches only the shared project");

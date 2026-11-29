@@ -45,7 +45,8 @@ pub enum Change {
         app: String,
         roles: Vec<Role>,
     },
-    /// A request the team agent took on, and the channel as it then stood.
+    /// A request the retired team agent took on, as older releases recorded
+    /// it, and the channel as it then stood.
     Run {
         workspace: String,
         channel: String,

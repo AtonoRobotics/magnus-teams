@@ -1,6 +1,6 @@
 //! Admin › Agents, and the kill switch's levels below the server (spec rev
 //! 141): every agent with what it runs, who asked and what it spent; pause
-//! or stop one, a person's agents together, or the team agent; what an agent
+//! or stop one, or a person's agents together; what an agent
 //! did, from the log; and a switch on one person's agents, one agent or one
 //! connector. Pressing a switch needs no step-up and releasing one does (the
 //! guard's rule for `/v1/admin/kill-switch/.../press`); pausing and resuming

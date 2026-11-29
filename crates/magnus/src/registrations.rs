@@ -160,16 +160,16 @@ mod tests {
     fn sign_in_uses_the_provisioned_client_id_with_its_secret() {
         let (_d, v) = vault();
         assert!(client(&v, "github").is_err(), "a confidential client with no secret here");
-        assert_eq!(provision(&v, "github", Some(" teams-id "), Some("s3cret")), Ok(true));
-        assert_eq!(client(&v, "github").unwrap(), ("teams-id".to_string(), Some("s3cret".to_string())));
+        assert_eq!(provision(&v, "github", Some(" magnus-id "), Some("s3cret")), Ok(true));
+        assert_eq!(client(&v, "github").unwrap(), ("magnus-id".to_string(), Some("s3cret".to_string())));
         // The owner rotating the secret keeps the provisioned client.
         assert_eq!(provision(&v, "github", None, Some("rotated")), Ok(true));
-        assert_eq!(client(&v, "github").unwrap(), ("teams-id".to_string(), Some("rotated".to_string())));
+        assert_eq!(client(&v, "github").unwrap(), ("magnus-id".to_string(), Some("rotated".to_string())));
         // Revoking forgets the secret and keeps the client.
         clear_secret(&v, "github").unwrap();
         assert!(client(&v, "github").is_err());
         assert_eq!(provision(&v, "github", None, Some("again")), Ok(true));
-        assert_eq!(client(&v, "github").unwrap().0, "teams-id");
+        assert_eq!(client(&v, "github").unwrap().0, "magnus-id");
     }
 
     /// With nothing provisioned but a secret, the catalog's client ID.
@@ -202,8 +202,8 @@ mod tests {
         assert_eq!(crate::catalog::client("asana").unwrap().client_id, None);
         provision(&v, "asana", None, Some("s")).unwrap();
         assert!(client(&v, "asana").is_err(), "a secret with no client ID");
-        provision(&v, "asana", Some("teams-asana"), None).unwrap();
-        assert_eq!(client(&v, "asana").unwrap(), ("teams-asana".to_string(), Some("s".to_string())));
+        provision(&v, "asana", Some("magnus-asana"), None).unwrap();
+        assert_eq!(client(&v, "asana").unwrap(), ("magnus-asana".to_string(), Some("s".to_string())));
     }
 
     #[test]

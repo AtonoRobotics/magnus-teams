@@ -168,7 +168,7 @@ async fn an_ask_acts_through_its_askers_own_sign_in() {
 /// conversation carries its room's words. Neither may be filed
 /// for, or shown to, anyone outside the person.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_teams_words_stay_private_in_a_members_own_runs() {
+async fn a_shared_projects_words_stay_private_in_a_members_own_runs() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, sam, _, _) = workspace(&s).await;
     let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());

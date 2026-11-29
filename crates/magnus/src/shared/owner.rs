@@ -17,8 +17,8 @@
 use super::chat::Chat;
 use super::{Change, Ledger};
 
-/// The person a sender stands for: themselves, or the one the team agent
-/// posted for.
+/// The person a sender stands for: themselves, or the person whose own
+/// agent posted it.
 pub fn person_of(sender: &str) -> &str {
     sender.strip_prefix("agent:").unwrap_or(sender)
 }

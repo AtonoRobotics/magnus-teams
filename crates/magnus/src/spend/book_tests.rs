@@ -83,7 +83,7 @@ fn trashing_a_task_does_not_give_its_spend_back() {
 
 /// A trashed shared task's spend still counts against its workspace.
 #[test]
-fn trashing_a_team_task_does_not_give_its_workspaces_spend_back() {
+fn trashing_a_shared_task_does_not_give_its_workspaces_spend_back() {
     let mut log = task(1, "ada");
     log.extend(shared(2));
     log.extend([cost(11, "r1", 1.0), finished(12, "r1"), event(13, "person:ada", json!({ "kind": "trashed", "item": "task_1", "person": "ada" }))]);

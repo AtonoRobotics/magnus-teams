@@ -87,7 +87,7 @@ async fn owners_and_admins_add_and_remove_and_anyone_leaves() {
 /// changes): their own agent's work in the workspace stops at once, what
 /// they put in the workspace stays, and they can ask in it no more.
 #[tokio::test(flavor = "multi_thread")]
-async fn removing_a_member_ends_their_running_tasks_and_leaves_team_files() {
+async fn removing_a_member_ends_their_running_tasks_and_leaves_shared_files() {
     let s = server_with("", |_| Router::new()).await;
     let (sam, mo) = (s.token("sam").await, s.token("mo").await);
     let ws = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await.1["id"].as_str().unwrap().to_string();

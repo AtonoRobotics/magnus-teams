@@ -55,7 +55,7 @@ impl Kernel {
             let running: Vec<String> = self.read(|s| s.shared.whispers_owned_by(ws, person).into_iter().map(|w| w.task.clone()).collect());
             self.keep_held(actor, ws, person).await;
             self.emit(actor, Ev::Shared(Change::Removed { workspace: ws.to_string(), person: person.to_string() })).await?;
-            self.end_team_tasks(actor, &running).await;
+            self.end_shared_tasks(actor, &running).await;
             self.remove_held(ws, person).await;
             return Ok(());
         };

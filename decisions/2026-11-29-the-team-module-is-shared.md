@@ -69,3 +69,13 @@ The kernel tests' messages and comments about shared files, answers, events
 and tools say shared project. Ordinary English (a team offsite, the team's
 pay), stored kinds, and the retired team agent's history keep their words.
 Count 430 -> 413.
+
+## Then: what Magnus is, in the comments and test names
+Comments that spoke of the team agent as if it still answered say what does:
+the asker's own Magnus answers in a channel, a notice says their own Magnus
+finished, a sender stands for the person whose own agent posted, and the
+Admin agents list and a person's banner no longer offer the team agent.
+Records of what older releases stored say the retired team agent. Test and
+function names that said team say shared (`end_shared_tasks`,
+`posting_in_a_shared_project_asks_no_one`, and the rest); names that are
+the stored kind or the `team` folder keep it. Count 412 -> 391.

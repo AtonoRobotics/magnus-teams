@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type At = chrono::DateTime<chrono::Utc>;
 
-/// How the team agent takes part in a channel. It always answers when
-/// mentioned or named; `WhenHelpful` also lets it join on its own.
+/// How Magnus takes part in a channel, where whoever asks is answered by
+/// their own Magnus. It always answers when mentioned or named; `WhenHelpful` also lets it join on its own.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentMode {
@@ -111,13 +111,13 @@ pub enum Chat {
         at: At,
     },
     /// A channel only these people see. `agent` makes it a conversation
-    /// with the team agent, where every message is addressed to it.
+    /// with Magnus, where every message is addressed to it.
     Direct {
         channel: String,
         people: Vec<String>,
         agent: bool,
     },
-    /// The member's message that the team agent took on as this task.
+    /// The member's message that their own Magnus took on as this task.
     Asked {
         channel: String,
         message: String,

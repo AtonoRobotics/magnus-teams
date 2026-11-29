@@ -7,8 +7,8 @@
 //!   (`Kernel::erase_person`): a personal project holds what is theirs alone,
 //!   so it is never handed to someone else.
 //! - What they hold for a shared project is transferred to the person the admin names,
-//!   or deleted: the shared projects they own and the team agent's routines
-//!   they set up. A workspace they own always passes to that person, because
+//!   or deleted: the shared projects they own and the routines they set
+//!   up. A workspace they own always passes to that person, because
 //!   a workspace with members is never left without an owner; deleting asks
 //!   for someone to pass it to when there is such a workspace.
 //! - They leave every workspace.
@@ -188,7 +188,7 @@ mod tests {
     /// person named; deleting removes the projects and routines. Either way
     /// they leave every workspace.
     #[test]
-    fn removing_transfers_or_deletes_what_they_hold_for_teams() {
+    fn removing_transfers_or_deletes_what_they_hold_for_shared_projects() {
         let mut l = shared();
         let h = held(&l, "ann");
         assert_eq!((h.projects.len(), h.routines.len(), h.owned.clone(), h.member_of.clone()), (1, 1, vec!["w".to_string()], vec!["w".to_string()]));

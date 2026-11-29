@@ -42,7 +42,7 @@ fn failed(e: anyhow::Error) -> (StatusCode, Value) {
 static SWITCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 impl Kernel {
-    /// New work for `person` (by the team agent when `team`), refused when
+    /// New work for `person`, refused when
     /// a switch, a pause or their account turned off holds it: the
     /// server's first.
     pub fn refuse_new(&self, person: &str) -> Option<anyhow::Error> {

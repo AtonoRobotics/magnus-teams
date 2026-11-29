@@ -126,9 +126,9 @@ impl Kernel {
             Some(_) => agent.strip_prefix("person:").map(String::from),
             None => return Err((StatusCode::NOT_FOUND, "no such agent".into())),
         };
-        // A person's agent's activity is theirs, and the team agent's is its
-        // teams': a Magnus admin reads neither (the owner, 2026-11-11). The
-        // Agents list, with no one's words, stays for pausing and stopping.
+        // A person's agent's activity is theirs: a Magnus admin does not read
+        // it (the owner, 2026-11-11). The Agents list, with no one's words,
+        // stays for pausing and stopping.
         let own = person.as_deref().is_some_and(|p| reader == format!("person:{p}"));
         if !own {
             return Err((StatusCode::FORBIDDEN, crate::person_admin::NOT_THE_ADMINS.into()));
@@ -138,8 +138,8 @@ impl Kernel {
     }
 
     /// The switches below the server's that reach `person` now, for their
-    /// banner (`admin_app::kill::stops_for`): their own, their agent's, the
-    /// team agent's when they are in a workspace, and every connector's.
+    /// banner (`admin_app::kill::stops_for`): their own, their agent's, and
+    /// every connector's.
     /// Each as `{level, target, by, by_name, at, said}`.
     pub fn stops_below_server(&self, person: &str) -> Vec<Value> {
         self.read(|s| stops_for(s, person))

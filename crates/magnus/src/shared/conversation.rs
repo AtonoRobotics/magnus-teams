@@ -90,8 +90,8 @@ pub fn placement(asked_in: Option<&str>, asked_message: Option<&str>, long: bool
 }
 
 impl Workspace {
-    /// Whether the team agent takes this message on, and why. A guest can
-    /// chat with it in view but cannot have it act.
+    /// Whether the sender's own Magnus takes this message on, and why. A
+    /// guest can chat but cannot have Magnus act.
     pub fn agent_answers(&self, channel: &str, sender: Role, text: &str) -> Option<Why> {
         if sender == Role::Guest || !self.channels.contains_key(channel) {
             return None;
