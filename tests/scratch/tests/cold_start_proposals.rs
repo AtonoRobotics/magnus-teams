@@ -1,13 +1,16 @@
 //! Openers (behavior spec, Suggestions and proposals: "at cold start, and
 //! for each newly connected app, Magnus looks at what it may see and
 //! proposes two or three things it could take over"; behavior.md step 4;
-//! #255). A person's first sign-in with nothing here yet opens their main
-//! conversation with Magnus's welcome (`decisions/2026-11-28-learn-about-you.md`):
-//! its offers cite what it read and are the same ideas Explore's For you
-//! lists, started or dismissed in either place. Their first connection of
-//! an app starts one run of Magnus's own, as a review is, that opens no
-//! conversation (`decisions/2026-11-21-ideas-go-to-explore.md`): its ideas
-//! wait in For you, and the person is told once that they are there.
+//! #255). The onboarding's Finish setup opens the person's main
+//! conversation, "Main thread", with Magnus's welcome
+//! (`decisions/2026-11-28-learn-about-you.md`, `2026-11-28-when-the-welcome-opens.md`);
+//! a sign-in with no mail or calendar connected opens nothing by itself.
+//! The welcome's offers cite what it read and are the same ideas Explore's
+//! For you lists, started or dismissed in either place. The first
+//! connection of an app other than mail or calendar starts one run of
+//! Magnus's own, as a review is, that opens no conversation
+//! (`decisions/2026-11-21-ideas-go-to-explore.md`): its ideas wait in For
+//! you, and the person is told once that they are there.
 //! Nothing opens twice (a second sign-in, a restart, a reconnection), and
 //! nothing opens while the kill switch is on.
 
@@ -96,6 +99,12 @@ async fn start(m: &FakeModel) -> TestServer {
     app
 }
 
+/// The onboarding's Finish setup.
+async fn finish_setup(api: &Api) {
+    let (st, v) = api.post("/v1/onboarding/start", json!({})).await;
+    assert!(st.is_success(), "{v}");
+}
+
 async fn sign_in(app: &TestServer, who: &str) {
     let r = reqwest::Client::new().post(format!("{}/v1/sign-in", app.base)).json(&json!({ "person": who, "password": PASSWORD })).send().await.unwrap();
     assert_eq!(r.status(), 200, "{who} could not sign in: {}", r.text().await.unwrap_or_default());
@@ -158,17 +167,22 @@ async fn a_moment() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_first_sign_in_opens_the_welcome_and_its_offers_are_ideas_for_you_too() {
+async fn finish_setup_opens_the_welcome_and_its_offers_are_ideas_for_you_too() {
     let m = FakeModel::start(model()).await;
     let mut app = start(&m).await;
     let carol = app.api("carol");
     assert!(set_password(&app, "carol", PASSWORD));
+    // Her first sign-in, with no mail or calendar to read, opens nothing.
     sign_in(&app, "carol").await;
+    a_moment().await;
+    assert_eq!(m.requests().into_iter().filter(opening).count(), 0, "a sign-in with nothing connected opened the welcome");
+    finish_setup(&carol).await;
     let list = the_welcomes(&carol).await;
 
     // One conversation, the welcome, in which Magnus spoke first as a chat turn.
     let threads = conversations(&carol).await;
     assert_eq!(threads.len(), 1, "{threads:?}");
+    assert_eq!(threads[0]["title"], "Main thread", "{threads:?}");
     let (st, onboarding) = carol.get("/v1/onboarding").await;
     assert!(st.is_success(), "{onboarding}");
     assert_eq!(onboarding["welcome_thread"], threads[0]["thread"], "{onboarding}");
@@ -192,11 +206,13 @@ async fn a_first_sign_in_opens_the_welcome_and_its_offers_are_ideas_for_you_too(
     assert!(st.is_success(), "{v}");
     assert!(ideas(&carol).await.is_empty());
 
-    // Signing in again, and after a restart, opens nothing more.
+    // Signing in or finishing setup again, and after a restart, opens nothing more.
     let (turns, before) = (m.requests().into_iter().filter(opening).count(), conversations(&carol).await.len());
     sign_in(&app, "carol").await;
+    finish_setup(&carol).await;
     app.restart().await;
     sign_in(&app, "carol").await;
+    finish_setup(&carol).await;
     a_moment().await;
     assert_eq!(m.requests().into_iter().filter(opening).count(), turns, "the welcome ran again");
     assert_eq!(conversations(&carol).await.len(), before, "a later sign-in opened a conversation");
@@ -254,11 +270,12 @@ async fn nothing_opens_while_the_kill_switch_is_on() {
     assert!(set_password(&app, "carol", PASSWORD));
     assert!(alice.post("/v1/kill-switch", json!({ "engaged": true })).await.0.is_success());
     sign_in(&app, "carol").await;
+    finish_setup(&carol).await;
     a_moment().await;
     assert_eq!(m.requests().into_iter().filter(opening).count(), 0, "an opener reached the model under the kill switch");
 
-    // Released, her next sign-in is still her cold start: she has nothing here yet.
+    // Released, Finish setup still opens her welcome: it never opened.
     assert!(alice.post("/v1/kill-switch", json!({ "engaged": false })).await.0.is_success());
-    sign_in(&app, "carol").await;
+    finish_setup(&carol).await;
     the_welcomes(&carol).await;
 }
