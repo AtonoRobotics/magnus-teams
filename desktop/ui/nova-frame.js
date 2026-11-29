@@ -88,7 +88,7 @@ const NovaFrame = (() => {
   window.addEventListener("magnus-render", soon);
   if (typeof UIStore !== "undefined") UIStore.subscribe("*", soon);
   const start = () => {
-    if (typeof AuroraCore !== "undefined") AuroraCore.onMain(soon);
+    AuroraCore.onMain(soon);
     sync();
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();

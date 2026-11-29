@@ -20,13 +20,6 @@
 // state, still. It does not draw while the window is hidden.
 "use strict";
 
-/** How often the state is read from the page. */
-const AVATAR_POLL_MS = 400;
-/** How long done shows after a run ends well. */
-const AVATAR_DONE_MS = 4000;
-/** How long failed shows after a run ends badly. */
-const AVATAR_FAILED_MS = 8000;
-
 const AuroraAvatar = (() => {
   const on = () => typeof Theme !== "undefined" && typeof Theme.stage === "function" && Theme.stage(document.documentElement.dataset.style);
   const moving = () => document.documentElement.dataset.motion === "full";
@@ -56,11 +49,6 @@ const AuroraAvatar = (() => {
   const mounted = [];
 
   let state = "ready";
-  /** A run's end, shown for a moment: its state and until when. */
-  let ending = { state: "", until: 0 };
-  /** The phase each answer's pill was last seen in. @type {WeakMap<Element, string>} */
-  const seen = new WeakMap();
-  let timer = 0;
   /** The new conversation last opened at its top, by its address. */
   let opened = "";
 
@@ -71,31 +59,9 @@ const AuroraAvatar = (() => {
     for (const m of mounted) if (m.name === name) remount(m);
   }
 
-  /** The state Magnus is in, from AuroraCore when present else the page. */
+  /** The state Magnus is in (AuroraCore). */
   function read() {
-    if (typeof AuroraCore !== "undefined") return AuroraCore.state;
-    const html = document.documentElement.dataset.auroraState || "idle";
-    if (html === "listening") return "listening";
-    if (html === "takeover") return "control";
-    if (html === "needs") return "waiting";
-    const pills = [...document.querySelectorAll(".aurora-reason")].filter(p => /** @type {HTMLElement} */ (p).isConnected);
-    const last = /** @type {HTMLElement|undefined} */ (pills[pills.length - 1]);
-    const phase = last?.dataset.phase || "";
-    const now = Date.now();
-    // A run seen ending shows its end for a moment; one already ended when
-    // first seen (an earlier answer, another conversation) does not.
-    if (last) {
-      const before = seen.get(last);
-      seen.set(last, phase);
-      const bad = phase === "stopped" && last.dataset.outcome === "failed";
-      if (before && before !== phase && (phase === "done" || bad)) ending = { state: bad ? "failed" : "done", until: now + (bad ? AVATAR_FAILED_MS : AVATAR_DONE_MS) };
-    }
-    // A run under way is what shows; the last one's end is over.
-    if (["executing", "thinking"].includes(html) || ["working", "thinking", "writing"].includes(phase)) ending = { state: "", until: 0 };
-    if (html === "executing" || phase === "working") return last?.hasAttribute("data-planned") ? "planning" : "working";
-    if (html === "thinking" || phase === "thinking" || phase === "writing") return "thinking";
-    if (ending.until > now) return ending.state;
-    return "ready";
+    return AuroraCore.state;
   }
 
   /** @param {{ button: HTMLButtonElement, fixedState?: string }} m */
@@ -215,10 +181,8 @@ const AuroraAvatar = (() => {
   }
   function stop() {}
 
-  if (typeof AuroraCore !== "undefined") {
-    AuroraCore.onState(() => tell());
-    AuroraCore.onDom(records => { if (records.some(r => r.addedNodes.length || r.removedNodes.length)) queuePlace(); });
-  }
+  AuroraCore.onState(() => tell());
+  AuroraCore.onDom(records => { if (records.some(r => r.addedNodes.length || r.removedNodes.length)) queuePlace(); });
   if (typeof UIStore !== "undefined") UIStore.subscribe("*", queuePlace);
   window.addEventListener("magnus-render", queuePlace);
 

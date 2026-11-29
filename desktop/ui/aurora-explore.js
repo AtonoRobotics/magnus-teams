@@ -83,7 +83,7 @@ const AuroraExplore = (() => {
       if (grid) return play(grid);
     }
   };
-  if (typeof AuroraCore !== "undefined") AuroraCore.onDom(onMutate);
+  AuroraCore.onDom(onMutate);
   window.addEventListener("magnus-render", () => {
     if (!before) return;
     const grid = document.querySelector(".explore-grid");

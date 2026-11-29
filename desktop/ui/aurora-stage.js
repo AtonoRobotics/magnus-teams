@@ -571,14 +571,10 @@ const AuroraStage = (() => {
       if (queued || records.every(r => r.target instanceof Element && r.target.closest(".stage-bento, .stage-bento-bottom, .aurora-canvas-row"))) return;
       queued = requestAnimationFrame(() => { queued = 0; refresh(); });
     };
-    if (typeof AuroraCore !== "undefined" && typeof AuroraCore.onDom === "function") {
-      AuroraCore.onDom(records => {
-        const inside = records.filter(r => r.target instanceof Node && main.contains(r.target));
-        if (inside.length) onRecords(inside);
-      });
-      return;
-    }
-    new MutationObserver(onRecords).observe(main, { childList: true, subtree: true });
+    AuroraCore.onDom(records => {
+      const inside = records.filter(r => r.target instanceof Node && main.contains(r.target));
+      if (inside.length) onRecords(inside);
+    });
   }
 
   let drawing = null;
