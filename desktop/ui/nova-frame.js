@@ -3,8 +3,8 @@
 // person is and this month's spend; on the right, an admin's kill switch.
 // The companion and Light / Dark are chosen in Settings, not offered on
 // every screen (decisions/2026-11-28-ui-without-ceremony.md). A conversation keeps its own head under it (breadcrumb,
-// •••, bell, sidebar). The bar replaces the lone close Aurora puts on a page:
-// in Nova the rail is the way out (aurora-pages.js).
+// •••, bell, sidebar). A page has no close of its own: the rail is the way
+// out.
 "use strict";
 
 const NovaFrame = (() => {
