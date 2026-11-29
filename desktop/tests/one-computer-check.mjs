@@ -1,6 +1,6 @@
 // One computer, always there (spec rev 142). The person's agent has exactly
-// one computer and each shared project has one: the Computers page
-// lists them with nothing to make or pick, a computer's page has no Delete,
+// one computer and a shared project has none: the Computers page lists the
+// person's own with nothing to make or pick, a computer's page has no Delete,
 // and its Reset keeps the files unless the person says otherwise.
 import assert from "node:assert/strict";
 import { load, settle } from "./fake-screen.mjs";
@@ -22,14 +22,15 @@ const { page, calls, sandbox } = load({
 sandbox.paint = (el, html) => { el.innerHTML = html; };
 sandbox.Magnus.localState = async () => null;
 
-// The list: the person's own computer and the shared project's, nothing to make.
+// The list: the person's own computer, nothing to make, and never a shared
+// project's that a server from before still lists.
 await sandbox.showComputers(page.body);
 await settle();
 const html = page.body.innerHTML;
 assert.doesNotMatch(html, /New computer|data-act="new-computer"/, "the Computers page offers to make a computer");
 assert.match(html, /<h2>Your computer<\/h2>/, "the person's computer is not shown as theirs");
 assert.match(html, /data-computer="c"/);
-assert.match(html, /<h2>Shared projects' computers<\/h2>[\s\S]*data-computer="t"/, "the shared project's computer is not shown apart");
+assert.doesNotMatch(html, /data-computer="t"|Shared projects' computers/, "a shared project's computer was listed");
 assert.ok(!calls.some(c => c === "POST /v1/computers"), "opening the page made a computer");
 
 // Before the server has made it: it is coming, with nothing to press.

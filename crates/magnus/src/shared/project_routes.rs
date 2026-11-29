@@ -239,7 +239,7 @@ async fn panel(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws
     let apps = k.workspace_app_list(&w);
     Ok(Json(json!({
         "project": def, "channels": channels, "files": files, "tasks": tasks, "members": people,
-        "knowledge": knowledge, "progress": progress.map(|(d, t)| json!({ "done": d, "total": t })), "computer": k.shared_computer(&ws),
+        "knowledge": knowledge, "progress": progress.map(|(d, t)| json!({ "done": d, "total": t })),
         "routines": routines, "delegations": delegations, "apps": apps,
     }))
     .into_response())

@@ -31,9 +31,9 @@ impl Kernel {
                 .get(id)
                 .filter(|c| c.role == Role::Computer)
                 .filter(|c| match access {
-                    Access::Open => super::takeover::may_open(s, who, &c.owner),
-                    Access::Control => super::service::may_control(s, who, &c.owner),
-                    Access::Stop(authority) => super::service::may_stop(s, who, authority, &c.owner),
+                    Access::Open => super::takeover::may_open(who, &c.owner),
+                    Access::Control => super::service::may_control(who, &c.owner),
+                    Access::Stop(authority) => super::service::may_stop(who, authority, &c.owner),
                 })
                 .cloned()
         })

@@ -45,7 +45,6 @@ pub(crate) use driving::{request_schema, REQUEST_TOOL};
 pub use egress::migrate_sql;
 use egress::surrogate as egress_surrogate;
 pub(crate) use halt::Reach;
-pub(crate) use one::ONE_AT_A_TIME;
 pub use routes::router;
 pub use service::schedule;
 

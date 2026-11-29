@@ -1,7 +1,7 @@
 //! One computer, always there: against a kernel booted on a fresh database
 //! and a computerd that answers at once and remembers what it was asked.
 
-use super::super::testing::{person, server, shared_computer};
+use super::super::testing::{old_shared_computer, person, server};
 use super::*;
 
 #[test]
@@ -391,46 +391,6 @@ async fn only_the_person_in_control_sees_what_handback_would_close() {
     s.done().await;
 }
 
-/// A new holder simply replaces the last: the last one's open screen is cut,
-/// so they cannot type on a computer someone else now holds, and cannot
-/// reopen it; the new holder's screen, opened after, is not cut.
-#[tokio::test(flavor = "multi_thread")]
-async fn taking_control_cuts_the_last_holders_screen() {
-    let s = server().await;
-    let id = shared_computer(&s).await;
-    let (sam, mo) = (s.k.person("sam").unwrap(), s.k.person("mo").unwrap());
-    s.k.start_takeover(&sam, &id).await.unwrap();
-    // As the display route does, before it opens sam's stream.
-    let sams = super::super::display::cut_signal(&id);
-    s.k.start_takeover(&mo, &id).await.unwrap();
-    assert!(sams.has_changed().unwrap(), "sam's screen stayed open after mo took control");
-    assert!(matches!(s.k.display_stream(&id, "sam").await, Err(Refused::Denied(_))), "sam reopened a computer mo holds");
-    let mos = super::super::display::cut_signal(&id);
-    s.k.start_takeover(&mo, &id).await.unwrap();
-    assert!(!mos.has_changed().unwrap(), "taking control again cut the holder's own screen");
-    assert_eq!(s.computers_of(&Owner::Workspace("w1".into()))[0].controller.as_deref(), Some("mo"));
-    s.done().await;
-}
-
-/// Only the person holding the computer hands it back: another member cannot
-/// end their session, close what they opened or resume the agent.
-#[tokio::test(flavor = "multi_thread")]
-async fn only_the_holder_hands_back() {
-    let s = server().await;
-    let id = shared_computer(&s).await;
-    let (sam, mo) = (s.k.person("sam").unwrap(), s.k.person("mo").unwrap());
-    s.k.start_takeover(&mo, &id).await.unwrap();
-    let mos = super::super::display::cut_signal(&id);
-    let e = s.k.hand_back(&sam, &id).await.unwrap_err();
-    assert!(e.to_string().contains("you do not hold this computer"), "{e}");
-    assert!(s.asked("takeover_end").is_empty(), "another member's handback stopped what mo opened");
-    assert!(!mos.has_changed().unwrap(), "another member's handback cut mo's screen");
-    assert_eq!(s.computers_of(&Owner::Workspace("w1".into()))[0].controller.as_deref(), Some("mo"));
-    s.k.hand_back(&mo, &id).await.unwrap();
-    assert!(s.computers_of(&Owner::Workspace("w1".into()))[0].controller.is_none(), "the holder could not hand back");
-    s.done().await;
-}
-
 /// A credential is kept under its own surrogate: one issued later under the
 /// same name is its rotation, and the old token stops standing for anything,
 /// so B's credential for one host never goes out on A's token to another.
@@ -470,22 +430,17 @@ async fn a_credential_kept_by_name_is_only_the_newest_surrogates_of_that_name() 
     s.done().await;
 }
 
-/// A workspace member reaches its computer's files one at a time as they
-/// reach them all, by export or by taking control; someone outside it
-/// reaches none of them (decisions/2026-11-23-one-check-for-using-a-computer.md).
+/// A computer an older release made for a shared project is deleted by the
+/// look, with its files (the owner, 2026-11-29), and none is made after.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_member_reads_saves_and_deletes_one_file_as_they_export_them_all() {
+async fn the_look_deletes_a_shared_projects_old_computer() {
     let s = server().await;
-    let id = shared_computer(&s).await;
-    let (mo, ana) = (s.k.person("mo").unwrap(), s.k.person("ana").unwrap());
-    let file = "/workspace/notes.txt";
-    assert!(s.k.export_computer_files(&mo, &id, "").await.is_ok());
-    assert!(s.k.list_computer_files(&mo, &id, "/workspace/").await.is_ok(), "a member could not list the files they export");
-    assert!(s.k.read_computer_file(&mo, &id, file).await.is_ok(), "a member could not read a file they export");
-    assert!(s.k.computer_file_raw(&mo, &id, file).await.is_ok(), "a member could not download a file they export");
-    assert!(s.k.write_computer_file(&mo, &id, file, "aGk=").await.is_ok(), "a member could not save a file");
-    assert!(s.k.delete_computer_file(&mo, &id, file).await.is_ok(), "a member could not delete a file");
-    assert!(matches!(s.k.read_computer_file(&ana, &id, file).await, Err(Refused::NotFound(_))), "an admin outside the workspace read its file");
-    assert!(matches!(s.k.export_computer_files(&ana, &id, "").await, Err(Refused::NotFound(_))));
+    let id = old_shared_computer(&s).await;
+    let mo = s.k.person("mo").unwrap();
+    assert!(s.k.opened_computer(&mo, &id).is_err(), "a member opened a shared project's computer");
+    s.k.reconcile_computers().await;
+    assert!(s.computers_of(&Owner::Workspace("w1".into())).is_empty(), "a shared project's old computer was kept");
+    s.k.reconcile_computers().await;
+    assert!(s.computers_of(&Owner::Workspace("w1".into())).is_empty(), "a shared project was given a computer again");
     s.done().await;
 }

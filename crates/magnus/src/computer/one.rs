@@ -13,7 +13,6 @@ use super::{service::failed, Change, Computer, KillMode, Ledger, Owner, Role, St
 use crate::controls::Refused;
 use crate::events::Ev;
 use crate::kernel::Kernel;
-use crate::shared::Role as WorkspaceRole;
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -169,15 +168,16 @@ impl Kernel {
         Ok(json!({ "id": id }))
     }
 
-    /// Deletes `c` by the usual deletion, for a workspace that is gone.
+    /// Deletes `c` by the usual deletion.
     pub(crate) async fn delete_computer(&self, actor: &str, c: &Computer) -> Result<(), Refused> {
         let evs: Vec<(&str, Ev)> = deletion(c).into_iter().map(|ch| (actor, Ev::Computer(ch))).collect();
         self.delete_computers(evs).await
     }
 
     /// At start and every minute after: an owner with several computers
-    /// keeps one, a workspace that is gone loses the computer an older
-    /// release made it, and every person without one gets it. Safe to repeat.
+    /// keeps one, a computer an older release made for a shared project is
+    /// deleted with its files (the owner, 2026-11-29), and every person
+    /// without one gets it. Safe to repeat.
     pub(crate) async fn reconcile_computers(&self) {
         if self.computer_socket().is_err() {
             return;
@@ -189,10 +189,10 @@ impl Kernel {
                 tracing::warn!("could not keep one computer for {:?}: {e:?}", kept.owner);
             }
         }
-        let orphans: Vec<Computer> = self.read(|s| s.computers.all().filter(|c| matches!(&c.owner, Owner::Workspace(w) if s.shared.workspace(w).is_none())).cloned().collect());
-        for c in orphans.into_iter().chain(self.computers_of_people_gone().await) {
+        let gone: Vec<Computer> = self.read(|s| s.computers.all().filter(|c| matches!(&c.owner, Owner::Workspace(_))).cloned().collect());
+        for c in gone.into_iter().chain(self.computers_of_people_gone().await) {
             if let Err(e) = self.delete_computer("kernel", &c).await {
-                tracing::warn!("could not delete computer {} of a deleted workspace or person: {e:?}", c.id);
+                tracing::warn!("could not delete computer {} of a shared project or a person gone: {e:?}", c.id);
             }
         }
         for owner in self.people().ids().into_iter().map(Owner::Person) {
@@ -250,14 +250,12 @@ impl Kernel {
         let mut evs: Vec<(&str, Ev)> = rest.iter().flat_map(deletion).map(|ch| ("kernel", Ev::Computer(ch))).collect();
         let removed: Vec<String> = rest.iter().map(|c| c.id.clone()).collect();
         evs.push(("kernel", Ev::Computer(Change::Kept { id: kept.id.clone(), owner: kept.owner.clone(), removed: removed.clone() })));
-        let (people, words) = self.read(|s| match &kept.owner {
+        // A shared project's computers are all deleted by the look, so only
+        // a person is ever told.
+        let (people, words) = match &kept.owner {
             Owner::Person(p) => (vec![p.clone()], "You have".to_string()),
-            Owner::Workspace(w) => {
-                let ws = s.shared.workspace(w);
-                let admins = ws.map(|ws| ws.members.iter().filter(|(_, r)| **r >= WorkspaceRole::Admin).map(|(p, _)| p.clone()).collect()).unwrap_or_default();
-                (admins, format!("{} has", ws.map_or("The shared project".to_string(), |ws| ws.name.clone())))
-            }
-        });
+            Owner::Workspace(_) => (vec![], String::new()),
+        };
         let summary = told(&words, kept, rest.len());
         for person in people {
             let details = json!({ "reason": "one_computer", "kept": kept.id, "kept_last_used": kept.last_used, "removed": removed, "purge_days": PURGE_WINDOW_DAYS });

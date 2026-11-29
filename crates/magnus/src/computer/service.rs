@@ -8,8 +8,6 @@ use crate::controls::Refused;
 use crate::events::Ev;
 use crate::kernel::Kernel;
 use crate::people::Authority;
-use crate::shared::Role as WorkspaceRole;
-use crate::state::State;
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -33,19 +31,17 @@ const ZERO_FREE_WAIT_SECS: Duration = Duration::from_secs(30 * 60);
 /// A person's computer is theirs alone to change, read or run things on:
 /// "Nothing on one user's computer is reachable from another's" (spec rev
 /// 145, Multi-agent and multi-user boundaries), the server's owner and
-/// admins included. A workspace's is its owners' and admins'.
-pub(super) fn may_control(s: &State, who: &Person, owner: &Owner) -> bool {
-    match owner {
-        Owner::Person(p) => who.id == *p,
-        Owner::Workspace(w) => s.shared.role(w, &who.id).is_some_and(|r| r >= WorkspaceRole::Admin),
-    }
+/// admins included. A shared project's, which only older releases made, is
+/// nobody's.
+pub(super) fn may_control(who: &Person, owner: &Owner) -> bool {
+    matches!(owner, Owner::Person(p) if who.id == *p)
 }
 
 /// Stopping is always safe, so a server owner or admin may pause anyone's
 /// computer (spec rev 145, Agents: "An admin can pause or stop any one of
 /// them"); nothing more.
-pub(super) fn may_stop(s: &State, who: &Person, authority: Authority, owner: &Owner) -> bool {
-    may_control(s, who, owner) || authority.administers()
+pub(super) fn may_stop(who: &Person, authority: Authority, owner: &Owner) -> bool {
+    may_control(who, owner) || authority.administers()
 }
 
 pub(super) fn failed(e: anyhow::Error) -> Refused {
@@ -109,7 +105,7 @@ impl Kernel {
             let queue: Vec<&str> = s.computers.queue().iter().map(|c| c.id.as_str()).collect();
             let shown = |c: &Computer| {
                 let mut v = json!(c);
-                v["name"] = json!(super::driving::computer_name(s, c));
+                v["name"] = json!(super::driving::computer_name(c));
                 v["driving"] = super::driving::driving(s, c);
                 v["waking"] = json!(super::wake::waking(&c.id));
                 if let Some(i) = queue.iter().position(|q| *q == c.id) {
@@ -117,10 +113,7 @@ impl Kernel {
                 }
                 v
             };
-            let listed = |o: &Owner| match o {
-                Owner::Person(p) => *p == who.id,
-                Owner::Workspace(_) => may_control(s, who, o),
-            };
+            let listed = |o: &Owner| may_control(who, o);
             let owners: Vec<&Owner> = s.computers.all().filter(|c| c.role == Role::Computer && listed(&c.owner)).map(|c| &c.owner).collect();
             let mut one_each: Vec<&Computer> = vec![];
             for o in owners {
@@ -135,7 +128,7 @@ impl Kernel {
 
     pub fn computer_json(&self, who: &Person, id: &str) -> Result<Value, Refused> {
         let c = self.controlled_computer(who, id)?;
-        let (position, driving, name) = self.read(|s| (s.computers.queue().iter().position(|q| q.id == id), super::driving::driving(s, &c), super::driving::computer_name(s, &c)));
+        let (position, driving, name) = self.read(|s| (s.computers.queue().iter().position(|q| q.id == id), super::driving::driving(s, &c), super::driving::computer_name(&c)));
         let mut v = json!(c);
         v["name"] = json!(name);
         v["driving"] = driving;
@@ -499,13 +492,12 @@ mod tests {
     #[test]
     fn a_directory_admin_stops_a_computer_and_changes_none() {
         use crate::accounts::Role as Directory;
-        let s = State::default();
         let lee: Person = serde_json::from_value(json!({ "id": "lee" })).unwrap();
         let mo = Owner::Person("mo".into());
-        assert!(may_stop(&s, &lee, Authority::of(&lee, Directory::Admin), &mo), "a directory admin could not pause another's computer");
-        assert!(!may_stop(&s, &lee, Authority::of(&lee, Directory::Member), &mo), "a member paused another's computer");
-        assert!(may_stop(&s, &lee, Authority::Member, &Owner::Person("lee".into())), "a member could not pause their own");
-        assert!(!may_control(&s, &lee, &mo), "an admin may change another's computer");
+        assert!(may_stop(&lee, Authority::of(&lee, Directory::Admin), &mo), "a directory admin could not pause another's computer");
+        assert!(!may_stop(&lee, Authority::of(&lee, Directory::Member), &mo), "a member paused another's computer");
+        assert!(may_stop(&lee, Authority::Member, &Owner::Person("lee".into())), "a member could not pause their own");
+        assert!(!may_control(&lee, &mo), "an admin may change another's computer");
     }
 
     #[test]

@@ -53,12 +53,12 @@ impl Kernel {
         self.read(|s| s.computers.get(id).filter(|c| c.role == Role::Computer).cloned()).ok_or(Refused::NotFound("computer"))
     }
 
-    /// How `lens` sees a computer: as its person allows, and a workspace's
-    /// only as far as every member allows (`crate::anonymize`).
+    /// How `lens` sees a computer: as its person allows (`crate::anonymize`).
+    /// A shared project's, which only older releases made, is not shown.
     fn sight_of(&self, lens: &Lens, owner: &Owner) -> Sight {
         match owner {
             Owner::Person(p) => lens.sight(p),
-            Owner::Workspace(w) => self.read(|s| s.shared.workspace(w).map_or(Sight::Hidden, |w| lens.sight_of_all(w.members.keys()))),
+            Owner::Workspace(_) => Sight::Hidden,
         }
     }
 

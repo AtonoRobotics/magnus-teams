@@ -5,7 +5,6 @@ use super::caller::{at, Member};
 use super::routes::{send, K};
 use super::Change;
 use crate::api_error::{refuse, ApiResult};
-use crate::computer::{Owner, ONE_AT_A_TIME};
 use crate::events::Ev;
 use crate::kernel::Kernel;
 use crate::log::Holding;
@@ -184,7 +183,7 @@ impl Kernel {
         self.erase(actor, format!("entry:{id}"), holding).await
     }
 
-    /// Everything of a workspace: its work, its computers, its volume and
+    /// Everything of a workspace: its work, its volume and
     /// what the log and the backups hold of it.
     pub(crate) async fn delete_workspace(&self, actor: &str, ws: &str) -> Result<()> {
         let actor = actor.to_string();
@@ -197,21 +196,10 @@ impl Kernel {
         // it goes: no one could end them once the workspace is gone.
         let ended = self.end_sign_ins_of(&crate::connectors::SignInOwner::Project(ws.to_string()), &actor).await?;
         tracing::info!("workspace {ws}: {ended} app sign-ins ended");
-        let owner = Owner::Workspace(ws.to_string());
-        // Gone with the workspace, by the usual deletion: a reset would put
-        // a new one in its place, and no new one is made until it is gone.
-        let one = ONE_AT_A_TIME.lock().await;
-        let computers: Vec<crate::computer::Computer> = self.read(|s| s.computers.all().filter(|c| c.owner == owner).cloned().collect());
-        for c in computers {
-            if let Err(e) = self.delete_computer(&actor, &c).await {
-                tracing::warn!("workspace {ws}: computer {}: {e:?}", c.id);
-            }
-        }
         let runs: Vec<String> = self.read(|s| tasks.iter().filter_map(|t| s.tasks.get(t).map(|t| t.run_id.clone())).collect());
         let dir = volume_dir(self, ws);
         let holding = Holding { runs, kinds: vec!["team", "team_mission"], field: "workspace", id: ws.to_string(), ..Default::default() };
         self.emit(&actor, Ev::Shared(Change::Deleted { workspace: ws.to_string() })).await?;
-        drop(one);
         if let Some(root) = dir.parent() {
             if let Err(e) = tokio::fs::remove_dir_all(root).await {
                 tracing::debug!("{}: {e}", root.display());

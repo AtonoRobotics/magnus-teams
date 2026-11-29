@@ -113,14 +113,12 @@ fn asked_by(s: &State, r: &Run) -> (String, bool) {
     (r.person.clone(), s.sub_agents.get(&r.id).is_some())
 }
 
-/// What the computer is called where a person reads it: theirs, or their shared project's.
-pub(super) fn computer_name(s: &State, c: &Computer) -> String {
+/// What the computer is called where a person reads it: theirs, or a shared
+/// project's that an older release made and the look deletes.
+pub(super) fn computer_name(c: &Computer) -> String {
     match &c.owner {
         Owner::Person(_) => "Your computer".to_string(),
-        Owner::Workspace(w) => match s.shared.workspace(w) {
-            Some(ws) => format!("{}'s computer", ws.name),
-            None => "A shared project's computer".to_string(),
-        },
+        Owner::Workspace(_) => "A shared project's computer".to_string(),
     }
 }
 
@@ -218,7 +216,7 @@ mod tests {
         let mut s = world();
         let r = &driving(&s, &computer(&s))["runs"][0];
         assert_eq!((r["agent"].clone(), r["for"].clone(), r["sub"].clone()), (json!(crate::agent_id::of("alice")), json!("alice"), json!(false)), "{r}");
-        assert_eq!(computer_name(&s, &computer(&s)), "Your computer");
+        assert_eq!(computer_name(&computer(&s)), "Your computer");
         s.apply(&ev(5, "kernel", json!({ "kind": "sub_agent", "child": "r1", "parent": "r0", "tools": [] })));
         assert_eq!(driving(&s, &computer(&s))["runs"][0]["sub"], json!(true), "a sub-agent is not said to be one");
     }

@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{ id: string, project: ?string, title: string, status: "todo"|"doing"|"done", assignee: ?string, from: ?{ channel: string, message: string }, by: string }} SharedTask
- * @typedef {{ project: ?Object, channels: string[], files: Array<{ name: string, size: number, by: string, by_name: string, project: ?string }>, tasks: SharedTask[], members: Array<{ id: string, name: string }>, knowledge: number, progress: ?{ done: number, total: number }, computer: ?string }} SharedPanelData
+ * @typedef {{ project: ?Object, channels: string[], files: Array<{ name: string, size: number, by: string, by_name: string, project: ?string }>, tasks: SharedTask[], members: Array<{ id: string, name: string }>, knowledge: number, progress: ?{ done: number, total: number } }} SharedPanelData
  */
 
 const SHARED_STATUSES = [["todo", "To do"], ["doing", "Doing"], ["done", "Done"]];

@@ -131,12 +131,10 @@ impl State {
 
 /// Whose it is to use: the person it belongs to. An operator, admin or owner
 /// reaches its screen and files only through a session its user granted. A
-/// workspace's is its members', and a server admin outside it is not one.
-pub(super) fn may_open(s: &crate::state::State, who: &Person, owner: &Owner) -> bool {
-    match owner {
-        Owner::Person(p) => who.id == *p,
-        Owner::Workspace(w) => s.shared.role(w, &who.id).is_some_and(|r| r >= crate::shared::Role::Member),
-    }
+/// shared project's, which only older releases made, is nobody's: the look
+/// deletes it.
+pub(super) fn may_open(who: &Person, owner: &Owner) -> bool {
+    matches!(owner, Owner::Person(p) if who.id == *p)
 }
 
 /// The model's desktop tools, on the person's own computer.
@@ -147,12 +145,6 @@ pub(super) fn is_capture(tool: &str) -> bool {
 impl Kernel {
     pub(super) fn opened_computer(&self, who: &Person, id: &str) -> Result<Computer, Refused> {
         self.computer_as(who, id, super::access::Access::Open)
-    }
-
-    /// The workspace's one computer: awake, or asleep and woken by its use.
-    pub(crate) fn shared_computer(&self, workspace: &str) -> Option<String> {
-        let owner = Owner::Workspace(workspace.to_string());
-        self.read(|s| s.computers.one_of(&owner).map(|c| c.id.clone()))
     }
 
     /// Whose computer a run acts on: its person's.
@@ -451,9 +443,8 @@ mod tests {
     fn only_a_person_opens_their_own_computer() {
         let p = |id: &str, roles: serde_json::Value| -> Person { serde_json::from_value(json!({ "id": id, "groups": [], "roles": roles })).unwrap() };
         let owner = Owner::Person("alice".into());
-        let s = crate::state::State::default();
-        assert!(may_open(&s, &p("alice", json!([])), &owner));
-        assert!(!may_open(&s, &p("root", json!(["owner", "admin"])), &owner), "an admin opened a person's computer without a session");
-        assert!(!may_open(&s, &p("root", json!(["owner", "admin"])), &Owner::Workspace("w".into())), "a server admin outside a workspace opened its computer");
+        assert!(may_open(&p("alice", json!([])), &owner));
+        assert!(!may_open(&p("root", json!(["owner", "admin"])), &owner), "an admin opened a person's computer without a session");
+        assert!(!may_open(&p("alice", json!([])), &Owner::Workspace("w".into())), "a shared project's computer was opened");
     }
 }

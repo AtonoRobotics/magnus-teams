@@ -23,7 +23,8 @@ async fn any_user_starts_a_shared_project_without_shared_vm_and_admins_stay_out(
     let ws = v["id"].as_str().unwrap().to_string();
     assert_eq!(s.get(&mo, &format!("/v1/workspaces/{ws}")).await.1["role"], "owner");
     // No shared workspace computer VM is auto-provisioned.
-    assert!(s.k.shared_computer(&ws).is_none(), "a shared workspace computer VM was auto-provisioned");
+    let owner = crate::computer::Owner::Workspace(ws.clone());
+    assert!(s.k.read(|st| st.computers.one_of(&owner).is_none()), "a shared workspace computer VM was auto-provisioned");
 
     // Collaborators are added as peers (role defaults to member) and can add others.
     assert_eq!(s.post(&mo, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "lee" })).await.0, 200);

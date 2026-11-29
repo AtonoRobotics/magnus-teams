@@ -20,17 +20,15 @@ const stateChip = c => {
 
 /**
  * One computer, always there (spec rev 142): the person's agent has exactly
- * one, made with their account, and each shared project has one.
- * Nobody makes or picks one; the list is the person's own and, for an admin,
- * those of the workspaces they look after.
- * @param {Array<{ id: string, name?: string, owner?: { person?: string, workspace?: string }, queue_position?: number }>} computers as GET /v1/computers lists them
+ * one, made with their account. Nobody makes or picks one, and a shared
+ * project has none: each member's own Magnus works on their own.
+ * @param {Array<{ id: string, name?: string, owner?: { person?: string }, queue_position?: number }>} computers as GET /v1/computers lists them
  */
 function cloudComputers(computers) {
   const row = c => `<tr data-computer="${esc(c.id)}"><td><a href="#/computer/${enc(c.id)}">${esc(c.name || "Computer")}</a></td><td>${stateChip(c)}</td><td><button data-open="computer:${esc(c.id)}">Pin beside the conversation</button></td></tr>`;
-  const mine = computers.filter(c => c.owner?.person), shared = computers.filter(c => c.owner?.workspace);
+  const mine = computers.filter(c => c.owner?.person);
   return `<h2>Your computer</h2>
-    ${mine.length ? `<table class="t"><tbody>${mine.map(row).join("")}</tbody></table>` : `<p class="empty">Your computer is made the first time it is needed.</p>`}
-    ${shared.length ? `<h2>Shared projects' computers</h2><table class="t"><tbody>${shared.map(row).join("")}</tbody></table>` : ""}`;
+    ${mine.length ? `<table class="t"><tbody>${mine.map(row).join("")}</tbody></table>` : `<p class="empty">Your computer is made the first time it is needed.</p>`}`;
 }
 
 async function showComputers(main) {
