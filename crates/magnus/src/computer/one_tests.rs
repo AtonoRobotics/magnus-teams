@@ -34,28 +34,26 @@ fn every_change_names_its_computer() {
     assert!(matches!(back, crate::events::Ev::Computer(Change::Kept { .. })));
 }
 
-/// Each person and workspace gets its computer with nobody making one, and
-/// the look on every start makes none twice.
+/// Each person gets their computer with nobody making one, a shared project
+/// gets none (2026-11-22-pure-peer-collaboration-personal-agents), and the
+/// look on every start makes none twice.
 #[tokio::test(flavor = "multi_thread")]
 async fn everyone_gets_one_computer_on_start_and_the_next_start_makes_no_more() {
     let s = server().await;
     let ws = "w1";
     s.k.emit("person:sam", Ev::Shared(crate::shared::Change::Created { workspace: ws.into(), name: "Ops".into(), owner: "sam".into() })).await.unwrap();
     s.k.reconcile_computers().await;
-    for owner in [person("sam"), person("ana"), person("mo"), Owner::Workspace(ws.into())] {
+    for owner in [person("sam"), person("ana"), person("mo")] {
         assert_eq!(s.computers_of(&owner).len(), 1, "{owner:?} does not have exactly one computer");
     }
+    assert!(s.computers_of(&Owner::Workspace(ws.into())).is_empty(), "a shared project was given a computer of its own");
+    assert!(s.k.computer_for(&Owner::Workspace(ws.into())).await.is_err(), "a computer was made for a shared project");
     let made = s.asked("create").len();
-    assert_eq!(made, 4);
+    assert_eq!(made, 3);
     s.k.reconcile_computers().await;
     assert_eq!(s.asked("create").len(), made, "a second look made more computers");
     let sam = s.k.person("sam").unwrap();
-    assert_eq!(s.k.my_computer(&sam, None).await.unwrap()["id"], json!(s.computers_of(&person("sam"))[0].id), "asking for a computer did not give the one there is");
-    let mo = s.k.person("mo").unwrap();
-    assert!(s.k.my_computer(&mo, Some(ws)).await.is_err(), "a member was given the workspace's computer to look after");
-    let ana = s.k.person("ana").unwrap();
-    assert!(s.k.my_computer(&ana, Some(ws)).await.is_err(), "a server admin outside the workspace was given its computer");
-    assert!(s.k.my_computer(&sam, Some(ws)).await.is_ok(), "the workspace's Team Admin was refused its computer");
+    assert_eq!(s.k.my_computer(&sam).await.unwrap()["id"], json!(s.computers_of(&person("sam"))[0].id), "asking for a computer did not give the one there is");
     assert_eq!(s.asked("create").len(), made, "asking for a computer made one");
     s.done().await;
 }

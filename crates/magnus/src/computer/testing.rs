@@ -82,12 +82,13 @@ pub(super) fn person(id: &str) -> Owner {
     Owner::Person(id.into())
 }
 
-/// A workspace's computer where sam (its Team Admin) and mo (a member) may
-/// both take control.
+/// A workspace's computer, as releases before 2026-11-22 made one, where sam
+/// (its Team Admin) and mo (a member) may both take control.
 pub(super) async fn shared_computer(s: &Server) -> String {
     let ws = "w1";
     s.k.emit("person:sam", Ev::Shared(crate::shared::Change::Created { workspace: ws.into(), name: "Ops".into(), owner: "sam".into() })).await.unwrap();
     s.k.emit("person:sam", Ev::Shared(crate::shared::Change::Member { workspace: ws.into(), person: "mo".into(), role: crate::shared::Role::Member })).await.unwrap();
-    s.k.reconcile_computers().await;
+    let id = super::service::new_id();
+    s.k.make_computer("kernel", &id, vec![super::Change::Created { id: id.clone(), owner: Owner::Workspace(ws.into()) }]).await.unwrap();
     s.computers_of(&Owner::Workspace(ws.into()))[0].id.clone()
 }

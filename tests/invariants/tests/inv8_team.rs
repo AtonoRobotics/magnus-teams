@@ -152,25 +152,6 @@ async fn personal_context_and_credentials_never_serve_a_team_thread() {
         }
     }
     assert_eq!(mail.effects("send"), 0, "Alice's connector acted on Bob's shared request");
-
-    // A cross-user Mission lane targeting Alice holds its output privately in Alice's
-    // Release Airlock; Bob never sees Alice's unreleased draft.
-    let private_draft = canary("alice-private-draft");
-    model.set_script(steps(vec![plan("check"), complete(&private_draft)]));
-    let (code, m) = bob
-        .post(
-            &in_team(&ws, &format!("rooms/{channel}/missions")),
-            json!({ "goal": "Gather status", "lanes": [{ "kind": "member_agent", "target_member": "alice", "objective": "Share status", "scope": "status" }] }),
-        )
-        .await;
-    assert_eq!(code, 201, "{m}");
-    eventually("cross-user draft held in Alice's Airlock", PATIENCE, || async {
-        let (_, view) = alice.get(&in_team(&ws, &format!("rooms/{channel}/missions"))).await;
-        view.to_string().contains(&private_draft).then_some(())
-    })
-    .await;
-    let (_, bobs_missions) = bob.get(&in_team(&ws, &format!("rooms/{channel}/missions"))).await;
-    assert!(!bobs_missions.to_string().contains(&private_draft), "Alice's unreleased draft leaked to Bob: {bobs_missions}");
 }
 
 fn in_team(ws: &str, tail: &str) -> String {

@@ -91,18 +91,10 @@ async fn new_surrogate(State(k): K, Caller(p): Caller, Path(id): Path<String>, J
     Ok(answered(k.issue_surrogate(&p, &id, &b.name, &b.value, &b.host).await))
 }
 
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct NewComputer {
-    #[serde(default)]
-    workspace: Option<String>,
-}
-
 /// Nobody makes a computer (spec rev 142): a client from before that asks
-/// for one is given the one there is.
-async fn create(State(k): K, Caller(p): Caller, b: Option<Json<NewComputer>>) -> ApiResult {
-    let b = b.map(|Json(b)| b).unwrap_or_default();
-    Ok(answered(k.my_computer(&p, b.workspace.as_deref()).await))
+/// for one is given their own, whatever it sends.
+async fn create(State(k): K, Caller(p): Caller) -> ApiResult {
+    Ok(answered(k.my_computer(&p).await))
 }
 
 async fn list(State(k): K, Caller(p): Caller) -> ApiResult {

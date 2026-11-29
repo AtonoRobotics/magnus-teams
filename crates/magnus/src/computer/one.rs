@@ -123,7 +123,9 @@ fn told(owner_words: &str, kept: &Computer, removed: usize) -> String {
 
 impl Kernel {
     /// The computer `owner`'s agent uses, made now if it has none yet.
-    /// `None` only on a server without computers.
+    /// `None` only on a server without computers. A shared project has no
+    /// computer of its own (2026-11-22-pure-peer-collaboration-personal-agents):
+    /// one an older release made is found, and none is made.
     pub(crate) async fn computer_for(&self, owner: &Owner) -> Result<Option<String>, Refused> {
         if self.computer_socket().is_err() {
             return Ok(None);
@@ -138,10 +140,10 @@ impl Kernel {
         }
         let exists = match owner {
             Owner::Person(p) => self.person(p).is_some(),
-            Owner::Workspace(w) => self.read(|s| s.shared.workspace(w).is_some()),
+            Owner::Workspace(_) => false,
         };
         if !exists {
-            return Err(Refused::NotFound("person or workspace"));
+            return Err(Refused::NotFound("person"));
         }
         let id = super::service::new_id();
         self.make_computer("kernel", &id, vec![Change::Created { id: id.clone(), owner: owner.clone() }]).await.map_err(failed)?;
@@ -149,7 +151,7 @@ impl Kernel {
         Ok(Some(id))
     }
 
-    /// For a new account or workspace: its computer is made in the background.
+    /// For a new account: its computer is made in the background.
     pub(crate) fn computer_soon(self: &Arc<Self>, owner: Owner) {
         let k = self.clone();
         tokio::spawn(async move {
@@ -159,22 +161,10 @@ impl Kernel {
         });
     }
 
-    /// The caller's computer, or a workspace's they look after. It is never
-    /// made by hand: this only finds the one there is (`POST /v1/computers`,
-    /// kept for clients from before).
-    pub async fn my_computer(&self, who: &crate::config::Person, workspace: Option<&str>) -> Result<Value, Refused> {
-        let owner = match workspace {
-            Some(w) => {
-                // Its Team Admins: a server admin outside the shared project pauses it
-                // from Admin, and is told nothing of it here.
-                let admin = self.read(|s| s.shared.role(w, &who.id).is_some_and(|r| r >= WorkspaceRole::Admin));
-                if !admin {
-                    return Err(Refused::Denied("only the workspace's Team Admins look after its computer".into()));
-                }
-                Owner::Workspace(w.to_string())
-            }
-            None => Owner::Person(who.id.clone()),
-        };
+    /// The caller's computer. It is never made by hand: this only finds the
+    /// one there is (`POST /v1/computers`, kept for clients from before).
+    pub async fn my_computer(&self, who: &crate::config::Person) -> Result<Value, Refused> {
+        let owner = Owner::Person(who.id.clone());
         let id = self.computer_for(&owner).await?.ok_or_else(|| Refused::Conflict("this server has no computers".into()))?;
         Ok(json!({ "id": id }))
     }
@@ -186,8 +176,8 @@ impl Kernel {
     }
 
     /// At start and every minute after: an owner with several computers
-    /// keeps one, a workspace that is gone loses its computer, and every
-    /// person and workspace without one gets it. Safe to repeat.
+    /// keeps one, a workspace that is gone loses the computer an older
+    /// release made it, and every person without one gets it. Safe to repeat.
     pub(crate) async fn reconcile_computers(&self) {
         if self.computer_socket().is_err() {
             return;
@@ -205,9 +195,7 @@ impl Kernel {
                 tracing::warn!("could not delete computer {} of a deleted workspace or person: {e:?}", c.id);
             }
         }
-        let mut owners: Vec<Owner> = self.people().ids().into_iter().map(Owner::Person).collect();
-        owners.extend(self.read(|s| s.shared.all().map(|w| Owner::Workspace(w.id.clone())).collect::<Vec<_>>()));
-        for owner in owners {
+        for owner in self.people().ids().into_iter().map(Owner::Person) {
             if let Err(e) = self.computer_for(&owner).await {
                 tracing::warn!("could not make the computer of {owner:?} yet: {e:?}");
             }
