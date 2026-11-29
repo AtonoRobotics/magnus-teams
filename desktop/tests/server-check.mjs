@@ -238,6 +238,13 @@ const table = [
   ["workspaces.retireKnowledge", [W, "k1"], "POST", `${w}/knowledge/k1/retire`, {}],
   ["workspaces.shareAnswer", [W, "a 1"], "POST", `${w}/answers/a%201/share`, {}],
   ["workspaces.shareWhisper", [W, "h1"], "POST", `${w}/whispers/h1/share`, {}],
+  ["reach.list", [], "GET", "/v1/channels", undefined],
+  ["reach.link", ["telegram"], "POST", "/v1/channels/telegram/link", {}],
+  ["reach.claim", ["c 1"], "POST", "/v1/channels/slack/claim", { code: "c 1" }],
+  ["reach.unlink", ["slack"], "DELETE", "/v1/channels/slack", undefined],
+  ["slack.status", [], "GET", "/v1/slack", undefined],
+  ["slack.install", [], "POST", "/v1/slack/install", {}],
+  ["slack.remove", ["T 1"], "DELETE", "/v1/slack/workspaces/T%201", undefined],
   ["channels.view", [W, C], "GET", `${c}/view`, undefined],
   ["channels.whispers", [W, C], "GET", `${c}/whispers`, undefined],
   ["channels.read", [W, C], "POST", `${c}/read`, {}],
@@ -353,6 +360,13 @@ const table = [
   walk(Server, "");
   const unchecked = named.filter(n => n !== "call" && !table.some(([t]) => t === n));
   assert.deepEqual(unchecked, [], `named calls this check does not send: ${unchecked.join(", ")}`);
+}
+
+// No group of calls is named twice: a later one would silently replace the first.
+{
+  const groups = [...read("desktop/ui/server.js").matchAll(/^    (\w+): \{$/gm)].map(m => m[1]);
+  const twice = groups.filter((g, i) => groups.indexOf(g) !== i);
+  assert.deepEqual(twice, [], `Server names these groups twice: ${twice.join(", ")}`);
 }
 
 const stepUpRefusal = () => refused(403, { error: "step_up" });

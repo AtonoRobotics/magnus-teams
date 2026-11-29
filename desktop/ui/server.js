@@ -192,8 +192,9 @@ const Server = (() => {
     },
 
     /** Other places the person reaches their Magnus (Telegram, Slack): which
-     * the server offers, linking one, and unlinking. */
-    channels: {
+     * the server offers, linking one, and unlinking. Not `channels`: that
+     * name is a shared conversation's calls. */
+    reach: {
       list: () => get("/v1/channels"),
       link: (/** @type {string} */ id) => post(`/v1/channels/${enc(id)}/link`),
       /** A one-time link Magnus sent in Slack, claimed by the person signed in. */

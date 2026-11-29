@@ -24,7 +24,7 @@ const Channels = {
    * it; Slack also while it waits for an admin to add it.
    * @returns {Promise<ChannelRow[]>} */
   async list() {
-    const r = await Server.channels.list();
+    const r = await Server.reach.list();
     return (r.channels || []).filter(c => c.available || (c.id === "slack" && c.configured));
   },
   /** Link the channel: Telegram opens its one-time link; Slack links at
@@ -33,13 +33,13 @@ const Channels = {
    * @param {string} id @returns {Promise<boolean>} */
   async connect(id) {
     /** @type {{url?: string, linked?: boolean}} */
-    const r = await Server.channels.link(id);
+    const r = await Server.reach.link(id);
     if (r.linked) return true;
     if (r.url) await Magnus.openExternal(r.url);
     return false;
   },
   /** @param {string} id */
-  unlink: id => Server.channels.unlink(id),
+  unlink: id => Server.reach.unlink(id),
   /** A channel's name, for any screen that lists them. @param {string} id */
   title: id => CHANNEL_TEXT[id]?.title || id,
   /** What a person reads about a channel: its name, what it does, its
@@ -117,7 +117,7 @@ const Channels = {
 route(/^#\/link\/slack\?code=([^&]+)$/, async (main, code) => {
   paint(main, `<p class="muted">Linking your Slack account…</p>`);
   try {
-    await Server.channels.claim(decodeURIComponent(code));
+    await Server.reach.claim(decodeURIComponent(code));
     toast("Slack is linked to your Magnus account.");
   } catch (err) { toast(err.body?.error || err.message); }
   location.replace("#/settings");
