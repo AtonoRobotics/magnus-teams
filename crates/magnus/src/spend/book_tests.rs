@@ -43,7 +43,7 @@ fn limit(seq: i64, scope: Value, usd: f64) -> Event {
 }
 
 /// `task_1` as an older release's team-agent run in workspace `w`.
-fn team(seq: i64) -> Vec<Event> {
+fn shared(seq: i64) -> Vec<Event> {
     vec![
         event(seq, "person:ada", json!({ "kind": "team", "change": "created", "workspace": "w", "name": "W", "owner": "ada" })),
         event(seq + 1, "person:ada", json!({ "kind": "team", "change": "run", "workspace": "w", "channel": "c", "thread": null, "task": "task_1", "requester": "ada" })),
@@ -85,7 +85,7 @@ fn trashing_a_task_does_not_give_its_spend_back() {
 #[test]
 fn trashing_a_team_task_does_not_give_its_workspaces_spend_back() {
     let mut log = task(1, "ada");
-    log.extend(team(2));
+    log.extend(shared(2));
     log.extend([cost(11, "r1", 1.0), finished(12, "r1"), event(13, "person:ada", json!({ "kind": "trashed", "item": "task_1", "person": "ada" }))]);
     let s = fold(&log);
     assert_eq!(crate::shared::spend::spent_this_month(&s, "w", now()), 1.0, "the workspace's spend went with the task");

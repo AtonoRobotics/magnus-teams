@@ -13,7 +13,7 @@ impl Kernel {
     pub(super) async fn recorded_run(self: &Arc<Self>, workspace: &str, channel: &str, person: &str, text: &str) -> Result<(String, String)> {
         let actor = format!("person:{person}");
         let Admitted { task, run, mut evs, .. } = self.admit_new(&actor, person, text.to_string(), vec![], NewRun::default()).await?;
-        let team = RecordedRun {
+        let shared = RecordedRun {
             workspace: workspace.into(),
             channel: channel.into(),
             thread: None,
@@ -23,7 +23,7 @@ impl Kernel {
             sub: false,
             outside: false,
         };
-        evs.push(Ev::Shared(team.into()));
+        evs.push(Ev::Shared(shared.into()));
         self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
         self.wake(&run);
         Ok((task, run))

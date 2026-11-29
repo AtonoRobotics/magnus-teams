@@ -38,9 +38,9 @@ pub struct Held {
     pub member_of: Vec<String>,
 }
 
-pub fn held(team: &crate::shared::Ledger, id: &str) -> Held {
+pub fn held(shared: &crate::shared::Ledger, id: &str) -> Held {
     let mut h = Held::default();
-    for w in team.all() {
+    for w in shared.all() {
         h.projects.extend(w.projects.values().filter(|p| p.owner == id).map(|p| (w.id.clone(), p.id.clone())));
         h.routines.extend(w.routines.iter().filter(|(_, r)| r.by == id).map(|(r, _)| (w.id.clone(), r.clone())));
         if w.members.get(id) == Some(&Role::Owner) && w.members.keys().any(|m| m != id) {
@@ -57,39 +57,39 @@ pub fn held(team: &crate::shared::Ledger, id: &str) -> Held {
 /// `ws`: `to` when `to` is already a member of `ws`, otherwise the
 /// highest-ranked remaining member of `ws`. An outsider (including a server
 /// admin) is never added to a workspace they do not belong to.
-fn successor_in(team: &crate::shared::Ledger, ws: &str, id: &str, to: Option<&str>) -> Option<String> {
-    if let Some(to) = to.filter(|t| *t != id && team.role(ws, t).is_some()) {
+fn successor_in(shared: &crate::shared::Ledger, ws: &str, id: &str, to: Option<&str>) -> Option<String> {
+    if let Some(to) = to.filter(|t| *t != id && shared.role(ws, t).is_some()) {
         return Some(to.to_string());
     }
-    let w = team.workspace(ws)?;
+    let w = shared.workspace(ws)?;
     w.members.iter().filter(|(m, _)| m.as_str() != id).max_by(|(a_id, a_role), (b_id, b_role)| a_role.cmp(b_role).then_with(|| b_id.cmp(a_id))).map(|(m, _)| m.clone())
 }
 
 /// Workspaces where `id` is the only member: removing `id` deletes the
 /// workspace rather than leaving an empty, ownerless workspace behind.
-pub fn sole_workspaces(team: &crate::shared::Ledger, id: &str) -> Vec<String> {
-    team.all().filter(|w| w.members.len() == 1 && w.members.contains_key(id)).map(|w| w.id.clone()).collect()
+pub fn sole_workspaces(shared: &crate::shared::Ledger, id: &str) -> Vec<String> {
+    shared.all().filter(|w| w.members.len() == 1 && w.members.contains_key(id)).map(|w| w.id.clone()).collect()
 }
 
 /// The team changes that move what `id` holds to `to` (or an existing member
 /// of each workspace), or delete it.
-pub fn changes(team: &crate::shared::Ledger, id: &str, h: &Held, to: Option<&str>) -> Vec<Change> {
+pub fn changes(shared: &crate::shared::Ledger, id: &str, h: &Held, to: Option<&str>) -> Vec<Change> {
     let mut out = vec![];
     let promote = |out: &mut Vec<Change>, ws: &str, person: &str, min_role: Role| {
-        if let Some(current) = team.role(ws, person) {
+        if let Some(current) = shared.role(ws, person) {
             if current < min_role {
                 out.push(Change::Member { workspace: ws.into(), person: person.into(), role: min_role });
             }
         }
     };
     for ws in &h.owned {
-        if let Some(next_owner) = successor_in(team, ws, id, to) {
+        if let Some(next_owner) = successor_in(shared, ws, id, to) {
             promote(&mut out, ws, &next_owner, Role::Owner);
         }
     }
     for (ws, p) in &h.projects {
-        let Some(def) = team.workspace(ws).and_then(|w| w.projects.get(p)).cloned() else { continue };
-        let recipient = if to.is_some() { successor_in(team, ws, id, to) } else { None };
+        let Some(def) = shared.workspace(ws).and_then(|w| w.projects.get(p)).cloned() else { continue };
+        let recipient = if to.is_some() { successor_in(shared, ws, id, to) } else { None };
         match recipient {
             Some(rec) => {
                 promote(&mut out, ws, &rec, Role::Member);
@@ -105,15 +105,15 @@ pub fn changes(team: &crate::shared::Ledger, id: &str, h: &Held, to: Option<&str
         }
     }
     for (ws, r) in &h.routines {
-        let Some(routine) = team.workspace(ws).and_then(|w| w.routines.get(r)).cloned() else { continue };
-        let recipient = if to.is_some() { successor_in(team, ws, id, to) } else { None };
+        let Some(routine) = shared.workspace(ws).and_then(|w| w.routines.get(r)).cloned() else { continue };
+        let recipient = if to.is_some() { successor_in(shared, ws, id, to) } else { None };
         match recipient {
             Some(rec) => out.push(Change::Routine { workspace: ws.clone(), id: r.clone(), routine: crate::shared::routines::Routine { by: rec, ..routine } }),
             None => out.push(Change::RoutineRemoved { workspace: ws.clone(), id: r.clone() }),
         }
     }
     for ws in &h.member_of {
-        if team.workspace(ws).is_some_and(|w| w.members.len() <= 1 && w.members.contains_key(id)) {
+        if shared.workspace(ws).is_some_and(|w| w.members.len() <= 1 && w.members.contains_key(id)) {
             out.push(Change::Deleted { workspace: ws.clone() });
         } else {
             out.push(Change::Removed { workspace: ws.clone(), person: id.into() });
@@ -173,7 +173,7 @@ pub(super) async fn remove(State(k): State<Arc<Kernel>>, Extension(a): Extension
 mod tests {
     use super::*;
 
-    fn team() -> crate::shared::Ledger {
+    fn shared() -> crate::shared::Ledger {
         let mut l = crate::shared::Ledger::default();
         l.apply(&Change::Created { workspace: "w".into(), name: "W".into(), owner: "ann".into() });
         l.apply(&Change::Member { workspace: "w".into(), person: "bo".into(), role: Role::Member });
@@ -189,7 +189,7 @@ mod tests {
     /// they leave every workspace.
     #[test]
     fn removing_transfers_or_deletes_what_they_hold_for_teams() {
-        let mut l = team();
+        let mut l = shared();
         let h = held(&l, "ann");
         assert_eq!((h.projects.len(), h.routines.len(), h.owned.clone(), h.member_of.clone()), (1, 1, vec!["w".to_string()], vec!["w".to_string()]));
         for c in changes(&l, "ann", &h, Some("bo")) {
@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(l.role("w", "bo"), Some(Role::Owner), "the workspace was left without its owner");
         assert_eq!(l.role("w", "ann"), None, "they stayed in the workspace");
 
-        let mut l = team();
+        let mut l = shared();
         let h = held(&l, "ann");
         for c in changes(&l, "ann", &h, None) {
             l.apply(&c);
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn removing_never_adds_an_outsider_or_admin_to_a_workspace() {
-        let mut l = team();
+        let mut l = shared();
         let h = held(&l, "ann");
         for c in changes(&l, "ann", &h, Some("server_admin")) {
             l.apply(&c);

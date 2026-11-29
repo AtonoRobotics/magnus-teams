@@ -104,13 +104,13 @@ pub(super) async fn enable(State(k): State<Arc<Kernel>>, Path(id): Path<String>,
 /// deleted first; without, it is left as it is.
 pub(super) async fn delete(State(k): State<Arc<Kernel>>, Path(id): Path<String>, Body(b): Body<Value>) -> Response {
     let Some(actor) = actor(&b) else { return (StatusCode::BAD_REQUEST, Json(json!({ "error": "name who deletes them" }))).into_response() };
-    let team = match (b["projects"].as_str(), b["to"].as_str().map(id_of).filter(|t| !t.is_empty())) {
+    let shared = match (b["projects"].as_str(), b["to"].as_str().map(id_of).filter(|t| !t.is_empty())) {
         (None, _) => SharedWork::Untouched,
         (Some("transfer"), Some(to)) => SharedWork::Transfer(to),
         (Some("delete"), _) => SharedWork::Delete,
         _ => return invalid("Say whether their projects and agents are transferred, and to whom, or deleted."),
     };
-    match k.remove_account(&actor, &id_of(&id), team).await {
+    match k.remove_account(&actor, &id_of(&id), shared).await {
         Ok(v) => Json(v).into_response(),
         Err(r) => refused(r),
     }

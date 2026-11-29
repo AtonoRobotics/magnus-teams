@@ -29,15 +29,15 @@ impl Kernel {
     /// Remove `id`, as `actor`: refused, with nothing changed, when the
     /// account rule refuses or it would leave no enabled owner or admin.
     /// What the erasure did, and whether a local account was removed.
-    pub async fn remove_account(&self, actor: &str, id: &str, team: SharedWork) -> Result<Value, Refusal> {
+    pub async fn remove_account(&self, actor: &str, id: &str, shared: SharedWork) -> Result<Value, Refusal> {
         if self.person(id).is_none() {
             return Err(not_found());
         }
         let _one = self.account_changes.lock().await;
         self.would_strand(id, After::Gone).await?;
         self.may_change_account(actor, id).await?;
-        if team != SharedWork::Untouched {
-            self.pass_on_team_work(actor, id, &team).await?;
+        if shared != SharedWork::Untouched {
+            self.pass_on_shared_work(actor, id, &shared).await?;
         }
         // Turned off first, so a failed erasure leaves a listed, disabled
         // account whose removal retries cleanly (#529).
@@ -60,12 +60,12 @@ impl Kernel {
 
     /// Delete the workspaces `id` alone is in, then pass on or delete what
     /// they hold for the rest, and take them out of every workspace.
-    async fn pass_on_team_work(&self, actor: &str, id: &str, team: &SharedWork) -> Result<(), Refusal> {
+    async fn pass_on_shared_work(&self, actor: &str, id: &str, shared: &SharedWork) -> Result<(), Refusal> {
         let sole = self.read(|s| crate::admin_app::remove::sole_workspaces(&s.shared, id));
         for ws in &sole {
             self.delete_workspace(actor, ws).await.map_err(store_refusal)?;
         }
-        let given = match team {
+        let given = match shared {
             SharedWork::Transfer(to) => Some(to.as_str()),
             _ => None,
         };

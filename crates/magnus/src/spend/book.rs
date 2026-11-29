@@ -109,14 +109,14 @@ pub fn line_for_run(s: &State, run: &str, model: Option<&str>, at: DateTime<Utc>
         (None, Some(r)) => format!("{}/{}", r.model().0, r.model().1),
         (None, None) => String::new(),
     };
-    let team = s.authority(run).and_then(|t| s.shared.run_of(&t.task_id));
+    let shared = s.authority(run).and_then(|t| s.shared.run_of(&t.task_id));
     Line {
         month: super::month::key(at),
         person: r.map(|r| r.person.clone()).unwrap_or_default(),
         agent: super::month::agent_of(s, run),
         model,
         project: project_of(s, run),
-        workspace: team.map(|t| t.workspace.clone()).unwrap_or_default(),
+        workspace: shared.map(|t| t.workspace.clone()).unwrap_or_default(),
     }
 }
 
