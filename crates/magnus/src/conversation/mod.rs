@@ -1,6 +1,6 @@
 //! One conversation, for one person or many
-//! (decisions/2026-11-14-one-conversation.md). The personal chat and a team
-//! channel keep their own stores (decisions/2026-11-13-one-chat-store-not-yet.md):
+//! (decisions/2026-11-14-one-conversation.md). The personal chat and a shared
+//! conversation keep their own stores (decisions/2026-11-13-one-chat-store-not-yet.md):
 //! a person's words in their own store, a shared project's in the workspace ledger.
 //! Above the store they are one thing, a `Conversation`: its entries as the
 //! viewer has them, one entry found by id, what the viewer may do with it,
@@ -17,10 +17,10 @@
 //! - edit: a person edits and resends, and what came after leaves the
 //!   thread; a shared message is edited in place and marked edited;
 //! - share: a person shares with anyone on the server, through their inbox,
-//!   within the receiver's rights and with the entry's taint; a team
+//!   within the receiver's rights and with the entry's taint; a shared
 //!   message is quoted to another member of the workspace only;
 //! - branch: a person's thread branches on the server; a shared message is
-//!   quoted into a new private chat in the app, unsent, so team words reach
+//!   quoted into a new private chat in the app, unsent, so shared words reach
 //!   the person's own agent only when they send them (inv8);
 //! - save: to the person's Files, or to the workspace's files;
 //! - reactions: a person's great or annoying is a private verdict Magnus

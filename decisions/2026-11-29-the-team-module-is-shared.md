@@ -50,3 +50,9 @@ inv8 pins the family. Spend shows a retired team agent's past spend as
 "Shared project agent · <name>", and a shared project's audit names its runs
 "shared project agent" and "shared project sub-agent". Comments that name
 the retired team agent as history keep its name. Count 488 -> 470.
+
+## Then: what is offered where, and the comments left
+`Offer::Team`, the tools offered in a shared project, is `Offer::Shared`.
+The local computer's ceilings, the conversation module, the owner and
+copies modules and the content-owner rule say shared project and shared
+where they said team. Count 470 -> 452.

@@ -2,7 +2,7 @@
 //! (decisions/2026-11-14-a-tool-is-declared-once.md): its name, what the
 //! boundary knows of it, what carries it out, when it is offered, its input
 //! schema, what a card says while it runs, and the facts the web reads, the
-//! boundary's labels and the team agent read of it. `tools::BUILTINS`, the
+//! boundary's labels and the shared project's read of it. `tools::BUILTINS`, the
 //! specs, `tools_core::op`, the evidence wording, the web-read sources and
 //! the shared project's tool table all derive from here. Its description is the one
 //! under its name in `instructions/tools.json`, the versioned text (X11).
@@ -45,7 +45,7 @@ pub(crate) enum Offer {
     /// `tools::find_tools_spec`, past `LOAD_ALL` app tools.
     FindTools,
     /// `shared::specs`.
-    Team,
+    Shared,
 }
 
 /// What carries a tool out.

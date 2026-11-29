@@ -622,7 +622,7 @@ impl Tokens {
 
 impl State {
     /// The person an event's content belongs to: the person it names, else
-    /// the person of its run, item or schedule (a team change: `shared::owner`). `runs` holds the runs of
+    /// the person of its run, item or schedule (a shared change: `shared::owner`). `runs` holds the runs of
     /// events written in the same batch, before them. A knowledge entry is
     /// the person's only it may be read by alone, else the organisation's,
     /// no one person's (`knowledge_owner`); a lesson is its person's.

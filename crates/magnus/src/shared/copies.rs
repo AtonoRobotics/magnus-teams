@@ -56,7 +56,7 @@ pub(crate) enum Words {
     Deliverable,
 }
 
-/// The team ledger's part: when each whisper was asked, and the rows that
+/// The shared ledger's part: when each whisper was asked, and the rows that
 /// copied a thread.
 #[derive(Default, Clone, Debug)]
 pub(crate) struct SharedCopies {

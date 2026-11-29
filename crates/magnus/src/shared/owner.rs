@@ -1,4 +1,4 @@
-//! Whose a team event's content is, so erasing a person takes it with them
+//! Whose a shared event's content is, so erasing a person takes it with them
 //! (owner, 2026-11-13; decisions/2026-11-13-erasure-takes-team-words-and-the-computer.md).
 //! `log::CONTENT_OWNERS` says the same in SQL, for rows the log does not
 //! yet say of; `owner_tests` holds the two to each other.

@@ -273,7 +273,7 @@ impl Kernel {
         }
     }
 
-    /// The strictest mode the admin and the person's teams allow them.
+    /// The strictest mode the admin and the person's shared projects allow them.
     pub(crate) fn local_ceiling(&self, person: &str) -> Mode {
         let workspaces = self.read(|s| s.shared.local_ceiling(person)).unwrap_or(Mode::Allow);
         self.cfg.local.ceiling.min(workspaces)
@@ -380,7 +380,7 @@ pub(crate) fn mine(k: &Kernel, person: &str, id: &str) -> Option<Computer> {
 }
 
 async fn list(State(k): K, Caller(p): Caller) -> Response {
-    // What holds on each, after the admin's and the teams' ceilings, so the
+    // What holds on each, after the admin's and the shared projects' ceilings, so the
     // person sees when theirs is made stricter (spec, Work on the user's desktop: Modes).
     let ceiling = k.local_ceiling(&p.id);
     let view: Vec<Value> = k
@@ -506,7 +506,7 @@ mod tests {
         assert_eq!(Mode::Ask.min(Mode::Never), Mode::Never);
     }
 
-    /// A team or admin ceiling only makes a computer's mode stricter, and the
+    /// A shared project's or the admin's ceiling only makes a computer's mode stricter, and the
     /// list says the mode that holds (spec, Work on the user's desktop: Modes).
     #[test]
     fn a_ceiling_only_makes_the_mode_in_force_stricter() {

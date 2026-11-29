@@ -209,5 +209,5 @@ impl Kernel {
 
 /// The workspace's tools, as the registry declares them.
 pub(crate) fn shared_specs() -> Vec<ToolSpec> {
-    crate::tool_registry::specs(|o| o == crate::tool_registry::Offer::Team)
+    crate::tool_registry::specs(|o| o == crate::tool_registry::Offer::Shared)
 }

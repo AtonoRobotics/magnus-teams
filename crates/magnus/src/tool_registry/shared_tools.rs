@@ -16,7 +16,7 @@ pub(super) static DECLS: &[Decl] = &[
         "team_read_knowledge",
         Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
         Exec::Shared(SharedOp::ReadKnowledge),
-        Offer::Team,
+        Offer::Shared,
         |_| obj(json!({ "workspace": { "type": "string" }, "project": { "type": "string" } }), &[]),
     )
     .taint(Taint::Returned)
@@ -25,7 +25,7 @@ pub(super) static DECLS: &[Decl] = &[
         "team_read_file",
         Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
         Exec::Shared(SharedOp::ReadFile),
-        Offer::Team,
+        Offer::Shared,
         |_| obj(json!({ "workspace": { "type": "string" }, "name": { "type": "string" } }), &["workspace", "name"]),
     )
     .taint(Taint::Returned)
@@ -34,7 +34,7 @@ pub(super) static DECLS: &[Decl] = &[
         "team_propose_edit",
         Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
         Exec::Shared(SharedOp::ProposeEdit),
-        Offer::Team,
+        Offer::Shared,
         |_| {
             obj(
                 json!({ "workspace": { "type": "string" }, "name": { "type": "string" }, "base": { "type": "integer" }, "content": { "type": "string" } }),
@@ -48,7 +48,7 @@ pub(super) static DECLS: &[Decl] = &[
         "team_create_file",
         Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
         Exec::Shared(SharedOp::CreateFile),
-        Offer::Team,
+        Offer::Shared,
         |_| obj(json!({ "workspace": { "type": "string" }, "name": { "type": "string" }, "content": { "type": "string" } }), &["workspace", "name", "content"]),
     )
     .taint(Taint::Returned)
