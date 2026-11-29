@@ -108,7 +108,11 @@ What it finds appears here." and polls for new proposals.
     statuses: Gmail's and Outlook's `get_profile`, `list_directory`,
     `list_people`, `list_contacts`, `get_me`, Slack's `lookup_user`,
     Shopify's `get-shop-info` and `run-analytics-query`, and Asana's
-    `get_status_overview`. The kernel checks the quoted value against that
+    `get_status_overview`. Some reads state only their typed values
+    (`STATED_FIELDS`): a Linear project's `state` and `progress`
+    (`list_projects`, `get_project`) and a Linear group's `name`
+    (`list_teams`, `get_team`). Free text, a Notion page's included, is
+    never a stated field. The kernel checks the quoted value against that
     field in the tool's result.
 - **A typed schedule proposal (`notice_schedule`).** It proposes the time
   zone, working hours and scheduling, for example from Outlook's
@@ -124,10 +128,18 @@ What it finds appears here." and polls for new proposals.
     portfolios and status. Shopify gives the store's name, domain and
     country, its products and collections, and sales over recent weeks as
     totals and trends.
+  - Linear gives its groups and what each owns, the projects with their
+    state and progress, the current cycle, and who works on what. The
+    owner, 2026-11-29: "add Notion and Linear to company context too".
+  - Notion gives the company's own pages that describe it (about, company,
+    handbook, wiki, onboarding, people, customers, roadmap), found with
+    `search` and read with `fetch` or `get_page`. A page is the company's
+    own writing, quoted by its id as a mail is, so a pattern still needs
+    two of them.
   - The company document never names a shop's customers, an order or
     anyone's details.
-  - The person's own priorities still come from Asana's `get_my_tasks`, for
-    anyone.
+  - The person's own priorities still come from Asana's `get_my_tasks` and
+    the Linear issues assigned to them (`list_issues`), for anyone.
 - **Up to 24 proposals per reading** (`MAX_NOTICED_PER_RUN`, raised from
   12). Twelve covered six kinds about the person. A reading now also
   proposes from profiles, contacts, documents and work apps, plus a
