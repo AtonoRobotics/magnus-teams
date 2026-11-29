@@ -109,7 +109,7 @@ impl Kernel {
             // A person turned off has no apps until they are back; a switch
             // pulled since the gate's last look holds the call too.
             let person = self.read(|s| s.runs.get(&a.run).cloned()).map(|r| self.app_owner(&r, c)).unwrap_or_default();
-            if let Some(h) = self.read(|s| s.runs.get(&a.run).and_then(|r| halts::may_proceed(s, &halts::Subject::of_run(s, r, Some(&a.tool)), halts::Phase::Call))) {
+            if let Some(h) = self.read(|s| s.runs.get(&a.run).and_then(|r| halts::may_proceed(s, &halts::Subject::of_run(r, Some(&a.tool)), halts::Phase::Call))) {
                 let why = match h {
                     halts::Hold::TurnedOff(_) => format!("{}, so their apps answer no calls for them until they are back", h.said()),
                     _ => h.said(),

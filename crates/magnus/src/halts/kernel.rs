@@ -79,7 +79,7 @@ impl Kernel {
         }
         // Every running run under it, now. One that starts a call after this
         // read meets the switch at the boundary.
-        let running: Vec<String> = self.read(|s| s.runs.values().filter(|r| r.status == Status::Running && super::covers(s, &scope, r)).map(|r| r.id.clone()).collect());
+        let running: Vec<String> = self.read(|s| s.runs.values().filter(|r| r.status == Status::Running && super::covers(&scope, r)).map(|r| r.id.clone()).collect());
         let reason = scope.reason();
         for run in &running {
             self.suspend(run, &reason, None).await.map_err(failed)?;

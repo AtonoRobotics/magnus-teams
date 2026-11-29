@@ -2,9 +2,8 @@
 //! running now (tasks, schedules, sub-agents) with who asked and what it
 //! has spent, and what an agent did. The list names no one's content: no
 //! task's words, only what kind of work it is. What an agent did is read
-//! from the log; for a person's agent that is the person's data, and the
-//! team agent's is its teams', so only the person reads their own.
-use super::{agent_of, Scope, TEAM_AGENT};
+//! from the log, and is the person's data, so only the person reads their own.
+use super::{agent_of, Scope};
 use crate::kernel::Kernel;
 use crate::state::{Run, State};
 use axum::http::StatusCode;
@@ -13,14 +12,9 @@ use serde_json::{json, Value};
 /// The most of an agent's past runs its activity shows.
 pub const MAX_ACTIVITY_RUNS: usize = 200;
 
-/// Who asked for a run: the person, a schedule, Magnus itself, or (for
-/// the team agent) the member who asked in a thread.
+/// Who asked for a run: the person, a schedule, or Magnus itself.
 fn asked_by(s: &State, run: &Run) -> Value {
-    let top = s.authority(&run.id);
-    if let Some(t) = s.team.run_of(&run.task) {
-        return json!({ "kind": if t.sub { "sub_agent" } else { "member" }, "person": t.requester, "workspace": t.workspace });
-    }
-    match top {
+    match s.authority(&run.id) {
         Some(t) if t.background() => json!({ "kind": "magnus", "person": t.person }),
         Some(t) if t.schedule.is_some() => json!({ "kind": "schedule", "schedule": t.schedule, "person": t.person }),
         Some(t) => json!({ "kind": "person", "person": t.person }),
@@ -52,49 +46,40 @@ fn pulled(s: &State, scope: &Scope) -> Value {
 }
 
 /// One agent as the list shows it.
-fn agent_row(s: &State, id: &str, name: &str, person: Option<&str>) -> Value {
-    let mine = |r: &&Run| agent_of(s, r) == id;
+fn agent_row(s: &State, name: &str, person: &str) -> Value {
+    let id = super::agent_of_person(person);
+    let mine = |r: &&Run| agent_of(r) == id;
     let runs: Vec<&Run> = s.runs.values().filter(mine).collect();
     let mut now: Vec<&Run> = runs.iter().copied().filter(|r| !r.status.terminal() && s.sub_agents.get(&r.id).is_none()).collect();
     now.sort_by_key(|r| r.created_at);
-    let schedules: Vec<Value> = match person {
-        Some(p) => s
-            .arrangements
-            .schedules()
-            .values()
-            .filter(|x| x.person == p && x.ended.is_none())
-            .map(|x| json!({ "id": x.id, "next": x.next_due(), "last_fired": x.last_fired, "paused": x.paused.is_some() || x.paused_on.is_some(), "asked_by": { "kind": "person", "person": p } }))
-            .collect(),
-        None => s
-            .team
-            .all()
-            .flat_map(|w| w.routines.iter().map(move |(rid, r)| json!({ "id": rid, "workspace": w.id, "every_hours": r.every_hours, "last_fired": r.last_at, "asked_by": { "kind": "member", "person": r.by } })))
-            .collect(),
-    };
+    let schedules: Vec<Value> = s
+        .arrangements
+        .schedules()
+        .values()
+        .filter(|x| x.person == person && x.ended.is_none())
+        .map(|x| json!({ "id": x.id, "next": x.next_due(), "last_fired": x.last_fired, "paused": x.paused.is_some() || x.paused_on.is_some(), "asked_by": { "kind": "person", "person": person } }))
+        .collect();
     json!({
         "id": id, "name": name, "person": person,
         "running": now.into_iter().map(|r| run_row(s, r)).collect::<Vec<_>>(),
         "schedules": schedules,
         "spent_usd": runs.iter().map(|r| r.usd).sum::<f64>(),
-        "paused": s.halts.paused.get(id),
-        "stopped": pulled(s, &Scope::Agent(id.into())),
-        "person_stopped": person.map(|p| pulled(s, &Scope::Person(p.into()))),
+        "paused": s.halts.paused.get(&id),
+        "stopped": pulled(s, &Scope::Agent(id.clone())),
+        "person_stopped": pulled(s, &Scope::Person(person.into())),
     })
 }
 
-/// Every agent: the team agent first, then each person's, by name.
+/// Every person's agent, by name.
 pub fn agents(s: &State, people: &[(String, String)]) -> Value {
-    let mut rows = vec![agent_row(s, TEAM_AGENT, "Team agent", None)];
-    for (id, name) in people {
-        rows.push(agent_row(s, &super::agent_of_person(id), name, Some(id)));
-    }
+    let rows: Vec<Value> = people.iter().map(|(id, name)| agent_row(s, name, id)).collect();
     json!({ "agents": rows, "server": { "engaged": s.vault.kill_switch(), "by": s.vault.kill_switch_by().filter(|_| s.vault.kill_switch()).map(|(by, at)| json!({ "by": by, "at": at })) } })
 }
 
 /// What an agent did, newest first: each run with every boundary decision
 /// (the tool, what was decided and where). No call's words.
 pub fn activity(s: &State, agent: &str) -> Vec<Value> {
-    let mut runs: Vec<&Run> = s.runs.values().filter(|r| agent_of(s, r) == agent).collect();
+    let mut runs: Vec<&Run> = s.runs.values().filter(|r| agent_of(r) == agent).collect();
     runs.sort_by_key(|r| std::cmp::Reverse(r.created_at));
     runs.into_iter()
         .take(MAX_ACTIVITY_RUNS)
@@ -109,13 +94,12 @@ pub fn activity(s: &State, agent: &str) -> Vec<Value> {
 
 /// `Kernel::stops_below_server`.
 pub fn stops_for(s: &State, person: &str) -> Vec<Value> {
-    let team = !s.team.of(person).is_empty();
     s.halts
         .on
         .iter()
         .filter(|(scope, _)| match scope {
             Scope::Person(x) => x == person,
-            Scope::Agent(a) => *a == super::agent_of_person(person) || (a == TEAM_AGENT && team),
+            Scope::Agent(a) => *a == super::agent_of_person(person),
             Scope::Connector(_) => true,
         })
         .map(|(scope, p)| json!({ "level": scope.level(), "target": scope.id(), "by": p.by, "by_name": p.name, "at": p.at, "said": scope.said() }))

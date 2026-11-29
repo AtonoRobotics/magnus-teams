@@ -1,6 +1,5 @@
 // Admin › Agents, and the kill switch's levels below the server (spec rev
-// 141). Every agent on the server (the team agent and each person's) with
-// what it runs now, who asked and what it has spent; Pause holds new work,
+// 141). Every person's agent on the server with what it runs now, who asked and what it has spent; Pause holds new work,
 // Stop is that agent's kill switch and stops running work too. The top bar's
 // kill switch gains one person's agents, one agent and one connector.
 // Pressing needs no step-up; releasing and pausing may ask for the
@@ -8,7 +7,7 @@
 "use strict";
 
 /**
- * @typedef {{kind: string, person?: string, schedule?: string, workspace?: string}} AgentsAsker
+ * @typedef {{kind: string, person?: string, schedule?: string}} AgentsAsker
  * @typedef {{run: string, task: string, kind: string, status: string, waiting_on: ?string, asked_by: AgentsAsker, started: string, spent_usd: number, actions: number, sub_agents: {run: string, depth: number, status: string, spent_usd: number}[]}} AgentsRun
  * @typedef {{by: string, name: string, at: string}} AgentsPulled
  * @typedef {{id: string, name: string, person: ?string, running: AgentsRun[], schedules: any[], spent_usd: number, paused: ?AgentsPulled, stopped: ?AgentsPulled, person_stopped: ?AgentsPulled}} AgentsRow
@@ -27,8 +26,6 @@ function agentsAsker(a) {
   if (!a) return "";
   if (a.kind === "schedule") return `a schedule of ${esc(a.person || "")}`;
   if (a.kind === "magnus") return "Magnus, in the background";
-  if (a.kind === "member") return `${esc(a.person || "")} in a team thread`;
-  if (a.kind === "sub_agent") return `a sub-agent, for ${esc(a.person || "")}`;
   return esc(a.person || "");
 }
 

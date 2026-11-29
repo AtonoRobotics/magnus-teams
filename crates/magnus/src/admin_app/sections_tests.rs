@@ -103,7 +103,6 @@ async fn no_admin_reads_a_persons_data() {
     }
     assert_eq!(s.get(&sam, "/v1/people/sam/data/tasks").await.0, 200, "the owner cannot read their own");
     assert_eq!(s.get(&ana, "/v1/admin/agents/person:mo/activity").await.0, 403, "an admin read mo's agent's activity");
-    assert_eq!(s.get(&ana, "/v1/admin/agents/team/activity").await.0, 403, "an admin read the team agent's activity");
     assert_eq!(s.call(&sam, reqwest::Method::PUT, "/v1/data-access", Some(json!({ "private": false }))).await.0, 409, "the owner opened people's data");
     assert_eq!(s.get(&mo, "/v1/data-access").await.1["private"], true);
     let sam_p = s.k.person("sam").unwrap();

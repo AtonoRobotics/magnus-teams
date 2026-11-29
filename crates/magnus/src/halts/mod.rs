@@ -5,11 +5,11 @@
 //! resumes nothing by itself, as the server's does (K53). An agent can also
 //! be paused: nothing new starts for it, and what runs goes on.
 //!
-//! Agents are the team agent (`TEAM_AGENT`) and each person's own
-//! (`person:<id>`). A run is the team agent's when it serves a team thread
-//! (its sub-agents do too), its person's otherwise. A person's switch
-//! covers everything done for them: their own agent and the team agent's
-//! work they asked for (`decisions/2026-11-11-kill-switch-levels.md`).
+//! The agents are each person's own (`person:<id>`); a run is its person's
+//! agent's. A person's switch covers everything done for them
+//! (`decisions/2026-11-11-kill-switch-levels.md`). The team agent is gone
+//! (2026-11-28-team-run-code-removed): a switch or pause older releases
+//! recorded on it reads as nothing.
 mod agents;
 mod hold;
 mod kernel;
@@ -24,8 +24,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The team agent's id among the agents.
-pub const TEAM_AGENT: &str = "team";
+/// The retired team agent's id, as older releases recorded a switch or a
+/// pause on it.
+const RETIRED_TEAM_AGENT: &str = "team";
 /// Why a run the server's switch stopped waits: what it has always been.
 pub const SERVER_REASON: &str = "kill_switch";
 
@@ -35,7 +36,7 @@ pub const SERVER_REASON: &str = "kill_switch";
 pub enum Scope {
     /// Everything done for one person.
     Person(String),
-    /// One agent: `TEAM_AGENT` or `person:<id>`.
+    /// One person's agent: `person:<id>`.
     Agent(String),
     /// One connector (an app), for every agent.
     Connector(String),
@@ -50,7 +51,7 @@ impl Scope {
         }
         match level {
             "person" => Some(Scope::Person(id.into())),
-            "agent" if id == TEAM_AGENT || id.strip_prefix("person:").is_some_and(|p| !p.is_empty()) => Some(Scope::Agent(id.into())),
+            "agent" if id.strip_prefix("person:").is_some_and(|p| !p.is_empty()) => Some(Scope::Agent(id.into())),
             "connector" => Some(Scope::Connector(id.into())),
             _ => None,
         }
@@ -79,7 +80,6 @@ impl Scope {
     pub fn said(&self) -> String {
         match self {
             Scope::Person(p) => format!("the kill switch on {p}'s agents"),
-            Scope::Agent(a) if a == TEAM_AGENT => "the kill switch on the team agent".into(),
             Scope::Agent(a) => format!("the kill switch on {}'s agent", a.trim_start_matches("person:")),
             Scope::Connector(c) => format!("the kill switch on {c}"),
         }
@@ -140,6 +140,7 @@ impl Ledger {
     pub fn apply(&mut self, c: &Change, actor: &str, at: DateTime<Utc>) {
         let pulled = |name: &str| Pulled { by: actor.into(), name: if name.is_empty() { actor.into() } else { name.into() }, at };
         match c {
+            Change::Engaged { scope: Scope::Agent(a), .. } | Change::Paused { agent: a, .. } if a == RETIRED_TEAM_AGENT => {}
             Change::Engaged { scope, name } => {
                 self.on.insert(scope.clone(), pulled(name));
             }
@@ -178,13 +179,9 @@ pub fn agent_of_person(person: &str) -> String {
     format!("person:{person}")
 }
 
-/// The agent a run is: the team agent's when it serves a team thread.
-pub fn agent_of(s: &State, run: &Run) -> String {
-    if s.team.run_of(&run.task).is_some() {
-        TEAM_AGENT.into()
-    } else {
-        agent_of_person(&run.person)
-    }
+/// The agent a run is: its person's.
+pub fn agent_of(run: &Run) -> String {
+    agent_of_person(&run.person)
 }
 
 /// The app a tool belongs to: a connector's `<app>__<tool>`, or the
@@ -200,7 +197,7 @@ pub fn connector_of(tool: &str) -> Option<&str> {
 /// the reason it waits with. `tool`, when it is about to call one, brings
 /// in that tool's connector's switch.
 pub fn halt(s: &State, run: &Run, tool: Option<&str>) -> Option<(String, String)> {
-    may_proceed(s, &Subject::of_run(s, run, tool), Phase::Continue).map(|h| (h.reason(), h.said()))
+    may_proceed(s, &Subject::of_run(run, tool), Phase::Continue).map(|h| (h.reason(), h.said()))
 }
 
 /// Why new work for `person` may not start, if it may not: the server's
@@ -211,10 +208,10 @@ pub fn holds_new(s: &State, person: &str) -> Option<String> {
 
 /// Whether a running run falls under a switch now being pulled: for a
 /// connector, a run that has called it (the work that needs it).
-pub fn covers(s: &State, scope: &Scope, run: &Run) -> bool {
+pub fn covers(scope: &Scope, run: &Run) -> bool {
     match scope {
         Scope::Person(p) => run.person == *p,
-        Scope::Agent(a) => agent_of(s, run) == *a,
+        Scope::Agent(a) => agent_of(run) == *a,
         Scope::Connector(c) => run.intents.values().any(|i| connector_of(&i.tool) == Some(c.as_str())),
     }
 }

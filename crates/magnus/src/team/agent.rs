@@ -3,7 +3,7 @@
 //! own runs are gone (2026-11-22-retire-team-agent-runs); the log keeps the
 //! ones older releases recorded only as history.
 use super::knowledge::{Entry, Weight};
-use super::{TeamRun, Workspace};
+use super::Workspace;
 use crate::boundary::Action;
 use crate::kernel::Kernel;
 use crate::state::{Run, State};
@@ -115,10 +115,6 @@ pub(crate) fn refusal(s: &State, run: &Run, tool: &str) -> Option<String> {
 }
 
 impl Kernel {
-    pub(crate) fn team_of(&self, task: &str) -> Option<TeamRun> {
-        self.read(|s| s.team.run_of(task).cloned())
-    }
-
     /// What a run is told about its apps, and in a shared project's chat
     /// about the project.
     pub(crate) fn index_for(&self, run: &Run) -> Option<String> {

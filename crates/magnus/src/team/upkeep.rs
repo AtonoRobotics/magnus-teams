@@ -218,7 +218,8 @@ impl Kernel {
     /// what the log and the backups hold of it.
     pub(crate) async fn delete_workspace(&self, actor: &str, ws: &str) -> Result<()> {
         let actor = actor.to_string();
-        let tasks: Vec<String> = self.read(|s| s.team.runs_of(ws).into_iter().map(|r| r.task.clone()).collect());
+        // Its shared chats' asks (`reply_in_room`).
+        let tasks: Vec<String> = self.read(|s| s.team.whispers_of(ws).into_iter().map(|w| w.task.clone()).collect());
         self.end_team_tasks(&actor, &tasks).await;
         // What was held for a member is theirs, not the workspace's.
         self.keep_all_held(&actor, ws).await;

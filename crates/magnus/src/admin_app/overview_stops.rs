@@ -4,7 +4,6 @@
 //! alert, naming who did it and when, fixed in Agents where each is released
 //! or resumed. The server's own switch is Overview's first alert already.
 
-use crate::halts::TEAM_AGENT;
 use serde_json::{json, Value};
 
 /// When, as an alert says it.
@@ -12,11 +11,10 @@ fn at(v: &Value) -> String {
     v.as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|t| format!(" at {}", t.with_timezone(&chrono::Utc).format("%Y-%m-%d %H:%M UTC"))).unwrap_or_default()
 }
 
-/// An agent as an alert names it: the team agent, or a person's.
+/// An agent as an alert names it: a person's.
 fn agent_name(agent: &str, name_of: &dyn Fn(&str) -> String) -> String {
     match agent.strip_prefix("person:") {
         Some(p) => format!("{}'s agent", name_of(p)),
-        None if agent == TEAM_AGENT => "the team agent".into(),
         None => agent.to_string(),
     }
 }
@@ -58,7 +56,7 @@ mod tests {
             "server": { "engaged": false, "pulled": null },
             "on": [
                 { "level": "person", "target": "mo", "by": "admin:ana", "by_name": "Ana", "at": "2026-11-11T09:30:00Z" },
-                { "level": "agent", "target": "team", "by": "admin:ana", "by_name": "Ana", "at": "2026-11-11T09:31:00Z" },
+                { "level": "agent", "target": "person:lee", "by": "admin:ana", "by_name": "Ana", "at": "2026-11-11T09:31:00Z" },
                 { "level": "connector", "target": "gmail", "by": "admin:lee", "by_name": "Lee", "at": "2026-11-11T09:32:00Z" },
             ],
             "paused": [{ "agent": "person:mo", "by": "admin:ana", "name": "Ana", "at": "2026-11-11T09:33:00Z" }],
@@ -70,7 +68,7 @@ mod tests {
             said,
             vec![
                 "Ana stopped Mo's agents at 2026-11-11 09:30 UTC.",
-                "Ana stopped the team agent at 2026-11-11 09:31 UTC.",
+                "Ana stopped lee's agent at 2026-11-11 09:31 UTC.",
                 "Lee stopped the connector gmail at 2026-11-11 09:32 UTC.",
                 "Ana paused Mo's agent at 2026-11-11 09:33 UTC: nothing new starts for it.",
             ]

@@ -105,7 +105,7 @@ pub(crate) fn precheck(s: &State, person: &Person, rf: Option<&Facts>, within: O
         return Err(Refused::NotARead);
     }
     let who = match within {
-        Some(run) => Subject::of_run(s, run, Some(&rf.name)),
+        Some(run) => Subject::of_run(run, Some(&rf.name)),
         None => Subject::person_app(&person.id, Some(&rf.app)),
     };
     if let Some(h) = halts::may_proceed(s, &who, Phase::Call) {

@@ -130,7 +130,7 @@ async fn a_private_answer_reaches_only_its_requester_until_shared() {
     let (task, run) = ask(&s, &mo, &ws, &channel, "Can someone catch me up on what my inbox said?").await;
     assert_eq!(run.person, "mo", "the ask did not run as its asker's own agent");
     assert!(run.private, "the asker's reply is not private, so what it reads could reach the room");
-    assert!(s.k.team_of(&task).is_none(), "an ask started a team-agent run");
+    assert!(s.k.read(|st| st.team.run_of(&task).is_none()), "an ask started a team-agent run");
     let whisper = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
     assert_eq!(whisper.owner, "mo");
     assert!(!whisper.shared, "an answer from the agent joining to help would post unasked");
@@ -159,7 +159,7 @@ async fn an_ask_acts_through_its_askers_own_sign_in() {
     }
     let channel = general(&s, &ws);
     let (task, run) = ask(&s, &mo, &ws, &channel, "@Magnus update the crm").await;
-    assert!(s.k.team_of(&task).is_none(), "an ask started a team-agent run");
+    assert!(s.k.read(|st| st.team.run_of(&task).is_none()), "an ask started a team-agent run");
     for app in ["crm", "open"] {
         let c = s.k.connector(app).unwrap();
         assert_eq!(s.k.app_owner(&run, &c), "mo", "{app} would act through someone other than the asker");

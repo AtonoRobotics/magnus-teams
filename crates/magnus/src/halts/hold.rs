@@ -5,7 +5,7 @@
 //! it is (`Subject`) and how far along it is (`Phase`); the wider reading
 //! of a switch is always the one taken, since stopping is always safe
 //! (decisions/2026-11-11-kill-switch-levels.md).
-use super::{agent_of, agent_of_person, connector_of, Halted, Scope, SERVER_REASON, TEAM_AGENT};
+use super::{agent_of, agent_of_person, connector_of, Halted, Scope, SERVER_REASON};
 use crate::kernel::KillSwitchOn;
 use crate::state::{Run, State};
 
@@ -20,8 +20,8 @@ pub struct Subject {
 
 impl Subject {
     /// A run's work, about to call `tool` when it names one.
-    pub fn of_run(s: &State, run: &Run, tool: Option<&str>) -> Subject {
-        Subject { person: run.person.clone(), agent: agent_of(s, run), connector: tool.and_then(connector_of).map(String::from) }
+    pub fn of_run(run: &Run, tool: Option<&str>) -> Subject {
+        Subject { person: run.person.clone(), agent: agent_of(run), connector: tool.and_then(connector_of).map(String::from) }
     }
 
     /// New work for `person`, by their own agent.
@@ -81,7 +81,7 @@ impl Hold {
         match self {
             Hold::Server => "the kill switch is engaged".into(),
             Hold::Switch(x) => format!("{} is on", x.said()),
-            Hold::Paused { agent, person } => format!("{} is paused", paused_who(agent, person)),
+            Hold::Paused { person, .. } => format!("{person}'s agent is paused"),
             Hold::TurnedOff(p) => format!("{p}'s account is turned off"),
         }
     }
@@ -91,7 +91,6 @@ impl Hold {
         match self {
             Hold::Server => KillSwitchOn.to_string(),
             Hold::Switch(x) => format!("{} is on: nothing new starts until an admin releases it.", capital(&x.said())),
-            Hold::Paused { agent, .. } if agent == TEAM_AGENT => "The team agent is paused: nothing new starts until an admin resumes it.".into(),
             Hold::Paused { person, .. } => format!("{person}'s agent is paused: nothing new starts until an admin resumes it."),
             Hold::TurnedOff(p) => format!("{p}'s account is turned off: nothing new starts for them until they are back."),
         }
@@ -103,14 +102,6 @@ impl Hold {
             Hold::Server => KillSwitchOn.into(),
             _ => Halted(self.refusal()).into(),
         }
-    }
-}
-
-fn paused_who(agent: &str, person: &str) -> String {
-    if agent == TEAM_AGENT {
-        "the team agent".into()
-    } else {
-        format!("{person}'s agent")
     }
 }
 

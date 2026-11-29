@@ -109,3 +109,24 @@ async fn removing_a_member_ends_their_running_tasks_and_leaves_team_files() {
     assert_eq!(s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus one more thing" })).await.0, 404, "a removed member still asks the team agent");
     s.done().await;
 }
+
+/// Deleting a shared project ends the asks still running in its chats, as
+/// removing their asker does. Before, it ended only the retired team
+/// agent's runs, and an ask went on in a project that no longer existed.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_shared_project_ends_the_asks_running_in_it() {
+    let s = server_with("", |_| Router::new()).await;
+    let (sam, mo) = (s.token("sam").await, s.token("mo").await);
+    let ws = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await.1["id"].as_str().unwrap().to_string();
+    let base = format!("/v1/workspaces/{ws}");
+    assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
+    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let (st, asked) = s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus draft the launch note" })).await;
+    assert_eq!(st, 200, "{asked}");
+    let task = asked["task_id"].as_str().unwrap_or_else(|| panic!("the ask started no run: {asked}")).to_string();
+    let status = || s.k.read(|st| st.runs.get(&st.tasks[&task].run_id).map(|r| r.status));
+    assert!(status().is_some_and(|x| !x.terminal()), "the ask ended before the project was deleted: {:?}", status());
+    assert_eq!(s.call(&sam, Method::DELETE, &base, None).await.0, 200);
+    assert_eq!(status(), Some(crate::state::Status::Cancelled), "mo's ask went on in a deleted project");
+    s.done().await;
+}

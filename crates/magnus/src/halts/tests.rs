@@ -10,13 +10,12 @@ fn created(s: &mut State, seq: i64, person: &str, task: &str, run: &str) {
     ev(s, seq, &format!("person:{person}"), json!({ "kind": "task_created", "task": task, "run": run, "person": person, "text": "a secret plan", "config": config }));
 }
 
-/// Alice's own run, Bob's own run, and a team run Bob asked for.
+/// Alice's own run and two of Bob's own.
 fn world() -> State {
     let mut s = State::default();
     created(&mut s, 1, "alice", "ta", "ra");
     created(&mut s, 2, "bob", "tb", "rb");
     created(&mut s, 3, "bob", "tt", "rt");
-    ev(&mut s, 4, "person:bob", json!({ "kind": "team", "change": "run", "workspace": "w", "channel": "c", "thread": null, "task": "tt", "requester": "bob" }));
     s
 }
 
@@ -73,7 +72,7 @@ fn a_persons_switch_holds_everything_done_for_them_and_nothing_else() {
     let mut s = world();
     engage(&mut s, 5, json!({ "level": "person", "id": "bob" }));
     assert_eq!(halt_of(&s, "rb", None).as_deref(), Some("kill_switch:person:bob"));
-    assert_eq!(halt_of(&s, "rt", None).as_deref(), Some("kill_switch:person:bob"), "the team agent's work Bob asked for went on");
+    assert_eq!(halt_of(&s, "rt", None).as_deref(), Some("kill_switch:person:bob"), "Bob's other run went on");
     assert_eq!(halt_of(&s, "ra", None), None, "Alice's run was held by Bob's switch");
     assert!(holds_new(&s, "bob").is_some());
     assert!(holds_new(&s, "alice").is_none());
@@ -82,10 +81,10 @@ fn a_persons_switch_holds_everything_done_for_them_and_nothing_else() {
 #[test]
 fn an_agents_switch_holds_that_agent_alone() {
     let mut s = world();
-    engage(&mut s, 5, json!({ "level": "agent", "id": "team" }));
-    assert_eq!(halt_of(&s, "rt", None).as_deref(), Some("kill_switch:agent:team"));
-    assert_eq!(halt_of(&s, "rb", None), None, "Bob's own agent was held by the team agent's switch");
-    assert!(holds_new(&s, "bob").is_none());
+    engage(&mut s, 5, json!({ "level": "agent", "id": "person:bob" }));
+    assert_eq!(halt_of(&s, "rb", None).as_deref(), Some("kill_switch:agent:person:bob"));
+    assert_eq!(halt_of(&s, "ra", None), None, "Alice's agent was held by Bob's agent's switch");
+    assert!(holds_new(&s, "bob").is_some() && holds_new(&s, "alice").is_none());
     engage(&mut s, 6, json!({ "level": "agent", "id": "person:alice" }));
     assert_eq!(halt_of(&s, "ra", None).as_deref(), Some("kill_switch:agent:person:alice"));
     assert!(holds_new(&s, "alice").is_some());
@@ -107,8 +106,8 @@ fn a_connectors_switch_holds_a_call_to_it_and_takes_its_tools_away() {
     // Running work that needs it: a run that has called it.
     ev(&mut s, 6, "kernel", json!({ "kind": "intent", "run": "ra", "call_id": "c1", "step_id": "s", "key": "k1", "tool": "mail__send", "input": {}, "issuer": "model" }));
     let scope = Scope::Connector("mail".into());
-    assert!(covers(&s, &scope, &s.runs["ra"]), "a run that called it is not covered");
-    assert!(!covers(&s, &scope, &s.runs["rb"]));
+    assert!(covers(&scope, &s.runs["ra"]), "a run that called it is not covered");
+    assert!(!covers(&scope, &s.runs["rb"]));
 }
 
 #[test]
@@ -148,12 +147,10 @@ fn the_agents_list_names_who_asked_and_what_was_spent_and_no_ones_words() {
     let s = world();
     let v = agents::agents(&s, &[("alice".into(), "Alice".into()), ("bob".into(), "Bob".into())]);
     let ids: Vec<&str> = v["agents"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["team", "person:alice", "person:bob"]);
-    let team = &v["agents"][0];
-    assert_eq!(team["running"][0]["run"], "rt");
-    assert_eq!(team["running"][0]["asked_by"]["person"], "bob");
-    let bob = &v["agents"][2];
-    assert_eq!(bob["running"].as_array().unwrap().len(), 1, "the team run was counted as Bob's own agent's: {bob}");
+    assert_eq!(ids, ["person:alice", "person:bob"]);
+    let bob = &v["agents"][1];
+    assert_eq!(bob["running"].as_array().unwrap().len(), 2, "{bob}");
+    assert_eq!(bob["running"][0]["asked_by"]["person"], "bob");
     assert!(bob["spent_usd"].is_number());
     assert!(!v.to_string().contains("a secret plan"), "the list showed a task's words");
 }
@@ -161,22 +158,30 @@ fn the_agents_list_names_who_asked_and_what_was_spent_and_no_ones_words() {
 #[test]
 fn the_banner_reaches_the_people_a_switch_affects_and_no_one_else() {
     let mut s = world();
-    ev(&mut s, 5, "person:carol", json!({ "kind": "team", "change": "created", "workspace": "w", "name": "W", "owner": "carol" }));
-    ev(&mut s, 5, "person:carol", json!({ "kind": "team", "change": "member", "workspace": "w", "person": "bob", "role": "member" }));
     engage(&mut s, 6, json!({ "level": "person", "id": "alice" }));
-    engage(&mut s, 7, json!({ "level": "agent", "id": "team" }));
+    engage(&mut s, 7, json!({ "level": "agent", "id": "person:bob" }));
     engage(&mut s, 8, json!({ "level": "connector", "id": "mail" }));
     let levels = |p: &str| agents::stops_for(&s, p).into_iter().map(|v| format!("{}:{}", v["level"].as_str().unwrap(), v["target"].as_str().unwrap())).collect::<Vec<_>>();
     assert_eq!(levels("alice"), ["person:alice", "connector:mail"]);
-    assert_eq!(levels("bob"), ["agent:team", "connector:mail"], "a member did not see the team agent's switch");
+    assert_eq!(levels("bob"), ["agent:person:bob", "connector:mail"], "bob did not see his agent's switch");
     let one = &agents::stops_for(&s, "alice")[0];
     assert_eq!((one["by"].as_str(), one["by_name"].as_str()), (Some("admin:root"), Some("Root")));
     assert!(one["at"].is_string(), "the banner does not say when: {one}");
 }
 
+/// A switch or pause an older release recorded on the team agent reads as
+/// nothing: no admin could release it now.
+#[test]
+fn an_old_team_agent_switch_reads_as_nothing() {
+    let mut s = world();
+    engage(&mut s, 5, json!({ "level": "agent", "id": "team" }));
+    ev(&mut s, 6, "admin:root", json!({ "kind": "halt", "change": "paused", "agent": "team", "name": "Root" }));
+    assert!(s.halts.on.is_empty() && s.halts.paused.is_empty(), "the team agent's switch is still read");
+}
+
 #[test]
 fn scopes_parse_only_as_agents_exist() {
-    assert_eq!(Scope::parse("agent", "team"), Some(Scope::Agent("team".into())));
+    assert_eq!(Scope::parse("agent", "team"), None, "the team agent is gone");
     assert_eq!(Scope::parse("agent", "person:bob"), Some(Scope::Agent("person:bob".into())));
     assert_eq!(Scope::parse("agent", "bob"), None);
     assert_eq!(Scope::parse("agent", "person:"), None);
@@ -245,6 +250,6 @@ fn a_person_turned_off_starts_nothing_new_and_their_running_work_is_not_stopped(
     assert!(holds_new(&s, "bob").unwrap().contains("turned off"));
     assert!(holds_new(&s, "alice").is_none());
     assert_eq!(halt(&s, &s.runs["rb"], Some("mail__list")), None, "his running run was stopped");
-    let call = Subject::of_run(&s, &s.runs["rb"], Some("mail__list"));
+    let call = Subject::of_run(&s.runs["rb"], Some("mail__list"));
     assert_eq!(may_proceed(&s, &call, Phase::Call), Some(Hold::TurnedOff("bob".into())));
 }

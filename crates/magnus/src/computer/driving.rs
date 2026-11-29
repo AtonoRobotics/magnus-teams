@@ -107,13 +107,10 @@ pub(super) fn driving(s: &State, c: &Computer) -> Value {
     })
 }
 
-/// Whom a run works for, and whether it is a sub-agent: a team run's
-/// requester, or the person whose own agent it is.
+/// Whom a run works for, the person whose own agent it is, and whether
+/// it is a sub-agent.
 fn asked_by(s: &State, r: &Run) -> (String, bool) {
-    match s.team.run_of(&r.task) {
-        Some(t) => (t.requester.clone(), t.sub),
-        None => (r.person.clone(), s.sub_agents.get(&r.id).is_some()),
-    }
+    (r.person.clone(), s.sub_agents.get(&r.id).is_some())
 }
 
 /// What the computer is called where a person reads it: theirs, or their team's.

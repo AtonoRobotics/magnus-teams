@@ -62,12 +62,11 @@ pub(super) fn redeem(raw: &str, computer: &str) -> Option<String> {
     (t.computer == computer && t.issued.elapsed() < TICKET_LIFETIME_SECS).then_some(t.person)
 }
 
-/// The runs that use a computer with this owner.
+/// The runs that use a computer with this owner: a person's own runs. No
+/// run uses a workspace's computer since the team agent's runs ended
+/// (2026-11-28-team-run-code-removed).
 pub(super) fn runs_on<'a>(s: &'a crate::state::State, owner: &'a Owner) -> impl Iterator<Item = &'a crate::state::Run> {
-    s.runs.values().filter(move |r| match owner {
-        Owner::Person(p) => r.person == *p && s.team.run_of(&r.task).is_none(),
-        Owner::Workspace(w) => s.team.run_of(&r.task).is_some_and(|t| t.workspace == *w),
-    })
+    s.runs.values().filter(move |r| matches!(owner, Owner::Person(p) if r.person == *p))
 }
 
 pub(super) fn apply(l: &mut Ledger, change: &Change) {
@@ -156,12 +155,9 @@ impl Kernel {
         self.read(|s| s.computers.one_of(&owner).map(|c| c.id.clone()))
     }
 
-    /// Whose computer a run acts on: its team's on a team request, its person's otherwise.
+    /// Whose computer a run acts on: its person's.
     pub(crate) fn owner_of_run(&self, run: &Run) -> Owner {
-        match self.team_of(&run.task) {
-            Some(t) => Owner::Workspace(t.workspace),
-            None => Owner::Person(run.person.clone()),
-        }
+        Owner::Person(run.person.clone())
     }
 
     /// The computer a run acts on.

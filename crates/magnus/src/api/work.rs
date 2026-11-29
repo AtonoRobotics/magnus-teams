@@ -456,13 +456,7 @@ pub(super) async fn cancel(State(k): K, Caller(p): Caller, Path(id): Path<String
 /// paused task of theirs and pauses all of their active schedules.
 pub(super) async fn stop_all(State(k): K, Caller(p): Caller) -> ApiResult {
     let (tasks, schedules): (Vec<String>, Vec<String>) = k.read(|s| {
-        let tasks = s
-            .tasks
-            .values()
-            .filter(|t| t.person == p.id && s.team.run_of(&t.task_id).is_none())
-            .filter(|t| s.runs.get(&t.run_id).is_some_and(|r| !r.status.terminal()))
-            .map(|t| t.task_id.clone())
-            .collect();
+        let tasks = s.tasks.values().filter(|t| t.person == p.id).filter(|t| s.runs.get(&t.run_id).is_some_and(|r| !r.status.terminal())).map(|t| t.task_id.clone()).collect();
         let schedules = s.arrangements.schedules_of(&p.id).filter(|sc| sc.ended.is_none() && sc.paused.is_none()).map(|sc| sc.id.clone()).collect();
         (tasks, schedules)
     });

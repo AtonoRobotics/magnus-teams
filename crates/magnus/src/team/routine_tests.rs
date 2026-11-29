@@ -24,7 +24,7 @@ async fn room(s: &Server, ws: &str, owner: &str) {
 
 /// The run of `task`: its member's own, in the background, and no team run.
 fn own_background_run(s: &Server, task: &str, person: &str) -> crate::state::Run {
-    assert!(s.k.team_of(task).is_none(), "a team-agent run was started");
+    assert!(s.k.read(|st| st.team.run_of(task).is_none()), "a team-agent run was started");
     let run = s.k.read(|st| st.runs.get(&st.tasks[task].run_id).cloned()).unwrap();
     assert_eq!(run.person, person, "the work did not run as its member's own agent");
     assert!(s.k.run_kind(&run.id).is_background(), "the work could ask its member mid-run");

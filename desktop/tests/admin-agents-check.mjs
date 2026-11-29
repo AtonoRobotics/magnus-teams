@@ -23,8 +23,8 @@ assert.ok(fast.includes("for f in desktop/tests/*-check.mjs; do"), "the fast tie
 const list = {
   connectors: ["github", "mail"],
   agents: [
-    { id: "team", name: "Team agent", person: null, spent_usd: 1.5, paused: null, stopped: null, person_stopped: null, schedules: [],
-      running: [{ run: "rt", task: "tt", kind: "task", status: "running", waiting_on: null, asked_by: { kind: "member", person: "bob" }, started: "x", spent_usd: 0.25, actions: 1, sub_agents: [{ run: "rs", depth: 1, status: "running", spent_usd: 0.1 }] }] },
+    { id: "person:bob", name: "Bob", person: "bob", spent_usd: 1.5, paused: null, stopped: null, person_stopped: null, schedules: [],
+      running: [{ run: "rt", task: "tt", kind: "task", status: "running", waiting_on: null, asked_by: { kind: "person", person: "bob" }, started: "x", spent_usd: 0.25, actions: 1, sub_agents: [{ run: "rs", depth: 1, status: "running", spent_usd: 0.1 }] }] },
     { id: "person:alice", name: "Alice", person: "alice", spent_usd: 2, paused: { by: "admin:root", name: "Root", at: "t" }, stopped: null, person_stopped: null, schedules: [{ id: "s1", paused: false }], running: [] },
   ],
 };
@@ -53,7 +53,7 @@ function harness() {
     calls.push([m, p, b]);
     if (p === "/v1/admin/agents") return list;
     if (p === "/v1/admin/kill-switches") return { on: [{ level: "connector", target: "mail", by: "admin:root", by_name: "Root", at: "t" }], paused: [] };
-    if (p === "/v1/stops") return { stops: [{ level: "agent", target: "team", by: "admin:root", by_name: "Root", at: "t" }] };
+    if (p === "/v1/stops") return { stops: [{ level: "agent", target: "person:bob", by: "admin:root", by_name: "Root", at: "t" }] };
     if (p.endsWith("/activity")) return { runs: [{ started: "t", kind: "task", status: "completed", asked_by: { kind: "person", person: "alice" }, spent_usd: 0.5, decisions: [{ tool: "mail__send", outcome: "allow", stage: "policy" }] }] };
     return { ok: true };
   };
@@ -83,11 +83,11 @@ function harness() {
   assert.match(bar, /data-kill-press="connector">Stop a connector/);
   assert.match(bar, /data-kill-release="connector" data-kill-target="mail"/, "a connector's switch that is on can be released from the top bar");
   // The banner names who pulled a level's switch.
-  assert.match(a.els.get("#stop-banner").html, /Root stopped an agent \(team\)/);
+  assert.match(a.els.get("#stop-banner").html, /Root stopped an agent \(person:bob\)/);
 }
 
 // Pressing a level: the admin picks what to stop; no step-up is asked.
-for (const [level, target] of [["person", "alice"], ["agent", "team"], ["connector", "github"]]) {
+for (const [level, target] of [["person", "bob"], ["agent", "person:bob"], ["connector", "github"]]) {
   const a = harness();
   vm.runInContext("stepUp = async () => { throw new Error('a press asked for a step-up'); }", a);
   const press = { closest: s => (s === "[data-kill-press]" ? { dataset: { killPress: level } } : null) };
@@ -101,27 +101,27 @@ for (const [level, target] of [["person", "alice"], ["agent", "team"], ["connect
   const a = harness();
   const section = { html: "" };
   await vm.runInContext("agentsSection", a)(section);
-  assert.match(section.html, /Team agent/);
+  assert.match(section.html, /Bob&#39;s agent/);
   assert.match(section.html, /Alice&#39;s agent/);
-  assert.match(section.html, /asked by bob in a team thread · \$0\.25 · 1 sub-agent \(running\)/, "a running task shows who asked, its spend and its sub-agents");
+  assert.match(section.html, /asked by bob · \$0\.25 · 1 sub-agent \(running\)/, "a running task shows who asked, its spend and its sub-agents");
   assert.match(section.html, /Paused by Root/);
   assert.match(section.html, /data-agents-resume="person:alice"/, "a paused agent is resumed, not paused again");
-  assert.match(section.html, /data-agents-stop="team"/);
+  assert.match(section.html, /data-agents-stop="person:bob"/);
   assert.match(section.html, /data-agents-stop-person="alice">Stop all of Alice's agents/);
   assert.match(section.html, /1 schedule/);
   const click = async dataset => {
     a.calls.length = 0;
     await a.els.get("[data-agents]").onclick({ target: { closest: () => ({ dataset }) } });
   };
-  await click({ agentsStop: "team" });
-  assert.ok(a.calls.some(([m, p]) => m === "POST" && p === "/v1/admin/kill-switch/agent/team/press"), "Stop is the agent's kill switch");
+  await click({ agentsStop: "person:bob" });
+  assert.ok(a.calls.some(([m, p]) => m === "POST" && p === "/v1/admin/kill-switch/agent/person%3Abob/press"), "Stop is the agent's kill switch");
   await click({ agentsStopPerson: "alice" });
   assert.ok(a.calls.some(([m, p]) => m === "POST" && p === "/v1/admin/kill-switch/person/alice/press"));
-  await click({ agentsPause: "team" });
-  assert.ok(a.calls.some(([m, p]) => m === "POST" && p === "/v1/admin/agents/team/pause"));
+  await click({ agentsPause: "person:bob" });
+  assert.ok(a.calls.some(([m, p]) => m === "POST" && p === "/v1/admin/agents/person%3Abob/pause"));
   await click({ agentsRelease: "person:alice" });
   assert.ok(a.calls.some(([m, p]) => m === "POST" && p === "/v1/admin/kill-switch/agent/person%3Aalice/release"));
-  // What an agent did is its person's, or its teams': the admin has no way to read it (the owner, 2026-11-11).
+  // What an agent did is its person's: the admin has no way to read it (the owner, 2026-11-11).
   assert.doesNotMatch(section.html, /data-agents-activity|What it did/, "the admin is offered an agent's activity");
 }
 
