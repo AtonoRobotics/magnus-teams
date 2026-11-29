@@ -1,4 +1,4 @@
-//! Shared projects: channels, roles, a shared volume and one team agent. The
+//! Shared projects: channels, roles, a shared volume and each member's own agent. The
 //! agent acts for whoever asked and never for the channel, so its authority
 //! is the workspace's grants cut down to what that member's role allows.
 macro_rules! ok_or_return {

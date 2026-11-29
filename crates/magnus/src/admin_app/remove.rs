@@ -6,7 +6,7 @@
 //!   (runs, schedules) are deleted by the console's deletion
 //!   (`Kernel::erase_person`): a personal project holds what is theirs alone,
 //!   so it is never handed to someone else.
-//! - What they hold for a team is transferred to the person the admin names,
+//! - What they hold for a shared project is transferred to the person the admin names,
 //!   or deleted: the shared projects they own and the team agent's routines
 //!   they set up. A workspace they own always passes to that person, because
 //!   a workspace with members is never left without an owner; deleting asks
@@ -25,7 +25,7 @@ use axum::{Extension, Json};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-/// What a person holds for teams, as removing them finds it.
+/// What a person holds for shared projects, as removing them finds it.
 #[derive(Debug, Default, PartialEq)]
 pub struct Held {
     /// (workspace, project) they own.
@@ -71,7 +71,7 @@ pub fn sole_workspaces(shared: &crate::shared::Ledger, id: &str) -> Vec<String> 
     shared.all().filter(|w| w.members.len() == 1 && w.members.contains_key(id)).map(|w| w.id.clone()).collect()
 }
 
-/// The team changes that move what `id` holds to `to` (or an existing member
+/// The shared changes that move what `id` holds to `to` (or an existing member
 /// of each workspace), or delete it.
 pub fn changes(shared: &crate::shared::Ledger, id: &str, h: &Held, to: Option<&str>) -> Vec<Change> {
     let mut out = vec![];
@@ -162,7 +162,7 @@ pub(super) async fn remove(State(k): State<Arc<Kernel>>, Extension(a): Extension
             return r;
         }
         let mut v = body_json(r).await;
-        v["team"] = counts.clone();
+        v["shared"] = counts.clone();
         v["projects"] = json!(if transfer { "transferred" } else { "deleted" });
         Json(v).into_response()
     };
@@ -207,7 +207,7 @@ mod tests {
             l.apply(&c);
         }
         let w = l.workspace("w").unwrap();
-        assert!(w.projects.is_empty() && w.routines.is_empty(), "deleting kept their team projects or routines");
+        assert!(w.projects.is_empty() && w.routines.is_empty(), "deleting kept their shared projects or routines");
         assert_eq!(l.role("w", "bo"), Some(Role::Owner), "deleting left a populated workspace without an owner");
         assert_eq!(held(&l, "bo"), Held { member_of: vec!["w".into()], ..Default::default() });
     }

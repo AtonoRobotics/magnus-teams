@@ -20,7 +20,7 @@ pub enum Family {
     /// Programs on the person's desktop, through the bridge (`desktop.rs`).
     Desktop,
     /// A shared project (`shared/agent.rs`).
-    Team,
+    Shared,
     /// Pictures from the image provider (`tools_ui.rs`).
     Images,
     /// Connectors Magnus builds (`generated.rs`).
@@ -35,7 +35,7 @@ pub enum Family {
 
 /// Every family, in the order their specs are offered.
 pub const FAMILIES: [Family; 9] =
-    [Family::Core, Family::Local, Family::Desktop, Family::Team, Family::Images, Family::Connector, Family::Payments, Family::OutsideAgent, Family::ReportChannel];
+    [Family::Core, Family::Local, Family::Desktop, Family::Shared, Family::Images, Family::Connector, Family::Payments, Family::OutsideAgent, Family::ReportChannel];
 
 impl Family {
     /// The family's built-in tools, with their risk, label and audience.
@@ -44,7 +44,7 @@ impl Family {
             Family::Core => crate::tools::BUILTINS.as_slice(),
             Family::Local => crate::local::BUILTINS,
             Family::Desktop => crate::desktop::BUILTINS,
-            Family::Team => crate::shared::BUILTINS.as_slice(),
+            Family::Shared => crate::shared::BUILTINS.as_slice(),
             Family::Images => crate::tools_ui::BUILTINS,
             Family::Connector => crate::generated::BUILTINS,
             Family::Payments => crate::payments::BUILTINS,
@@ -65,7 +65,7 @@ impl Family {
             }
             Family::Local => crate::local::specs(),
             Family::Desktop => vec![crate::desktop::programs_spec()],
-            Family::Team => crate::shared::specs(),
+            Family::Shared => crate::shared::specs(),
             Family::Images => crate::tools_ui::specs(),
             Family::Connector => crate::generated::specs(),
             Family::Payments => crate::payments::specs(),
@@ -97,8 +97,8 @@ impl Kernel {
         match f {
             // Assembled for each run, with chat's and a project's rules (`run/mod.rs`).
             Family::Core => vec![],
-            // A team run's own, given in `shared/agent.rs`.
-            Family::Team => vec![],
+            // A shared project's own, given in `shared/agent.rs`.
+            Family::Shared => vec![],
             Family::Local => self.local_specs(person),
             Family::Desktop => self.desktop_specs(person),
             Family::Images => crate::tools_ui::specs(),
@@ -116,7 +116,7 @@ impl Kernel {
             Family::Core => self.core_tool(crate::tools_core::op(&a.tool).ok_or_else(no_executor)?, a, key).await,
             Family::Local => self.local_tool(a).await,
             Family::Desktop => self.desktop_tool(a).await,
-            Family::Team => self.shared_tool(a).await,
+            Family::Shared => self.shared_tool(a).await,
             Family::Images => self.image_tool(a).await,
             Family::Connector => self.connector_tool(a).await,
             Family::Payments => self.purchase_tool(a).await,

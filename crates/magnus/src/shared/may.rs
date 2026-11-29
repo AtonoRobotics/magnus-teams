@@ -4,7 +4,7 @@
 //! does not allow. The personal chat's entries carry the same `May`
 //! (decisions/2026-11-13-one-message-actions.md).
 //!
-//! The shared project's own rules, kept here because a team needs them:
+//! The shared project's own rules, kept here because a shared project needs them:
 //! - an answer holding data only its requester may see is neither shared nor
 //!   saved for the shared project;
 //! - a guest saves nothing, makes no task, pins nothing and has the agent
@@ -71,7 +71,7 @@ pub fn entry<R: Runs>(v: &MemberView<R>, channel: &str, id: &str, now: At) -> Op
 }
 
 /// What a member asks to do in a workspace, beside acting on an entry: the
-/// team's rules for each, decided here once.
+/// shared project's rules for each, decided here once.
 pub enum Act<'a> {
     /// Post a message, `with_agent` when it asks the agent or whispers to it,
     /// or start a conversation with the agent: a guest reads and chats, and

@@ -5,7 +5,7 @@
 //! personal chat's `message` or `answer`, work no message carries is a
 //! `tasks` entry with its one row, and a request's work rides on its message
 //! as that row. A deleted message's place is `deleted`. The app's JSDoc
-//! (`TeamMessage` in desktop/ui/team-chat.js) follows them.
+//! (`SharedMessage` in desktop/ui/shared-chat.js) follows them.
 use super::member_view::{author, Answer, MemberView, Runs, Work};
 use super::{Message, Workspace};
 use crate::chat_entry::{ChatEntry, EntryFile, TaskRow};
@@ -167,7 +167,7 @@ mod tests {
         let said = bare("message", "m1".into(), "sam".into(), None, "see this\n📎 plan.pdf\n📎  \n📎 shot.png".into(), None, at());
         let v = serde_json::to_value(&said).unwrap_or_default();
         assert_eq!(v["kind"], "message");
-        assert_eq!(v["files"], serde_json::json!([{ "id": "plan.pdf", "name": "plan.pdf" }, { "id": "shot.png", "name": "shot.png" }]), "a team file is not a chat entry's file");
+        assert_eq!(v["files"], serde_json::json!([{ "id": "plan.pdf", "name": "plan.pdf" }, { "id": "shot.png", "name": "shot.png" }]), "a shared file is not a chat entry's file");
         let quiet = serde_json::to_value(bare("answer", "a1".into(), crate::agent_id::of("mo"), None, "done".into(), None, at())).unwrap_or_default();
         assert_eq!(quiet["kind"], "answer");
         assert!(quiet.get("files").is_none(), "an item with no files says it has some");
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!((&v["kind"], &v["from_run"]), (&serde_json::json!("tasks"), &serde_json::json!("t1")), "{v}");
         let row = &v["tasks"][0];
         for key in ["task_id", "title", "text", "status", "waiting_on", "waiting_item", "status_line"] {
-            assert!(row.get(key).is_some(), "a team task row has no {key}: {row}");
+            assert!(row.get(key).is_some(), "a shared task row has no {key}: {row}");
         }
         assert_eq!(
             (&row["task_id"], &row["status"], &row["waiting_on"], &row["requester"]),

@@ -100,8 +100,8 @@ impl<'a> From<&'a Facts> for ToolFacts<'a> {
 /// Look up a tool by the name the model uses.
 pub fn facts(k: &Kernel, tool: &str) -> Option<Facts> {
     if let Some(b) = tools::builtin(tool) {
-        // A team tool's change stays in its own workspace, which the whole
-        // team sees: a post or a file there is not a send (owner, 2026-11-13).
+        // A shared tool's change stays in its own shared project, which all
+        // its members see: a post or a file there is not a send (owner, 2026-11-13).
         let reaches_self = b.app == "team" && b.risk.changes_state();
         return Some(Facts { name: tool.into(), app: b.app.into(), risk: b.risk, label: b.label, audience: b.audience, connector: None, remote: tool.into(), reaches_self });
     }
@@ -313,7 +313,7 @@ impl Kernel {
         }
 
         // 3. Budget: the run's allowance for an action, its grant's, the
-        // month's and its team's limits with it (`spend::allowance`).
+        // month's and its shared project's limits with it (`spend::allowance`).
         if a.issuer == Issuer::Model {
             if let Err(stop) = self.allowance(&a.run, Spender::Action) {
                 self.decision(a, "ask", "budget", &stop.why, None).await?;

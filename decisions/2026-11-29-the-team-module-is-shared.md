@@ -56,3 +56,10 @@ the retired team agent as history keep its name. Count 488 -> 470.
 The local computer's ceilings, the conversation module, the owner and
 copies modules and the content-owner rule say shared project and shared
 where they said team. Count 470 -> 452.
+
+## Then: the tool family, and more comments
+`Family::Team`, the shared project's tool family, is `Family::Shared`; the
+family keeps the tools it holds. The shared module's heading, the boundary,
+the spend book, the may rules and a person's removal say shared project; the
+removal's response names what moved as `shared`, a key nothing read. Count
+452 -> 430.

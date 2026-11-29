@@ -89,8 +89,8 @@ fn model_of(ev: &Ev) -> Option<&str> {
     }
 }
 
-/// The project a run's work belongs to: its top task's, else its team
-/// channel's.
+/// The project a run's work belongs to: its top task's, else its shared
+/// conversation's.
 fn project_of(s: &State, run: &str) -> String {
     let Some(task) = s.authority(run) else { return String::new() };
     if let Some(p) = &task.project {
