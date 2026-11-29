@@ -26,6 +26,10 @@
 //!   (`mention`).
 //! - **Send to Magnus** (a message shortcut) hands a message and its thread
 //!   to the person's Magnus as a new task.
+//! - **A report channel**, one per workspace, an admin picks from the
+//!   channels Magnus is in; a person's work posts there with the
+//!   `slack_report` tool, which passes the boundary as any send does
+//!   (`report`).
 //!
 //! The `[slack_bot]` section turns it on:
 //!
@@ -42,6 +46,7 @@ pub mod inbound;
 pub mod install;
 pub mod linking;
 pub mod mention;
+pub mod report;
 pub mod socket;
 pub mod verify;
 
@@ -66,8 +71,11 @@ pub const INSTALL_SECRET_PREFIX: &str = "slack_bot_";
 pub const REGISTRATION: &str = "slack";
 /// What the bot may do in a workspace. The thread history scopes let it read
 /// the thread it was mentioned in; `commands` carries the message shortcut.
-/// `files:read` fetches a file sent to Magnus in a DM.
-pub const BOT_SCOPES: &str = "app_mentions:read,chat:write,im:history,im:write,users:read,users:read.email,channels:history,groups:history,mpim:history,commands,files:read";
+/// `files:read` fetches a file sent to Magnus in a DM; `channels:read` and
+/// `groups:read` list the channels it is in, for Admin to pick the report
+/// channel (`report`).
+pub const BOT_SCOPES: &str =
+    "app_mentions:read,chat:write,im:history,im:write,users:read,users:read.email,channels:history,groups:history,mpim:history,commands,files:read,channels:read,groups:read";
 /// The bot events the app subscribes to.
 pub const BOT_EVENTS: [&str; 3] = ["app_mention", "message.im", "app_uninstalled"];
 /// The paths Slack posts to, and where its install comes back.
@@ -243,7 +251,7 @@ impl Outbound for Slack {
 
 /// Slack's routes: where it posts, Admin's install, and linking from the app.
 pub fn router() -> axum::Router<Arc<Kernel>> {
-    events::router().merge(install::router()).merge(linking::router())
+    events::router().merge(install::router()).merge(linking::router()).merge(report::router())
 }
 
 /// What goes out, while `[slack_bot]` is on: replies and asks in each

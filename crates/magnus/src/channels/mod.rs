@@ -78,6 +78,17 @@ pub enum Change {
     /// `task`'s answer went back where it was asked (`posted`), or to the
     /// person alone, for `why`.
     Replied { person: String, channel: String, task: String, posted: bool, why: Option<String> },
+    /// An admin chose the conversation in `workspace` where reports are
+    /// posted for everyone there (`chat`, shown as `name`), or cleared it
+    /// (`chat` None). Taking the app out of the workspace clears it too.
+    ReportChannel { channel: String, workspace: String, chat: Option<String>, name: Option<String>, by: String, at: DateTime<Utc> },
+}
+
+/// A workspace's report channel: its id there and its name.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReportChannel {
+    pub id: String,
+    pub name: String,
 }
 
 /// A workspace the channel's app is in.
@@ -141,6 +152,8 @@ pub struct Ledger {
     installs: BTreeMap<(String, String), Install>,
     /// Task to the place it was asked in.
     asked: BTreeMap<String, AskedIn>,
+    /// (channel, workspace) to where reports are posted there.
+    reports: BTreeMap<(String, String), ReportChannel>,
 }
 
 /// Their accounts, conversations and what was sent to them go with them.
@@ -203,6 +216,7 @@ impl Ledger {
             }
             Change::Uninstalled { channel, workspace, .. } => {
                 self.installs.remove(&(channel.clone(), workspace.clone()));
+                self.reports.remove(&(channel.clone(), workspace.clone()));
             }
             Change::Asked { person, channel, task, workspace, chat, thread } => {
                 let a = AskedIn { person: person.clone(), channel: channel.clone(), workspace: workspace.clone(), chat: chat.clone(), thread: thread.clone(), replied: false };
@@ -213,7 +227,20 @@ impl Ledger {
                     a.replied = true;
                 }
             }
+            Change::ReportChannel { channel, workspace, chat, name, .. } => {
+                let key = (channel.clone(), workspace.clone());
+                match chat {
+                    Some(id) => self.reports.insert(key, ReportChannel { id: id.clone(), name: name.clone().unwrap_or_else(|| id.clone()) }),
+                    None => self.reports.remove(&key),
+                };
+            }
         }
+    }
+
+    /// Where reports are posted in a workspace of the channel's app, once an
+    /// admin chose it.
+    pub fn report_channel(&self, channel: &str, workspace: &str) -> Option<&ReportChannel> {
+        self.reports.get(&(channel.to_string(), workspace.to_string()))
     }
 
     /// Whose an account on a channel is.

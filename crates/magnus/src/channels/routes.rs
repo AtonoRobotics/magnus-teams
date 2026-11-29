@@ -39,6 +39,10 @@ pub struct ChannelView {
     /// That account, as the channel names it (a Telegram @username).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// Where the person's work can post a report for their company (Slack's
+    /// report channel, as `#name`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
 }
 
 /// `POST /v1/channels/telegram/link`: where the person goes to link.
@@ -62,10 +66,16 @@ pub fn router() -> Router<Arc<Kernel>> {
 pub fn channels(k: &Kernel, person: &str) -> Channels {
     let b = k.read(|s| s.channels.binding_of(person, CHANNEL).cloned());
     let account = b.as_ref().map(|b| b.name.as_ref().map_or_else(|| b.account.clone(), |n| format!("@{n}")));
-    let telegram = ChannelView { id: CHANNEL, configured: telegram::settings(k).is_some(), available: telegram::available(k), linked: b.is_some(), account };
+    let telegram = ChannelView { id: CHANNEL, configured: telegram::settings(k).is_some(), available: telegram::available(k), linked: b.is_some(), account, report: None };
     let on_slack = k.read(|s| s.channels.binding_of(person, slack::CHANNEL).is_some());
-    let slack =
-        ChannelView { id: slack::CHANNEL, configured: slack::settings(k).is_some(), available: slack::available(k), linked: on_slack, account: slack::linking::shown(k, person) };
+    let slack = ChannelView {
+        id: slack::CHANNEL,
+        configured: slack::settings(k).is_some(),
+        available: slack::available(k),
+        linked: on_slack,
+        account: slack::linking::shown(k, person),
+        report: slack::report::report_of(k, person).map(|(_, r)| format!("#{}", r.name)),
+    };
     Channels { channels: vec![telegram, slack] }
 }
 

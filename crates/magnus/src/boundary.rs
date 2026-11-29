@@ -150,7 +150,7 @@ pub(crate) fn is_reviewed_send(a: &Action, f: &Facts) -> bool {
         return false;
     }
     f.connector.is_some()
-        || matches!(f.app.as_str(), "web" | "browser" | "computer" | "local" | "connector" | "team" | crate::a2a::APP)
+        || matches!(f.app.as_str(), "web" | "browser" | "computer" | "local" | "connector" | "team" | crate::a2a::APP | crate::channels::slack::report::APP)
         || f.app.starts_with(crate::desktop::APP_PREFIX)
 }
 

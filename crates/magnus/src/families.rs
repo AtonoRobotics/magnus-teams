@@ -29,10 +29,13 @@ pub enum Family {
     Payments,
     /// Outside agents over A2A (`a2a`).
     OutsideAgent,
+    /// The company's Slack report channel (`channels/slack/report.rs`).
+    ReportChannel,
 }
 
 /// Every family, in the order their specs are offered.
-pub const FAMILIES: [Family; 8] = [Family::Core, Family::Local, Family::Desktop, Family::Team, Family::Images, Family::Connector, Family::Payments, Family::OutsideAgent];
+pub const FAMILIES: [Family; 9] =
+    [Family::Core, Family::Local, Family::Desktop, Family::Team, Family::Images, Family::Connector, Family::Payments, Family::OutsideAgent, Family::ReportChannel];
 
 impl Family {
     /// The family's built-in tools, with their risk, label and audience.
@@ -46,6 +49,7 @@ impl Family {
             Family::Connector => crate::generated::BUILTINS,
             Family::Payments => crate::payments::BUILTINS,
             Family::OutsideAgent => crate::a2a::BUILTINS,
+            Family::ReportChannel => crate::channels::slack::report::BUILTINS,
         }
     }
 
@@ -66,6 +70,7 @@ impl Family {
             Family::Connector => crate::generated::specs(),
             Family::Payments => crate::payments::specs(),
             Family::OutsideAgent => crate::a2a::specs(),
+            Family::ReportChannel => crate::channels::slack::report::specs(),
         }
     }
 
@@ -100,6 +105,7 @@ impl Kernel {
             Family::Connector => crate::generated::specs(),
             Family::Payments => self.cfg.payments.iter().flat_map(|_| crate::payments::specs()).collect(),
             Family::OutsideAgent => self.outside_agent_specs(person),
+            Family::ReportChannel => self.report_specs(person),
         }
     }
 
@@ -116,6 +122,7 @@ impl Kernel {
             Family::Payments => self.purchase_tool(a).await,
             // Sent from the boundary's call stage, which records its task first (`a2a::outbound`).
             Family::OutsideAgent => Err(anyhow!("{} is carried out at the boundary", a.tool)),
+            Family::ReportChannel => self.report_tool(a).await,
         }
     }
 }

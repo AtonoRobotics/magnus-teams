@@ -4,8 +4,9 @@
 //! (`apps.connections.open`), who a user is (`users.info`), reading the
 //! thread Magnus was mentioned in (`conversations.replies`), the person's
 //! direct messages (`conversations.open`), a file sent to Magnus
-//! (`files.info`, then its private address), and posting, posting to one
-//! person, and updating a message. A token is never in an error from here.
+//! (`files.info`, then its private address), the channels the bot is in
+//! (`users.conversations`), and posting, posting to one person, and
+//! updating a message. A token is never in an error from here.
 
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
@@ -20,6 +21,17 @@ const DOWNLOAD_TIMEOUT_SECS: Duration = Duration::from_secs(120);
 pub const SECTION_MAX_CHARS: usize = 3000;
 /// The most messages of a thread read for a mention.
 pub const THREAD_MAX_MESSAGES: usize = 50;
+/// The most channels one page of `users.conversations` gives.
+pub const CHANNELS_PAGE_MAX: usize = 200;
+/// The most pages of channels read, so at most 1,000 channels are offered.
+pub const CHANNELS_MAX_PAGES: usize = 5;
+
+/// A channel the bot is in: its id and its name (without the `#`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Room {
+    pub id: String,
+    pub name: String,
+}
 
 /// An error said without the address it was for.
 fn plain(e: reqwest::Error) -> anyhow::Error {
@@ -195,6 +207,30 @@ impl Web {
             .flatten()
             .map(|m| Said { user: m["user"].as_str().or(m["bot_id"].as_str()).unwrap_or_default().to_string(), text: m["text"].as_str().unwrap_or_default().to_string() })
             .collect())
+    }
+
+    /// The public and private channels the bot is in, not archived
+    /// (`users.conversations`, with `channels:read` and `groups:read`), by
+    /// name.
+    pub async fn member_channels(&self, token: &str) -> Result<Vec<Room>> {
+        let limit = CHANNELS_PAGE_MAX.to_string();
+        let mut rooms = Vec::new();
+        let mut cursor = String::new();
+        for _ in 0..CHANNELS_MAX_PAGES {
+            let mut form = vec![("types", "public_channel,private_channel"), ("exclude_archived", "true"), ("limit", limit.as_str())];
+            if !cursor.is_empty() {
+                form.push(("cursor", cursor.as_str()));
+            }
+            let v = self.form(Some(token), "users.conversations", &form).await?;
+            let page = v["channels"].as_array().into_iter().flatten();
+            rooms.extend(page.filter_map(|c| Some(Room { id: c["id"].as_str()?.to_string(), name: c["name"].as_str().unwrap_or_default().to_string() })));
+            cursor = v.pointer("/response_metadata/next_cursor").and_then(Value::as_str).unwrap_or_default().to_string();
+            if cursor.is_empty() {
+                break;
+            }
+        }
+        rooms.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(rooms)
     }
 
     /// The direct-message conversation with `user`.

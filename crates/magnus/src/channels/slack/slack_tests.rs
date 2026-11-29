@@ -131,6 +131,9 @@ async fn api(State(f): State<Fake>, Path(method): Path<String>, headers: HeaderM
         }
         "conversations.open" => json!({ "ok": true, "channel": { "id": format!("D{}", b["users"].as_str().unwrap_or_default()) } }),
         "conversations.replies" => json!({ "ok": true, "messages": f.thread.lock().unwrap().clone() }),
+        // The channels the bot is in: two pages, as Slack gives them.
+        "users.conversations" if b["cursor"] == "p2" => json!({ "ok": true, "channels": [{ "id": "G_OPS", "name": "ops" }], "response_metadata": { "next_cursor": "" } }),
+        "users.conversations" => json!({ "ok": true, "channels": [{ "id": "C_REPORTS", "name": "reports" }], "response_metadata": { "next_cursor": "p2" } }),
         "chat.postMessage" => {
             let mut n = f.next_ts.lock().unwrap();
             *n += 1;
@@ -754,4 +757,125 @@ fn the_bot_token_goes_only_to_slacks_own_addresses() {
     assert_eq!(files::words("  ", &taken), "(Sent a.pdf, b.png.)");
     let heard = files::Taken { files: vec![], names: vec![], heard: vec!["Book the venue".into()] };
     assert_eq!(files::words("Also", &heard), "Also\n\nBook the venue");
+}
+
+/// The report channel as an admin sets it, straight in the log.
+async fn set_report(s: &Server, chat: &str, name: &str) {
+    let c = Change::ReportChannel { channel: CHANNEL.into(), workspace: WORKSPACE.into(), chat: Some(chat.into()), name: Some(name.into()), by: "sam".into(), at: Utc::now() };
+    s.k.emit("person:sam", Ev::Channel(c)).await.unwrap();
+}
+
+/// The model's `slack_report` call on `run`, as the boundary sees it.
+fn report_call(run: &str, n: usize, text: &str) -> crate::boundary::Action {
+    let (call_id, step_id) = (format!("c{n}"), format!("s1.{n}"));
+    crate::boundary::Action { run: run.into(), call_id, step_id, tool: report::TOOL.into(), input: json!({ "text": text }), issuer: crate::boundary::Issuer::Model }
+}
+
+#[test]
+fn an_admin_picks_the_report_channel_among_magnus_s_channels() {
+    on_big_stacks(async {
+        let (s, f) = server(true).await;
+        let put = |token: String, workspace: &'static str, channel: Value| {
+            let s = &s;
+            async move { s.call(&token, reqwest::Method::PUT, &format!("/v1/slack/workspaces/{workspace}/report"), Some(json!({ "channel": channel }))).await }
+        };
+        let mo = s.token("mo").await;
+        assert_eq!(s.get(&mo, "/v1/slack/workspaces/T1/channels").await.0, 403);
+        assert_eq!(put(mo.clone(), WORKSPACE, json!("C_REPORTS")).await.0, 403);
+        let sam = s.token("sam").await;
+        let (st, v) = s.get(&sam, "/v1/slack/workspaces/T1/channels").await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!(v["channels"], json!([{ "id": "G_OPS", "name": "ops" }, { "id": "C_REPORTS", "name": "reports" }]), "every page, by name");
+        let asked = f.calls("users.conversations");
+        assert_eq!((asked[0]["types"].as_str(), asked[0]["exclude_archived"].as_str()), (Some("public_channel,private_channel"), Some("true")));
+        let (st, v) = put(sam.clone(), WORKSPACE, json!("C_REPORTS")).await;
+        assert_eq!((st, v["error"].as_str()), (403, Some("step_up")), "{v}");
+        assert_eq!(crate::admin_app::settings_gate::action_of("PUT", "/v1/slack/workspaces/T1/report"), Some("slack_report_channel_set"));
+        crate::admin_app::guard::mark(&sam, Utc::now());
+        let (st, v) = put(sam.clone(), WORKSPACE, json!("C_ELSEWHERE")).await;
+        assert_eq!(st, 400, "a channel Magnus is not in: {v}");
+        assert_eq!(put(sam.clone(), "T9", json!("C_REPORTS")).await.0, 404, "a workspace Magnus is not in");
+        assert!(s.k.read(|st| st.channels.report_channel(CHANNEL, WORKSPACE).is_none()));
+
+        let (st, v) = put(sam.clone(), WORKSPACE, json!("C_REPORTS")).await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!(v["workspaces"][0]["report"], json!({ "id": "C_REPORTS", "name": "reports" }));
+        let (_, v) = s.get(&sam, "/v1/slack").await;
+        assert_eq!(v["workspaces"][0]["report"]["name"], "reports");
+        let (st, v) = put(sam.clone(), WORKSPACE, Value::Null).await;
+        assert_eq!((st, v["workspaces"][0]["report"].clone()), (200, Value::Null), "cleared: {v}");
+
+        // Taking Magnus out of the workspace clears it: added again, it has none.
+        assert_eq!(put(sam.clone(), WORKSPACE, json!("G_OPS")).await.0, 200);
+        assert_eq!(s.k.read(|st| st.channels.report_channel(CHANNEL, WORKSPACE).map(|r| r.name.clone())), Some("ops".into()));
+        let (st, v) = s.call(&sam, reqwest::Method::DELETE, "/v1/slack/workspaces/T1", None).await;
+        assert_eq!(st, 200, "{v}");
+        let c = Change::Installed { channel: CHANNEL.into(), workspace: WORKSPACE.into(), name: "Acme".into(), by: "sam".into(), at: Utc::now() };
+        s.k.emit("person:sam", Ev::Channel(c)).await.unwrap();
+        assert!(s.k.read(|st| st.channels.report_channel(CHANNEL, WORKSPACE).is_none()), "the report channel outlived the install");
+        s.done().await;
+    });
+}
+
+#[test]
+fn the_report_tool_is_offered_once_there_is_a_channel_and_posts_there() {
+    on_big_stacks(async {
+        let (s, f) = server(true).await;
+        let offered = || s.k.report_specs("mo");
+        assert!(offered().is_empty());
+        set_report(&s, "C_REPORTS", "reports").await;
+        assert!(offered().is_empty(), "offered to someone not linked in Slack");
+        let mo = s.token("mo").await;
+        let (_, v) = s.get(&mo, "/v1/channels").await;
+        assert!(v["channels"][1].get("report").is_none(), "{v}");
+        link_mo(&s).await;
+        let specs = offered();
+        assert_eq!(specs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), [report::TOOL]);
+        assert!(specs[0].description.contains("#reports") && specs[0].description.contains("everyone in that channel"), "{}", specs[0].description);
+        let (_, v) = s.get(&mo, "/v1/channels").await;
+        assert_eq!(v["channels"][1]["report"], "#reports");
+        let run = crate::tools_core::tests::idle_run(&s).await;
+        assert!(s.k.tools_for(&s.k.read(|st| st.runs[&run].clone())).await.iter().any(|t| t.name == report::TOOL), "the run is not offered it");
+
+        let (text, is_error, _) = s.k.carry_out(&report_call(&run, 1, "Week 48: three invoices paid, one late."), "k1").await.unwrap();
+        assert_eq!((text.as_str(), is_error), ("Posted the report to #reports in Slack.", false));
+        let posted = f.posted("C_REPORTS", None);
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0]["text"], "Week 48: three invoices paid, one late.");
+        // A credential in it stops it at the last step.
+        let held = s.k.carry_out(&report_call(&run, 2, "deploy key ghp_abcdefghijklmnopqrstuvwxyz123456"), "k2").await;
+        assert!(held.is_err_and(|e| e.to_string().contains("scrubber")));
+        assert_eq!(f.posted("C_REPORTS", None).len(), 1, "a flagged report was posted");
+        s.done().await;
+    });
+}
+
+/// Invariant 4: a run that read untrusted content while holding private
+/// data (a routine over its person's apps) does not post to the channel by
+/// itself: the call waits for its person's approval.
+#[test]
+fn a_tainted_runs_report_waits_for_its_persons_approval() {
+    on_big_stacks(async {
+        let (s, f) = server(true).await;
+        set_report(&s, "C_REPORTS", "reports").await;
+        link_mo(&s).await;
+        let tainted = crate::kernel::NewRun { label: Some(crate::tools::Label { untrusted: true, private: true }), ..Default::default() };
+        let (_, run) = s.k.create_run("person:mo", "mo", "Post the weekly orders report".into(), vec![], tainted).await.unwrap();
+        until("the run stops", || s.k.read(|st| st.runs[&run].status != crate::state::Status::Running)).await;
+        s.k.emit("person:mo", Ev::Resumed { run: run.clone() }).await.unwrap();
+        assert!(s.k.read(|st| st.runs[&run].untrusted && st.runs[&run].private));
+
+        let v = s.k.execute(report_call(&run, 1, "Orders this week: 41, two refunds.")).await.unwrap();
+        let said = match &v {
+            crate::boundary::Verdict::Done { text, .. } => text.clone(),
+            crate::boundary::Verdict::Suspended => String::new(),
+        };
+        assert!(matches!(v, crate::boundary::Verdict::Suspended), "the post was not held: {said}");
+        assert!(f.posted("C_REPORTS", None).is_empty(), "posted without approval");
+        let item = s.k.read(|st| st.inbox.items().values().find(|i| i.kind == "approval" && i.run.as_deref() == Some(run.as_str())).cloned()).expect("an approval");
+        assert_eq!(item.details["tool"], report::TOOL);
+        assert_eq!(item.details["rule"], crate::asks::NEW_DESTINATION, "held for the run's taint: {}", item.details);
+        assert_eq!(item.summary, "Magnus wants to post a report to the company's Slack report channel.");
+        s.done().await;
+    });
 }

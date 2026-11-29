@@ -24,7 +24,7 @@ use super::{
     SHORTCUT_CALLBACK,
 };
 use crate::api_error::{refuse, ApiResult};
-use crate::channels::Change;
+use crate::channels::{Change, ReportChannel};
 use crate::events::Ev;
 use crate::extract::Caller;
 use crate::kernel::Kernel;
@@ -98,6 +98,8 @@ pub struct Workspace {
     pub name: String,
     pub by: String,
     pub at: DateTime<Utc>,
+    /// Where reports are posted for everyone there, once an admin chose it.
+    pub report: Option<ReportChannel>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -135,7 +137,11 @@ fn redirect(k: &Kernel) -> Option<String> {
 
 /// What Admin shows of Magnus's Slack app.
 pub fn admin_view(k: &Kernel) -> SlackAdmin {
-    let workspaces = k.read(|s| s.channels.installs(CHANNEL)).into_iter().map(|(id, i)| Workspace { id, name: i.name, by: i.by, at: i.at }).collect();
+    let workspaces = k
+        .read(|s| s.channels.installs(CHANNEL))
+        .into_iter()
+        .map(|(id, i)| Workspace { report: super::report::report_channel(k, &id), id, name: i.name, by: i.by, at: i.at })
+        .collect();
     let urls = k.cfg.server.public_url.as_ref().map(|u| Urls { events: u.join(EVENTS_PATH), interactivity: u.join(INTERACTIVITY_PATH), redirect: u.join(INSTALL_RETURN_PATH) });
     let client_secret = crate::registrations::client(&k.vault, REGISTRATION).is_ok_and(|(_, s)| s.is_some());
     let socket = settings(k).is_some_and(|s| s.socket_mode);

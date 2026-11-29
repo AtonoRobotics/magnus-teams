@@ -125,7 +125,7 @@ pub(crate) fn is_boundary(a: &Action, f: &Facts) -> bool {
     if !f.risk.changes_state() || is_chat_tool(f) || f.reaches_self {
         return false;
     }
-    f.connector.is_some() || matches!(f.app.as_str(), "local" | "team" | "connector" | "web" | crate::a2a::APP)
+    f.connector.is_some() || matches!(f.app.as_str(), "local" | "team" | "connector" | "web" | crate::a2a::APP | crate::channels::slack::report::APP)
 }
 
 /// The host of a URL, as a destination is named.
@@ -275,6 +275,9 @@ pub fn sentence(tool: &str, app: &str, title: Option<&str>, risk: &str, dests: &
     let verb = tool.split_once("__").map_or(tool, |(_, r)| r).replace('_', " ");
     let verb = verb.trim();
     let at = place(app, title);
+    if app == crate::channels::slack::report::APP {
+        return "Magnus wants to post a report to the company's Slack report channel.".into();
+    }
     if app == "web" && !to.is_empty() {
         return format!("Magnus wants to look up {to} on the web.");
     }
