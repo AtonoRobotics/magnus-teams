@@ -5,7 +5,7 @@ of Town's features as the most relevant to Magnus: the routine catalogue,
 iMessage and Telegram (decision `2026-11-28-routine-catalogue-imessage-telegram`).
 They come first below, as C1–C3. The rest is not decided. Its target is the
 Magnus Back-Office Coworker spec (rev 524,
-https://claude.ai/artifact/Gjqq3tmnzvnSJVQ88jCrgq). Where today's
+https://claude.ai/artifact/Gjqq3tmnzvnSJVQ88jCrgq). Where
 Magnus today differs, a note says so. The memory section at the end applies
 to both.
 
