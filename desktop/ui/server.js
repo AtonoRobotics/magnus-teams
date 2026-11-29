@@ -219,9 +219,13 @@ const Server = (() => {
       removeGrant: (/** @type {Id} */ id) => del(`/v1/grants/${enc(id)}`),
     },
 
+    routines: {
+      /** The routine catalogue for the person, the ones they can run first. @returns {Promise<{ routines: RoutineEntry[] }>} */
+      catalog: () => get("/v1/routines/catalog"),
+    },
     schedules: {
       /** Creates a recurring schedule (every_minutes or daily_at). */
-      create: (/** @type {{text: string, every_minutes?: number, daily_at?: string, until?: string, max_runs?: number, project?: Id}} */ body) => post("/v1/schedules", body),
+      create: (/** @type {{text: string, title?: string, every_minutes?: number, daily_at?: string, until?: string, max_runs?: number, project?: Id}} */ body) => post("/v1/schedules", body),
       /** Edits an existing schedule's prompt, cadence, or bounds. */
       edit: (/** @type {Id} */ id, /** @type {any} */ body) => patch(`/v1/schedules/${enc(id)}`, body),
       /** Fires a schedule immediately on demand, or previews when `{ dry_run: true }`. */

@@ -87,7 +87,7 @@ html[data-style="nova"] nav.side .new-chat.primary-nav {
 
 /* ---------- 2. Quiet chrome, airy typography & Gemini pill composer ---------- */
 html[data-style="nova"] .hello-banner,
-html[data-style="nova"] .hello-hero :is(.hello-sub, .hello-caps, .hero-tabs, .hello-cards, .hello-pillars),
+html[data-style="nova"] .hello-hero :is(.hello-sub, .hello-caps, .hello-pillars),
 html[data-style="nova"] body[data-nova-intro="on"] .aurora-say-state { display: none; }
 /* At rest the mockup says nothing over the composer: Magnus's state shows
    only while it works, waits or has just said something. */
@@ -299,14 +299,6 @@ html[data-style="nova"] #lib-sections .lcard .lc-act:hover {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 
-html[data-style="nova"] .explore-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-html[data-style="nova"] .explore-grid > .explore-card {
-  border-color: var(--hair);
-}
-
 /* Centered Gemini-style Home intro on empty New Chat */
 /* On New Chat the top bar already says "New conversation": the mockup draws
    no head under it. */
@@ -431,14 +423,9 @@ html[data-style="nova"] .nova-brief-metrics > .card { display: flex; flex-direct
 .nova-routine-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 14px; border-radius: var(--r-md); border: 1px solid var(--hair); background: var(--surface); }
 .nova-routine-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 
-@media (max-width: 960px) {
-  html[data-style="nova"] .explore-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 @media (max-width: 720px) {
   .nova-brief-metrics,
-  html[data-style="nova"] .lgrid,
-  html[data-style="nova"] .explore-grid { grid-template-columns: 1fr; }
+  html[data-style="nova"] .lgrid { grid-template-columns: 1fr; }
 }
 
 /* ---------- 8. Project Hub 2.0 (Inline Composer + 2-Column Workspace) ---------- */

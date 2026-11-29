@@ -1,6 +1,6 @@
 // Wave B regression checks: Edit-before-approving, Decline-with-note, Batch approvals,
 // Staged Drafts UI, Trust Graduation suggestions + App picker + @domain wildcards,
-// Visual Routine Creator/Editor with calendar-grade cadences, Dry run, and fixed Playbooks.
+// Visual Routine Creator/Editor with calendar-grade cadences, Dry run, and catalogue routines.
 import assert from "node:assert/strict";
 import { readAppBundle } from "./app-bundle.mjs";
 import { readFileSync } from "node:fs";
@@ -15,7 +15,7 @@ const asks = read("desktop/ui/asks.js");
 const app = readAppBundle();
 const rules = read("desktop/ui/rules.js");
 const ts = read("desktop/ui/tasks-schedules.js");
-const discover = read("desktop/ui/discover.js");
+const routines = read("desktop/ui/routine-catalogue.js");
 
 // 1. Edit-before-approving & Decline-with-note.
 assert.ok(asks.includes('data-ask-edit=') && asks.includes("Edit before allowing"), "asks.js renders collapsible Edit-before-allowing fields");
@@ -31,10 +31,10 @@ assert.ok(rules.includes("Server.rules.suggestions") && rules.includes("data-tru
 assert.ok(rules.includes('id="rule-apps-list"') && rules.includes("@acme.com"), "rules.js offers connected app datalist and @domain wildcard help");
 assert.ok(rules.includes("data-rules-grants") && rules.includes("Standing delegations"), "rules.js surfaces active standing delegations in plain English");
 
-// 4. Calendar-grade schedule formatting, Visual Routine Creator, Dry run, and honest Playbooks.
+// 4. Calendar-grade schedule formatting, Visual Routine Creator, Dry run, and catalogue routines installed as schedules.
 assert.ok(app.includes("Weekdays at ") && app.includes("Monthly on day ") && app.includes("Once on "), "app.js rule() formats calendar-grade recurrences");
 assert.ok(ts.includes("data-create-schedule") && ts.includes("scheduleCadenceFields") && ts.includes('data-act="dry-run-schedule"'), "tasks-schedules.js provides New routine creator, calendar cadence fields, and Dry run");
 assert.ok(app.includes('case "dry-run-schedule":') && app.includes("dry_run: true"), "wirePanel handles schedule dry-run preview");
-assert.ok(discover.includes('weekdays_at: "07:45"') && discover.includes('weekdays_at: "09:00"') && discover.includes('days: ["fri"], at: "16:00"'), "discover.js playbooks use real weekdays_at and weekly_at schedules");
+assert.ok(routines.includes("Server.schedules.create({ ...r, daily_at })") && routines.includes("rule({ daily_at: when })"), "routine-catalogue.js installs a routine as a schedule in the schedule API's words");
 
 console.log("wave-b check passed");

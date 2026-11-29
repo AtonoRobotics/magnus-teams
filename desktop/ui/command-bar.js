@@ -43,7 +43,7 @@ const CommandBar = (() => {
       { label: "Morning Briefing & Routines", kind: "Page", run: () => { location.hash = "#/briefing"; } },
       { label: "Mobile Approvals", kind: "Page", run: () => { location.hash = "#/approve"; } },
       { label: "Projects", kind: "Page", run: () => { location.hash = "#/projects"; } },
-      { label: "Explore playbooks", kind: "Page", run: () => { location.hash = "#/explore"; } },
+      { label: "Browse routines", kind: "Page", run: () => { location.hash = "#/routines"; } },
       { label: "Apps & connectors", kind: "Page", run: () => { location.hash = "#/library"; } },
       { label: "Shared projects", kind: "Page", run: () => { location.hash = "#/teams"; } },
       { label: "Toggle Dark / Light mode", kind: "Action", run: () => { const cur = Theme.effective(Theme.prefs(), Theme.os()).mode; Theme.set({ mode: cur === "dark" ? "light" : "dark" }); } },

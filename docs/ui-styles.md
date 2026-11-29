@@ -13,6 +13,7 @@ kind of style lives, so a change goes in one place and shows.
 | The window's frame: sidebar, top bar, the panel beside a conversation, the splitter, banners and toasts, and how they rearrange at each width | `layout.css` |
 | A conversation: its head, messages, the composer, the step timeline, results, task and schedule cards, questions and approvals | `chat.css` |
 | The other pages: Library and connectors, Settings and Appearance, Files and projects, Activity, the Admin cards | `pages.css` |
+| The routine catalogue (`#/routines`) and its routines on Explore | `routines.css` |
 | A shared project and its conversation | `teams.css` |
 | The computer panel | `computer.css` |
 | The Admin section's own parts | `admin.css` |
