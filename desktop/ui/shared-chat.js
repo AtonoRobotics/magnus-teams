@@ -12,23 +12,23 @@
  * A channel's items as the server sends them: the personal chat's entries
  * (crates/magnus/src/chat_entry.rs, built in crates/magnus/src/team/items.rs).
  * A request's work is a personal task row, with whom it is for and where it shows.
- * @typedef {{ task_id: string, title: string, text: string, status: "running"|"suspended"|"completed"|"failed"|"cancelled", waiting_on: ?string, status_line: ?string, requester: string, steps: number, doing: ?string, long: boolean, thread: ?string, started: string }} TeamWork
- * @typedef {{ id: string, name: string, media_type?: string, size?: number }} TeamFile
- * @typedef {{ id: string, kind: "message"|"answer"|"tasks"|"deleted", files?: TeamFile[], sender: string, requester?: ?string, text: string, thread: ?string, at: string, edited?: boolean, pinned?: boolean, reactions?: Object<string, string[]>, replies?: number, last_reply?: string, work?: TeamWork, tasks?: TeamWork[], from_run?: string, task?: string, task_id?: string, private?: boolean, deleted?: boolean, may?: May, for?: string }} TeamMessage
- * @typedef {{ messages: TeamMessage[], typing: string[], names: Object<string, string>, caps?: ConversationCaps }} TeamView
+ * @typedef {{ task_id: string, title: string, text: string, status: "running"|"suspended"|"completed"|"failed"|"cancelled", waiting_on: ?string, status_line: ?string, requester: string, steps: number, doing: ?string, long: boolean, thread: ?string, started: string }} SharedWork
+ * @typedef {{ id: string, name: string, media_type?: string, size?: number }} SharedFile
+ * @typedef {{ id: string, kind: "message"|"answer"|"tasks"|"deleted", files?: SharedFile[], sender: string, requester?: ?string, text: string, thread: ?string, at: string, edited?: boolean, pinned?: boolean, reactions?: Object<string, string[]>, replies?: number, last_reply?: string, work?: SharedWork, tasks?: SharedWork[], from_run?: string, task?: string, task_id?: string, private?: boolean, deleted?: boolean, may?: May, for?: string }} SharedMessage
+ * @typedef {{ messages: SharedMessage[], typing: string[], names: Object<string, string>, caps?: ConversationCaps }} SharedView
  * Who is reading, to read a channel's items into the chat view's kinds.
- * @typedef {{ me: string, ws: string, channel: string, name: (id: string) => string, inThread?: boolean }} TeamReader
+ * @typedef {{ me: string, ws: string, channel: string, name: (id: string) => string, inThread?: boolean }} SharedReader
  */
 
-const TEAM_TYPING_PING_MS = 3000, TEAM_QUICK_REACTIONS = ["👍", "✅", "👀", "🎉"], TEAM_CATCH_UP_AFTER = 8, TEAM_PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
+const SHARED_TYPING_PING_MS = 3000, SHARED_QUICK_REACTIONS = ["👍", "✅", "👀", "🎉"], SHARED_CATCH_UP_AFTER = 8, SHARED_PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
 
 /** A file name for a message: who wrote it and when, with nothing a name may not hold. */
-function teamFileStem(who, at) {
+function sharedFileStem(who, at) {
   return `${who} ${String(at || "").slice(0, 16).replace("T", " ").replace(":", "-")}`.replace(/[\/\0]/g, "-").trim().slice(0, 150);
 }
 
 /** An image as a data URL, for its preview. @param {File} file */
-function teamPreviewUrl(file) {
+function sharedPreviewUrl(file) {
   return new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ok(null); r.readAsDataURL(file); });
 }
 
@@ -42,9 +42,9 @@ function workTitle(text) {
  * The agent's work on a request as the chat view's work row: the personal
  * chat's task row, with the requester named and its thread to open. Its
  * status is the task's, as the personal chat's tasks have.
- * @param {TeamWork} w @param {TeamReader} r @returns {ChatWork}
+ * @param {SharedWork} w @param {SharedReader} r @returns {ChatWork}
  */
-function teamWork(w, r) {
+function sharedWork(w, r) {
   const who = r.name(w.requester), status = w.status;
   // What it is doing comes in the server's words (crates/magnus/src/tool_registry), as a personal task's card has them.
   const line = status === "running" ? (w.status_line || (w.doing ? "Working" : "Thinking it through"))
@@ -53,7 +53,7 @@ function teamWork(w, r) {
   const needs = status === "suspended" && w.requester === r.me;
   const icon = needs ? "need" : { running: "working", suspended: "working", completed: "done" }[status] || "stopped";
   const sub = status === "running" ? statusLineSlot({ task_id: w.task_id, status_line: line }, "sub why") : `<span class="sub why">${esc(line)}</span>`;
-  const thread = w.thread && !r.inThread ? teamHref(r.ws, { kind: "channel", id: r.channel, thread: w.thread }) : undefined;
+  const thread = w.thread && !r.inThread ? sharedHref(r.ws, { kind: "channel", id: r.channel, thread: w.thread }) : undefined;
   return { id: w.task_id, status, icon, pill: needs ? `<span class="chip warn">Needs you</span>` : chip(status), title: workTitle(w.title), tip: thread ? "Open its thread" : workTitle(w.title), sub, by: who, requester: w.requester, href: thread };
 }
 
@@ -63,12 +63,12 @@ function teamWork(w, r) {
  * with no words yet, or a deleted message's place): its words without the
  * files' lines, its files, and whom an answer is for by name (`for`). Here
  * only work is drawn as the chat view's work card.
- * @param {TeamMessage} m @param {TeamReader} r @returns {ChatEntry}
+ * @param {SharedMessage} m @param {SharedReader} r @returns {ChatEntry}
  */
-function teamEntry(m, r) {
+function sharedEntry(m, r) {
   if (m.kind === "deleted") return { id: m.id, kind: "deleted", at: m.at, sender: m.sender, replies: m.replies, thread: m.thread };
   const work = m.work || (m.kind === "tasks" ? m.tasks?.[0] : undefined);
-  return { ...m, kind: m.kind === "tasks" ? "work" : m.kind, files: m.files || [], work: work ? teamWork(work, r) : undefined };
+  return { ...m, kind: m.kind === "tasks" ? "work" : m.kind, files: m.files || [], work: work ? sharedWork(work, r) : undefined };
 }
 
 /** Who a partial @mention could be: your own Magnus first, then people. */
@@ -79,19 +79,19 @@ function mentionChoices(home, partial) {
 }
 
 /** How many people's faces a channel's header shows before "+N". */
-const TEAM_HEAD_FACES = 4;
+const SHARED_HEAD_FACES = 4;
 
 /**
  * Who is in a channel, at a glance: its people with who is here now, and
- * the team agent, which is in every channel.
- * @param {TeamHome} home @param {TeamChannel} c @param {?TeamProject} project
+ * Magnus, which is in every channel.
+ * @param {SharedHome} home @param {SharedChannel} c @param {?SharedProject} project
  */
 function channelFaces(home, c, project) {
   const ids = c.direct ? c.direct.people : project ? [...new Set([project.owner, ...project.members])] : home.members.map(m => m.id);
   const people = ids.map(id => home.members.find(m => m.id === id)).filter(Boolean);
-  const shown = people.slice(0, TEAM_HEAD_FACES), more = people.length - shown.length;
+  const shown = people.slice(0, SHARED_HEAD_FACES), more = people.length - shown.length;
   const names = [...people.map(m => m.name), home.agent.mention].join(", ");
-  return `<span class="team-head-faces" title="${esc(names)}" aria-label="In this channel: ${esc(names)}">${shown.map(m => `<span class="team-face${m.online ? " on" : ""}">${avatar(m.name)}</span>`).join("")}${more > 0 ? `<span class="small faint">+${more}</span>` : ""}${avatar(home.agent.name, true)}</span>`;
+  return `<span class="shared-head-faces" title="${esc(names)}" aria-label="In this channel: ${esc(names)}">${shown.map(m => `<span class="shared-face${m.online ? " on" : ""}">${avatar(m.name)}</span>`).join("")}${more > 0 ? `<span class="small faint">+${more}</span>` : ""}${avatar(home.agent.name, true)}</span>`;
 }
 
 /** Minimal work-focused shared conversation header: faces, user's personal computer chip, Members chip, and quiet Auto-join toggle. */
@@ -99,18 +99,18 @@ function channelTools(home, c, project) {
   const helpful = c.mode === "when_helpful";
   const comp = typeof computerChip === "function" ? computerChip(App.computers) : "";
   const autoJoin = c.direct ? "" : `<button type="button" class="shared-autojoin-btn${helpful ? " on" : ""}" data-agent-toggle aria-pressed="${helpful}" ${home.role === "guest" ? "disabled" : ""} title="${helpful ? "Magnus auto-joins when helpful (click for @Magnus mentions only)" : "Magnus replies to @Magnus mentions (click to auto-join when helpful)"}">${helpful ? "Auto-join: On" : "Auto-join"}</button>`;
-  const membersBtn = `<button type="button" class="shared-members-btn" data-open="shared:settings" aria-label="Members and project settings" title="Members and project settings">${icon("team")}<span>${home.members.length}</span></button>`;
+  const membersBtn = `<button type="button" class="shared-members-btn" data-open="shared:settings" aria-label="Members and project settings" title="Members and project settings">${icon("people")}<span>${home.members.length}</span></button>`;
   const creatorDel = !c.direct && (home.role === "owner" || home.role === "admin") ? `<button type="button" class="icon-btn" data-nav-del-shared="${esc(home.id)}" data-nav-del-name="${esc(home.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>` : "";
   const clearDm = c.direct ? `<button type="button" class="icon-btn" data-clear-conversation title="Delete conversation" aria-label="Delete conversation">${icon("trash")}</button>` : "";
   return `${channelFaces(home, c, project)}${comp}${autoJoin}${membersBtn}${creatorDel}${clearDm}`;
 }
 
-const TeamChat = {
+const SharedChat = {
   s: null,
 
   async open(root, ws, place) {
-    const s = this.s = { ws, channel: place.id, thread: place.thread || null, root, view: { messages: [], typing: [], names: {} }, files: TeamChat.s?.files || {}, whispers: [], hidden: new Set(), lastRead: "", typedAt: 0, views: [] };
-    const c = Team.home.channels.find(x => x.id === s.channel);
+    const s = this.s = { ws, channel: place.id, thread: place.thread || null, root, view: { messages: [], typing: [], names: {} }, files: SharedChat.s?.files || {}, whispers: [], hidden: new Set(), lastRead: "", typedAt: 0, views: [] };
+    const c = Shared.home.channels.find(x => x.id === s.channel);
     if (!c) { paint(root, `<p class="empty">This conversation is gone, or not yours to see.</p>`); return; }
     s.unreadAtOpen = c.unread;
     const view = await this.mount(root, s.thread);
@@ -122,13 +122,13 @@ const TeamChat = {
 
   /** The one conversation (chat-view.js) on a shared conversation or one of its threads. */
   async mount(root, thread) {
-    const s = this.s, home = Team.home, c = home.channels.find(x => x.id === s.channel);
+    const s = this.s, home = Shared.home, c = home.channels.find(x => x.id === s.channel);
     const where = thread ? "Reply in thread" : c ? `Message ${channelTitle(home, c)}` : "Message";
     const guest = home.role === "guest";
     // The personal composer's model picker, first in the bar as there: a
     // member's request runs on their pick (decisions/2026-11-13-team-composer-model.md).
     const view = await Conversation.open(root, {
-      conv: teamConversation(s, thread), side: teamComposer(s, thread), record: Conversation.draft({ ws: s.ws, channel: s.channel, thread }),
+      conv: sharedConversation(s, thread), side: sharedComposer(s, thread), record: Conversation.draft({ ws: s.ws, channel: s.channel, thread }),
       placeholder: `${where}. Mention @${home.agent.mention} to have your Magnus help and share its output.`, label: where, mentions: true,
       bar: guest ? "" : `<label class="small whisper"><input type="checkbox" data-whisper> Only my Magnus sees this</label>`,
       // A guest's messages never start the agent, so there is no model to pick.
@@ -142,7 +142,7 @@ const TeamChat = {
   async refresh(first = false) {
     const s = this.s;
     if (!s || !s.root?.isConnected) return;
-    const [view, whispers] = await Promise.all([Server.channels.view(s.ws, s.channel), Team.home.role === "guest" ? [] : Server.channels.whispers(s.ws, s.channel).catch(() => [])]);
+    const [view, whispers] = await Promise.all([Server.channels.view(s.ws, s.channel), Shared.home.role === "guest" ? [] : Server.channels.whispers(s.ws, s.channel).catch(() => [])]);
     if (s !== this.s) return;
     s.view = view; s.whispers = whispers;
     await this.draw(first);
@@ -152,7 +152,7 @@ const TeamChat = {
 
   /** Draw the shared conversation again from what is held. */
   async draw() {
-    const s = this.s, c = s && Team.home.channels.find(x => x.id === s.channel);
+    const s = this.s, c = s && Shared.home.channels.find(x => x.id === s.channel);
     if (!c) return;
     await Promise.all(s.views.map(v => v.draw()));
   },
@@ -168,8 +168,8 @@ const TeamChat = {
   async headClick(e) {
     const s = this.s, t = e.target;
     if (t.closest("[data-agent-toggle]")) {
-      const c = Team.home.channels.find(x => x.id === s.channel);
-      if (!c || Team.home.role === "guest") return;
+      const c = Shared.home.channels.find(x => x.id === s.channel);
+      if (!c || Shared.home.role === "guest") return;
       const next = c.mode === "when_helpful" ? "mentions" : "when_helpful";
       await this.setting("agent", { mode: next }, x => { x.mode = next; });
       await this.draw();
@@ -182,8 +182,8 @@ const TeamChat = {
   /** Off this conversation, now it is off the list: to the workspace's
    * first conversation still on it, else Shared projects. */
   away() {
-    const s = this.s, next = firstChannel(Team.home);
-    location.hash = next && next !== s.channel ? teamHref(s.ws, { kind: "channel", id: next }) : "#/teams";
+    const s = this.s, next = firstChannel(Shared.home);
+    location.hash = next && next !== s.channel ? sharedHref(s.ws, { kind: "channel", id: next }) : "#/projects";
   },
 
   /** Delete a direct conversation from the caller's own list and view. */
@@ -199,7 +199,7 @@ const TeamChat = {
   },
 
   async setting(what, body, local) {
-    const s = this.s, c = Team.home.channels.find(x => x.id === s.channel);
+    const s = this.s, c = Shared.home.channels.find(x => x.id === s.channel);
     if (c) local(c);
     try { await Server.channels.act(s.ws, s.channel, what, body); } catch (err) { toast(err.message); await loadHome(s.ws); await this.draw(); }
   },

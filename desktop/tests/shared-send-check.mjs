@@ -1,5 +1,5 @@
-// What a shared conversation's composer sends, with team-chat.js and
-// team-conversation.js as they are
+// What a shared conversation's composer sends, with shared-chat.js and
+// shared-conversation.js as they are
 // (decisions/2026-11-23-one-request-shape-for-shared-conversations.md):
 // - a whisper carries its files to the person's own Magnus as a personal
 //   chat's files (their library), and never puts them in the shared Files;
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const code = ["team-chat.js", "team-conversation.js"].map(f => readFileSync(join(here, "../ui", f), "utf8")).join("\n");
+const code = ["shared-chat.js", "shared-conversation.js"].map(f => readFileSync(join(here, "../ui", f), "utf8")).join("\n");
 
 /** A page with one composer, `whisper` ticked or not. */
 function page({ whisper = false, project = "p1" } = {}) {
@@ -25,23 +25,23 @@ function page({ whisper = false, project = "p1" } = {}) {
   const ctx = {
     console, JSON, Map, Set, Promise, Uint8Array, Date,
     enc: encodeURIComponent,
-    esc: s => String(s ?? ""), chip: st => st, statusLineSlot: () => "", firstLine: s => String(s || "").split("\n")[0], teamHref: () => "#",
+    esc: s => String(s ?? ""), chip: st => st, statusLineSlot: () => "", firstLine: s => String(s || "").split("\n")[0], sharedHref: () => "#",
     toast: () => {},
     $: sel => sel === "[data-whisper]" ? { checked: whisper } : null,
     chosenModel: () => ({ adapter: "a", model: "m", reasoning: "high" }),
     FileReader: class { readAsDataURL(f) { this.result = `data:${f.type};base64,AAAA`; this.onload(); } },
     MessageDrafts: { originals },
-    Team: { home: { me: "sam", role: "member", agent: { id: "agent:me", name: "My Magnus", mention: "Magnus" }, members: [], channels: [{ id: "c1", project }, { id: "c2", project: "p2" }], projects: [] } },
-    TeamChat: { refresh: async () => {} },
+    Shared: { home: { me: "sam", role: "member", agent: { id: "agent:me", name: "My Magnus", mention: "Magnus" }, members: [], channels: [{ id: "c1", project }, { id: "c2", project: "p2" }], projects: [] } },
+    SharedChat: { refresh: async () => {} },
     Conversation: { track: () => {}, stop: async () => {} },
     upload: async list => list.map(f => { calls.push(["library", f.name]); return { id: `file_${f.name}` }; }),
     Magnus: { putBytes: async path => { calls.push(["shared", path]); } },
     Server: { channels: { post: async (ws, ch, body) => { calls.push(["post", ws, ch, body]); return {}; } } },
   };
   vm.createContext(ctx);
-  vm.runInContext(`${code}\nthis.__x = { teamComposer, teamRunningIds, teamPreviewKey, teamWork };`, ctx);
+  vm.runInContext(`${code}\nthis.__x = { sharedComposer, sharedRunningIds, sharedPreviewKey, sharedWork };`, ctx);
   const s = { ws: "w1", channel: "c1", files: {} };
-  const composer = ctx.__x.teamComposer(s, null);
+  const composer = ctx.__x.sharedComposer(s, null);
   /** Attach `file` as the composer does: upload, then the original kept. */
   const attach = async file => {
     const ref = await composer.upload(file, {});
@@ -79,19 +79,19 @@ const file = (name, type = "image/png") => ({ name, type, size: 4, arrayBuffer: 
   assert.equal(body.text, "here it is\n📎 chart.png");
   assert.equal(body.files, undefined, "a channel message sent files of the person's own");
   assert.equal(body.model.reasoning, "high", "the channel message lost the reasoning picked");
-  assert.ok(p.s.files[p.x.teamPreviewKey("w1", "p1", "chart.png")], "the image's preview was not kept");
+  assert.ok(p.s.files[p.x.sharedPreviewKey("w1", "p1", "chart.png")], "the image's preview was not kept");
   assert.equal(p.s.files["chart.png"], undefined, "a preview was kept under its bare name");
-  assert.notEqual(p.x.teamPreviewKey("w1", "p1", "chart.png"), p.x.teamPreviewKey("w2", "p1", "chart.png"), "two shared projects' files of one name share a preview");
-  assert.notEqual(p.x.teamPreviewKey("w1", "p1", "chart.png"), p.x.teamPreviewKey("w1", "p2", "chart.png"));
+  assert.notEqual(p.x.sharedPreviewKey("w1", "p1", "chart.png"), p.x.sharedPreviewKey("w2", "p1", "chart.png"), "two shared projects' files of one name share a preview");
+  assert.notEqual(p.x.sharedPreviewKey("w1", "p1", "chart.png"), p.x.sharedPreviewKey("w1", "p2", "chart.png"));
 }
 
 // Stop stops the viewer's own requests only.
 {
   const { x } = page();
   const r = { me: "sam", ws: "w1", channel: "c1", name: id => id };
-  const work = (id, requester, status = "running") => ({ work: x.teamWork({ task_id: id, title: "t", text: "t", status, requester, steps: 0, waiting_on: null, status_line: null, doing: null, long: false, thread: null, started: "" }, r) });
+  const work = (id, requester, status = "running") => ({ work: x.sharedWork({ task_id: id, title: "t", text: "t", status, requester, steps: 0, waiting_on: null, status_line: null, doing: null, long: false, thread: null, started: "" }, r) });
   const entries = [work("mine", "sam"), work("dana's", "dana"), work("done", "sam", "completed"), work("mine", "sam")];
-  assert.deepEqual([...x.teamRunningIds(entries, "sam")], ["mine"], "Stop would stop another person's request");
+  assert.deepEqual([...x.sharedRunningIds(entries, "sam")], ["mine"], "Stop would stop another person's request");
 }
 
 console.log("shared conversation sends: whisper files private, channel files shared per project, reasoning kept, Stop only one's own passed");

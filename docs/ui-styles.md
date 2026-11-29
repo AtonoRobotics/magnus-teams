@@ -14,7 +14,7 @@ kind of style lives, so a change goes in one place and shows.
 | A conversation: its head, messages, the composer, the step timeline, results, task and schedule cards, the welcome conversation's offer groups, questions and approvals | `chat.css` |
 | The other pages: Library and connectors, Settings and Appearance, Files and projects, Activity, the Admin cards | `pages.css` |
 | The routine catalogue (`#/routines`) and its routines on Explore | `routines.css` |
-| A shared project and its conversation | `teams.css` |
+| A shared project and its conversation | `shared.css` |
 | The computer panel | `computer.css` |
 | The Admin section's own parts | `admin.css` |
 | First run (the onboarding flow) and the You page | `onboarding.css` |

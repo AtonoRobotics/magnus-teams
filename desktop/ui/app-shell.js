@@ -59,7 +59,7 @@ const UI = {
   palette: '<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/><circle cx="10" cy="15" r="1"/>',
   pencil: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
-  team: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5M18 14.5a6 6 0 0 1 3 5.5"/>',
+  people: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5M18 14.5a6 6 0 0 1 3 5.5"/>',
   mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
@@ -114,16 +114,16 @@ function navigationTree() {
   const activeThreads=new Set(App.tasks.filter(t=>!ENDED.includes(t.status) && t.thread && !(typeof isQuietSystemTask==="function" ? isQuietSystemTask(t) : (t?.system && !t.needs_you && t.status!=="failed"))).map(t=>t.thread));
   const dot=t=>waitingThreads.has(t.thread) ? '<span class="nav-dot warn" aria-hidden="true"></span>' : activeThreads.has(t.thread) ? '<span class="nav-dot run" aria-hidden="true"></span>' : "";
   const conv=t=>{const ttl=displayTitle(t.title);return `<div class="nav-conv-row"><a class="conv${t.thread===App.thread ? " on" : ""}" href="#/chat/${enc(t.thread)}" ${t.thread===App.thread ? 'aria-current="page"' : ""} title="${esc(ttl)}">${dot(t)}<span class="ttl">${esc(ttl)}</span></a><button type="button" class="nav-conv-del" data-trash="${esc(t.thread)}" data-trash-label="Delete conversation"${t.thread===App.thread ? ' data-then="#/home"' : ""} title="Delete conversation" aria-label="Delete ${esc(ttl)}">${icon("trash")}</button></div>`;};
-  const homes=(typeof Team!=="undefined" && Team.homes) || {};
+  const homes=(typeof Shared!=="undefined" && Shared.homes) || {};
   const countBadge=c=>c.mentions ? `<span class="pill" title="${c.mentions} mention${c.mentions===1?"":"s"}">${c.mentions}</span>` : (c.unread && c.notify!=="off") ? `<span class="small muted">${c.unread}</span>` : "";
-  const teamBadge=w=>{const chs=homes[w.id]?.channels || [];const m=w.mentions ?? chs.reduce((n,c)=>n+(c.mentions||0),0);const u=w.unread ?? chs.reduce((n,c)=>n+(c.notify==="off"?0:(c.unread||0)),0);return m?`<span class="pill" title="${m} mention${m===1?"":"s"}">${m}</span>`:u?`<span class="small muted">${u}</span>`:"";};
-  const shared=`<span class="nav-shared" role="img" aria-label="Shared" title="Shared">${icon("team")}</span>`;
+  const sharedBadge=w=>{const chs=homes[w.id]?.channels || [];const m=w.mentions ?? chs.reduce((n,c)=>n+(c.mentions||0),0);const u=w.unread ?? chs.reduce((n,c)=>n+(c.notify==="off"?0:(c.unread||0)),0);return m?`<span class="pill" title="${m} mention${m===1?"":"s"}">${m}</span>`:u?`<span class="small muted">${u}</span>`:"";};
+  const shared=`<span class="nav-shared" role="img" aria-label="Shared" title="Shared">${icon("people")}</span>`;
   const row=(href,name,extra,del)=>{const on=route===href;return `<div class="nav-conv-row"><a class="conv${on ? " on" : ""}" href="${href}" ${on ? 'aria-current="page"' : ""} title="${esc(name)}">${extra.lead || ""}<span class="ttl">${esc(name)}</span>${extra.tail || ""}</a>${del}</div>`;};
   const del=(attr,id,name)=>`<button type="button" class="nav-conv-del" ${attr}="${esc(id)}" data-nav-del-name="${esc(name)}" title="Delete ${esc(name)}" aria-label="Delete ${esc(name)}">${icon("trash")}</button>`;
   const at=(v,fallback)=>{const ts=Date.parse(v || "");return Number.isNaN(ts) ? fallback : ts;};
   // A shared chat, by its name in the list: a direct one by its people.
   const sharedChat=(w,home,c)=>{
-    const href=`#/team/${enc(w.id)}/c/${enc(c.id)}`;
+    const href=`#/shared/${enc(w.id)}/c/${enc(c.id)}`;
     const on=route===href || route.startsWith(`${href}/`);
     const others=(c.direct?.people || []).filter(p=>p!==home.me);
     const name=c.direct ? (others.map(p=>home.members.find(m=>m.id===p)?.name || p).join(", ") || `${home.me_name} (you)`) : c.name;
@@ -148,7 +148,7 @@ function navigationTree() {
   const projects=[
     ...(App.projects || []).map(p=>project(`p:${p.id}`,`#/project/${enc(p.id)}`,p.name,{},del("data-nav-del-project",p.id,p.name),
       (App.threads || []).filter(t=>t.project?.id===p.id).map(t=>ownChat(t,false)))),
-    ...(App.workspaces || []).filter(w=>!w.chat).map(w=>{const home=homes[w.id];return project(`w:${w.id}`,`#/team/${enc(w.id)}`,w.name,{tail:`${shared}${teamBadge(w)}`},(w.role==="owner" || w.role==="admin") ? del("data-nav-del-shared",w.id,w.name) : "",
+    ...(App.workspaces || []).filter(w=>!w.chat).map(w=>{const home=homes[w.id];return project(`w:${w.id}`,`#/shared/${enc(w.id)}`,w.name,{tail:`${shared}${sharedBadge(w)}`},(w.role==="owner" || w.role==="admin") ? del("data-nav-del-shared",w.id,w.name) : "",
       [...(home ? (home.channels || []).filter(c=>!c.archived && !c.deleted && !c.direct).map(c=>sharedChat(w,home,c)) : []),
         ...(App.threads || []).filter(t=>t.project?.shared_as===w.id).map(t=>ownChat(t,true))]);}),
   ].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>x.html).join("");
@@ -204,12 +204,10 @@ function sidebar() {
 // Fit is based on usable content width, independently of stored preferences.
 const Workspace = (() => {
   let expanded=false, region="conversation", forceExpanded=false, installed=false, restoreDrawer=true;
-  // A team workspace brings its own rail, so the app's navigation folds to
-  // icons there unless the person opens it.
-  function fit(width, preferred="expanded", panelWidth=Theme.LAYOUT_BOUNDS.panelDefaultWidthPx, work=false, team=false) {
+  function fit(width, preferred="expanded", panelWidth=Theme.LAYOUT_BOUNDS.panelDefaultWidthPx, work=false) {
     const B=Theme.LAYOUT_BOUNDS;
     const mobile=width<B.mobileMaxWidthPx;
-    const temporary=(work || team) && !expanded && !forceExpanded && preferred==="expanded" && (team || width-B.navExpandedWidthPx<B.splitMinAvailablePx);
+    const temporary=work && !expanded && !forceExpanded && preferred==="expanded" && width-B.navExpandedWidthPx<B.splitMinAvailablePx;
     const nav=mobile ? "drawer" : preferred==="compact" || temporary ? "compact" : "expanded";
     const navWidth=mobile ? 0 : nav==="compact" ? B.navCompactWidthPx : B.navExpandedWidthPx, available=width-navWidth;
     const eligible=work && available>=B.splitMinAvailablePx;
@@ -221,9 +219,8 @@ const Workspace = (() => {
   function update() {
     const shell=$(".shell"); if (!shell) return;
     const B=Theme.LAYOUT_BOUNDS, prefs=Theme.prefs(), work=!!Panel.what && !!App.workspace;
-    const m=fit(shell.clientWidth,Theme.navigation(prefs),prefs.panelWidthPx || B.panelDefaultWidthPx,work,false);
+    const m=fit(shell.clientWidth,Theme.navigation(prefs),prefs.panelWidthPx || B.panelDefaultWidthPx,work);
     if (work && Panel.autoOpened && (shell.clientWidth < B.autoOpenMinWidthPx || !m.eligible)) { closePanel(false); return m; }
-    delete document.body.dataset.team;
     const prior=[...document.querySelectorAll("#thread, #detail .detail-body")].filter(el=>el.clientHeight).map(root=>{
       const anchor=ReadingAnchors.capture(root);
       if (anchor && root.id!=="thread") anchor.follow=false;
@@ -532,7 +529,7 @@ function wireDocument() {
     try {
       const r = await Server.workspaces.direct(ws, { people: [person] });
       if (typeof loadHome === "function") await loadHome(ws);
-      location.hash = `#/team/${enc(ws)}/c/${enc(r.id)}`;
+      location.hash = `#/shared/${enc(ws)}/c/${enc(r.id)}`;
     } catch (err) { toast(err.message); }
   });
   // A decision is made from its card wherever the card is shown: in its

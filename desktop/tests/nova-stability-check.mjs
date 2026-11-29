@@ -76,7 +76,6 @@ assert.match(nova, /clearDetailGhosts\(\)/, "nova.js clears detail ghosts on rou
 assert.match(stage, /a\.id === "stage-slide"\) a\.cancel\(\)/, "nova-stage.js cancels prior slide animation before measuring");
 assert.match(stage, /lastBentoWidth/, "nova-stage.js ResizeObserver only slides on width changes");
 assert.match(rail, /addEventListener\("hashchange"/, "nova-rail.js closes navigation drawer on hashchange");
-assert.doesNotMatch(app, /class="nav-teams primary-nav/, "left rail has no separate Teams icon");
 assert.match(app, /data-nav-del-shared/, "sidebar merges shared projects into Projects");
 assert.doesNotMatch(app, /aria-label="People"/, "the sidebar has no People section: people are in a shared project's page (decisions/2026-11-28-chat-first-navigation.md)");
 assert.match(app, /"#\/library","nav-apps"/, "the sidebar's foot row includes Apps");
@@ -92,7 +91,7 @@ assert.match(installFailure, /\*ups\.ready\.lock\(\)\.unwrap(?:\(\)|_or_else\(st
 // 4. Send-to-Stop square, Steer, close deduplication, sizing harmony, and autonomy UX.
 const composerJs = read("ui/chat-composer.js");
 const personalJs = read("ui/personal-chat.js");
-const teamConvJs = read("ui/team-conversation.js");
+const sharedConvJs = read("ui/shared-conversation.js");
 const asksJs = read("ui/asks.js");
 const chatCss = read("ui/chat.css");
 const novaCss = read("ui/nova.css");
@@ -105,7 +104,7 @@ assert.match(composerJs, /data-say-stop/, "composer provides companion Stop butt
 assert.match(composerJs, /conv\.steerRun/, "composer supports steering active work mid-run");
 assert.match(personalJs, /steerRun:/, "personal chat wires Server.tasks.steer");
 assert.match(personalJs, /next\.pendingRun = carry\.pendingRun/, "new-chat handoff preserves optimistic Stop state");
-assert.match(teamConvJs, /stopRun:/, "team chat wires Stop support");
+assert.match(sharedConvJs, /stopRun:/, "shared chat wires Stop support");
 assert.match(app, /\[data-close-work\]"\)\.hidden=!work \|\| m\.split \|\| region==="work"/, "workspace-bar hides duplicate Close work when panel shows its own close");
 assert.match(app, /class="icon-btn settings-close" data-settings-done/, "Settings modal uses standard X close button");
 assert.match(app, /data-settings-filter/, "Settings modal includes live tab filter");

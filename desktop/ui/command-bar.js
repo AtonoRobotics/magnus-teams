@@ -1,5 +1,5 @@
 // Universal Cmd+K Command Bar unifying personal navigation, files, schedules,
-// computers, workspace actions (TeamCommand), and instant triage/co-edit actions.
+// computers, workspace actions (SharedCommand), and instant triage/co-edit actions.
 // Replaces the duplicated inline palette that previously lived in app-shell.js.
 "use strict";
 
@@ -11,24 +11,24 @@ const CommandBar = (() => {
   /** Build unified command & jump items for the current query. @param {string} raw */
   function items(raw) {
     const q = (raw || "").trim().toLowerCase();
-    const homes = (typeof Team !== "undefined" && Team.homes) || {};
+    const homes = (typeof Shared !== "undefined" && Shared.homes) || {};
     const sharedChats = [], people = [];
     for (const w of (App.workspaces || [])) {
       const h = homes[w.id];
       if (!h) continue;
       for (const c of (h.channels || []).filter(x => !x.direct && !x.archived && !x.deleted)) {
-        sharedChats.push({ label: `${w.name} / ${c.name}`, kind: "Shared chat", run: () => { location.hash = `#/team/${enc(w.id)}/c/${enc(c.id)}`; } });
+        sharedChats.push({ label: `${w.name} / ${c.name}`, kind: "Shared chat", run: () => { location.hash = `#/shared/${enc(w.id)}/c/${enc(c.id)}`; } });
       }
       for (const m of (h.members || []).filter(x => x.id !== h.me)) {
         const dm = (h.channels || []).find(c => c.direct && !c.direct.agent && !c.deleted && c.direct.people.length === 2 && c.direct.people.includes(m.id));
         people.push({ label: m.name, kind: "Person", run: async () => {
-          if (dm) { location.hash = `#/team/${enc(w.id)}/c/${enc(dm.id)}`; return; }
-          try { const r = await Server.workspaces.direct(w.id, { people: [m.id] }); if (typeof loadHome === "function") await loadHome(w.id); location.hash = `#/team/${enc(w.id)}/c/${enc(r.id)}`; } catch (err) { toast(err.message); }
+          if (dm) { location.hash = `#/shared/${enc(w.id)}/c/${enc(dm.id)}`; return; }
+          try { const r = await Server.workspaces.direct(w.id, { people: [m.id] }); if (typeof loadHome === "function") await loadHome(w.id); location.hash = `#/shared/${enc(w.id)}/c/${enc(r.id)}`; } catch (err) { toast(err.message); }
         } });
       }
     }
-    const workspaceActions = (App.shared && typeof Team !== "undefined" && Team.home && typeof commandsFor === "function" && typeof TeamCommand !== "undefined")
-      ? commandsFor(Team.home, Team.place || { kind: "home" }, raw || "").filter(c => c.group === "Create" || c.group === "Actions").slice(0, 6).map(c => ({ label: c.label, kind: c.group, run: () => TeamCommand.run(c.run) }))
+    const workspaceActions = (App.shared && typeof Shared !== "undefined" && Shared.home && typeof commandsFor === "function" && typeof SharedCommand !== "undefined")
+      ? commandsFor(Shared.home, Shared.place || { kind: "home" }, raw || "").filter(c => c.group === "Create" || c.group === "Actions").slice(0, 6).map(c => ({ label: c.label, kind: c.group, run: () => SharedCommand.run(c.run) }))
       : [];
     const pending = typeof needsMe === "function" ? needsMe() : [];
     const batchable = typeof batchableApprovals === "function" ? batchableApprovals(pending) : [];
@@ -45,7 +45,6 @@ const CommandBar = (() => {
       { label: "Projects", kind: "Page", run: () => { location.hash = "#/projects"; } },
       { label: "Browse routines", kind: "Page", run: () => { location.hash = "#/routines"; } },
       { label: "Apps & connectors", kind: "Page", run: () => { location.hash = "#/library"; } },
-      { label: "Shared projects", kind: "Page", run: () => { location.hash = "#/teams"; } },
       { label: "Toggle Dark / Light mode", kind: "Action", run: () => { const cur = Theme.effective(Theme.prefs(), Theme.os()).mode; Theme.set({ mode: cur === "dark" ? "light" : "dark" }); } },
       { label: "Appearance & Companion", kind: "Page", run: () => { location.hash = "#/settings/appearance"; } },
       { label: "Trash", kind: "Page", run: () => { location.hash = "#/trash"; } },
@@ -75,7 +74,7 @@ const CommandBar = (() => {
       })),
       ...(App.threads || []).slice(0, 20).map(t => ({ label: displayTitle(t.title), kind: "Chat", run: () => { location.hash = `#/chat/${enc(t.thread)}`; } })),
       ...(App.projects || []).map(p => ({ label: p.name, kind: "Project", run: () => { location.hash = `#/project/${enc(p.id)}`; } })),
-      ...(App.workspaces || []).map(w => ({ label: w.name, kind: "Shared project", run: () => { location.hash = `#/team/${enc(w.id)}`; } })),
+      ...(App.workspaces || []).map(w => ({ label: w.name, kind: "Shared project", run: () => { location.hash = `#/shared/${enc(w.id)}`; } })),
       ...sharedChats,
       ...people,
     ];

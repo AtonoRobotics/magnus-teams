@@ -1,11 +1,11 @@
 // Every screen scrolls and every page has a way out
 // (decisions/2026-11-21-aurora-pages.md), in the real app, in Nova, at
 // 1280 × 720:
-// - Explore, Apps, Teams and Trash scroll to their end with the wheel, and
+// - Explore, Apps, Projects and Trash scroll to their end with the wheel, and
 //   nothing on them is cut off with no way to scroll to it;
 // - an app far down Apps can be reached and opened, and its page has Back,
 //   which goes back to Apps;
-// - Explore, Teams and Trash have a close at their top right that stays as
+// - Explore, Projects and Trash have a close at their top right that stays as
 //   the page scrolls and goes back to the conversation the person came from;
 //   Apps keeps its own close and gets no second one; a conversation has none;
 // - another style has no added close.
@@ -92,7 +92,7 @@ try {
   check("a conversation has no page close", () => assert.equal(l.closes, 0));
 
   // Pages.
-  for (const [hash, name, own] of /** @type {Array<[string, string, boolean]>} */ ([["#/explore", "explore", false], ["#/library", "apps", true], ["#/teams", "teams", false], ["#/trash", "trash", false]])) {
+  for (const [hash, name, own] of /** @type {Array<[string, string, boolean]>} */ ([["#/explore", "explore", false], ["#/library", "apps", true], ["#/projects", "projects", false], ["#/trash", "trash", false]])) {
     await go(hash);
     l = await look();
     check(`${name}: nothing is cut off with no way to scroll to it`, () => assert.deepEqual(l.cut, []));

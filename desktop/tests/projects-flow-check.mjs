@@ -1,5 +1,5 @@
 // Fast-tier tests for the simplified, quiet Projects flow (projects.js,
-// teams.js, team-people.js, team-chat.js, shared-canvas.js):
+// shared.js, shared-people.js, shared-chat.js, shared-canvas.js):
 // - Inline sidebar `+` creates a project without starting any task;
 // - Full-stage Project page renders in #main with rename, Add people, Delete,
 //   collapsible Instructions, Files, and hides empty Tasks/Routines boilerplate;
@@ -69,7 +69,7 @@ const ctx = {
       start: async (ws, b) => { calls.push(["START", ws, b]); return { channel: `ch_${b.name.replace(/\W+/g, "-")}` }; },
       home: async id => id === "ws_solo"
         ? { id: "ws_solo", name: "Solo", role: "owner", me: "sam", members: [{ id: "sam", name: "Sam", role: "owner" }], channels: [] }
-        : { id: "ws_team", name: "Team", role: "owner", me: "sam", members: [{ id: "sam", name: "Sam", role: "owner" }, { id: "mo", name: "Mo", role: "member" }], channels: [] },
+        : { id: "ws_ops", name: "Ops", role: "owner", me: "sam", members: [{ id: "sam", name: "Sam", role: "owner" }, { id: "mo", name: "Mo", role: "member" }], channels: [] },
       remove: async id => { calls.push(["DELETE", `/v1/workspaces/${id}`]); },
       list: async () => [],
     },
@@ -83,7 +83,7 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const f of ["projects.js", "teams.js", "team-chat.js"]) {
+for (const f of ["projects.js", "shared.js", "shared-chat.js"]) {
   vm.runInContext(readFileSync(join(here, "../ui", f), "utf8"), ctx, { filename: f });
 }
 vm.runInContext("globalThis.__x = { Projects, sharedDeepLinkPanel, channelTools };", ctx);
@@ -124,9 +124,9 @@ assert.equal(askTypedCalls, 0, "solo shared project delete should not require ty
 assert.deepEqual(calls[0], ["DELETE", "/v1/workspaces/ws_solo"]);
 
 askCalls = 0; askTypedCalls = 0; calls.length = 0;
-assert.equal(await Projects.deleteShared("ws_team", "Team"), true);
+assert.equal(await Projects.deleteShared("ws_ops", "Ops"), true);
 assert.equal(askTypedCalls, 1, "multi-member shared project delete should confirm by name");
-assert.deepEqual(calls[0], ["DELETE", "/v1/workspaces/ws_team"]);
+assert.deepEqual(calls[0], ["DELETE", "/v1/workspaces/ws_ops"]);
 
 // 6. A project's overview link opens its conversation, with no view beside it.
 assert.equal(sharedDeepLinkPanel({ kind: "project", id: "p1", tab: "overview" }), null, "a project's overview link opened a view");
@@ -146,7 +146,7 @@ assert.match(sharedHtml, /spec\.pdf/, "shared project home missing shared docume
 assert.match(sharedHtml, /project-instructions" open/, "populated shared instructions should open automatically");
 assert.match(sharedHtml, /data-shared-save-ins="ws_1"/, "shared project home missing instructions save button");
 assert.match(sharedHtml, /data-shared-project-delete="ws_1"/, "shared project home missing creator delete");
-assert.deepEqual(JSON.parse(JSON.stringify(ctx.teamPlace(""))), { kind: "home" }, "bare #/team/:ws opens Shared Project Home");
+assert.deepEqual(JSON.parse(JSON.stringify(ctx.sharedPlace(""))), { kind: "home" }, "bare #/shared/:ws opens Shared Project Home");
 
 // 9. One project home: the same parts, and People only on the shared one.
 const parts = h => ["project-rename-form", "project-hero-composer", "<h2>Chats</h2>", "<h2>Files</h2>", "project-instructions", "<h2>People</h2>"].filter(p => h.includes(p));
@@ -174,20 +174,20 @@ assert.equal(ctx.App.sendOnOpen, false, "an empty ask only opens the new chat");
 // 11. Asking in a shared project: a chat named by its first message, or general when it has none.
 calls.length = 0;
 const withGeneral = { ...ownerHome, channels: [{ id: "c1", name: "general", direct: null }] };
-assert.equal(await Projects.askShared("ws_1", withGeneral, "Draft the launch plan for Friday please now"), "#/team/ws_1/c/ch_Draft-the-launch-plan-for-Friday");
+assert.equal(await Projects.askShared("ws_1", withGeneral, "Draft the launch plan for Friday please now"), "#/shared/ws_1/c/ch_Draft-the-launch-plan-for-Friday");
 assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 2))), [
   ["START", "ws_1", { kind: "channel", name: "Draft the launch plan for Friday" }],
   ["POST", "/v1/workspaces/ws_1/channels/ch_Draft-the-launch-plan-for-Friday", { text: "@Magnus Draft the launch plan for Friday please now" }],
 ]);
 calls.length = 0;
-assert.equal(await Projects.askShared("ws_1", { ...ownerHome, channels: [] }, "@Magnus hello"), "#/team/ws_1/c/ch_general");
+assert.equal(await Projects.askShared("ws_1", { ...ownerHome, channels: [] }, "@Magnus hello"), "#/shared/ws_1/c/ch_general");
 assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 2))), [
   ["START", "ws_1", { kind: "channel", name: "general" }],
   ["POST", "/v1/workspaces/ws_1/channels/ch_general", { text: "@Magnus hello" }],
 ], "with no chat, the message goes to the project's general chat");
 calls.length = 0;
 const archived = { ...ownerHome, channels: [{ id: "c9", name: "general", archived: true, direct: null }] };
-assert.equal(await Projects.askShared("ws_1", archived, "status?"), "#/team/ws_1/c/c9", "the default channel the server made");
+assert.equal(await Projects.askShared("ws_1", archived, "status?"), "#/shared/ws_1/c/c9", "the default channel the server made");
 assert.deepEqual(calls.map(c => c[0]), ["POST"]);
 
 // 12. Sharing in place (decisions/2026-11-28-sharing-in-place.md): a personal
@@ -205,6 +205,6 @@ ctx.Server.projects.get = async id => ({ id, name: "Launch", shared_as: "ws_1", 
 let replaced = null;
 ctx.location = { hash: "#/project/proj_2", origin: "https://server", replace: h => { replaced = h; } };
 await Projects.show({ set onsubmit(f) {}, set onchange(f) {}, set onclick(f) {} }, "proj_2");
-assert.equal(replaced, "#/team/ws_1", "a project shared in place still opens as the personal one");
+assert.equal(replaced, "#/shared/ws_1", "a project shared in place still opens as the personal one");
 
 console.log("projects flow check passed");

@@ -10,7 +10,7 @@
 
 const ChatShare = (() => {
   /** Where a shared chat lives. @param {{workspace: string, channel: string}} at */
-  const href = at => typeof teamHref === "function" ? teamHref(at.workspace, { kind: "channel", id: at.channel }) : `#/team/${enc(at.workspace)}`;
+  const href = at => typeof sharedHref === "function" ? sharedHref(at.workspace, { kind: "channel", id: at.channel }) : `#/shared/${enc(at.workspace)}`;
 
   /**
    * The dialog's markup.

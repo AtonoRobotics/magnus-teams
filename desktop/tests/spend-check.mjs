@@ -93,7 +93,7 @@ function harness(answers = {}) {
   assert.match(el.html, /Ada<\/strong> asks for \$15\.00 more in 2026-11\. “the &#60;report&#62;”/, "a request shows, its words escaped");
   assert.match(el.html, /data-decide="approve">Approve<\/button><button data-decide="decline">Decline/);
   for (const t of ["By person", "By agent", "By model", "Team agent · Ops", "Whole workspace", "person:ada reached 90%"]) assert.ok(el.html.includes(t), `Spend lacks ${t}`);
-  // A project's and a channel's names are their person's or their team's (the owner, 2026-11-11).
+  // A project's and a channel's names are their person's or their shared project's (the owner, 2026-11-11).
   for (const t of ["By project", "#general"]) assert.ok(!el.html.includes(t), `Spend shows ${t}`);
   await h.adminSpend(el, "2026-10");
   assert.deepEqual(h.calls.at(-1), ["GET", "/v1/admin/spend?month=2026-10", undefined], "another month is asked for by name");

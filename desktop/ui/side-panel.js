@@ -1,6 +1,6 @@
 // The one right-side panel (side-panel.js) for both the personal chat and a
-// team workspace or channel, matching how chat-view.js unifies the center
-// conversation. The personal scope (several: false) and the team scope
+// shared project or conversation, matching how chat-view.js unifies the center
+// conversation. The personal scope (several: false) and the shared scope
 // (several: true) pass their items and tabs into these shared building blocks
 // so the header, segmented tab bar, waiting/approval banner, Active now card,
 // file list and computer footer bar are written once.
@@ -37,7 +37,7 @@ const SidePanel = (() => {
 
   /**
    * The segmented 4-tab bar (.panel-tabs): renders links in personal scope
-   * and buttons in team scope.
+   * and buttons in shared scope.
    * @param {Array<[string, string, { href?: string, open?: string, badge?: number }?]>} list
    * @param {string} current
    * @param {{ label?: string, buttonAttr?: string }} [opts]
@@ -60,7 +60,7 @@ const SidePanel = (() => {
    * The top banner for work waiting on a person (.companion-needs-banner):
    * - In personal scope (several: false), shows "Needs your approval (N)"
    *   with inline Deny / Approve buttons and "View all →", or the cleared bar.
-   * - In team scope (several: true), shows "Waiting on someone (N)" naming
+   * - In shared scope (several: true), shows "Waiting on someone (N)" naming
    *   who the agent is waiting for and the channel, without leaking private
    *   approval payloads to other channel members.
    * @param {{ several?: boolean, count: number, viewAllHref?: string, viewAllOpen?: string, clearedHref?: string, clearedOpen?: string, rowsHtml: string }} b
@@ -78,7 +78,7 @@ const SidePanel = (() => {
 
   /**
    * The "Active now" card (.companion-active-card) for both personal tasks
-   * and team channel runs.
+   * and shared conversations' runs.
    * @param {{ href: string, open?: string, rightMeta: string, title: string, pct?: ?number, footHtml: string, inspectLabel?: string }} c
    */
   function activeCard(c) {
@@ -90,7 +90,7 @@ const SidePanel = (() => {
 
   /**
    * The computer status bar at the panel's foot (.companion-computer),
-   * shared by Cloud Computer (personal) and Team Computer (workspace).
+   * shared by Cloud Computer (personal) and a shared project's computer.
    * @param {{ id?: ?string, kindLabel: string, stateText: string, awake?: boolean, stateAttr?: boolean, pauseId?: ?string, watchHref?: ?string, watchOpen?: ?string, wakeId?: ?string, showSetupWhenMissing?: boolean }} f
    */
   function computerFoot(f) {
@@ -99,8 +99,8 @@ const SidePanel = (() => {
       return `<div class="companion-computer"><div class="comp-head"><span class="comp-dot idle" aria-hidden="true"></span><span class="muted">${esc(f.kindLabel)} ·</span><strong>Being set up</strong></div></div>`;
     }
     const dotCls = f.awake ? "ok" : "idle";
-    const dotAttr = f.stateAttr ? ` data-team-comp-dot="${esc(f.id)}"` : "";
-    const stAttr = f.stateAttr ? ` data-team-comp-state="${esc(f.id)}"` : "";
+    const dotAttr = f.stateAttr ? ` data-shared-comp-dot="${esc(f.id)}"` : "";
+    const stAttr = f.stateAttr ? ` data-shared-comp-state="${esc(f.id)}"` : "";
     const pauseBtn = f.pauseId ? `<button type="button" class="danger" data-pause-computer="${esc(f.pauseId)}" title="Pause computer and revoke accesses">Pause</button>` : "";
     const actBtn = f.watchHref
       ? `<a class="link comp-wake-btn" href="${f.watchHref}">Watch →</a>`

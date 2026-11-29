@@ -1,10 +1,10 @@
 // Adding and removing a workspace's members from inside it (the owner,
-// 2026-11-12: "team has no way to add or delete members from a team
-// workspace"). The people page was reachable only from a small link at the
+// 2026-11-12, found no way to add or delete members from inside a
+// workspace). The people page was reachable only from a small link at the
 // foot of the rail, below every channel and conversation; the right panel's
 // Members showed initials and nothing to do. Now the way there sits under
-// Activity at the top of the rail and on the panel's Members, saying what a
-// Team Admin does there; a plain member sees who is in and no controls;
+// Activity at the top of the rail and on the panel's Members, saying what its
+// owner does there; a plain member sees who is in and no controls;
 // removing asks first; and an invite is sent once however often the page
 // redraws.
 import assert from "node:assert/strict";
@@ -36,18 +36,18 @@ const sandbox = {
   },
   localStorage: { getItem: () => null, setItem: () => {} },
   document: { addEventListener: () => {}, hidden: false, hasFocus: () => false, body: { append() {} } },
-  location: { hash: "#/team/w/people", origin: "https://server", pathname: "/" }, setTimeout: () => 0, clearTimeout: () => {}, console,
+  location: { hash: "#/shared/w/people", origin: "https://server", pathname: "/" }, setTimeout: () => 0, clearTimeout: () => {}, console,
 };
 sandbox.globalThis = sandbox;
-const files = ["server.js", "teams.js", "team-chat.js", "coedit.js", "team-panel.js", "team-command.js", "team-people.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
-vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Team };`, sandbox);
-const { Team } = sandbox.__x;
-Team.home = home; Team.ws = "w"; Team.homes = { w: home };
+const files = ["server.js", "shared.js", "shared-chat.js", "coedit.js", "shared-panel.js", "shared-command.js", "shared-people.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
+vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Shared };`, sandbox);
+const { Shared } = sandbox.__x;
+Shared.home = home; Shared.ws = "w"; Shared.homes = { w: home };
 
 const owner = home, admin = { ...home, role: "admin", me: "sam" }, member = { ...home, role: "member", me: "leo" }, guest = { ...home, role: "guest", me: "leo" };
 
 // The shared conversation header includes a direct Members chip opening
-// shared:settings in the unified Canvas, and legacy #/team/:ws/people resolves there.
+// shared:settings in the unified Canvas, and legacy #/shared/:ws/people resolves there.
 for (const h of [owner, admin, member]) {
   const tools = sandbox.channelTools(h, h.channels[0], null);
   assert.match(tools, /data-open="shared:settings"[^]*>3<\/span>/, `header Members chip missing count for ${h.role}`);
@@ -56,23 +56,23 @@ assert.equal(sandbox.sharedDeepLinkPanel({ kind: "people" }), "shared:settings")
 
 // Pure peer Project Settings: any collaborator (creator or peer) gets ONE
 // unified Name or email input, 1-click suggestion chips, Copy invite link, and
-// a merged roster with zero role dropdowns, zero Shared Apps, and zero Team Agent row.
+// a merged roster with zero role dropdowns, zero Shared Apps, and no row for a shared agent.
 const caps = [{ id: "leo", name: "Leo", apps: [{ name: "linear", title: "Linear" }] }];
 for (const h of [owner, admin, member]) {
-  const page = sandbox.teamPeopleHtml(h, [{ id: "kim", name: "Kim" }], caps);
+  const page = sandbox.sharedPeopleHtml(h, [{ id: "kim", name: "Kim" }], caps);
   assert.match(page, /data-people-input/, `a ${h.role} is missing the unified Name or email input`);
   assert.match(page, /data-quick-add="kim"[^>]*>\+ Kim/, `a ${h.role} is missing 1-click server candidate chips`);
   assert.match(page, /data-invite-link/, `a ${h.role} cannot copy an invite link`);
   assert.match(page, /Linear/, `merged peer roster missing advertised personal apps for ${h.role}`);
-  assert.doesNotMatch(page, /data-role|data-add-role|data-team-apps|team agent, in every channel/, `retired admin/shared-agent UI leaked for ${h.role}`);
+  assert.doesNotMatch(page, /data-role|data-add-role/, `retired admin/shared-agent UI leaked for ${h.role}`);
   assert.ok(page.indexOf("data-people-add") < page.indexOf("data-peer-roster"), "adding people is below the roster");
 }
-assert.match(sandbox.teamPeopleHtml(owner, [], caps).split('data-member="leo"')[1].split("data-peer-roster")[0], /data-remove/, "creator cannot remove a member");
-assert.doesNotMatch(sandbox.teamPeopleHtml(member, [], caps), /data-remove|data-delete-workspace/, "a non-creator peer is offered Remove or Delete project");
-assert.match(sandbox.teamPeopleHtml(member, [], caps), /data-leave/, "a peer cannot leave from the Danger Zone");
+assert.match(sandbox.sharedPeopleHtml(owner, [], caps).split('data-member="leo"')[1].split("data-peer-roster")[0], /data-remove/, "creator cannot remove a member");
+assert.doesNotMatch(sandbox.sharedPeopleHtml(member, [], caps), /data-remove|data-delete-workspace/, "a non-creator peer is offered Remove or Delete project");
+assert.match(sandbox.sharedPeopleHtml(member, [], caps), /data-leave/, "a peer cannot leave from the Danger Zone");
 
 // Guests see the peer roster only with no add/invite/delete controls.
-const guestPage = sandbox.teamPeopleHtml(guest, [], caps);
+const guestPage = sandbox.sharedPeopleHtml(guest, [], caps);
 for (const id of ["dana", "sam", "leo"]) assert.match(guestPage, new RegExp(`data-member="${id}"`), "a guest does not see who is in");
 assert.doesNotMatch(guestPage, /data-people-input|data-quick-add|data-invite-link|data-remove|data-delete-workspace/, "a guest is offered to change who is in");
 
@@ -113,7 +113,7 @@ assert.equal(JSON.stringify(calls.filter(c => c[0] === "POST")), JSON.stringify(
 assert.match(result.textContent, /Invitation emailed to ann@example\.com/);
 // The outcome is drawn with the panel, so the redraw after an invite (and
 // every refresh) keeps it instead of wiping the link to send.
-assert.match(sandbox.teamPeopleHtml({ ...owner, id: "w" }, [], caps), /data-invite-result[^>]*>Invitation emailed to ann@example\.com/, "a redraw wiped the invite's outcome");
+assert.match(sandbox.sharedPeopleHtml({ ...owner, id: "w" }, [], caps), /data-invite-result[^>]*>Invitation emailed to ann@example\.com/, "a redraw wiped the invite's outcome");
 
 // Switching workspaces rebinds context without adding duplicate listeners.
 sandbox.wirePeopleSettings(center, "v", { ...owner, id: "v" }, [], async () => {});
@@ -122,4 +122,4 @@ calls.length = 0; field.value = "bo@example.com";
 await fire("submit", { target: { closest: s => (s === "[data-people-invite]" ? form : null) }, preventDefault() {} });
 assert.equal(JSON.stringify(calls.filter(c => c[0] === "POST").map(c => c[1])), JSON.stringify(["/v1/workspaces/v/invites"]), "after a switch, an invite went to the workspace shown before");
 
-console.log("team members check passed");
+console.log("shared members check passed");

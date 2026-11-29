@@ -42,7 +42,7 @@ assert.equal(sandbox.controlWords({ ...forBob, controller: "bob", controller_nam
 // a click pins its screen beside the conversation.
 const mine = { ...forMe, owner: { person: "alice" } };
 assert.equal(sandbox.computerChip([]), "", "a person with no computer was shown one");
-assert.equal(sandbox.computerChip([{ ...mine, owner: { workspace: "w" } }]), "", "a team's computer was shown as the person's own");
+assert.equal(sandbox.computerChip([{ ...mine, owner: { workspace: "w" } }]), "", "a shared project's computer was shown as the person's own");
 assert.match(sandbox.computerChip([mine]), /data-open="computer:c"/, "the chip does not pin the screen");
 assert.match(sandbox.computerChip([mine]), /Magnus is using your computer/);
 assert.match(sandbox.computerChip([{ ...mine, status: "hibernated", driving: { by: "no_one", runs: [], request: null } }]), /Your computer is asleep/);

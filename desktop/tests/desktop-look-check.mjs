@@ -1,7 +1,7 @@
 // The computer's desktop follows the person's app theme (spec rev 145, The
 // desktop: "light and dark versions that follow the person's app theme").
 // The app tells the server when its look and the person's computer differ,
-// once, and never for a team's computer.
+// once, and never for a shared project's computer.
 import assert from "node:assert/strict";
 import { load, settle } from "./fake-screen.mjs";
 

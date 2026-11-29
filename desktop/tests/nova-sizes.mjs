@@ -61,7 +61,7 @@ try {
   check("and is at its end once it has shrunk", () => assert.ok(endAfter));
 
   // A second box: the first keeps its place in the bento and rides with it.
-  await p.evaluate(() => Notices.show({ key: "team:w1:n1", title: "Elena in #launch", body: "Can you check the deck?", system: "", href: "#/team/w1" }));
+  await p.evaluate(() => Notices.show({ key: "shared:w1:n1", title: "Elena in #launch", body: "Can you check the deck?", system: "", href: "#/shared/w1" }));
   await p.waitForTimeout(120);
   const rides = await p.evaluate(() => {
     const b = document.querySelector('.stage-tile[data-tile="approval:i2"]');

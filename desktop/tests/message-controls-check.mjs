@@ -1,7 +1,7 @@
 // The message controls both chats share (message-controls.js): which a
 // message has, by who wrote it, who asked, what only its requester may see,
 // and the viewer's role; how they are drawn; and that a chosen control runs
-// its surface's adapter, for the personal chat and a team channel alike.
+// its surface's adapter, for the personal chat and a shared conversation alike.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -20,27 +20,27 @@ const acts = list => list.map(c => (c.primary ? `*${c.act}` : c.act)).join(" ");
 // marks those at hand; the rest are in the menu, in this order.
 const M = words => Object.fromEntries(["edit", "retry", "feedback", "share", "save", "task", "pin", "delete"].map(k => [k, words.split(" ").includes(k)]));
 const personal = { canReadAloud: true };
-const team = { canReadAloud: true };
+const shared = { canReadAloud: true };
 const table = [
   ["personal: my message", { mine: true, may: M("edit share save task delete") }, personal, "*edit copy branch share export save task delete"],
   ["personal: Magnus's answer", { agent: true, readable: true, may: M("retry feedback share save task delete") }, personal, "*copy *listen retry branch share export save task feedback delete"],
   ["personal: Magnus's answer, being read", { agent: true, readable: true, may: M("retry feedback share save task delete") }, { ...personal, reading: true }, "*copy *hush retry branch share export save task feedback delete"],
   ["personal: a task's result, nothing to read aloud", { agent: true, may: M("feedback share save task delete") }, { canReadAloud: false }, "*copy branch share export save task feedback delete"],
-  ["team: my message", { mine: true, may: M("edit share save task pin delete") }, team, "*edit copy branch share export save task pin delete"],
-  ["team: someone else's message", { may: M("share save task pin") }, team, "*copy branch share export save task pin"],
-  ["team: someone else's message, pinned, as an admin", { pinned: true, may: M("share save task pin delete") }, team, "*copy branch share export save task pin delete"],
-  ["team: the agent's answer to me", { agent: true, readable: true, may: M("retry feedback share save task pin delete") }, team, "*copy *listen retry branch share export save task pin feedback delete"],
-  ["team: the agent's answer to someone else", { agent: true, readable: true, may: M("share save task pin") }, team, "*copy *listen branch share export save task pin"],
-  ["team: an answer only I may see", { agent: true, readable: true, may: M("retry feedback task pin delete") }, team, "*copy *listen retry branch export task pin feedback delete"],
-  ["team: an answer only its requester may see, to me as another", { agent: true, readable: true, may: M("task pin") }, team, "*copy *listen branch export task pin"],
-  ["team: a guest, someone else's message", { may: M("share") }, team, "*copy branch share export"],
-  ["team: a guest's own message", { mine: true, may: M("edit share delete") }, team, "*edit copy branch share export delete"],
-  ["no word from the server: nothing but what anyone who sees it may do", { mine: true }, team, "*copy branch export"],
+  ["shared: my message", { mine: true, may: M("edit share save task pin delete") }, shared, "*edit copy branch share export save task pin delete"],
+  ["shared: someone else's message", { may: M("share save task pin") }, shared, "*copy branch share export save task pin"],
+  ["shared: someone else's message, pinned, as an admin", { pinned: true, may: M("share save task pin delete") }, shared, "*copy branch share export save task pin delete"],
+  ["shared: the agent's answer to me", { agent: true, readable: true, may: M("retry feedback share save task pin delete") }, shared, "*copy *listen retry branch share export save task pin feedback delete"],
+  ["shared: the agent's answer to someone else", { agent: true, readable: true, may: M("share save task pin") }, shared, "*copy *listen branch share export save task pin"],
+  ["shared: an answer only I may see", { agent: true, readable: true, may: M("retry feedback task pin delete") }, shared, "*copy *listen retry branch export task pin feedback delete"],
+  ["shared: an answer only its requester may see, to me as another", { agent: true, readable: true, may: M("task pin") }, shared, "*copy *listen branch export task pin"],
+  ["shared: a guest, someone else's message", { may: M("share") }, shared, "*copy branch share export"],
+  ["shared: a guest's own message", { mine: true, may: M("edit share delete") }, shared, "*edit copy branch share export delete"],
+  ["no word from the server: nothing but what anyone who sees it may do", { mine: true }, shared, "*copy branch export"],
 ];
 for (const [what, m, caps, want] of table) assert.equal(acts(controls(m, caps)), want, what);
-const labels = Object.fromEntries(controls({ agent: true, pinned: true, readable: true, may: M("retry feedback share save task pin delete") }, team).map(c => [c.act, c.label]));
+const labels = Object.fromEntries(controls({ agent: true, pinned: true, readable: true, may: M("retry feedback share save task pin delete") }, shared).map(c => [c.act, c.label]));
 assert.deepEqual(labels, { copy: "Copy response", listen: "Read aloud", retry: "Retry", branch: "Branch", share: "Share", export: "Export", save: "Save to Files", task: "Make a task", pin: "Unpin", feedback: "Feedback", delete: "Delete message" });
-assert.equal(controls({}, team)[0].label, "Copy message", "a person's message is not a response");
+assert.equal(controls({}, shared)[0].label, "Copy message", "a person's message is not a response");
 
 // Drawn: what is at hand as icons, the rest in the menu, the surface's own
 // controls first, and read-aloud tied to its entry.
@@ -59,7 +59,7 @@ const fake = names => {
 };
 const surfaces = {
   personal: ["copy", "edit", "editCancel", "editSend", "retry", "branch", "share", "shareCancel", "shareSend", "export", "save", "listen", "hush", "task", "delete"],
-  team: ["copy", "edit", "retry", "branch", "share", "shareCancel", "shareSend", "export", "save", "listen", "hush", "task", "pin", "delete"],
+  shared: ["copy", "edit", "retry", "branch", "share", "shareCancel", "shareSend", "export", "save", "listen", "hush", "task", "pin", "delete"],
 };
 for (const [surface, names] of Object.entries(surfaces)) {
   const offered = new Set(table.filter(([what]) => what.startsWith(surface)).flatMap(([, m, caps]) => controls(m, caps).map(c => c.act)).filter(a => a !== "feedback"));
@@ -96,11 +96,11 @@ assert.deepEqual(reacted, ["annoying"]);
 assert.ok(!d.open && !body.kids.includes(d), "a reaction did not close the dialog");
 assert.deepEqual(focused, [{ preventScroll: true }], "focus did not go back to where the dialog was opened from");
 const t = await run("feedback", { feedback: () => ({ task: "t2", focus: () => trigger }) });
-assert.doesNotMatch(t.innerHTML, /data-feedback-react/, "the team's dialog offers the personal chat's reactions");
+assert.doesNotMatch(t.innerHTML, /data-feedback-react/, "the shared chat's dialog offers the personal chat's reactions");
 await t.onclick({ target: target("[data-close-feedback]") });
-assert.equal(focused.length, 2, "closing the team's dialog lost focus");
+assert.equal(focused.length, 2, "closing the shared chat's dialog lost focus");
 
-// The team chat runs them through the server's routes for Share, Save to
+// The shared chat runs them through the server's routes for Share, Save to
 // Files and Retry, which keep the workspace's rules.
 const calls = [];
 let redrawn = 0;
@@ -113,19 +113,19 @@ const sandbox = {
   document: { addEventListener: () => {} }, location: { hash: "" }, setTimeout, clearTimeout, console,
 };
 sandbox.globalThis = sandbox;
-const files = ["server.js", "message-controls.js", "chat-view.js", "personal-chat.js", "teams.js", "team-chat.js", "team-conversation.js", "coedit.js", "team-panel.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
-vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Team, TeamChat, MessageControls };`, sandbox);
+const files = ["server.js", "message-controls.js", "chat-view.js", "personal-chat.js", "shared.js", "shared-chat.js", "shared-conversation.js", "coedit.js", "shared-panel.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
+vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Shared, SharedChat, MessageControls };`, sandbox);
 
 // An item as the server sends it (crates/magnus/src/chat_entry.rs): the personal
 // chat's entry, its files as file entries, work no message carries as a `tasks` entry.
 const served = m => { const files = m.files || String(m.text || "").split("\n").filter(l => l.startsWith("📎 ")).map(l => l.slice(2).trim()).map(name => ({ id: name, name })); const kind = m.kind || (m.deleted ? "deleted" : !String(m.sender).startsWith("agent:") ? "message" : m.text ? "answer" : "tasks"); return kind === "tasks" && m.work ? { ...m, kind, files, work: undefined, tasks: [m.work], from_run: m.work.task_id } : { ...m, kind, files, text: String(m.text || "").split("\n").filter(l => !l.startsWith("📎 ")).join("\n"), task_id: m.task_id ?? m.task, for: m.for ?? (kind === "answer" && m.requester ? m.requester[0].toUpperCase() + m.requester.slice(1) : undefined) }; };
-const { Team, TeamChat } = sandbox.__x;
-Team.home = { me: "sam", role: "member", agent: { id: "agent:sam", name: "Sam's Magnus", mention: "Magnus" }, members: [{ id: "sam", name: "Sam" }, { id: "dana", name: "Dana" }], channels: [{ id: "c1" }], projects: [] };
-TeamChat.refresh = async () => {};
+const { Shared, SharedChat } = sandbox.__x;
+Shared.home = { me: "sam", role: "member", agent: { id: "agent:sam", name: "Sam's Magnus", mention: "Magnus" }, members: [{ id: "sam", name: "Sam" }, { id: "dana", name: "Dana" }], channels: [{ id: "c1" }], projects: [] };
+SharedChat.refresh = async () => {};
 const state = { ws: "w", channel: "c1", view: { messages: [], names: {} }, files: {} };
 const view = { section: {}, ui: { editing: null, sharing: null, people: [] }, draw: async () => {} };
-const answer = sandbox.teamEntry(served({ id: "agent:t1", sender: "agent:sam", requester: "sam", task: "t1", text: "done", at: "" }), sandbox.teamReader(state, null));
-const conv = sandbox.teamConversation(state, null);
+const answer = sandbox.sharedEntry(served({ id: "agent:t1", sender: "agent:sam", requester: "sam", task: "t1", text: "done", at: "" }), sandbox.sharedReader(state, null));
+const conv = sandbox.sharedConversation(state, null);
 for (const [act, route, body_] of [["save", "save", {}], ["share-send", "share", { person: "dana" }], ["retry", "retry", {}]]) {
   calls.length = 0;
   await sandbox.__x.MessageControls.run(act, conv.actions(answer, view, { disabled: false }, {}));
@@ -135,24 +135,24 @@ for (const [act, route, body_] of [["save", "save", {}], ["share-send", "share",
 // Putting a message on the board draws the open Tasks view again, so the
 // task shows there at once.
 calls.length = 0;
-await sandbox.teamTransport(state, sandbox.teamReader(state, null)).task(answer);
+await sandbox.sharedTransport(state, sandbox.sharedReader(state, null)).task(answer);
 assert.deepEqual(JSON.parse(JSON.stringify(calls.map(c => c.slice(0, 2)))), [["POST", "/v1/workspaces/w/tasks"]], "a message was not put on the board");
 assert.equal(redrawn, 1, "the open Tasks view was not drawn again after a task was added");
 
 // One adapter for both conversations, each with its own transport: the two
 // transports have the same keys, and every control has an adapter method.
-const personalT = sandbox.personalTransport("th1"), teamT = sandbox.teamTransport(state, sandbox.teamReader(state, null));
-assert.deepEqual(Object.keys(personalT).sort(), Object.keys(teamT).sort(), "the two conversations' actions tables differ");
-const adapter = sandbox.__x.MessageControls.adapter(answer, view, { disabled: false }, {}, teamT);
+const personalT = sandbox.personalTransport("th1"), sharedT = sandbox.sharedTransport(state, sandbox.sharedReader(state, null));
+assert.deepEqual(Object.keys(personalT).sort(), Object.keys(sharedT).sort(), "the two conversations' actions tables differ");
+const adapter = sandbox.__x.MessageControls.adapter(answer, view, { disabled: false }, {}, sharedT);
 const every = { mine: true, agent: false, readable: true, may: { edit: true, retry: true, feedback: true, share: true, save: true, task: true, pin: true, delete: true } };
 for (const c of [...controls(every, { canReadAloud: true }), ...controls({ ...every, mine: false, agent: true }, { canReadAloud: true, reading: true })]) {
   assert.equal(typeof adapter[MessageControls.method(c.act)], "function", `no adapter method for ${c.act}`);
 }
 for (const a of ["share-send", "share-cancel", "edit-send", "edit-cancel"]) assert.equal(typeof adapter[MessageControls.method(a)], "function", `no adapter method for ${a}`);
-// What each delete says is its own: a team message is gone for everyone,
+// What each delete says is its own: a shared message is gone for everyone,
 // and nothing promises it back; a personal one waits in the trash.
-assert.match(teamT.deleting, /for everyone/);
-assert.doesNotMatch(teamT.deleting, /trash|restor|undo/i, "a team message's delete promises it can be restored");
-assert.match(teamT.deleting, /cannot be brought back/);
+assert.match(sharedT.deleting, /for everyone/);
+assert.doesNotMatch(sharedT.deleting, /trash|restor|undo/i, "a shared message's delete promises it can be restored");
+assert.match(sharedT.deleting, /cannot be brought back/);
 assert.match(personalT.deleting, /trash/);
 console.log("message controls ok");

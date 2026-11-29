@@ -177,8 +177,8 @@ label.model { margin: 0; display: inline-flex; align-items: center; border-radiu
 @media (pointer: coarse) {
   .msg-actions { opacity: 1; }
 }
-.msg-actions .share-team-act { background: transparent; border: 0; color: var(--muted); padding: 4px 8px; border-radius: var(--r-xs); font-size: 12px; cursor: pointer; }
-.msg-actions .share-team-act:hover { color: var(--fg); background: var(--row-sel); }
+.msg-actions .share-post-act { background: transparent; border: 0; color: var(--muted); padding: 4px 8px; border-radius: var(--r-xs); font-size: 12px; cursor: pointer; }
+.msg-actions .share-post-act:hover { color: var(--fg); background: var(--row-sel); }
 .msg-actions button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: var(--muted); width: 28px; height: 28px; min-width: 28px; min-height: 28px; border-radius: var(--r-sm); }
 .msg-actions button.icon:hover, .msg-actions button.icon.on { color: var(--accent-text); background: var(--row-sel); }
 .msg-actions button.icon svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; width: 15px; height: 15px; stroke-width: 1.8; }
@@ -261,7 +261,7 @@ iframe.ui-html[data-auto-size] { height: 120px; border: 0; border-radius: 0; bac
 .msg.person { align-self: flex-start; max-width: 78%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
 .msg.person.deleted { color: var(--faint); font-style: italic; }
 .byline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.byline .team-avatar { width: 20px; height: 20px; font-size: 10px; }
+.byline .shared-avatar { width: 20px; height: 20px; font-size: 10px; }
 .mention { color: var(--accent-text); background: var(--accent-soft); border-radius: var(--r-xs); padding: 0 2px; }
 .say:has(.say-mentions) { position: relative; }
 .say-mentions { position: absolute; bottom: 100%; left: 8px; z-index: var(--z-sticky); background: var(--raised, var(--surface)); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 4px 16px rgb(0 0 0 / .15); padding: 4px; min-width: 200px; }

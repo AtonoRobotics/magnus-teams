@@ -1,11 +1,11 @@
-// The one conversation (owner, 2026-11-13: "Teams is a multi user version of
-// the single chat interface"; 2026-11-22: a shared project's chat is the
+// The one conversation (owner, 2026-11-13: a shared chat is a multi-user version of
+// the single chat interface; 2026-11-22: a shared project's chat is the
 // personal chat with many users, one UI, the same backend unless truly
 // needed). Every conversation opens here (Conversation.open): the personal
 // chat, a shared conversation and its threads. A conversation brings only
 // its source: where its items come from and what each action does there (a
 // ChatConversation: personal-chat.js, or a shared project's,
-// team-conversation.js), and where a message and a file go (a
+// shared-conversation.js), and where a message and a file go (a
 // ComposerConversation). The layout, the messages, the work cards, the
 // controls, scrolling, the status line, the composer (chat-composer.js), the
 // draft (MessageDrafts, in memory only: #544) and the Stop of running work
@@ -16,12 +16,12 @@
 
 /**
  * One item of a conversation, as the view draws it. The personal chat's
- * entries come as the server sends them; a team channel's items are read
- * into the same kinds (team-conversation.js). Multi-user fields are absent in the
+ * entries come as the server sends them; a shared conversation's items are read
+ * into the same kinds (shared-conversation.js). Multi-user fields are absent in the
  * personal chat.
  * @typedef {{ id: string, kind: string, at?: string, text?: string, files?: any[], task_id?: string, model?: { model: string }, view?: any,
  *   sender?: string, for?: string, edited?: boolean, pinned?: boolean, private?: boolean, replies?: number, work?: ChatWork, [k: string]: any }} ChatEntry
- * A piece of work as a row: the personal chat's task, or a team request.
+ * A piece of work as a row: the personal chat's task, or a request in a shared one.
  * @typedef {{ id: string, status: string, icon: string, pill: string, title: string, tip?: string, sub: string, href?: string, open?: string, opened?: boolean, stop?: boolean, by?: string, requester?: string, after?: string }} ChatWork
  * What the view keeps between draws.
  * @typedef {{ editing: ?string, sharing: ?string, declining: ?string, people: Array<{ id: string, name: string }>, live: Object<string, string>, [k: string]: any }} ChatUi

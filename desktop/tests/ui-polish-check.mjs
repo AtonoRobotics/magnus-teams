@@ -2,7 +2,7 @@
 // (decisions/2026-11-23-ui-review-improvements.md):
 // - composer @mention keyboard navigation + combobox ARIA, drag-depth counter,
 //   clipboard paste-to-attach, attachment sizes, personal-agent label;
-// - unified Cmd+K palette, dead TeamCommand.open removal, Settings filter
+// - unified Cmd+K palette, dead SharedCommand.open removal, Settings filter
 //   preservation + #/models close fix, backdrop-dismissible dialogs, hover-paused
 //   actionable toasts, global Ctrl+B & shortcuts sheet;
 // - visibility-aware polling + in-flight guards, rAF-throttled avatar pointermove,
@@ -133,14 +133,13 @@ const read = f => readFileSync(join(ui, f), "utf8");
   assert.equal(box.getAttribute("aria-controls"), menu.id);
   assert.equal(box.getAttribute("aria-expanded"), "false");
 
-  // Typing "@" opens mentions with "personal agent" (not retired "team agent")
+  // Typing "@" opens mentions with "personal agent"
   box.value = "hi @";
   box.setSelectionRange(4, 4);
   box.oninput();
   assert.equal(menu.hidden, false);
   assert.equal(box.getAttribute("aria-expanded"), "true");
   assert.match(menu.innerHTML, /personal agent/);
-  assert.doesNotMatch(menu.innerHTML, /team agent/);
   assert.equal(box.getAttribute("aria-activedescendant"), `${menu.id}-0`);
 
   // ArrowDown moves active selection to second option ("Dana") and Enter picks Dana
@@ -175,9 +174,8 @@ const read = f => readFileSync(join(ui, f), "utf8");
 
 // --- 2. Batch 1: Settings, unified Cmd+K, dead code & stale labels ---
 const app = readAppBundle();
-const teamCmd = read("team-command.js");
-const teamsCss = read("teams.css");
-const teamPanel = read("team-panel.js");
+const sharedCmd = read("shared-command.js");
+const sharedCss = read("shared.css");
 const stageJs = read("nova-stage.js");
 const screenJs = read("screen.js");
 
@@ -189,9 +187,8 @@ assert.match(app, /location\.hash === "#\/models"/, "closing Settings restores h
 assert.match(app, /if \(!\$\("\.settings-shell", d\)/, "Settings modal preserves filter input across tab switches");
 assert.match(app, /data-settings-empty/, "Settings filter shows an empty state");
 assert.match(app, /t\.addEventListener\("mouseenter", pause\)/, "actionable toasts pause auto-dismiss on hover");
-assert.ok(!teamCmd.includes("open(initial"), "unreachable TeamCommand.open dialog is removed");
-assert.ok(!teamsCss.includes(".team-command"), "unused .team-command CSS is removed");
-assert.ok(!teamPanel.includes("team agent"), "team-panel uses personal agent label");
+assert.ok(!sharedCmd.includes("open(initial"), "unreachable SharedCommand.open dialog is removed");
+assert.ok(!sharedCss.includes(".shared-command"), "unused .shared-command CSS is removed");
 assert.ok(!stageJs.includes("Shared Computer"), "nova-stage removed retired Shared Computer label");
 assert.ok(!screenJs.includes("Shared computer"), "screen.js removed retired Shared computer label");
 

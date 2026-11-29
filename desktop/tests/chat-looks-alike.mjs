@@ -1,5 +1,5 @@
 // In a real browser against a real server: the same request in the personal
-// chat and in a team channel is drawn by the one chat view. Each shows the
+// chat and in a shared conversation is drawn by the one chat view. Each shows the
 // person's message, the agent at work, then its answer, in the same markup
 // and styles, with the same composer; screenshots of both are kept in
 // MAGNUS_SHOTS to compare. alice owns workspace MAGNUS_WS.
@@ -49,11 +49,11 @@ try {
   await shot(page, "2-personal-answered");
   const personal = await looks(page);
 
-  // A team channel: the same request, asking the team agent by name.
+  // A shared conversation: the same request, asking Magnus by name.
   const home = await page.evaluate(w => Magnus.api("GET", `/v1/workspaces/${w}/home`), ws);
   const general = home.channels.find(c => c.name === "general").id;
-  await page.evaluate(h => { location.hash = h; }, `#/team/${ws}/c/${general}`);
-  await page.locator("#team-center #msg").waitFor();
+  await page.evaluate(h => { location.hash = h; }, `#/shared/${ws}/c/${general}`);
+  await page.locator("#shared-center #msg").waitFor();
   await page.locator("#msg").fill("@Magnus Plan the launch");
   await page.locator("#msg").press("Enter");
   await page.locator("#thread .entry.me", { hasText: "Plan the launch" }).waitFor({ timeout: 30000 });
@@ -62,14 +62,14 @@ try {
   await page.locator("#thread .msg.magnus .answer-body", { hasText: "three" }).waitFor({ timeout: 30000 });
   await page.mouse.move(0, 0);
   await shot(page, "4-team-answered");
-  const team = await looks(page);
+  const shared = await looks(page);
 
   for (const k of Object.keys(personal)) {
     assert.ok(personal[k], `the personal chat has no ${k}`);
-    assert.equal(team[k], personal[k], `a team channel's ${k} looks different from the personal chat's`);
+    assert.equal(shared[k], personal[k], `a shared conversation's ${k} looks different from the personal chat's`);
   }
-  // One composer, one list: the team channel has no other.
-  assert.equal(await page.locator("#team-center form").count(), 1, "a team channel has a second composer");
+  // One composer, one list: the shared conversation has no other.
+  assert.equal(await page.locator("#shared-center form").count(), 1, "a shared conversation has a second composer");
   assert.deepEqual(errors, [], "the page threw");
   console.log("chat looks alike ok");
 } finally {

@@ -100,22 +100,22 @@ await step("browse, edit and bulk delete files", async () => {
   await row("note.txt").waitFor({ state: "detached" });
 });
 
-// The team workspace is a team chat (decisions/2026-11-09-team-workspace-experience.md):
+// The shared project is a shared chat (decisions/2026-11-09-team-workspace-experience.md):
 // a new workspace opens on its first channel, files and knowledge belong to a
 // project, and people join by invite. A channel is the one chat view, the
 // personal chat's (chat-view.js): its composer and list are the same.
 const composer = () => page.locator("#say");
 
-await step("use a team", async () => {
-  // A team is a shared project, started from the sidebar's Projects group
+await step("use a shared project", async () => {
+  // A shared project is started from the sidebar's Projects group
   // (eea5aa0); its conversation is the one chat view on the unified Stage,
   // with no rail of its own (46d0dd8).
   await page.getByRole("group", { name: "Projects" }).getByRole("link", { name: "Shared", exact: true }).click();
-  await page.locator("#team-name").fill("Research");
+  await page.locator("#shared-name").fill("Research");
   await page.getByRole("button", { name: "Create" }).click();
-  await page.locator("#msg").fill("Hello team");
+  await page.locator("#msg").fill("Hello everyone");
   await composer().getByRole("button", { name: "Send" }).click();
-  await page.locator("#thread [data-entry]", { hasText: "Hello team" }).waitFor();
+  await page.locator("#thread [data-entry]", { hasText: "Hello everyone" }).waitFor();
 });
 
 await step("whisper and share it", async () => {
@@ -132,7 +132,7 @@ await step("whisper and share it", async () => {
 await step("invite someone, and keep files and knowledge in a project", async () => {
   // People are added from the conversation's Members chip, projects made
   // from the one Ctrl+K palette, and a project's views are the links of the
-  // head's Workspace views menu (#/team/:ws/p/:id/files, shown in stage
+  // head's Workspace views menu (#/shared/:ws/p/:id/files, shown in stage
   // themes): followed here as that menu does.
   await page.getByRole("button", { name: "Members and project settings" }).first().click();
   await page.getByLabel("Add collaborator by name or email").fill("newcomer@corp.example");
@@ -141,12 +141,12 @@ await step("invite someone, and keep files and knowledge in a project", async ()
   await page.keyboard.press("Control+K");
   await page.locator("#workspace-query").fill("Launch");
   await page.locator("#workspace-search").getByRole("option", { name: /^New project Launch/ }).click();
-  await page.waitForURL(/#\/team\/[^/]+\/p\/[^/]+$/);
+  await page.waitForURL(/#\/shared\/[^/]+\/p\/[^/]+$/);
   const project = await page.evaluate(() => location.hash);
   const view = tab => go(`${project}/${tab}`);
   await view("files");
   await page.locator("[data-project-files]").setInputFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("the plan") });
-  const file = page.locator('[data-team-file="plan.txt"]');
+  const file = page.locator('[data-coedit-file="plan.txt"]');
   await file.waitFor();
   await file.locator("[data-file-delete]").click();
   await page.locator("dialog.ask").getByRole("button", { name: "Delete" }).click();
@@ -170,7 +170,7 @@ await step("show a connector's view", async () => {
 await step("sign in through a secure card", async () => {
   const sent = [];
   await page.route("**/v1/identities/ident/secure-form", r => { sent.push(r.request().postDataJSON()); r.fulfill({ json: { filled: true } }); });
-  await go("#/teams");
+  await go("#/projects");
   await page.getByRole("heading", { name: "Shared projects" }).waitFor();
   await page.evaluate(() => {
     const item = { id: "sf", kind: "secure_form", status: "open", can_respond: true, summary: "Sign in", details: { identity: "ident", site: "example.test", password_field: "#p", username_field: "#u" } };

@@ -108,7 +108,7 @@ pub(crate) async fn signed_in(k: &Arc<Kernel>, t: Transport, person: &str, works
     }
     let issued = crate::api::issue(k, t, person, false, None).await;
     let Some(cookie) = issued.status().is_success().then(|| issued.headers().get("set-cookie").cloned()).flatten() else { return fallback() };
-    let to = workspace.map(|w| format!("/#/team/{w}")).unwrap_or_else(|| "/".into());
+    let to = workspace.map(|w| format!("/#/shared/{w}")).unwrap_or_else(|| "/".into());
     let mut r = axum::response::Redirect::to(&to).into_response();
     r.headers_mut().insert("set-cookie", cookie);
     r

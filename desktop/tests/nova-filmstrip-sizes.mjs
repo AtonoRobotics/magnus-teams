@@ -66,7 +66,7 @@ async function film(name, files) {
   let changed = 0;
   const run = {
     arrive: () => p.evaluate(a => { FX.pending = [a]; NovaStage.refresh(); }, ask("i2", "c9", "Pay the $912 venue deposit?")),
-    message: () => p.evaluate(() => Notices.show({ key: "team:w1:n1", title: "Elena in #launch", body: "Can you check the Northstar deck before 11?", system: "", href: "#/team/w1" })),
+    message: () => p.evaluate(() => Notices.show({ key: "shared:w1:n1", title: "Elena in #launch", body: "Can you check the Northstar deck before 11?", system: "", href: "#/shared/w1" })),
     clear: () => p.evaluate(() => { FX.pending = []; NovaStage.notes.clear(); NovaStage.refresh(); }),
     shot: async () => { const at = await p.evaluate(() => performance.now()); shots.push({ png: await p.screenshot({ clip: { x: 0, y: 0, ...size } }), at }); },
   };

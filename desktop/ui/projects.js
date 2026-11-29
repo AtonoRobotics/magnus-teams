@@ -63,7 +63,7 @@ const Projects = (() => {
    * - Active shared project (2+ members): typed-name confirmation.
    */
   async function deleteShared(wsId, name = "") {
-    const home = (typeof Team !== "undefined" && (Team.homes?.[wsId] || (Team.ws === wsId ? Team.home : null)))
+    const home = (typeof Shared !== "undefined" && (Shared.homes?.[wsId] || (Shared.ws === wsId ? Shared.home : null)))
       || await Server.workspaces.home(wsId).catch(() => null);
     const title = home?.name || name || "this project";
     const memberCount = home?.members?.length || 1;
@@ -74,11 +74,11 @@ const Projects = (() => {
     try {
       await Server.workspaces.remove(wsId);
       App.workspaces = (App.workspaces || []).filter(w => w.id !== wsId);
-      if (typeof Team !== "undefined") {
-        delete Team.homes[wsId];
-        if (Team.ws === wsId) { Team.ws = null; Team.home = null; }
+      if (typeof Shared !== "undefined") {
+        delete Shared.homes[wsId];
+        if (Shared.ws === wsId) { Shared.ws = null; Shared.home = null; }
       }
-      if (location.hash.startsWith(`#/team/${enc(wsId)}`)) location.hash = "#/projects";
+      if (location.hash.startsWith(`#/shared/${enc(wsId)}`)) location.hash = "#/projects";
       toast(`Deleted “${title}”.`);
       await refresh();
       return true;
@@ -104,7 +104,7 @@ const Projects = (() => {
     const sRows = (shared || []).map(w => {
       const canDel = w.role === "owner" || w.role === "admin";
       return `<li class="project-row" data-workspace-row="${esc(w.id)}">
-        <a class="project-row-link" href="#/team/${enc(w.id)}">${icon("team")}<span class="project-row-main"><strong>${esc(w.name)}</strong><span class="small muted">Shared</span></span></a>
+        <a class="project-row-link" href="#/shared/${enc(w.id)}">${icon("people")}<span class="project-row-main"><strong>${esc(w.name)}</strong><span class="small muted">Shared</span></span></a>
         ${canDel ? `<button type="button" class="icon-btn project-row-del" data-del-shared="${esc(w.id)}" data-del-name="${esc(w.name)}" title="Delete ${esc(w.name)}" aria-label="Delete ${esc(w.name)}">${icon("trash")}</button>` : ""}
       </li>`;
     }).join("");
@@ -221,7 +221,7 @@ const Projects = (() => {
       name: p.name,
       rename: `data-project-rename="${esc(p.id)}"`,
       ask: `data-project-ask="${esc(p.id)}"`,
-      acts: `<button type="button" class="share-people-btn" data-project-share="${esc(p.id)}" data-project-name="${esc(p.name)}" title="Add people">${icon("team")}<span>Add people</span></button>
+      acts: `<button type="button" class="share-people-btn" data-project-share="${esc(p.id)}" data-project-name="${esc(p.name)}" title="Add people">${icon("people")}<span>Add people</span></button>
           <button type="button" class="icon-btn" data-project-delete="${esc(p.id)}" data-project-name="${esc(p.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>`,
       chats: (p.threads || []).map(t => ({ href: `#/chat/${enc(t.thread)}`, title: title(t.title), note: when(t.updated_at) })),
       addFiles: attachButton("Add files"),
@@ -250,7 +250,7 @@ const Projects = (() => {
         const p = await Server.projects.get(id);
         if (location.hash !== `#/project/${enc(id)}`) return;
         // Shared in place, it is the shared project now.
-        if (p.shared_as) { location.replace(`#/team/${enc(p.shared_as)}`); return; }
+        if (p.shared_as) { location.replace(`#/shared/${enc(p.shared_as)}`); return; }
         paint(main, pageHtml(p));
       } catch (err) {
         paint(main, `<div class="project-page"><div class="banner bad">${esc(err.status === 404 ? "This project was deleted or does not exist." : err.message)}</div><p><a href="#/projects">Back to Projects</a></p></div>`);
@@ -306,7 +306,7 @@ const Projects = (() => {
         try {
           const { workspace } = await Server.projects.share(id, [], into.dataset.projectInto);
           await refresh();
-          location.hash = `#/team/${enc(workspace)}`;
+          location.hash = `#/shared/${enc(workspace)}`;
         } catch (err) { toast(err.message); }
         return;
       }
@@ -325,10 +325,10 @@ const Projects = (() => {
     const chats = (home.channels || []).filter(c => !c.direct && !c.archived && !c.deleted);
     const files = panel?.files || [];
     const members = home.members || [];
-    const role = m => typeof teamRoleLabel === "function" ? teamRoleLabel(m.role) : m.role;
+    const role = m => typeof sharedRoleLabel === "function" ? sharedRoleLabel(m.role) : m.role;
     const person = m => m.id === home.me
       ? `<span><span class="nav-dot${m.online ? " ok" : ""}" aria-hidden="true"></span> ${esc(m.name)} <span class="small faint">(you)</span></span>`
-      : `<a href="#/team/${enc(ws)}" data-start-dm="${esc(ws)}:${esc(m.id)}" title="Message ${esc(m.name)}"><span class="nav-dot${m.online ? " ok" : ""}" aria-hidden="true"></span> ${esc(m.name)}</a>`;
+      : `<a href="#/shared/${enc(ws)}" data-start-dm="${esc(ws)}:${esc(m.id)}" title="Message ${esc(m.name)}"><span class="nav-dot${m.online ? " ok" : ""}" aria-hidden="true"></span> ${esc(m.name)}</a>`;
     return homeHtml({
       root: `data-shared-project-page="${esc(ws)}"`,
       name: home.name,
@@ -336,12 +336,12 @@ const Projects = (() => {
       ask: edit ? `data-shared-project-ask="${esc(ws)}"` : "",
       acts: admin ? `<button type="button" class="icon-btn" data-shared-project-delete="${esc(ws)}" data-shared-project-name="${esc(home.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>` : "",
       chats: [
-        ...chats.map(c => ({ href: `#/team/${enc(ws)}/c/${enc(c.id)}`, title: c.name, note: c.unread ? `${c.unread} new` : "" })),
+        ...chats.map(c => ({ href: `#/shared/${enc(ws)}/c/${enc(c.id)}`, title: c.name, note: c.unread ? `${c.unread} new` : "" })),
         // This person's own chats from before it was shared: still theirs alone.
         ...(App.threads || []).filter(t => t.project?.shared_as === ws).map(t => ({ href: `#/chat/${enc(t.thread)}`, title: typeof displayTitle === "function" ? displayTitle(t.title) : String(t.title || ""), note: "only you" })),
       ],
       addFiles: edit ? `<label class="button">${icon("file")}<span>Add files</span><input type="file" multiple data-shared-upload hidden></label>` : "",
-      files: files.length ? `<ul class="flist">${files.map(f => `<li data-shared-file="${esc(f.name)}" data-team-file="${esc(f.name)}"><span class="fchip"><span>${esc(f.name)}</span> ${typeof Coedit !== "undefined" ? Coedit.badge(f, home.me, edit) : ""} <button type="button" class="link small" data-shared-file-dl="${esc(f.name)}">Download</button>${edit ? ` <button type="button" class="link small" data-shared-file-del="${esc(f.name)}">Delete</button>` : ""}</span> <span class="small faint">${esc(f.by_name || "")}${f.size ? ` · ${esc(kb(f.size))}` : ""}</span></li>`).join("")}</ul>` : "",
+      files: files.length ? `<ul class="flist">${files.map(f => `<li data-shared-file="${esc(f.name)}" data-coedit-file="${esc(f.name)}"><span class="fchip"><span>${esc(f.name)}</span> ${typeof Coedit !== "undefined" ? Coedit.badge(f, home.me, edit) : ""} <button type="button" class="link small" data-shared-file-dl="${esc(f.name)}">Download</button>${edit ? ` <button type="button" class="link small" data-shared-file-del="${esc(f.name)}">Delete</button>` : ""}</span> <span class="small faint">${esc(f.by_name || "")}${f.size ? ` · ${esc(kb(f.size))}` : ""}</span></li>`).join("")}</ul>` : "",
       ins: { id: "spin", draft: `spin-${ws}`, text: home.instructions || "", save: edit ? `data-shared-save-ins="${esc(ws)}"` : "" },
       side: `<section class="project-sec">
             <div class="spread"><h2>People</h2>${edit ? `<button type="button" class="link small" data-open="shared:settings">Add people</button>` : ""}</div>
@@ -380,20 +380,20 @@ const Projects = (() => {
     if (!ch) ch = (await Server.workspaces.start(ws, { kind: "channel", name: "general" })).channel;
     await Server.channels.post(ws, ch, { text: body });
     if (typeof loadHome === "function") await loadHome(ws).catch(() => null);
-    return `#/team/${enc(ws)}/c/${enc(ch)}`;
+    return `#/shared/${enc(ws)}/c/${enc(ch)}`;
   }
 
-  /** Render a shared project's home in `#main` (`#/team/:ws`). */
+  /** Render a shared project's home in `#main` (`#/shared/:ws`). */
   async function showShared(main, wsId) {
     App.thread = null;
-    if (typeof Team !== "undefined") { Team.ws = wsId; Team.place = { kind: "home" }; }
+    if (typeof Shared !== "undefined") { Shared.ws = wsId; Shared.place = { kind: "home" }; }
     const draw = async () => {
       try {
         const [home, panel] = await Promise.all([
           typeof loadHome === "function" ? loadHome(wsId) : Server.workspaces.home(wsId),
           Server.workspaces.panel ? Server.workspaces.panel(wsId, null).catch(() => ({ files: [] })) : Promise.resolve({ files: [] }),
         ]);
-        if (location.hash !== `#/team/${enc(wsId)}`) return;
+        if (location.hash !== `#/shared/${enc(wsId)}`) return;
         App.shared = { ws: wsId, channel: firstChannel(home), project: null, home, panel };
         if (typeof sidebar === "function") sidebar();
         paint(main, sharedPageHtml(home, panel));
@@ -403,10 +403,10 @@ const Projects = (() => {
       }
     };
     await draw();
-    if (typeof Team !== "undefined") Team.onWorkspaceEvent = () => { if (location.hash === `#/team/${enc(wsId)}` && main.isConnected) draw(); };
+    if (typeof Shared !== "undefined") Shared.onWorkspaceEvent = () => { if (location.hash === `#/shared/${enc(wsId)}` && main.isConnected) draw(); };
     if (typeof onLeave === "function") {
       onLeave(() => {
-        if (typeof Team !== "undefined") Team.onWorkspaceEvent = null;
+        if (typeof Shared !== "undefined") Shared.onWorkspaceEvent = null;
         if (App.shared?.ws === wsId) App.shared = null;
         if (typeof Panel !== "undefined" && String(Panel.what || "").startsWith("shared:")) closePanel(false);
       });

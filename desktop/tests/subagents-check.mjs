@@ -71,8 +71,8 @@ const richCard = richCtx.subAgentsCard({
     run: "r9", parent: "r0", depth: 1, task_id: "c9", goal: "Check Cursor pricing",
     status: "completed", waiting_on: null, waiting_item: null, summary: "Fallback", tools: [], at: "", ended_at: "",
     outcome_view: [
-      { type: "text", text: "Cursor Teams starts at **$30**. Source: https://cursor.com/pricing" },
-      { type: "table", headers: ["Plan", "Price"], rows: [["Teams Premium", "$30"], ["Teams Super", "$100"]] },
+      { type: "text", text: "Cursor Business starts at **$30**. Source: https://cursor.com/pricing" },
+      { type: "table", headers: ["Plan", "Price"], rows: [["Business", "$30"], ["Enterprise", "$100"]] },
     ],
   }],
 });

@@ -315,7 +315,7 @@ async function projectView(id) {
   const p = await Server.projects.get(id);
   return plain(`<div class="spread"><h2 class="ptitle">${esc(p.name)}</h2>${trashButton(id, "Delete project")}</div>
     <details class="small" data-rename-project-wrap style="margin-bottom:8px"><summary class="muted">Rename project</summary><form class="row small" data-rename-project="${esc(id)}" style="margin-top:6px"><input name="name" value="${esc(p.name)}" required aria-label="Project name" style="flex:1"><button type="submit" class="primary small">Save</button></form></details>
-    <div class="row"><a class="button primary" href="#/chat/new/${enc(id)}">New conversation in this project</a><button type="button" class="share-people-btn" data-project-share="${esc(id)}" data-project-name="${esc(p.name)}" title="Add people">${icon("team")}<span>Add people</span></button></div>
+    <div class="row"><a class="button primary" href="#/chat/new/${enc(id)}">New conversation in this project</a><button type="button" class="share-people-btn" data-project-share="${esc(id)}" data-project-name="${esc(p.name)}" title="Add people">${icon("people")}<span>Add people</span></button></div>
     <h3>Instructions</h3>
       <textarea id="pin" rows="4" data-draft="pin-${esc(id)}">${esc(p.instructions || "")}</textarea><div class="row"><button data-act="save-ins" data-id="${esc(id)}">Save instructions</button></div>
     <div class="spread"><h3>Files</h3>${attachButton("Upload to this project")}</div>

@@ -39,7 +39,7 @@ const ProjectShare = (() => {
       } catch (err) { notes.push(`${email}: ${err.message}`); }
     }
     if (notes.length) toast(notes.join(" "), 10000);
-    return `#/team/${enc(workspace)}`;
+    return `#/shared/${enc(workspace)}`;
   }
 
   /** Open the dialog for a personal project. @param {string} id @param {string} name */

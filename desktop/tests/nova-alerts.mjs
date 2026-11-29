@@ -70,7 +70,7 @@ try {
   check("the next decision, from elsewhere, takes the box with its answers in it", () => assert.deepEqual(opened.box, { tag: "DIV", answers: ["Allow", "Don't allow"], title: "item:i2" }));
 
   // A teammate writes: a box, not a pop-up.
-  await p.evaluate(() => Notices.show({ key: "team:w1:n1", title: "Elena in #launch", body: "Can you check the deck?", system: "", href: "#/team/w1" }));
+  await p.evaluate(() => Notices.show({ key: "shared:w1:n1", title: "Elena in #launch", body: "Can you check the deck?", system: "", href: "#/shared/w1" }));
   await p.waitForTimeout(300);
   const note = await p.evaluate(() => ({ popups: document.querySelectorAll("#notices .notice").length, box: document.querySelector('.stage-tile[data-tile="messages"] .stage-tile-title')?.textContent }));
   check("a teammate's message is a box, not a pop-up", () => assert.deepEqual(note, { popups: 0, box: "Elena in #launch" }));
@@ -122,16 +122,16 @@ try {
   check("with reduced motion, decisions are in the same places", () => assert.deepEqual(still, { beside: null, box: true, line: true }));
 
   // A page with no conversation, so no stage: a message is a pop-up.
-  await r.evaluate(() => { const c = document.querySelector("#main > section.conv"); const settings = document.createElement("section"); settings.textContent = "Settings"; c.replaceWith(settings); Notices.show({ key: "team:w1:n3", title: "Elena", body: "Hi", system: "", href: "#/team/w1" }); settings.replaceWith(c); });
-  const noStage = await r.evaluate(() => document.querySelectorAll('#notices .notice[data-notice="team:w1:n3"]').length);
+  await r.evaluate(() => { const c = document.querySelector("#main > section.conv"); const settings = document.createElement("section"); settings.textContent = "Settings"; c.replaceWith(settings); Notices.show({ key: "shared:w1:n3", title: "Elena", body: "Hi", system: "", href: "#/shared/w1" }); settings.replaceWith(c); });
+  const noStage = await r.evaluate(() => document.querySelectorAll('#notices .notice[data-notice="shared:w1:n3"]').length);
   check("with no conversation shown, a message is still a pop-up", () => assert.equal(noStage, 1));
 
   // Another style: pop-ups and cards as before.
   await r.evaluate(() => Theme.set({ style: "classic" }));
   await r.waitForTimeout(100);
-  await r.evaluate(() => Notices.show({ key: "team:w1:n2", title: "Elena", body: "Hi", system: "", href: "#/team/w1" }));
+  await r.evaluate(() => Notices.show({ key: "shared:w1:n2", title: "Elena", body: "Hi", system: "", href: "#/shared/w1" }));
   await r.waitForTimeout(100);
-  const plain = await r.evaluate(() => ({ popups: document.querySelectorAll('#notices .notice[data-notice="team:w1:n2"]').length, card: getComputedStyle(document.querySelector('#thread .card.item[data-id="i3"]')).display !== "none", lines: document.querySelectorAll(".nova-decision-line").length }));
+  const plain = await r.evaluate(() => ({ popups: document.querySelectorAll('#notices .notice[data-notice="shared:w1:n2"]').length, card: getComputedStyle(document.querySelector('#thread .card.item[data-id="i3"]')).display !== "none", lines: document.querySelectorAll(".nova-decision-line").length }));
   check("another style keeps its pop-ups and cards", () => assert.deepEqual(plain, { popups: 1, card: true, lines: 0 }));
 } finally {
   await browser.close();

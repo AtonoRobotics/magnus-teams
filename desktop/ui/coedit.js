@@ -163,7 +163,7 @@ const Coedit = (() => {
    * @param {Event} e @param {string} ws @param {boolean} edit @param {() => any} redraw */
   async function click(e, ws, edit, redraw) {
     const t = /** @type {HTMLElement} */ (e.target);
-    const name = /** @type {?HTMLElement} */ (t.closest("[data-team-file]"))?.dataset.teamFile;
+    const name = /** @type {?HTMLElement} */ (t.closest("[data-coedit-file]"))?.dataset.coeditFile;
     if (!name || !t.closest("[data-coedit-edit],[data-coedit-checkout],[data-coedit-checkin],[data-coedit-history],[data-coedit-changes]")) return false;
     try {
       if (t.closest("[data-coedit-edit]")) { await editFile(ws, name); return true; }

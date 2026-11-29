@@ -523,7 +523,7 @@ async function refreshDomains(domains) {
   const workspaces = want.has("workspaces") && typeof Server !== "undefined" && Server.workspaces?.list
     ? Server.workspaces.list().then(w => {
       App.workspaces = Array.isArray(w) ? w : (w?.workspaces || []);
-      if (typeof Team !== "undefined" && Team.onWorkspaceEvent) Team.onWorkspaceEvent();
+      if (typeof Shared !== "undefined" && Shared.onWorkspaceEvent) Shared.onWorkspaceEvent();
     }, () => {})
     : Promise.resolve();
   const staged = want.has("staged") && typeof Server !== "undefined" && Server.staged?.list

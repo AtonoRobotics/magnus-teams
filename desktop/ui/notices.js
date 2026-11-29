@@ -1,6 +1,6 @@
 // Pop-ups in the lower corner for what needs the person, wherever they are
 // in the app: a message to them, a mention, a message in a channel they
-// follow in full, the team agent's answer to them, and anything new in
+// follow in full, Magnus's answer to them, and anything new in
 // Needs you. Clicking one opens it. When the app is not in front, the same
 // goes to the computer's own notifications, if the person keeps them on for
 // this device. Those carry who and where, never what a message says: they
@@ -16,7 +16,7 @@ const NOTICE_SHOW_MS = 8000, NOTICE_MAX_SHOWN = 3, NOTICE_OVERLAP_MS = 10000, NO
 const NOTICE_DEVICE_KEY = "magnus.system-notifications", NOTICE_OFFERED_KEY = "magnus.system-notifications-offered", NOTICE_DND_KEY = "magnus.dnd-until";
 
 /**
- * @typedef {{ id: string, kind: "direct"|"mention"|"message"|"answer", workspace: string, workspace_name: string, channel: string, channel_name: string, direct: ?string[], thread: ?string, sender: string, at: string, preview: string }} TeamNotice
+ * @typedef {{ id: string, kind: "direct"|"mention"|"message"|"answer", workspace: string, workspace_name: string, channel: string, channel_name: string, direct: ?string[], thread: ?string, sender: string, at: string, preview: string }} SharedNotice
  * @typedef {{ key: string, title: string, body: string, system: string, href: string, at?: string, blocking?: boolean }} Shown
  */
 
@@ -108,7 +108,7 @@ const Notices = {
     </div></div>${dnd ? `<p class="small muted" style="margin:0 0 8px">Do Not Disturb is on. Non-blocking pop-ups are silenced.</p>` : ""}<div class="stack">${rows}</div>`;
   },
 
-  /** One look for new team messages to tell about. */
+  /** One look for new shared messages to tell about. */
   async poll() {
     if (this.polling) return;
     this.polling = true;
@@ -200,7 +200,7 @@ const Notices = {
   setSystem(on) { try { localStorage.setItem(NOTICE_DEVICE_KEY, on ? "on" : "off"); } catch { /* private window */ } },
 };
 
-/** The channel a notice is in, as the rail names it. @param {TeamNotice} n @param {Object<string, string>} names */
+/** The channel a notice is in, as the rail names it. @param {SharedNotice} n @param {Object<string, string>} names */
 function noticePlace(n, names) {
   if (n.direct) return n.direct.map(id => names[id] || id).join(", ") || "yourself";
   return `#${n.channel_name}`;
@@ -209,16 +209,16 @@ function noticePlace(n, names) {
 /**
  * What a notice says: in the pop-up, who and where and the start of the
  * message; to the system, who and where only.
- * @param {TeamNotice} n @param {Object<string, string>} names @returns {Shown}
+ * @param {SharedNotice} n @param {Object<string, string>} names @returns {Shown}
  */
 function noticeWords(n, names) {
   const who = names[n.sender] || n.sender, where = noticePlace(n, names);
-  const href = teamHref(n.workspace, { kind: "channel", id: n.channel, thread: n.thread || undefined });
+  const href = sharedHref(n.workspace, { kind: "channel", id: n.channel, thread: n.thread || undefined });
   const words = {
     direct: [who, "sent you a message"],
     mention: [`${who} mentioned you`, `in ${where}, ${n.workspace_name}`],
     message: [`${who} in ${where}`, `New message in ${n.workspace_name}`],
     answer: [`${who} answered you`, `in ${where}, ${n.workspace_name}`],
   }[n.kind] || [who, n.workspace_name];
-  return { key: `team:${n.workspace}:${n.id}`, title: words[0], body: n.preview, system: words[1], href };
+  return { key: `shared:${n.workspace}:${n.id}`, title: words[0], body: n.preview, system: words[1], href };
 }

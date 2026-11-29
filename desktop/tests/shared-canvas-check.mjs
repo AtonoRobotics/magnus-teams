@@ -73,20 +73,20 @@ const ctx = {
     },
   },
   document: { addEventListener: () => {} },
-  location: { hash: "#/team/ws1/c/c1", origin: "https://server" },
+  location: { hash: "#/shared/ws1/c/c1", origin: "https://server" },
   setTimeout,
   clearTimeout,
   console,
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const f of ["side-panel.js", "user-avatar.js", "coedit.js", "teams.js", "team-chat.js", "team-panel.js", "team-people.js", "team-command.js", "shared-canvas.js"]) {
+for (const f of ["side-panel.js", "user-avatar.js", "coedit.js", "shared.js", "shared-chat.js", "shared-panel.js", "shared-people.js", "shared-command.js", "shared-canvas.js"]) {
   vm.runInContext(readFileSync(join(here, "../ui", f), "utf8"), ctx, { filename: f });
 }
-vm.runInContext("globalThis.__x = { Team, PANELS };", ctx);
-const { Team, PANELS } = /** @type {any} */ (ctx.__x);
-Team.home = home;
-Team.ws = "ws1";
+vm.runInContext("globalThis.__x = { Shared, PANELS };", ctx);
+const { Shared, PANELS } = /** @type {any} */ (ctx.__x);
+Shared.home = home;
+Shared.ws = "ws1";
 
 // The Canvas renders shared views via PANELS.shared.
 assert.equal(typeof PANELS.shared, "function", "PANELS.shared is registered");
@@ -114,6 +114,6 @@ assert.match(vSettings.body, /data-quick-add="carol"/);
 assert.match(vSettings.body, /data-invite-link/);
 assert.match(vSettings.body, /Linear/);
 assert.match(vSettings.body, /Danger zone/);
-assert.doesNotMatch(vSettings.body, /data-shared-limit|data-role|data-team-apps/, "retired Shared Spend, role dropdowns, or Shared Apps leaked into Project settings");
+assert.doesNotMatch(vSettings.body, /data-shared-limit|data-role/, "retired Shared Spend, role dropdowns, or Shared Apps leaked into Project settings");
 
 console.log("shared canvas check passed");

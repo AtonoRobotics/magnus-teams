@@ -3,7 +3,7 @@
 // typing its name and pressing Enter.
 
 /**
- * @typedef {{ group: string, label: string, hint?: string, run: Object }} TeamCommandItem
+ * @typedef {{ group: string, label: string, hint?: string, run: Object }} SharedCommandItem
  */
 
 /** A channel's name from what was typed, as the server makes it. */
@@ -13,8 +13,8 @@ function channelSlug(typed) {
 
 /**
  * What the menu offers for what was typed, where the person is.
- * @param {TeamHome} home @param {TeamPlace} place @param {string} q
- * @returns {TeamCommandItem[]}
+ * @param {SharedHome} home @param {SharedPlace} place @param {string} q
+ * @returns {SharedCommandItem[]}
  */
 function commandsFor(home, place, q) {
   const t = String(q || "").trim(), low = t.toLowerCase(), out = [];
@@ -36,7 +36,7 @@ function commandsFor(home, place, q) {
     { label: "Activity: mentions and replies", run: { kind: "go", place: { kind: "activity" } } },
     { label: "People and invites", run: { kind: "go", place: { kind: "people" } } },
     { label: "Add people, remove them, or leave this workspace", run: { kind: "go", place: { kind: "people" } } },
-    { label: "All workspaces", run: { kind: "hash", hash: "#/teams" } },
+    { label: "All projects", run: { kind: "hash", hash: "#/projects" } },
   ];
   if (here && !here.direct && member) {
     actions.push({ label: "Magnus here: answer only when mentioned", run: { kind: "set", what: "agent", body: { mode: "mentions" } } });
@@ -59,26 +59,26 @@ function foundItems(found, home) {
   return out;
 }
 
-const TeamCommand = {
+const SharedCommand = {
   async run(r) {
-    const ws = Team.ws, base = `/v1/workspaces/${enc(ws)}`, place = Team.place;
+    const ws = Shared.ws, base = `/v1/workspaces/${enc(ws)}`, place = Shared.place;
     try {
-      if (r.kind === "go") location.hash = teamHref(ws, r.place);
+      if (r.kind === "go") location.hash = sharedHref(ws, r.place);
       if (r.kind === "hash") location.hash = r.hash;
       if (r.kind === "start") {
         const made = await Server.workspaces.start(ws, { kind: r.what, name: r.name });
         await loadHome(ws);
-        if (made.channel) location.hash = teamHref(ws, { kind: "channel", id: made.channel });
-        else if (made.project) location.hash = teamHref(ws, { kind: "project", id: made.project });
+        if (made.channel) location.hash = sharedHref(ws, { kind: "channel", id: made.channel });
+        else if (made.project) location.hash = sharedHref(ws, { kind: "project", id: made.project });
       }
       if (r.kind === "dm") {
         const c = await Server.workspaces.direct(ws, { people: [r.person] });
         await loadHome(ws);
-        location.hash = teamHref(ws, { kind: "channel", id: c.id });
+        location.hash = sharedHref(ws, { kind: "channel", id: c.id });
       }
       if (r.kind === "ask") {
-        const here = place.kind === "channel" && Team.home.channels.find(c => c.id === place.id);
-        if (here) { await TeamChat.send(here.direct?.agent ? r.text : `@${Team.home.agent.mention} ${r.text}`, place.thread || null); return; }
+        const here = place.kind === "channel" && Shared.home.channels.find(c => c.id === place.id);
+        if (here) { await SharedChat.send(here.direct?.agent ? r.text : `@${Shared.home.agent.mention} ${r.text}`, place.thread || null); return; }
         // Outside a conversation it is a chat of one's own with one's Magnus.
         const sent = await Server.chat.send({ text: r.text });
         location.hash = sent?.thread ? `#/chat/${enc(sent.thread)}` : "#/chat/new";
@@ -88,7 +88,7 @@ const TeamCommand = {
       if (r.kind === "set" && place.kind === "channel") {
         await Server.channels.act(ws, place.id, r.what, r.body);
         await loadHome(ws);
-        TeamChat.draw();
+        SharedChat.draw();
         toast("Done.");
       }
       if (r.kind === "download") await Magnus.download(`${base}/files/${enc(r.name)}`, r.name);

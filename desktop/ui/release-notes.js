@@ -4,7 +4,7 @@
 // The notes are the release's commit message. Its lines are wrapped short,
 // "- " starts an item, and it ends in trailers such as Co-Authored-By or
 // Claude-Session. The app shows sentences whole, items as a list, and no
-// trailers: they are the team's notes, not news for the person.
+// trailers: they are the developers' notes, not news for the person.
 
 /** A trailer line: "Token: value", the token's words joined by hyphens. */
 const TRAILER_LINE = /^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*:\s+\S/;

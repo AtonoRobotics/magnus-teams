@@ -1,15 +1,15 @@
-// One set of message controls for both chats, the personal one and a team
+// One set of message controls for both chats, the personal one and a shared
 // channel (owner, 2026-11-13: "the same message controls as the other chat
 // window"). Which controls a message has is decided here once, from what it
 // is and who is looking; the icons and the menu are drawn here once; and a
 // chosen control is run here against the surface's own adapter, which does
-// the work its own way (the personal chat's routes, or the team's). The
+// the work its own way (the personal chat's routes, or the shared one's). The
 // Feedback dialog lives here too, so both open and close it alike.
 
 /**
  * What a message is, to its controls.
  * What the server says the viewer may do with an entry (crates/magnus/src/chat_entry.rs, `May`):
- * the one rule both chats' controls follow, decided in the team by the member view.
+ * the one rule both chats' controls follow, decided in a shared chat by the member view.
  * @typedef {{ edit: boolean, retry: boolean, feedback: boolean, share: boolean, save: boolean, task: boolean, pin: boolean, delete: boolean }} May
  * @typedef {{ mine?: boolean, agent?: boolean, readable?: boolean, pinned?: boolean, may: May }} ControlledMessage
  * mine: the viewer wrote it. agent: Magnus did. readable: it can be read aloud.
@@ -21,7 +21,7 @@
  * and, where a surface has them, quick reactions.
  * @typedef {{ task?: ?string, verdict?: any, reaction?: ?string, react?: (a: string) => Promise<any>, focus?: () => any }} FeedbackOptions
  * Where a conversation's message actions go: the personal chat's routes or
- * the team's. Each conversation gives every one of these, so the two tables
+ * the shared one's. Each conversation gives every one of these, so the two tables
  * have the same keys; what an action means there is its own (decisions/2026-11-14-one-conversation.md).
  * @typedef {Object} ChatTransport
  * @property {(e: any) => string} text the words Copy takes

@@ -1,33 +1,32 @@
 // Shared projects: the routes into one, where its conversation opens, and
 // what the rest of the shared code reads about it. The conversation is in
-// team-chat.js, its views in the Canvas in shared-canvas.js (drawn with
-// team-panel.js's parts) and its commands in team-command.js.
-UI.team = '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5M18 14.5a6 6 0 0 1 3 5.5"/>';
-const TEAM_FALLBACK_POLL_MS = 30000, TEAM_ROLES = ["guest", "member", "admin", "owner"];
+// shared-chat.js, its views in the Canvas in shared-canvas.js (drawn with
+// shared-panel.js's parts) and its commands in shared-command.js.
+UI.people = '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5M18 14.5a6 6 0 0 1 3 5.5"/>';
+const SHARED_FALLBACK_POLL_MS = 30000, SHARED_ROLES = ["guest", "member", "admin", "owner"];
 
 /** A collaborator's standing as people read it: no Admin bureaucracy.
  * @param {string} r */
-const teamRoleLabel = r => ({ owner: "Creator", admin: "Collaborator", member: "Collaborator", guest: "Guest" })[r] || r;
+const sharedRoleLabel = r => ({ owner: "Creator", admin: "Collaborator", member: "Collaborator", guest: "Guest" })[r] || r;
 
 /**
- * @typedef {{ id: string, name: string, role: string, online: boolean }} TeamMember
- * @typedef {{ id: string, name: string, project: ?string, mode: "mentions"|"when_helpful", notify: "all"|"mentions"|"off", unread: number, mentions: number, direct: ?{ people: string[], agent: boolean }, archived?: boolean, deleted?: boolean }} TeamChannel
- * @typedef {{ id: string, name: string, owner: string, members: string[], progress: { done: number, total: number }, channels: string[] }} TeamProject
- * @typedef {{ spent_usd: number, limit_usd: ?number }} TeamSpend
- * @typedef {{ name: string, title: string, roles: string[], signs_in: boolean, signed_in: boolean }} TeamApp
- * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: TeamMember[], channels: TeamChannel[], projects: TeamProject[], computer: ?string, spend?: TeamSpend, apps?: TeamApp[] }} TeamHome
- * @typedef {{ kind: "home"|"channel"|"project"|"activity"|"search"|"people", id?: string, thread?: string, tab?: string, q?: string }} TeamPlace
+ * @typedef {{ id: string, name: string, role: string, online: boolean }} SharedMember
+ * @typedef {{ id: string, name: string, project: ?string, mode: "mentions"|"when_helpful", notify: "all"|"mentions"|"off", unread: number, mentions: number, direct: ?{ people: string[], agent: boolean }, archived?: boolean, deleted?: boolean }} SharedChannel
+ * @typedef {{ id: string, name: string, owner: string, members: string[], progress: { done: number, total: number }, channels: string[] }} SharedProject
+ * @typedef {{ spent_usd: number, limit_usd: ?number }} SharedSpend
+ * @typedef {{ name: string, title: string, roles: string[], signs_in: boolean, signed_in: boolean }} SharedApp
+ * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: SharedMember[], channels: SharedChannel[], projects: SharedProject[], computer: ?string, spend?: SharedSpend, apps?: SharedApp[] }} SharedHome
+ * @typedef {{ kind: "home"|"channel"|"project"|"activity"|"search"|"people", id?: string, thread?: string, tab?: string, q?: string }} SharedPlace
  */
 
 /** What the open workspace looks like now, kept between views so a switch paints at once. */
-const Team = { ws: null, /** @type {?TeamHome} */ home: null, /** @type {TeamPlace} */ place: { kind: "home" }, homes: {}, avatars: {}, capabilities: {}, loop: 0, /** @type {?(() => void)} */ onWorkspaceEvent: null };
+const Shared = { ws: null, /** @type {?SharedHome} */ home: null, /** @type {SharedPlace} */ place: { kind: "home" }, homes: {}, avatars: {}, capabilities: {}, loop: 0, /** @type {?(() => void)} */ onWorkspaceEvent: null };
 
-route(/^#\/teams$/, main => Projects.showList(main));
-route(/^#\/join\/([^/]+)$/, (main, code) => joinTeam(main, code));
-route(/^#\/team\/([^/]+)(\/.*)?$/, (main, ws, rest) => showTeam(main, ws, teamPlace(rest || "")), true);
+route(/^#\/join\/([^/]+)$/, (main, code) => joinShared(main, code));
+route(/^#\/shared\/([^/]+)(\/.*)?$/, (main, ws, rest) => openShared(main, ws, sharedPlace(rest || "")), true);
 
 /** Where a hash's tail points inside a workspace. Old links still land. */
-function teamPlace(rest) {
+function sharedPlace(rest) {
   const decode = s => { try { return decodeURIComponent(s); } catch { return s; } };
   const [kind, id, sub, more] = rest.split("/").filter(Boolean).map(decode);
   if (!kind) return { kind: "home" };
@@ -41,8 +40,8 @@ function teamPlace(rest) {
 }
 
 /** The hash for a place in a workspace. */
-function teamHref(ws, place) {
-  const base = `#/team/${enc(ws)}`;
+function sharedHref(ws, place) {
+  const base = `#/shared/${enc(ws)}`;
   if (place.kind === "home") return base;
   if (place.kind === "channel") return place.id ? `${base}/c/${enc(place.id)}${place.thread ? `/t/${enc(place.thread)}` : ""}` : base;
   if (place.kind === "project") return `${base}/p/${enc(place.id || "")}${place.tab && place.tab !== "overview" ? `/${place.tab}` : ""}`;
@@ -50,29 +49,29 @@ function teamHref(ws, place) {
   return `${base}/${place.kind}`;
 }
 
-async function joinTeam(main, code) {
+async function joinShared(main, code) {
   paint(main, `<p class="empty">Joining…</p>`);
-  try { const r = await Server.workspaces.join(code); location.hash = `#/team/${enc(r.workspace)}`; }
+  try { const r = await Server.workspaces.join(code); location.hash = `#/shared/${enc(r.workspace)}`; }
   catch (err) { paint(main, `<div class="banner bad">${esc(err.message)}</div><p><a href="#/projects">Projects</a></p>`); }
 }
 
 /** An avatar: UserAvatar (photo/preset/initials) for people, or the agent's mark. */
 function avatar(name, agent = false, personId = null) {
   if (!agent && typeof UserAvatar !== "undefined") {
-    const id = personId || Team.home?.members?.find(m => m.name === name)?.id;
-    const av = id ? Team.avatars[id] : null;
+    const id = personId || Shared.home?.members?.find(m => m.name === name)?.id;
+    const av = id ? Shared.avatars[id] : null;
     if (av && av.kind !== "default") return UserAvatar.html(name, av, "sm");
   }
   const letters = agent ? "M" : String(name || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
-  return `<span class="team-avatar${agent ? " agent" : ""}" aria-hidden="true">${esc(letters)}</span>`;
+  return `<span class="shared-avatar${agent ? " agent" : ""}" aria-hidden="true">${esc(letters)}</span>`;
 }
 
 /**
  * A name for anyone who speaks here: a member, or a member's own agent
  * (`agent:<person>`), "Samuel's Magnus".
- * @param {TeamHome} home @param {string} id
+ * @param {SharedHome} home @param {string} id
  */
-function teamName(home, id) {
+function speakerName(home, id) {
   const person = id.startsWith("agent:") ? id.slice("agent:".length) : null;
   if (person !== null) return person === home.me ? home.agent.name : `${home.members.find(m => m.id === person)?.name || person}'s ${home.agent.mention}`;
   return home.members.find(m => m.id === id)?.name || id;
@@ -99,17 +98,17 @@ async function loadHome(ws) {
     Server.workspaces.home(ws),
     Server.workspaces.capabilities ? Server.workspaces.capabilities(ws).catch(() => null) : Promise.resolve(null),
   ]);
-  Team.homes[ws] = home;
+  Shared.homes[ws] = home;
   if (caps?.length) {
-    Team.capabilities[ws] = caps;
-    for (const m of caps) if (m.avatar) Team.avatars[m.id] = m.avatar;
+    Shared.capabilities[ws] = caps;
+    for (const m of caps) if (m.avatar) Shared.avatars[m.id] = m.avatar;
   }
-  if (Team.ws === ws) Team.home = home;
+  if (Shared.ws === ws) Shared.home = home;
   if (typeof App !== "undefined" && App.shared?.ws === ws) App.shared.home = home;
   return home;
 }
 
-/** Maps a legacy #/team/:ws/... deep link to the unified Canvas view id. */
+/** Maps a legacy #/shared/:ws/... deep link to the unified Canvas view id. */
 function sharedDeepLinkPanel(place) {
   if (place.kind === "people") return "shared:settings";
   if (place.kind === "activity") return "shared:activity";
@@ -125,24 +124,24 @@ function sharedDeepLinkPanel(place) {
   return null;
 }
 
-async function showTeam(main, ws, place) {
+async function openShared(main, ws, place) {
   if (place.kind === "home" && typeof Projects !== "undefined" && Projects.showShared) {
     return Projects.showShared(main, ws);
   }
-  const hash = location.hash, loop = ++Team.loop;
-  Team.ws = ws;
+  const hash = location.hash, loop = ++Shared.loop;
+  Shared.ws = ws;
   App.thread = null;
-  Team.home = Team.homes[ws] || await loadHome(ws);
+  Shared.home = Shared.homes[ws] || await loadHome(ws);
   if (location.hash !== hash) return;
-  const chId = (place.kind === "channel" && place.id) ? place.id : firstChannel(Team.home);
+  const chId = (place.kind === "channel" && place.id) ? place.id : firstChannel(Shared.home);
   const chanPlace = { kind: "channel", id: chId, thread: place.kind === "channel" ? place.thread : undefined };
-  Team.place = place.kind === "channel" ? chanPlace : place;
-  App.shared = { ws, channel: chId, project: Team.home.channels.find(x => x.id === chId)?.project || place.id || null, home: Team.home, panel: null };
+  Shared.place = place.kind === "channel" ? chanPlace : place;
+  App.shared = { ws, channel: chId, project: Shared.home.channels.find(x => x.id === chId)?.project || place.id || null, home: Shared.home, panel: null };
   const syncNow = async () => {
-    if (loop !== Team.loop || !main.isConnected || location.hash !== hash) return;
+    if (loop !== Shared.loop || !main.isConnected || location.hash !== hash) return;
     try {
       await loadHome(ws);
-      await TeamChat.refresh();
+      await SharedChat.refresh();
       if (typeof sidebar === "function") sidebar();
       if (typeof NovaStage !== "undefined") NovaStage.refresh();
       redrawSharedPanel();
@@ -150,11 +149,11 @@ async function showTeam(main, ws, place) {
       if (err?.status === 404 && err?.body?.error === "no such workspace") return leftWorkspace(ws);
     }
   };
-  Team.onWorkspaceEvent = () => { syncNow(); };
+  Shared.onWorkspaceEvent = () => { syncNow(); };
   if (typeof onLeave === "function") {
     onLeave(() => {
-      Team.loop++;
-      Team.onWorkspaceEvent = null;
+      Shared.loop++;
+      Shared.onWorkspaceEvent = null;
       if (App.shared?.ws === ws) App.shared = null;
       App.redraw = null;
       if (typeof Panel !== "undefined" && String(Panel.what || "").startsWith("shared:")) closePanel(false);
@@ -162,15 +161,15 @@ async function showTeam(main, ws, place) {
   }
   if (typeof sidebar === "function") sidebar();
   const deepPanel = sharedDeepLinkPanel(place);
-  await TeamChat.open(main, ws, chanPlace);
+  await SharedChat.open(main, ws, chanPlace);
   if (deepPanel && typeof openPanel === "function") openPanel(deepPanel, { auto: false });
   if (typeof NovaStage !== "undefined") NovaStage.refresh();
   const tick = async () => {
-    if (loop !== Team.loop || !main.isConnected || location.hash !== hash) return;
+    if (loop !== Shared.loop || !main.isConnected || location.hash !== hash) return;
     await syncNow();
-    setTimeout(tick, TEAM_FALLBACK_POLL_MS);
+    setTimeout(tick, SHARED_FALLBACK_POLL_MS);
   };
-  setTimeout(tick, TEAM_FALLBACK_POLL_MS);
+  setTimeout(tick, SHARED_FALLBACK_POLL_MS);
 }
 
 /** Draw the open shared view again, when one is open: after a change made
@@ -186,17 +185,17 @@ function leftWorkspace(ws) {
 }
 
 /**
- * @typedef {{ added?: string, already?: boolean, no_password?: boolean, invited?: string, emailed?: boolean, mail?: boolean, email_error?: ?string, link?: ?string, path?: string, code?: string }} TeamInvited
+ * @typedef {{ added?: string, already?: boolean, no_password?: boolean, invited?: string, emailed?: boolean, mail?: boolean, email_error?: ?string, link?: ?string, path?: string, code?: string }} SharedInvited
  */
 
-/** A link the server gave: whole when it knows its public address, else below the address this app talks to. @param {TeamInvited} r */
+/** A link the server gave: whole when it knows its public address, else below the address this app talks to. @param {SharedInvited} r */
 function serverLink(r) {
   if (r.link) return r.link;
   const base = (globalThis.App?.server || location.origin).replace(/\/$/, "");
   return `${base}${r.path || ""}`;
 }
 
-/** What inviting `email` did, said plainly: in at once, emailed, or the link to send when no email went. @param {string} email @param {TeamInvited} r */
+/** What inviting `email` did, said plainly: in at once, emailed, or the link to send when no email went. @param {string} email @param {SharedInvited} r */
 function inviteOutcome(email, r) {
   if (r.added && r.no_password && r.emailed) return `${email} is in. They have not chosen a password yet, so we emailed them a link to choose one.`;
   if (r.added && r.no_password) {

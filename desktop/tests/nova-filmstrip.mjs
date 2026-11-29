@@ -52,7 +52,7 @@ section.conv { display: flex; flex-direction: column; height: 100%; } .thread { 
 <body><script>${ui("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "full", background: "particles" });</script>
 <div class="shell"><main id="main"><section class="conv"><header class="conv-head"><div class="conv-title"><h1>Morning inbox</h1></div><div class="row"></div></header>
 <div class="thread" id="thread"></div>
-<div class="composer-slot" id="slot"><form class="say" onsubmit="return false"><textarea id="msg" rows="1" placeholder="Ask Magnus to handle something for your team..."></textarea><div class="say-bar"><span class="grow"></span><button type="button" class="icon-btn voice-in" aria-pressed="false" aria-label="Voice input"><svg class="ic"></svg></button><button class="send primary" aria-label="Send">Send</button></div></form></div>
+<div class="composer-slot" id="slot"><form class="say" onsubmit="return false"><textarea id="msg" rows="1" placeholder="Ask Magnus to handle something..."></textarea><div class="say-bar"><span class="grow"></span><button type="button" class="icon-btn voice-in" aria-pressed="false" aria-label="Voice input"><svg class="ic"></svg></button><button class="send primary" aria-label="Send">Send</button></div></form></div>
 </section></main></div>
 <script>${stubs}</script><script>${ui("nova.js")}</script><script>${ui("nova-boxes.js")}</script><script>${ui("nova-stage.js")}</script><script>${ui("nova-reasoning.js")}</script>
 <script>const box = document.getElementById("msg"); box.addEventListener("input", () => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; });</script></body></html>`;

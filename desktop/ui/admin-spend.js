@@ -11,8 +11,8 @@
 /**
  * @typedef {{id: string, name: string, usd: number, override_usd?: ?number, limit_usd?: ?number, extra_usd?: ?number, left_usd?: ?number}} SpendRow
  * @typedef {{id: string, person: string, name: string, month: string, usd: number, reason: string, at: string, decided: ?{approved: boolean, usd: number, by: string, note: string, at: string}}} SpendRequest
- * @typedef {{id: string, name: string, limit_usd: ?number, spent_usd: number, channels: number}} TeamLimits
- * @typedef {{month: string, limits: {server_usd: ?number, default_usd: ?number}, total_usd: number, server_left_usd: ?number, by_person: SpendRow[], by_agent: SpendRow[], by_model: SpendRow[], workspaces: TeamLimits[], requests: SpendRequest[], alerts: {limit: string, percent: number}[]}} SpendOverview
+ * @typedef {{id: string, name: string, limit_usd: ?number, spent_usd: number, channels: number}} WorkspaceLimits
+ * @typedef {{month: string, limits: {server_usd: ?number, default_usd: ?number}, total_usd: number, server_left_usd: ?number, by_person: SpendRow[], by_agent: SpendRow[], by_model: SpendRow[], workspaces: WorkspaceLimits[], requests: SpendRequest[], alerts: {limit: string, percent: number}[]}} SpendOverview
  * @typedef {{which: "person"|"server", month: string, spent_usd: number, limit_usd: number, can_ask: boolean, pending: boolean}} SpendStop
  * @typedef {{default: {adapter: string, model: string}, access: {roles: Object<string, string[]>, people: Object<string, string[]>}, roles: string[], people: {id: string, name: string, owner: boolean}[]}} ModelsOverview
  * @typedef {{id: string, enabled: boolean, default: boolean, default_model: ?string, answers: boolean, models: ?string[], error: ?string}} Provider

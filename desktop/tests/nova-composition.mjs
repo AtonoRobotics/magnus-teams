@@ -72,7 +72,7 @@ try {
     window.__conv = document.querySelector("#main > section.conv");
     window.__conv.remove();
     Notices.show({ key: "inbox:i7", title: "A task needs you", body: "Magnus wants to send in Mail", system: "", href: "#/inbox" });
-    Notices.show({ key: "team:w1:n1", title: "Elena in #launch", body: "Can you check the deck?", system: "", href: "#/team/w1" });
+    Notices.show({ key: "shared:w1:n1", title: "Elena in #launch", body: "Can you check the deck?", system: "", href: "#/shared/w1" });
   });
   const held = await q.evaluate(() => document.querySelectorAll("#notices .notice").length);
   await q.evaluate(() => document.getElementById("main").append(window.__conv));
@@ -82,12 +82,12 @@ try {
   check("once a conversation is drawn, a decision leaves no pop-up and a message is a box", () => assert.deepEqual(placedEarly, { popups: 0, box: "Elena in #launch" }));
   await q.evaluate(() => {
     document.querySelector("#main > section.conv").remove();
-    Notices.show({ key: "team:w1:n2", title: "Elena in #launch", body: "And the budget?", system: "", href: "#/team/w1" });
+    Notices.show({ key: "shared:w1:n2", title: "Elena in #launch", body: "And the budget?", system: "", href: "#/shared/w1" });
     const settings = document.createElement("section"); settings.className = "settings"; settings.textContent = "Settings";
     document.getElementById("main").append(settings);
   });
   await q.waitForTimeout(300);
-  const noStage = await q.evaluate(() => document.querySelectorAll('#notices .notice[data-notice="team:w1:n2"]').length);
+  const noStage = await q.evaluate(() => document.querySelectorAll('#notices .notice[data-notice="shared:w1:n2"]').length);
   check("once a page with no conversation is drawn, it is a pop-up", () => assert.equal(noStage, 1));
 
   // The thread as words.

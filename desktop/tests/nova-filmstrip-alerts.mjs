@@ -79,7 +79,7 @@ try {
   const start = Date.now();
   const run = {
     arrive: () => p.evaluate(([a, b]) => { FX.pending = [a, b]; drawThread(); }, [ask("i1", "c1", "Book the Lisbon flight for $412?"), ask("i2", "c9", "Pay the $912 venue deposit?")]),
-    message: () => p.evaluate(() => Notices.show({ key: "team:w1:n1", title: "Elena in #launch", body: "Can you check the Northstar deck before 11?", system: "", href: "#/team/w1" })),
+    message: () => p.evaluate(() => Notices.show({ key: "shared:w1:n1", title: "Elena in #launch", body: "Can you check the Northstar deck before 11?", system: "", href: "#/shared/w1" })),
     allow: () => p.click('#detail .card.item[data-id="i1"] .ask-answers button.primary'),
     allowBox: () => p.click('.stage-tile[data-tile="approval:i2"] .ask-answers button.primary'),
     shot: async () => { app.push(await p.screenshot({ clip: { x: 0, y: 0, ...size } })); },

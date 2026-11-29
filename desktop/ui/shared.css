@@ -1,39 +1,31 @@
 /* Shared projects and conversations: unified on the single Stage + Canvas.
    Colours come from theme.js's tokens, so every theme follows. */
-.teams-page { max-width: 640px; margin: 24px auto; padding: 0 16px; }
-.teams-page .team-list { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 24px; }
-.teams-page .team-list li { display: flex; align-items: center; gap: 8px; }
-.teams-page .team-list a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); color: var(--fg); text-decoration: none; background: var(--surface); }
-.teams-page .team-list a:hover { background: var(--row-sel); }
-.teams-page .team-list .team-avatar { width: 36px; height: 36px; font-size: 14px; border-radius: var(--r-avatar); }
-.teams-page form { display: flex; gap: 8px; }
-.teams-page form input { flex: 1; }
-.team-avatar { width: 24px; height: 24px; border-radius: var(--r-avatar); background: var(--seg); color: var(--fg2); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.team-avatar.agent { background: var(--accent-soft); color: var(--accent-text); }
+.shared-avatar { width: 24px; height: 24px; border-radius: var(--r-avatar); background: var(--seg); color: var(--fg2); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.shared-avatar.agent { background: var(--accent-soft); color: var(--accent-text); }
 .shared-members-btn, .shared-autojoin-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--fg2); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .shared-members-btn:hover, .shared-autojoin-btn:hover { background: var(--row-sel); color: var(--fg); }
 .shared-autojoin-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .room-pick { display: inline-flex; align-items: center; gap: 4px; color: var(--fg2); cursor: pointer; }
-.team-head-faces { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
-.team-face { position: relative; display: inline-flex; }
-.team-face.on::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); border: 1.5px solid var(--surface); }
+.shared-head-faces { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
+.shared-face { position: relative; display: inline-flex; }
+.shared-face.on::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); border: 1.5px solid var(--surface); }
 /* A post's controls sit under it, as the personal chat's do (owner, 2026-11-13). */
 .action-menu.reactions:not([hidden]) { display: flex; width: auto; gap: 2px; }
 .action-menu.reactions button { width: auto; min-width: 36px; text-align: center; padding: 6px 8px; font-size: 16px; }
 .dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
-.team-files, .team-activity-list, .team-list { list-style: none; padding: 0; margin: 0; }
-.team-files li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; }
-.team-activity-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-.team-activity-list a { color: inherit; text-decoration: none; display: block; }
-.team-progress { display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--seg); overflow: hidden; vertical-align: middle; margin-right: 6px; }
-.team-progress span { display: block; height: 100%; background: var(--ok); }
-.team-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-.team-col { background: var(--seg); border-radius: var(--r-md); padding: 8px; }
-.team-col h3 { font-size: 13px; margin: 0 0 6px; }
-.team-col ul { list-style: none; padding: 0; margin: 0 0 6px; display: flex; flex-direction: column; gap: 6px; }
-.team-task { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px; cursor: grab; }
-.team-col input { width: 100%; }
-.team-drop { display: block; margin-top: 12px; padding: 16px; border: 2px dashed var(--line); border-radius: var(--r-md); text-align: center; }
+.shared-files, .shared-activity-list { list-style: none; padding: 0; margin: 0; }
+.shared-files li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; }
+.shared-activity-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.shared-activity-list a { color: inherit; text-decoration: none; display: block; }
+.shared-progress { display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--seg); overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.shared-progress span { display: block; height: 100%; background: var(--ok); }
+.shared-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.shared-col { background: var(--seg); border-radius: var(--r-md); padding: 8px; }
+.shared-col h3 { font-size: 13px; margin: 0 0 6px; }
+.shared-col ul { list-style: none; padding: 0; margin: 0 0 6px; display: flex; flex-direction: column; gap: 6px; }
+.shared-task { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px; cursor: grab; }
+.shared-col input { width: 100%; }
+.shared-drop { display: block; margin-top: 12px; padding: 16px; border: 2px dashed var(--line); border-radius: var(--r-md); text-align: center; }
 /* Co-editing a project's file (coedit.js): its badge in a files list, the
    conflict dialog with both versions of each part, its history, and an
    agent's edits on its owner's inbox card. */
@@ -44,16 +36,16 @@
 .coedit-text { margin: 4px 0 0 24px; padding: 6px 8px; border-left: 3px solid var(--line-strong); white-space: pre-wrap; font-size: 13px; }
 .coedit-history { list-style: none; padding: 0; margin: 0 0 12px; }
 .coedit-history li { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
-.team-kb { list-style: none; padding: 0; margin: 8px 0; }
-.team-kb li { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.team-kb-head { display: flex; gap: 8px; align-items: center; }
-.team-kb-head .grow { flex: 1; }
-.team-kb-head form input { flex: 1; }
-.team-kb-new { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
-.team-kb-new select { align-self: flex-start; }
-.team-search-form { display: flex; gap: 8px; padding: 12px 20px 0; }
+.shared-kb { list-style: none; padding: 0; margin: 8px 0; }
+.shared-kb li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.shared-kb-head { display: flex; gap: 8px; align-items: center; }
+.shared-kb-head .grow { flex: 1; }
+.shared-kb-head form input { flex: 1; }
+.shared-kb-new { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.shared-kb-new select { align-self: flex-start; }
+.shared-search-form { display: flex; gap: 8px; padding: 12px 20px 0; }
 @media (max-width: 700px) {
-  .team-board { grid-template-columns: 1fr; }
+  .shared-board { grid-template-columns: 1fr; }
 }
 
 /* Pop-ups for what needs the person: the lower right corner, a few at most,
@@ -69,10 +61,10 @@
 @media (prefers-reduced-motion: reduce) { .notice { animation: none; } }
 @media (max-width: 700px) { #notices { right: 16px; left: 16px; width: auto; bottom: 16px; } }
 
-.team-side-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.team-head-faces .team-avatar { width: 24px; height: 24px; }
-.team-unread-divider { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--bad, #d93025); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
-.team-unread-divider::before, .team-unread-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: 0.35; }
+.shared-side-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.shared-head-faces .shared-avatar { width: 24px; height: 24px; }
+.shared-unread-divider { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--bad, #d93025); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.shared-unread-divider::before, .shared-unread-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: 0.35; }
 .user-avatar { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-avatar); background: var(--raised); border: 1px solid var(--line); color: var(--fg); font-size: 11px; font-weight: 600; flex-shrink: 0; overflow: hidden; }
 .user-avatar-sm { width: 22px; height: 22px; font-size: 10px; }
 .user-avatar-lg { width: 40px; height: 40px; font-size: 14px; }

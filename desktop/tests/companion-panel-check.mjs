@@ -45,7 +45,7 @@ const UI = {
   pencil: '<path/>', working: '<path/>', sparkles: '<path/>', bell: '<path/>',
   calendar: '<path/>', chev: '<path/>', globe: '<path/>', shield: '<path/>',
   done: '<path/>', need: '<path/>', stopped: '<path/>', grid: '<path/>',
-  folder: '<path/>', team: '<path/>', trash: '<path/>', gear: '<path/>',
+  folder: '<path/>', people: '<path/>', trash: '<path/>', gear: '<path/>',
   palette: '<path/>', plus: '<path/>',
 };
 const ctx = {
@@ -301,16 +301,16 @@ for (const file of readdirSync(uiDir).filter(f => f.endsWith(".js"))) {
 }
 
 // 7. The right panel draws through SidePanel (side-panel.js).
-const teamHead = ctx.SidePanel.head({ letter: "M", dot: "run", tone: "run", label: "Working", titleHtml: "Magnus", subText: "1 running · 2 projects", topActs: false });
-assert.match(teamHead, /class="companion-row-left".*<h2>Magnus<\/h2>.*1 running · 2 projects/s);
-const teamCard = ctx.SidePanel.activeCard({
-  href: "#/team/w/c/c1",
+const sharedHead = ctx.SidePanel.head({ letter: "M", dot: "run", tone: "run", label: "Working", titleHtml: "Magnus", subText: "1 running · 2 projects", topActs: false });
+assert.match(sharedHead, /class="companion-row-left".*<h2>Magnus<\/h2>.*1 running · 2 projects/s);
+const sharedCard = ctx.SidePanel.activeCard({
+  href: "#/shared/w/c/c1",
   rightMeta: "Step 3",
   title: "Magnus is working for Dana",
   pct: 50,
   footHtml: '<span class="mono">Running tests</span>',
 });
-assert.match(teamCard, /class="gbox companion-active-card".*Step 3.*Magnus is working for Dana.*aria-valuenow="50".*Running tests/s);
+assert.match(sharedCard, /class="gbox companion-active-card".*Step 3.*Magnus is working for Dana.*aria-valuenow="50".*Running tests/s);
 assert.match(app, /SidePanel\.head\(/, "app.js renders through shared SidePanel");
 
 assert.match(hdr, /data-admin-kill/);

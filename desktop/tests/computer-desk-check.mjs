@@ -35,9 +35,9 @@ assert.match(html, /You are using it/);
 assert.match(html, /Magnus waits while you use the mouse or keyboard/);
 assert.match(html, /data-act="local-resume"/);
 assert.match(html, /data-mode>Allowed</, "the person's own mode is not shown");
-// A team's or admin's ceiling makes it stricter, and the page says the one that holds.
+// A shared project's or admin's ceiling makes it stricter, and the page says the one that holds.
 known = [{ ...known[0], in_force: "ask" }];
-assert.match(await sandbox.thisComputerSection(), /data-mode>Asks each time: your team or admin allows no more than this</);
+assert.match(await sandbox.thisComputerSection(), /data-mode>Asks each time: the shared project or your admin allows no more than this</);
 
 page.els["#lc-mode"].value = "never";
 page.els["#lc-folders"].value = "/home/a/Projects\n/home/a/Docs\n";

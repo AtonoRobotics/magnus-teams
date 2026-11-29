@@ -47,7 +47,7 @@ try {
   const box = await notice.boundingBox();
   assert.ok(box.x + box.width > 1280 - 40 && box.y + box.height > 800 - 40, `the pop-up is not in the lower right: ${JSON.stringify(box)}`);
   assert.equal(await notice.evaluate(e => getComputedStyle(e).animationName), "none", "a pop-up moves for someone who asked for less motion");
-  await shot(alice, "team-own-popup");
+  await shot(alice, "shared-own-popup");
   await notice.locator(".notice-open").click();
   await until(alice, dm => location.hash.includes(`/c/${dm}`), dm);
   assert.equal(await alice.locator("#notices .notice").count(), 0, "the pop-up stayed after it was opened");
@@ -65,7 +65,7 @@ try {
   await alice.evaluate(() => { document.hasFocus = () => true; });
 
   // alice deletes her own message: gone for bob too.
-  await alice.evaluate(h => { location.hash = h; }, `#/team/${ws}/c/${dm}`);
+  await alice.evaluate(h => { location.hash = h; }, `#/shared/${ws}/c/${dm}`);
   // A channel is the personal chat's view (chat-view.js): its composer and list.
   await alice.locator("#msg").fill("sent to the wrong person");
   await alice.locator("#msg").press("Enter");
@@ -90,42 +90,42 @@ try {
   await alice.getByRole("button", { name: "Delete conversation", exact: true }).click();
   await alice.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await until(alice, dm => !location.hash.includes(dm), dm);
-  assert.equal(await alice.locator(`#team-rail [data-channel="${dm}"]`).count(), 0, "the deleted conversation is still listed");
+  assert.equal(await alice.locator(`#shared-rail [data-channel="${dm}"]`).count(), 0, "the deleted conversation is still listed");
   const kept = await call(bob, "GET", `${base}/channels/${dm}/view`);
   assert.ok(JSON.stringify(kept).includes("look at the draft"), "bob lost his copy");
 
   // A channel archived, found under Archived, and brought back.
   const home = await call(alice, "GET", `${base}/home`);
   const general = home.channels.find(c => c.name === "general").id;
-  await alice.evaluate(h => { location.hash = h; }, `#/team/${ws}/c/${general}`);
+  await alice.evaluate(h => { location.hash = h; }, `#/shared/${ws}/c/${general}`);
   await alice.getByRole("button", { name: "Archive", exact: true }).click();
-  await alice.locator(".team-archived summary").waitFor();
-  assert.equal(await alice.locator(`#team-rail nav[aria-label="Channels"] [data-channel="${general}"]`).count(), 0, "an archived channel is still listed");
-  await alice.locator(".team-archived summary").click();
-  await alice.locator(`.team-archived [data-channel="${general}"]`).click();
+  await alice.locator(".shared-archived summary").waitFor();
+  assert.equal(await alice.locator(`#shared-rail nav[aria-label="Channels"] [data-channel="${general}"]`).count(), 0, "an archived channel is still listed");
+  await alice.locator(".shared-archived summary").click();
+  await alice.locator(`.shared-archived [data-channel="${general}"]`).click();
   await alice.getByRole("button", { name: "Unarchive", exact: true }).click();
-  await until(alice, () => !document.querySelector(".team-archived"));
+  await until(alice, () => !document.querySelector(".shared-archived"));
 
   // People: carol is added by name, bob removed (his app leaves the
   // workspace at once), then added back, then he leaves on his own.
-  await alice.evaluate(h => { location.hash = h; }, `#/team/${ws}/people`);
+  await alice.evaluate(h => { location.hash = h; }, `#/shared/${ws}/people`);
   await alice.locator("[data-add-person]").selectOption("carol");
   await alice.getByRole("button", { name: "Add", exact: true }).click();
   await alice.locator('[data-member="carol"]').waitFor();
-  await bob.evaluate(h => { location.hash = h; }, `#/team/${ws}`);
-  await bob.locator("#team-rail").waitFor();
+  await bob.evaluate(h => { location.hash = h; }, `#/shared/${ws}`);
+  await bob.locator("#shared-rail").waitFor();
   await alice.locator('[data-member="bob"] [data-remove]').click();
   await alice.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
-  await until(bob, () => location.hash === "#/teams");
+  await until(bob, () => location.hash === "#/projects");
   await alice.locator("[data-add-person]").selectOption("bob");
   await alice.getByRole("button", { name: "Add", exact: true }).click();
   await alice.locator('[data-member="bob"]').waitFor();
-  await bob.evaluate(h => { location.hash = h; }, `#/team/${ws}/people`);
+  await bob.evaluate(h => { location.hash = h; }, `#/shared/${ws}/people`);
   await bob.locator("[data-leave]").click();
   await bob.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
-  await until(bob, () => location.hash === "#/teams");
+  await until(bob, () => location.hash === "#/projects");
   assert.deepEqual(await call(bob, "GET", "/v1/workspaces"), [], "bob is still in the workspace he left");
-  await shot(alice, "team-own-people");
+  await shot(alice, "shared-own-people");
 
   // The owner deletes the workspace once its name is typed.
   await alice.reload();
@@ -134,13 +134,13 @@ try {
   const go = sure.getByRole("button", { name: "Delete workspace", exact: true });
   assert.ok(await go.isDisabled(), "the workspace can be deleted without typing its name");
   await sure.locator("[data-typed]").fill("Launch");
-  await shot(alice, "team-own-delete");
+  await shot(alice, "shared-own-delete");
   await go.click();
-  await until(alice, () => location.hash === "#/teams");
+  await until(alice, () => location.hash === "#/projects");
   assert.deepEqual(await call(alice, "GET", "/v1/workspaces"), [], "the deleted workspace is still listed");
 
   assert.deepEqual(errors, [], "the page threw");
-  console.log("team own app ok");
+  console.log("shared own app ok");
 } finally {
   await browser.close();
 }

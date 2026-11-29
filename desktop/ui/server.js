@@ -335,7 +335,7 @@ const Server = (() => {
       setSecret: (/** @type {string} */ name, /** @type {string} */ value) => put(`/v1/secrets/${enc(name)}`, { value }),
     },
 
-    /** Team messages to tell the person about, since `after` (an ISO time) or all. */
+    /** Shared messages to tell the person about, since `after` (an ISO time) or all. */
     notices: (/** @type {?string} */ after) => get(`/v1/team/notices${query({ after })}`),
 
     /** The terms, the privacy notice, usage data and the tester program. */
@@ -430,7 +430,7 @@ const Server = (() => {
       removeMember: (/** @type {Id} */ w, /** @type {Id} */ who) => del(`${ws(w)}/members/${enc(who)}`),
       /** Grant an app to the workspace for these roles; none takes it away. @param {Id} w @param {string} app @param {string[]} roles */
       grantApp: (w, app, roles) => post(`${ws(w)}/connectors`, { app, roles }),
-      /** Start the workspace's own sign-in to an app (a Team Admin's). @param {Id} w @param {string} app @param {string} redirect_uri */
+      /** Start the workspace's own sign-in to an app (its owner's). @param {Id} w @param {string} app @param {string} redirect_uri */
       appSignIn: (w, app, redirect_uri) => post(`${ws(w)}/connectors/${enc(app)}/sign-in`, { redirect_uri }),
       /** @param {Id} w @param {string} app @param {{state: string, code: string, iss?: string}} body */
       appSignInComplete: (w, app, body) => post(`${ws(w)}/connectors/${enc(app)}/sign-in/complete`, body),
@@ -467,7 +467,7 @@ const Server = (() => {
       removeRoutine: (/** @type {Id} */ w, /** @type {Id} */ id) => del(`${ws(w)}/routines/${enc(id)}`),
     },
 
-    /** A team channel or direct conversation. */
+    /** A shared conversation or a direct one. */
     channels: {
       view: (/** @type {Id} */ w, /** @type {Id} */ c) => get(`${channel(w, c)}/view`),
       whispers: (/** @type {Id} */ w, /** @type {Id} */ c) => get(`${channel(w, c)}/whispers`),
@@ -483,7 +483,7 @@ const Server = (() => {
       react: (/** @type {Id} */ w, /** @type {Id} */ c, /** @type {Id} */ m, /** @type {string} */ emoji, /** @type {boolean} */ on) => post(`${message(w, c, m)}/react`, { emoji, on }),
     },
 
-    /** One message in a team channel. */
+    /** One message in a shared conversation. */
     messages: {
       edit: (/** @type {Id} */ w, /** @type {Id} */ c, /** @type {Id} */ m, /** @type {string} */ text) => put(message(w, c, m), { text }),
       retry: (/** @type {Id} */ w, /** @type {Id} */ c, /** @type {Id} */ m) => post(`${message(w, c, m)}/retry`),

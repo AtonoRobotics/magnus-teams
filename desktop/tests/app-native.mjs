@@ -27,7 +27,7 @@ await d.step("connect this computer", async () => {
   await d.click(d.button("Connect"));
   await d.seen("connected as");
   await d.until("it to come online", async () => {
-    await go("#/teams"); await go("#/computer");
+    await go("#/computer");
     return d.run("return !!document.querySelector('tr[data-local]') && document.querySelector('tr[data-local]').innerText.includes('Online')");
   });
 });

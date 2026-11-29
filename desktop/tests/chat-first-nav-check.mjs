@@ -59,7 +59,7 @@ const navCtx = {
     projects: [{ id: "p1", name: "Q4" }],
     workspaces: [{ id: "w1", name: "Launch", role: "owner" }],
   },
-  Team: { homes: { w1: { id: "w1", me: "sam", me_name: "Sam", members: [{ id: "sam", name: "Sam" }, { id: "mo", name: "Mo", online: true }],
+  Shared: { homes: { w1: { id: "w1", me: "sam", me_name: "Sam", members: [{ id: "sam", name: "Sam" }, { id: "mo", name: "Mo", online: true }],
     channels: [
       { id: "c1", name: "general", last_at: new Date().toISOString(), unread: 2 },
       { id: "c2", name: "site-copy", last_at: old },
@@ -82,7 +82,7 @@ assert.doesNotMatch(side, /aria-label="People"|Start or join a shared project|Qu
 const section = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to));
 const projects = section(side, 'aria-label="Projects"', 'aria-label="Recents"');
 assert.match(projects, /href="#\/project\/p1"[^>]*>.*Q4/s, "a personal project is listed");
-assert.match(projects, /href="#\/team\/w1"[^>]*>.*Launch.*class="nav-shared"/s, "a shared project is in the same list, with the people mark");
+assert.match(projects, /href="#\/shared\/w1"[^>]*>.*Launch.*class="nav-shared"/s, "a shared project is in the same list, with the people mark");
 assert.doesNotMatch(projects, /<details/, "a project's chats open by its chevron, not a details element");
 // The project of the open chat shows its chats; the other is closed.
 assert.match(projects, /data-nav-project="p:p1" aria-expanded="true"/, "the open chat's project shows its chats");
@@ -94,7 +94,7 @@ assert.doesNotMatch(projects, /c\/c1"/, "a closed project's chats are not shown"
 // Opening it shows its chats, newest first, and not an archived or direct one.
 vm.runInContext('navProjectShown("w:w1", true)', navCtx);
 const opened = section(vm.runInContext("nav()", navCtx), 'data-nav-project="w:w1"', 'aria-label="Recents"');
-const inShared = ['href="#/team/w1/c/c1"', 'href="#/team/w1/c/c2"'].map(h => opened.indexOf(h));
+const inShared = ['href="#/shared/w1/c/c1"', 'href="#/shared/w1/c/c2"'].map(h => opened.indexOf(h));
 assert.ok(inShared.every((v, i) => v >= 0 && (!i || inShared[i - 1] < v)), `a shared project's chats, newest first: ${inShared}`);
 assert.doesNotMatch(opened, /c\/c3"|c\/d1"/, "an archived chat or a direct one is not a project's chat");
 assert.match(opened, /<span class="ttl">general<\/span>/, "a project's chat is named by its own name under it");
@@ -107,7 +107,7 @@ const recents = section(side, 'aria-label="Recents"', 'class="nav-more"');
 const at = s => recents.indexOf(s);
 assert.ok(at("Old personal chat") >= 0 && at("Mo") >= 0, "Recents holds chats in no project and direct ones");
 assert.doesNotMatch(recents, /Quarter plan|c\/c1"|c\/c2"|c\/c3"/, "a project's chat is not listed again in Recents");
-const seq = ['href="#/team/w1/c/d1"', 'href="#/chat/t1"'].map(at);
+const seq = ['href="#/shared/w1/c/d1"', 'href="#/chat/t1"'].map(at);
 assert.ok(seq.every((v, i) => v >= 0 && (!i || seq[i - 1] < v)), `Recents is newest first across personal and direct: ${seq}`);
 const more = side.slice(side.indexOf('class="nav-more"'), side.indexOf('class="foot"'));
 for (const href of ["#/inbox", "#/briefing", "#/explore", "#/library", "#/trash"]) assert.match(more, new RegExp(`href="${href}"`), `${href} is in the row at the foot`);
@@ -166,7 +166,7 @@ assert.match(html, />Share<\/button>/);
 assert.match(html, /name="person" value="mo"/, "the directory's people");
 assert.match(html, /name="emails"/, "an email box for someone new");
 assert.doesNotMatch(html, /<select|proj_file|copy_instructions|copy_invite|new_ws_name|stays private/, "no picker, name, documents, instructions or invite-link steps");
-assert.equal(await PS.share("p1", ["mo"], ["a@b.co", "new@c.io"]), "#/team/w9");
+assert.equal(await PS.share("p1", ["mo"], ["a@b.co", "new@c.io"]), "#/shared/w9");
 assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 3))), [["share", "p1", ["mo"]], ["invite", "w9", "a@b.co"], ["invite", "w9", "new@c.io"]]);
 assert.match(calls[3]?.[1] || "", /send new@c.io https:\/\/s\/j\/x/, "a link no email carried is given to send");
 const server = read("server.js");
@@ -181,7 +181,7 @@ assert.match(app, /data-project-share[\s\S]{0,200}ProjectShare\.open\(/, "Add pe
   const posted = [];
   const ctx = {
     esc, icon: () => "", enc: encodeURIComponent, toast: () => {}, App: { me: { id: "sam" } },
-    teamHref: (ws, at) => `#/team/${ws}/${at.id}`,
+    sharedHref: (ws, at) => `#/shared/${ws}/${at.id}`,
     Server: { chat: { share: async (thread, body) => { posted.push([thread, body]); return { workspace: "w1", channel: "c1" }; } } },
   };
   ctx.globalThis = ctx;
@@ -201,7 +201,7 @@ assert.match(app, /data-project-share[\s\S]{0,200}ProjectShare\.open\(/, "Add pe
   assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form("project", ["mo"], "out")))), { people: [], into_project: true, leave_out: true });
   assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form("people", ["mo"], "all")))), { people: ["mo"], into_project: false, leave_out: false });
   assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form(null, ["mo"], undefined)))), { people: ["mo"], into_project: false, leave_out: true });
-  assert.equal(CS.href({ workspace: "w1", channel: "c1" }), "#/team/w1/c1");
+  assert.equal(CS.href({ workspace: "w1", channel: "c1" }), "#/shared/w1/c1");
   const server = read("server.js");
   assert.match(server, /sharePreview: thread => get\(`\/v1\/chat\/\$\{enc\(thread\)\}\/share`\)/);
   assert.match(server, /share: \(thread, body\) => post\(`\/v1\/chat\/\$\{enc\(thread\)\}\/share`, body\)/);
@@ -215,7 +215,7 @@ assert.match(app, /data-project-share[\s\S]{0,200}ProjectShare\.open\(/, "Add pe
 const tcCtx = { esc };
 tcCtx.globalThis = tcCtx;
 vm.createContext(tcCtx);
-vm.runInContext(extractFn(read("team-conversation.js"), "function whisperHtml(w)"), tcCtx);
+vm.runInContext(extractFn(read("shared-conversation.js"), "function whisperHtml(w)"), tcCtx);
 const stopped = vm.runInContext(`whisperHtml({ task: "k1", done: true, text: null, held_because: "it read content from outside" })`, tcCtx);
 assert.match(stopped, /it read content from outside/);
 assert.doesNotMatch(stopped, /Working on it/, "a stopped run is not working");

@@ -170,7 +170,7 @@ function personalChat(thread) {
     },
     caps: () => caps,
     lead: e => (typeof App !== "undefined" && App.workspaces?.length && (e.kind === "answer" || e.kind === "message") && e.text)
-      ? `<button type="button" class="share-team-act small" data-share-team="${esc(e.id)}" title="Share to team channel">Share to team</button>` : "",
+      ? `<button type="button" class="share-post-act small" data-share-post="${esc(e.id)}" title="Post this in a shared project's conversation">Post to a shared project</button>` : "",
     actions: (e, view, b, el) => MessageControls.adapter(e, view, b, el, transport),
     click: (e, view) => personalCardClick(e, view),
   };
@@ -218,14 +218,14 @@ function personalTransport(thread) {
   };
 }
 
-async function shareToTeamModal(entry) {
-  const teams = App.workspaces || [];
-  if (!teams.length) return toast("You are not in any team yet.");
+async function postToSharedModal(entry) {
+  const projects = App.workspaces || [];
+  if (!projects.length) return toast("You are not in any shared project yet.");
   const d = document.createElement("dialog");
   d.className = "ask";
   d.innerHTML = `<form method="dialog" class="col" style="gap:10px;">
-    <h3>Share to team channel</h3>
-    <label class="small">Team <select data-st-ws>${teams.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("")}</select></label>
+    <h3>Post to a shared project</h3>
+    <label class="small">Project <select data-st-ws>${projects.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("")}</select></label>
     <label class="small">Channel <select data-st-ch><option value="">Loading…</option></select></label>
     <label class="small">Message <textarea data-st-text rows="5" style="width:100%;">${esc(entry.text || "")}</textarea></label>
     <div class="row"><button type="button" data-st-cancel>Cancel</button><button type="submit" class="primary" data-st-send>Post to channel</button></div>
@@ -251,7 +251,7 @@ async function shareToTeamModal(entry) {
     try {
       await Server.channels.post(ws, ch, { text });
       d.close();
-      toast("Shared to team channel.");
+      toast("Posted to the shared project.");
     } catch (err) { toast(err.message); sendBtn.disabled = false; }
   };
   d.addEventListener("close", () => d.remove());
@@ -262,10 +262,10 @@ async function shareToTeamModal(entry) {
 
 /** The live cards' buttons act directly, not through Magnus. @param {MouseEvent} e @param {ChatViewState} view */
 async function personalCardClick(e, view) {
-  const st = e.target.closest("[data-share-team]");
+  const st = e.target.closest("[data-share-post]");
   if (st) {
-    const item = view.entries.find(x => x.id === st.dataset.shareTeam);
-    if (item) await shareToTeamModal(item);
+    const item = view.entries.find(x => x.id === st.dataset.sharePost);
+    if (item) await postToSharedModal(item);
     return;
   }
   const ui = view.ui, draw = view.draw, main = view.section;

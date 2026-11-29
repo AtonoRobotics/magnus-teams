@@ -1,18 +1,18 @@
 // Pure peer collaboration settings: any collaborator can add people on the
 // server (1-click chips or typing a name) or invite by email / copy an invite
 // link. One merged roster shows each collaborator with their advertised
-// personal apps — no workspace Admin role bureaucracy, no shared Team Agent,
+// personal apps — no workspace Admin role bureaucracy, no shared agent,
 // no shared workspace apps, and no shared spend. Only the creator can delete
 // the shared project; anyone else can leave from the Danger Zone at the bottom.
 "use strict";
 
 /** @param {string} r */
-const teamRank = r => TEAM_ROLES.indexOf(r);
+const sharedRank = r => SHARED_ROLES.indexOf(r);
 
-/** Whether the viewer is the creator (or legacy admin) of the shared project. @param {TeamHome} home */
-const isTeamAdmin = home => teamRank(home.role) >= teamRank("admin");
+/** Whether the viewer is the creator (or legacy admin) of the shared project. @param {SharedHome} home */
+const isSharedAdmin = home => sharedRank(home.role) >= sharedRank("admin");
 
-/** Whether the viewer is a peer collaborator (any non-guest member). @param {TeamHome} home */
+/** Whether the viewer is a peer collaborator (any non-guest member). @param {SharedHome} home */
 const canCollaborate = home => home.role !== "guest";
 
 /** Each shared project's last invite outcome. It carries the link a person
@@ -29,12 +29,12 @@ const added = (r, name) => r?.asked ? `Asked ${r.asked} to add ${name}: it is th
  * Pure peer Project Settings: two clean cards — People (unified add/invite +
  * 1-click suggestion chips + merged peer roster with advertised personal apps)
  * and Danger Zone at the bottom.
- * @param {TeamHome} home
+ * @param {SharedHome} home
  * @param {{ id: string, name: string }[]} candidates
  * @param {Array<{ id: string, name?: string, avatar?: any, apps?: Array<{ name: string, title?: string }> }>} [caps]
  */
-function teamPeopleHtml(home, candidates, caps = []) {
-  const creator = isTeamAdmin(home), peer = canCollaborate(home);
+function sharedPeopleHtml(home, candidates, caps = []) {
+  const creator = isSharedAdmin(home), peer = canCollaborate(home);
   const owners = home.members.filter(m => m.role === "owner").length;
   const candList = Array.isArray(candidates) ? candidates : [];
   const capById = new Map((Array.isArray(caps) ? caps : []).map(c => [c.id, c]));
@@ -62,7 +62,7 @@ function teamPeopleHtml(home, candidates, caps = []) {
     const canRemove = creator && !me && m.role !== "owner";
     const action = canRemove ? `<button type="button" class="link" data-remove>Remove</button>` : "";
     return `<div class="gbox-row people-row" data-member="${esc(m.id)}" data-name="${esc(m.name)}">
-      <span class="team-face${m.online ? " on" : ""}">${avatar(m.name, false, m.id)}</span>
+      <span class="shared-face${m.online ? " on" : ""}">${avatar(m.name, false, m.id)}</span>
       <span class="gbox-main"><span class="gbox-lbl">${esc(m.name)}${me ? " (you)" : ""} ${badge}</span><span class="small muted">${esc(sub)}</span></span>
       ${action}
     </div>`;
@@ -89,7 +89,7 @@ function teamPeopleHtml(home, candidates, caps = []) {
  * Wires the unified Project Settings UI (live candidate filtering, 1-click chip
  * add, name/email(s) submit, 1-click Copy invite link, Remove, Leave, Delete)
  * once per host element so repeated redraws never double-fire requests.
- * @param {HTMLElement} root @param {string} ws @param {TeamHome} home
+ * @param {HTMLElement} root @param {string} ws @param {SharedHome} home
  * @param {{ id: string, name: string }[]} candidates @param {() => Promise<void>} onReload
  */
 function wirePeopleSettings(root, ws, home, candidates, onReload) {
@@ -198,9 +198,9 @@ function wirePeopleSettings(root, ws, home, candidates, onReload) {
 
 /** Forget a shared project the person is no longer in, and return to the list. */
 function leftWorkspaceQuietly(ws) {
-  delete Team.homes[ws];
-  if (Team.ws === ws) { Team.ws = null; Team.home = null; }
-  location.hash = "#/teams";
+  delete Shared.homes[ws];
+  if (Shared.ws === ws) { Shared.ws = null; Shared.home = null; }
+  location.hash = "#/projects";
 }
 
 /** A confirmation for what cannot be undone: the button works once

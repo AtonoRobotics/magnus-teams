@@ -54,7 +54,7 @@ fn batch() -> Vec<BatchItem> {
         ("What time zone is Lisbon in?", "chat", vec![]),
         ("What is a 1099-NEC?", "chat", vec![]),
         (
-            "Plan the team offsite.",
+            "Plan the company offsite.",
             "chat",
             vec![
                 ("Shortlist venues", "done"),
@@ -138,7 +138,7 @@ async fn a_batch_of_requests_prioritises_actionable_tasks_without_page_scrolling
         let (st, v) = alice.post("/v1/chat", json!({ "text": text })).await;
         assert_eq!(st.as_u16(), 201, "{v}");
         alice.wait_settled(v["task_id"].as_str().unwrap()).await;
-        if text.starts_with("Plan the team offsite") {
+        if text.starts_with("Plan the company offsite") {
             offsite = v["thread"].as_str().unwrap().to_string();
         }
     }
@@ -173,7 +173,7 @@ async fn a_batch_of_requests_prioritises_actionable_tasks_without_page_scrolling
     let needs = tasks.iter().filter(|t| t["needs_you"] == true).count();
     assert_eq!(needs, 9);
     // Tasks from one message share its group; typed tasks stand alone.
-    let in_offsite: Vec<&Value> = tasks.iter().filter(|t| t["group"]["title"] == "Plan the team offsite.").collect();
+    let in_offsite: Vec<&Value> = tasks.iter().filter(|t| t["group"]["title"] == "Plan the company offsite.").collect();
     assert_eq!(in_offsite.len(), 5);
     assert!(in_offsite.iter().all(|t| t["group"]["kind"] == "chat" && t["group"]["thread"] == offsite.as_str()));
     assert!(tasks.iter().filter(|t| t["text"].as_str().unwrap().contains("Draft the customer newsletter")).all(|t| t["group"].is_null()));

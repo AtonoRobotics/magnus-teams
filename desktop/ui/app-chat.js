@@ -39,7 +39,7 @@ function convHead(thread, project) {
   const ttl = here ? displayTitle(here.title) : "New conversation";
   const projLink = p ? `<a class="conv-proj small muted" href="#/project/${enc(p.id)}">${esc(p.name)}</a><span class="conv-sep" aria-hidden="true">/</span>` : "";
   const move = (App.projects.length > 0 || here?.project) ? moveControl(thread, here?.project, App.projects, true) : "";
-  const shareBtn = thread ? `<button type="button" class="share-people-btn" data-conv-share="${esc(thread)}" data-conv-title="${esc(ttl)}" title="Share">${icon("team")}<span>Share</span></button>` : "";
+  const shareBtn = thread ? `<button type="button" class="share-people-btn" data-conv-share="${esc(thread)}" data-conv-title="${esc(ttl)}" title="Share">${icon("people")}<span>Share</span></button>` : "";
   const pending = needsMe().length;
   const dnd = typeof Notices !== "undefined" && Notices.isDnd?.();
   const nCount = typeof Notices !== "undefined" && Array.isArray(Notices.history) ? Notices.history.length : 0;

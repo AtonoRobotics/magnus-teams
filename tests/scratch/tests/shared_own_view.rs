@@ -1,5 +1,5 @@
 //! Pop-ups, deleting and archiving, membership and deleting a workspace, in
-//! a real browser against a real server (desktop/tests/team-own-app.mjs).
+//! a real browser against a real server (desktop/tests/shared-own-app.mjs).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -28,7 +28,7 @@ async fn messages_pop_up_and_people_delete_archive_and_leave() {
         assert!(set_password(&app, who, PASSWORD));
     }
     let out = tokio::process::Command::new("node")
-        .arg(workspace_root().join("desktop/tests/team-own-app.mjs"))
+        .arg(workspace_root().join("desktop/tests/shared-own-app.mjs"))
         .env("MAGNUS_URL", &app.base)
         .env("MAGNUS_PASSWORD", PASSWORD)
         .env("MAGNUS_WS", &ws)

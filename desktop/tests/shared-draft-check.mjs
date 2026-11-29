@@ -5,7 +5,7 @@
 // (`team-draft:`), unkeyed by person and kept through sign-out; what it left
 // on a device goes too.
 //
-// The shared conversation is opened as the app opens it (TeamChat.mount),
+// The shared conversation is opened as the app opens it (SharedChat.mount),
 // with the real chat view and composer, on a fake page, and typed into.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,7 +17,7 @@ import vm from "node:vm";
 const ui = join(dirname(fileURLToPath(import.meta.url)), "../ui");
 const read = f => readFileSync(join(ui, f), "utf8");
 const page = [...read("index.html").matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
-const wanted = ["chat-view.js", "chat-composer.js", "teams.js", "team-chat.js", "team-conversation.js"];
+const wanted = ["chat-view.js", "chat-composer.js", "shared.js", "shared-chat.js", "shared-conversation.js"];
 const scripts = page.filter(f => wanted.includes(f)).map(read);
 // The draft store, from whichever script the page declares it in.
 const DRAFTS = /^const MessageDrafts = \(\(\) => \{[\s\S]*?^\}\)\(\);$/m;
@@ -60,7 +60,7 @@ function start(localStorage) {
   const left = [];
   const sandbox = {
     localStorage, crypto: { randomUUID }, console, setTimeout, clearTimeout, innerHeight: 900, window: {}, UI: {}, App: {},
-    location: { hash: "#/team/w/c/c1" }, document: { addEventListener() {} }, route: () => {},
+    location: { hash: "#/shared/w/c/c1" }, document: { addEventListener() {} }, route: () => {},
     $: (sel, root) => root?.querySelector(sel) ?? null, $$: () => [], paint: (el, html) => { if (el) el.innerHTML = html; return true; },
     esc: s => String(s ?? ""), enc: encodeURIComponent, icon: () => "", attachButton: () => "", toast() {}, when: () => "", firstLine: s => String(s || "").split("\n")[0],
     modelPicker: async () => `<label class="model"><select data-model data-default=""></select></label>`, chosenModel: () => undefined,
@@ -68,15 +68,15 @@ function start(localStorage) {
     Server: { channels: { typing: async () => ({}) }, tasks: { cancel: async () => ({}) } }, Magnus: {},
   };
   sandbox.globalThis = sandbox;
-  vm.runInNewContext(`${scripts.join("\n")}\nglobalThis.__x = { MessageDrafts, Team, TeamChat };`, sandbox, { filename: "shared-draft" });
-  const { Team, TeamChat } = sandbox.__x;
-  Team.home = home; Team.ws = "w";
+  vm.runInNewContext(`${scripts.join("\n")}\nglobalThis.__x = { MessageDrafts, Shared, SharedChat };`, sandbox, { filename: "shared-draft" });
+  const { Shared, SharedChat } = sandbox.__x;
+  Shared.home = home; Shared.ws = "w";
   return {
     drafts: sandbox.__x.MessageDrafts,
     /** Open the shared conversation; the text box as it shows. */
     async open() {
-      TeamChat.s = { ws: "w", channel: "c1", thread: null, root: element(), view: { messages: [], typing: [], names: {} }, files: {}, whispers: [], hidden: new Set(), typedAt: 0, views: [] };
-      const view = await TeamChat.mount(TeamChat.s.root, null);
+      SharedChat.s = { ws: "w", channel: "c1", thread: null, root: element(), view: { messages: [], typing: [], names: {} }, files: {}, whispers: [], hidden: new Set(), typedAt: 0, views: [] };
+      const view = await SharedChat.mount(SharedChat.s.root, null);
       return sandbox.$("textarea", sandbox.$("form.say", sandbox.$(".composer-slot", view.section)));
     },
     /** Move away: the composer lets go of the box. */

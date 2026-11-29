@@ -118,7 +118,7 @@
   let heroKey = null;
   const answerSeen = new Set();
   const ANSWER_SEEN_MAX = 5000;
-  const CARD_SELECTOR = ".routine-card, .hello-caps > *, .teams-page .team-list a, .tiles > div";
+  const CARD_SELECTOR = ".routine-card, .hello-caps > *, .tiles > div";
 
   function stagger(root) {
     root.querySelectorAll(CARD_SELECTOR).forEach((el, idx) => {

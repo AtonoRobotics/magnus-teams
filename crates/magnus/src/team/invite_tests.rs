@@ -131,7 +131,7 @@ async fn an_unknown_address_is_emailed_and_joins_on_choosing_a_password() {
     assert_eq!(ws_role(&s, &ws, "newt"), None, "an invitee joined before choosing a password");
     let token = token_of(&v["link"]);
     let (st, to, session, _) = form(&s, "/invite", &[("token", &token), ("password", PW), ("confirm", PW)]).await;
-    assert_eq!((st, to.as_str(), session), (303, format!("/#/team/{ws}").as_str(), true), "choosing a password did not sign in to the workspace");
+    assert_eq!((st, to.as_str(), session), (303, format!("/#/shared/{ws}").as_str(), true), "choosing a password did not sign in to the workspace");
     assert_eq!(ws_role(&s, &ws, "newt"), Some(Role::Member));
     assert_eq!(server_role(&s, "newt").await, "member");
     let (st, _, _, _) = form(&s, "/invite", &[("token", &token), ("password", PW), ("confirm", PW)]).await;
@@ -198,7 +198,7 @@ async fn a_link_makes_an_account_for_someone_new() {
         async move { form(s, "/join", &f.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>()).await }
     };
     let (st, to, session, _) = post(fields("ada@example.com")).await;
-    assert_eq!((st, to, session), (303, format!("/#/team/{ws}"), true), "the newcomer was not signed in to the workspace");
+    assert_eq!((st, to, session), (303, format!("/#/shared/{ws}"), true), "the newcomer was not signed in to the workspace");
     assert_eq!(ws_role(&s, &ws, "ada"), Some(Role::Admin), "the link's role was not given");
     assert_eq!(server_role(&s, "ada").await, "member", "a workspace admin made a server admin");
     assert_eq!(s.k.accounts.local_person("ada").unwrap().email.as_deref(), Some("ada@example.com"));

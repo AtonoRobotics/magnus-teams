@@ -20,17 +20,17 @@ const stateChip = c => {
 
 /**
  * One computer, always there (spec rev 142): the person's agent has exactly
- * one, made with their account, and each workspace's team agent has one.
+ * one, made with their account, and each shared project has one.
  * Nobody makes or picks one; the list is the person's own and, for an admin,
  * those of the workspaces they look after.
  * @param {Array<{ id: string, name?: string, owner?: { person?: string, workspace?: string }, queue_position?: number }>} computers as GET /v1/computers lists them
  */
 function cloudComputers(computers) {
   const row = c => `<tr data-computer="${esc(c.id)}"><td><a href="#/computer/${enc(c.id)}">${esc(c.name || "Computer")}</a></td><td>${stateChip(c)}</td><td><button data-open="computer:${esc(c.id)}">Pin beside the conversation</button></td></tr>`;
-  const mine = computers.filter(c => c.owner?.person), teams = computers.filter(c => c.owner?.workspace);
+  const mine = computers.filter(c => c.owner?.person), shared = computers.filter(c => c.owner?.workspace);
   return `<h2>Your computer</h2>
     ${mine.length ? `<table class="t"><tbody>${mine.map(row).join("")}</tbody></table>` : `<p class="empty">Your computer is made the first time it is needed.</p>`}
-    ${teams.length ? `<h2>Team computers</h2><table class="t"><tbody>${teams.map(row).join("")}</tbody></table>` : ""}`;
+    ${shared.length ? `<h2>Shared projects' computers</h2><table class="t"><tbody>${shared.map(row).join("")}</tbody></table>` : ""}`;
 }
 
 async function showComputers(main) {
@@ -66,8 +66,8 @@ const LOCAL_ASKS = { ask: "Ask me every time", allow: "Allow it", never: "Never"
 
 async function thisComputerSection() {
   const [known, running] = await Promise.all([Server.local.list().catch(() => []), Magnus.localState()]);
-  // A team's or the admin's ceiling can make the mode stricter; the page says the one that holds.
-  const modeWords = (c, held) => held && held !== c.mode ? `${LOCAL_MODES[held] || held}: your team or admin allows no more than this` : LOCAL_MODES[c.mode] || c.mode;
+  // A shared project's or the admin's ceiling can make the mode stricter; the page says the one that holds.
+  const modeWords = (c, held) => held && held !== c.mode ? `${LOCAL_MODES[held] || held}: the shared project or your admin allows no more than this` : LOCAL_MODES[c.mode] || c.mode;
   const rows = known.map(({ computer: c, online, in_use, in_force }) => `<tr data-local="${esc(c.id)}"><td>${esc(c.name)}<div class="small faint">${esc(c.folders.join(", "))}</div></td>
     <td><span class="chip ${online ? (in_use ? "warn" : "good") : ""}">${online ? (in_use ? "You are using it" : "Online") : "Offline"}</span> <span class="small faint" data-mode>${esc(modeWords(c, in_force))}</span>${online && in_use ? `<div class="small muted">Magnus waits while you use the mouse or keyboard, and goes on when you are idle.</div>` : ""}</td>
     <td><div class="row">${online && in_use ? `<button data-act="local-resume" data-id="${esc(c.id)}">Let Magnus go on now</button>` : ""}<button class="link" data-act="local-remove" data-id="${esc(c.id)}">Disconnect</button></div></td></tr>`).join("");
@@ -598,8 +598,8 @@ document.addEventListener("click", async e => {
 });
 
 // The person's own computer's desktop is light or dark as their app is
-// (spec rev 145, The desktop). It is told only when they differ. A team's
-// computer keeps its own look: it has many people and no one theme.
+// (spec rev 145, The desktop). It is told only when they differ. A shared
+// project's computer keeps its own look: it has many people and no one theme.
 function followDesktopLook() {
   const mode = Theme.look?.mode;
   if (mode !== "light" && mode !== "dark") return;

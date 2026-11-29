@@ -88,11 +88,11 @@ await Coedit.resolve("w", "sow.md");
 assert.ok(calls.some(c => c[0] === "discard" && c[2] === "e1"), "throwing a change away was not sent");
 
 // 4. Check out and check in, from the list.
-const li = name => ({ dataset: { teamFile: name } });
-const clickOn = attr => ({ target: { closest: s => s === "[data-team-file]" ? li("a.dwg") : s.includes(attr) ? {} : null } });
+const li = name => ({ dataset: { coeditFile: name } });
+const clickOn = attr => ({ target: { closest: s => s === "[data-coedit-file]" ? li("a.dwg") : s.includes(attr) ? {} : null } });
 assert.equal(await Coedit.click(clickOn("data-coedit-checkout"), "w", true, () => {}), true);
 assert.ok(calls.some(c => c[0] === "checkout" && c[2] === "a.dwg"));
-assert.equal(await Coedit.click({ target: { closest: s => s === "[data-team-file]" ? li("a.dwg") : null } }, "w", true, () => {}), false, "a plain click is the list's own");
+assert.equal(await Coedit.click({ target: { closest: s => s === "[data-coedit-file]" ? li("a.dwg") : null } }, "w", true, () => {}), false, "a plain click is the list's own");
 
 // 5. A member edits a co-edited text file in the app: it opens at its last
 //    version, and each Save is a change on the version it was opened at.
@@ -105,7 +105,7 @@ ctx.Magnus.dataUrl = async path => { calls.push(["GET", path]); return `data:tex
 ctx.decodeText = u => Buffer.from(u.slice(u.indexOf(",") + 1), "base64").toString();
 ctx.SplitCoedit = { open: o => { editor = o; } };
 ctx.TextEncoder = TextEncoder;
-const edited = { target: { closest: s => s === "[data-team-file]" ? li("plan.md") : s.includes("data-coedit-edit") ? {} : null } };
+const edited = { target: { closest: s => s === "[data-coedit-file]" ? li("plan.md") : s.includes("data-coedit-edit") ? {} : null } };
 assert.equal(await Coedit.click(edited, "w", true, () => {}), true);
 assert.equal(editor?.content, "# Plan\n", "it did not open at its last version");
 assert.equal(editor.companion, false);
@@ -119,9 +119,9 @@ assert.ok(calls.some(c => c[0] === "PUT" && c[1] === "/v1/workspaces/w/files/pla
 assert.match(read("projects.js"), /Coedit\.badge\(f, home\.me, edit\)/);
 assert.match(read("projects.js"), /Coedit\.click\(e, wsId/);
 
-// 7. The page loads it before the team's scripts, and the server serves it.
+// 7. The page loads it before the shared chat's scripts, and the server serves it.
 const page = read("index.html");
-assert.ok(page.indexOf('src="coedit.js"') > 0 && page.indexOf('src="coedit.js"') < page.indexOf('src="team-panel.js"'));
+assert.ok(page.indexOf('src="coedit.js"') > 0 && page.indexOf('src="coedit.js"') < page.indexOf('src="shared-panel.js"'));
 assert.match(readFileSync(join(here, "../../crates/magnus/src/ui/assets.rs"), "utf8"), /"coedit\.js"/);
 assert.match(read("shared-canvas.js"), /Coedit\.choice\(\)/, "shared-canvas.js offers no share choice");
 assert.match(read("shared-canvas.js"), /Coedit\.upload\(/, "shared-canvas.js uploads around co-editing");

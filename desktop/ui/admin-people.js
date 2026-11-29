@@ -1,6 +1,6 @@
 // Admin › People (spec rev 141): invite by email or link, set each person's
 // role (owner, admin, member or guest), turn an account off, sign them out
-// of every device, and remove them. Removing asks whether their team
+// of every device, and remove them. Removing asks whether their shared
 // projects and agents go to someone else or are deleted; their own data is
 // deleted either way, and the last owner cannot be removed. Opening a
 // person's data is recorded and they are told, which the page says before
@@ -73,7 +73,7 @@ function peopleRemoveSheet(p, people) {
     d.innerHTML = `<form class="stack" data-people-remove>
       <h2>Remove ${esc(p.name)}</h2>
       <p class="small">Their own chats, tasks, files and memory are deleted, and their devices signed out. This cannot be undone.</p>
-      <fieldset><legend>Their team projects, routines and workspaces</legend>
+      <fieldset><legend>Their shared projects, routines and workspaces</legend>
         <label><input type="radio" name="projects" value="transfer" checked> Give them to <select name="to" aria-label="Who receives them">${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></label>
         <p class="small muted">In workspaces they do not belong to, projects and routines go to that workspace's remaining owner or admin; workspaces with no other members are removed.</p>
         <label><input type="radio" name="projects" value="delete"> Delete them</label>

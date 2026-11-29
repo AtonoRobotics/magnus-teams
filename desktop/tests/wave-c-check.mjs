@@ -43,7 +43,7 @@ assert.match(serverSrc, /undo\s*:\s*\([^)]*id[^)]*callId\)\s*=>\s*post\(`\/v1\/t
     },
     Magnus: { kind: "desktop", notifyPermission: () => "denied" },
     Server: { notices: async () => ({ now: "2026-11-24T12:00:00Z", notices: [], names: {} }) },
-    teamHref: () => "#/team/w1",
+    sharedHref: () => "#/shared/w1",
     setTimeout,
     clearTimeout,
   });

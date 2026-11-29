@@ -2,7 +2,7 @@
 // 1. DND silences non-blocking notices but still surfaces blocking approvals/takeovers.
 // 2. Admin kill switch syncs both #detail ([data-admin-kill]) and top-bar ([data-admin-kill-top]).
 // 3. Settings "Request more" spend button passes a valid spend_limit payload to offerMoreSpend;
-//    Admin Spend removes retired Team Admin copy; Admin Agents shows Idle when running is empty.
+//    Admin Agents shows Idle when running is empty.
 // 4. VNC takeover uses AbortController so repeat takeovers never duplicate canvas listeners,
 //    and handback stops active step recording before leaving.
 // 5. Composer formatting shortcuts stopPropagation, file-only sends submit, and cancelling
@@ -88,7 +88,6 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 // 3. Spend request payload + Admin Agents Idle badge + Admin Spend clean copy.
 {
   assert.match(ui("settings-sections.js"), /spend_limit:\s*\{\s*which:\s*"person",\s*can_ask:\s*true/, "Settings Request more must pass spend_limit to offerMoreSpend");
-  assert.doesNotMatch(ui("admin-spend.js"), /Team Admin sets each channel/, "admin-spend.js must not mention retired Team Admin channel limits");
 
   const ctx = {
     esc,

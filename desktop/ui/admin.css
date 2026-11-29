@@ -7,7 +7,7 @@
 .admin-kill { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .admin-kill[hidden] { display: none; }
 /* In the app's top bar, wherever the admin is: one row that scrolls rather
-   than wraps, and the bar stays for an admin inside a team workspace too. */
+   than wraps, and the bar stays for an admin inside a shared project too. */
 .workspace-bar .admin-kill { flex-wrap: nowrap; overflow-x: auto; max-width: 60%; }
 .workspace-bar .admin-kill button { white-space: nowrap; min-height: 32px; padding: 0 10px; }
 @media (pointer: coarse) { .workspace-bar .admin-kill button { min-height: 44px; min-width: 44px; } }

@@ -1,5 +1,5 @@
 // One computer, always there (spec rev 142). The person's agent has exactly
-// one computer and each workspace's team agent has one: the Computers page
+// one computer and each shared project has one: the Computers page
 // lists them with nothing to make or pick, a computer's page has no Delete,
 // and its Reset keeps the files unless the person says otherwise.
 import assert from "node:assert/strict";
@@ -7,8 +7,8 @@ import { load, settle } from "./fake-screen.mjs";
 
 const idle = { by: "no_one", person: null, runs: [], request: null };
 const mine = { id: "c", name: "Your computer", owner: { person: "alice" }, status: "hibernated", controller: null, driving: idle, waking: null };
-const team = { id: "t", name: "Ops team computer", owner: { workspace: "w" }, status: "running", controller: null, driving: idle, waking: null };
-let listed = [mine, team];
+const shared = { id: "t", name: "Ops computer", owner: { workspace: "w" }, status: "running", controller: null, driving: idle, waking: null };
+let listed = [mine, shared];
 const { page, calls, sandbox } = load({
   hash: "#/computer",
   reply: (method, path) => {
@@ -22,14 +22,14 @@ const { page, calls, sandbox } = load({
 sandbox.paint = (el, html) => { el.innerHTML = html; };
 sandbox.Magnus.localState = async () => null;
 
-// The list: the person's own computer and the team's, nothing to make.
+// The list: the person's own computer and the shared project's, nothing to make.
 await sandbox.showComputers(page.body);
 await settle();
 const html = page.body.innerHTML;
 assert.doesNotMatch(html, /New computer|data-act="new-computer"/, "the Computers page offers to make a computer");
 assert.match(html, /<h2>Your computer<\/h2>/, "the person's computer is not shown as theirs");
 assert.match(html, /data-computer="c"/);
-assert.match(html, /<h2>Team computers<\/h2>[\s\S]*data-computer="t"/, "the team's computer is not shown apart");
+assert.match(html, /<h2>Shared projects' computers<\/h2>[\s\S]*data-computer="t"/, "the shared project's computer is not shown apart");
 assert.ok(!calls.some(c => c === "POST /v1/computers"), "opening the page made a computer");
 
 // Before the server has made it: it is coming, with nothing to press.

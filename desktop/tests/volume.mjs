@@ -6,7 +6,7 @@
 //
 // MAGNUS_URL, MAGNUS_PERSON, MAGNUS_PASSWORD  where and who
 // MAGNUS_NEEDS     how many tasks wait on the person
-// MAGNUS_THREAD    the thread of "Plan the team offsite." (5 tasks: 3 done, 2 need the person)
+// MAGNUS_THREAD    the thread of "Plan the company offsite." (5 tasks: 3 done, 2 need the person)
 // MAGNUS_CHROMIUM  Chrome to drive; MAGNUS_SHOTS  where to keep screenshots
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -69,7 +69,7 @@ await step("actionable tasks lead and stay reachable without page scrolling", as
   }
   const heading=await page.locator('#detail .detail-head').boundingBox();if(heading.y<0 || heading.y+heading.height>win.height)throw new Error('task header is clipped');
   const send=await page.locator('#send').boundingBox();if(send.y<0 || send.y+send.height>win.height)throw new Error('task reading hides the composer');
-  const group = page.locator(".tgroup", { hasText: "Plan the team offsite." });
+  const group = page.locator(".tgroup", { hasText: "Plan the company offsite." });
   const progress = await group.locator(".ghead").innerText();
   if (!/3 of 5 done · 2 need you/.test(progress)) throw new Error(`the group's progress reads ${progress}`);
   // The rest of the group is folded away until asked for.
@@ -77,7 +77,7 @@ await step("actionable tasks lead and stay reachable without page scrolling", as
 });
 
 await step("the other tasks unfold on request", async () => {
-  const group = page.locator(".tgroup", { hasText: "Plan the team offsite." });
+  const group = page.locator(".tgroup", { hasText: "Plan the company offsite." });
   await group.locator("details > summary").click();
   await group.getByText("Shortlist venues").waitFor({ timeout: T });
   // A repaint keeps it open.

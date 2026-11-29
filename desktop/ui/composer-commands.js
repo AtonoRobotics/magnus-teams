@@ -1,5 +1,5 @@
 // Unified slash workflow (/) and typed context (@) registry for chat-composer.js.
-// Works in both personal chats and shared team conversations with one code path.
+// Works in both personal chats and shared conversations with one code path.
 
 /**
  * @typedef {Object} ComposerTrigger
