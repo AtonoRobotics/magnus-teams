@@ -26,8 +26,7 @@ fn suggest(d: &Describe) -> Value {
             "goal": { "type": "string" },
             "evidence": evidence,
             "permissions": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-            "every_minutes": { "type": "integer" }, "daily_at": { "type": "string" }, "until": { "type": "string" }, "max_runs": { "type": "integer" },
-            "again": { "type": "string" }, "changed": { "type": "string" }
+            "every_minutes": { "type": "integer" }, "daily_at": { "type": "string" }, "until": { "type": "string" }, "max_runs": { "type": "integer" }
         }),
         &["title", "goal", "evidence", "permissions"],
     )

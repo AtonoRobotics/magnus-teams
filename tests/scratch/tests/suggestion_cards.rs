@@ -129,7 +129,9 @@ fn request(m: &FakeModel, text: &str, turn: usize) -> Conversation {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_suggestion_citing_what_it_read_becomes_a_card_and_accepting_it_starts_a_task_or_a_schedule() {
     let m = FakeModel::start(model(|said, turn, c| match said {
-        s if s.contains("each morning") => read_then_suggest(turn, c, json!({ "title": "Morning invoice check", "daily_at": "07:30", "max_runs": 5 })),
+        s if s.contains("each morning") => {
+            read_then_suggest(turn, c, json!({ "title": "Morning overdue list", "goal": "Each morning, list the bills past their due date.", "daily_at": "07:30", "max_runs": 5 }))
+        }
         _ => read_then_suggest(turn, c, json!({})),
     }))
     .await;
@@ -217,7 +219,7 @@ async fn evidence_that_points_at_nothing_real_is_refused() {
 async fn a_decline_needs_a_reason_which_later_runs_read_in_the_ledger_also_after_a_restart() {
     let m = FakeModel::start(model(|said, turn, c| match said {
         s if s.contains("plate") => read_then_suggest(turn, c, json!({})),
-        s if s.contains("Anything else") => read_then_suggest(turn, c, json!({ "title": "Inbox triage" })),
+        s if s.contains("Anything else") => read_then_suggest(turn, c, json!({ "title": "Inbox triage", "goal": "Sort the inbox into folders each day." })),
         _ => Reply::Text("Understood.".into()),
     }))
     .await;
@@ -257,7 +259,7 @@ async fn a_decline_needs_a_reason_which_later_runs_read_in_the_ledger_also_after
         let line = |card: &str| ledger.lines().find(|l| l.contains(&format!("{card}: "))).unwrap_or_else(|| panic!("{card} is not in the ledger: {ledger}"));
         assert!(line(&id).contains(TITLE) && line(&id).contains("declined") && line(&id).contains("why-dec-42"), "{ledger}");
         assert!(line(&other).contains("not now"), "{ledger}");
-        assert!(ledger.contains("again"), "the ledger does not say how a declined card comes back: {ledger}");
+        assert!(ledger.contains("Never suggest any of it again"), "the ledger does not say a suggestion is made once: {ledger}");
     }
     // Bob's runs read none of it.
     chat(&app.api("bob"), "How is the week?").await;
@@ -266,55 +268,22 @@ async fn a_decline_needs_a_reason_which_later_runs_read_in_the_ledger_also_after
     assert_eq!(bobs.iter().filter(|s| s.contains("why-dec-42")).count(), 1, "another person's run read her ledger");
 }
 
+/// A suggestion is made once (decisions/2026-11-29-suggestions-are-not-repeated.md):
+/// what the person declined is refused in other words too, with or without
+/// the fields that once brought a declined card back, and one still waiting
+/// gets no second card.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_declined_suggestion_comes_back_only_with_what_changed() {
+async fn a_declined_suggestion_does_not_come_back_in_any_words() {
     let m = FakeModel::start(model(|said, turn, c| {
-        // Each try cites what this turn read first, as it must.
-        let again = |extra: Value| tool("suggest", suggestion(json!([{ "call": read_call(c), "shows": "You now get twice as many invoices." }]), extra));
+        let back = |extra: Value| tool("suggest", suggestion(json!([{ "call": read_call(c), "shows": "You now get twice as many invoices." }]), extra));
         match (said, turn) {
             (s, _) if s.contains("plate") => read_then_suggest(turn, c, json!({})),
+            (s, _) if s.contains("Anything else") => read_then_suggest(turn, c, json!({ "title": "Inbox triage", "goal": "Sort the inbox into folders each day." })),
             (_, 0) => tool("list_tasks", json!({})),
-            (_, 1) => again(json!({ "title": "  weekly INVOICE digest " })),
-            (_, 2) => again(json!({ "again": ledger_card(&system(c)) })),
-            (_, 3) => again(json!({ "again": ledger_card(&system(c)), "changed": "Your invoices doubled this month (chg-63)." })),
+            (_, 1) => back(json!({ "title": "Summarise invoices weekly", "goal": "Read the new invoices every week and summarise them." })),
+            (_, 2) => back(json!({ "again": ledger_card(&system(c)), "changed": "Your invoices doubled this month (chg-63)." })),
+            (_, 3) => back(json!({ "title": "Daily inbox sorting", "goal": "Each day, sort the inbox into folders." })),
             _ => Reply::Text("The card awaits you.".into()),
-        }
-    }))
-    .await;
-    let app = TestServer::start(Spec::default(), &m).await;
-    let alice = app.api("alice");
-    let (thread, _) = chat(&alice, "What could you take off my plate?").await;
-    let id = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await["card"].as_str().unwrap().to_string();
-    assert_eq!(decide(&alice, &id, json!({ "decision": "decline", "reason": REASON })).await.0, 200);
-
-    let text = "Try again with the invoices.";
-    let (thread, _) = chat(&alice, text).await;
-    // The same title, without again: refused, naming the declined card.
-    let r = request(&m, text, 2).last_results();
-    assert!(r[0].is_error && r[0].text.contains(&id) && r[0].text.contains("changed"), "{r:?}");
-    // With again but not what changed: refused.
-    let r = request(&m, text, 3).last_results();
-    assert!(r[0].is_error && r[0].text.contains("changed"), "{r:?}");
-    // With both: a card that shows what changed.
-    let card = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await;
-    assert_eq!((&card["again"], &card["changed"], &card["state"]), (&json!(id), &json!("Your invoices doubled this month (chg-63)."), &json!("open")), "{card}");
-}
-
-/// Review of #256: naming another card of theirs in `again` does not bring
-/// back a title they declined, with or without what changed.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_declined_title_does_not_come_back_by_naming_another_card() {
-    let open = Arc::new(Mutex::new(String::new()));
-    let other = open.clone();
-    let m = FakeModel::start(model(move |said, turn, c| {
-        let back = |extra: Value| tool("suggest", suggestion(json!([{ "call": read_call(c), "shows": "You still get invoices." }]), extra));
-        match (said, turn) {
-            (s, _) if s.contains("plate") => read_then_suggest(turn, c, json!({})),
-            (s, _) if s.contains("Anything else") => read_then_suggest(turn, c, json!({ "title": "Inbox triage" })),
-            (_, 0) => tool("list_tasks", json!({})),
-            (_, 1) => back(json!({ "again": other.lock().unwrap().clone() })),
-            (_, 2) => back(json!({ "again": other.lock().unwrap().clone(), "changed": "Nothing really." })),
-            _ => Reply::Text("Done.".into()),
         }
     }))
     .await;
@@ -324,15 +293,18 @@ async fn a_declined_title_does_not_come_back_by_naming_another_card() {
     let declined = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await["card"].as_str().unwrap().to_string();
     assert_eq!(decide(&alice, &declined, json!({ "decision": "decline", "reason": REASON })).await.0, 200);
     let (thread, _) = chat(&alice, "Anything else?").await;
-    *open.lock().unwrap() = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await["card"].as_str().unwrap().to_string();
+    let waiting = wait_entry(&alice, &thread, |e| e["kind"] == "suggestion_card").await["card"].as_str().unwrap().to_string();
 
-    let text = "Once more with the invoices.";
+    let text = "Try again with the invoices.";
     let (thread, _) = chat(&alice, text).await;
     for turn in [2, 3] {
         let r = request(&m, text, turn).last_results();
-        assert!(r[0].is_error && r[0].text.contains(&declined) && r[0].text.contains("changed"), "turn {turn}: {r:?}");
+        assert!(r[0].is_error && r[0].text.contains(&declined) && r[0].text.contains("was declined") && r[0].text.contains("will not help"), "turn {turn}: {r:?}");
+        assert!(!r[0].text.contains("plan-sug-17"), "the refusal carries the earlier card's words: {r:?}");
     }
-    assert!(!entries(&alice, &thread).await.iter().any(|e| e["kind"] == "suggestion_card"), "the declined title came back");
+    let r = request(&m, text, 4).last_results();
+    assert!(r[0].is_error && r[0].text.contains(&waiting) && r[0].text.contains("still waiting"), "{r:?}");
+    assert!(!entries(&alice, &thread).await.iter().any(|e| e["kind"] == "suggestion_card"), "a repeat became a card");
 }
 
 /// Review of #256: timing that is given is a schedule's and checked as one;
