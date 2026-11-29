@@ -1,6 +1,9 @@
 # What Town's onboarding has that Magnus doesn't
 
-Status: proposal, 2026-11-28. Nothing here is decided. Its target is the
+Status: proposal, 2026-11-28. One part is decided. The owner ranked three
+of Town's features as the most relevant to Magnus: the routine catalogue,
+iMessage and Telegram (decision `2026-11-28-routine-catalogue-imessage-telegram`).
+They come first below, as C1–C3. The rest is not decided. Its target is the
 Magnus Back-Office Coworker spec (rev 524,
 https://claude.ai/artifact/Gjqq3tmnzvnSJVQ88jCrgq). Where today's
 magnus-teams differs, a note says so. The memory section at the end applies
@@ -90,8 +93,10 @@ below.
 | A privacy line on the connect screen | "Mailboxes are never copied" is in the spec but not shown to people | **Adopt** one line (P8) |
 | Connecting a work inbox doubles the trial | Customers pay per closed case | Needs the owner's decision (Open questions) |
 | Name, avatar, personality and voice pickers | Personas that dictate judgement are banned | **Skip** personality. Name and avatar are the owner's call (Open questions) |
-| 79-routine catalogue | "There is no catalogue to choose from" | **Skip**: evidence-based offers are the spec's choice |
-| Mac app with iMessage and contacts; Telegram; meeting recording | Not in scope | **Skip** for 5–50 person back offices |
+| 79-routine catalogue, plus routines written in plain words | Offers come only from evidence. (The spec's "There is no catalogue to choose from" is about systems to connect, not routines.) | **Adopt**, ranked by evidence (C1) |
+| Telegram | Not in the spec | **Adopt** as a channel to your own Magnus and to the company's (C2) |
+| Mac app with iMessage and contacts | Not in the spec | **Adopt** through the desktop bridge on a macOS build (C3) |
+| Meeting recording on iOS | Not in scope | **Skip** |
 
 ### magnus-teams today
 
@@ -114,7 +119,172 @@ person is and what they are responsible for. Town fills that gap with its
 wiki. The spec fills the company's half with the company page. The person's
 half, P3 below, is still missing from both.
 
-## Proposals
+## First: the owner's three
+
+### C1. A routine catalogue
+
+Town has 79 ready-made routines. magnus-teams has 11 playbooks hard-coded
+in the page (`PLAYBOOKS` in `desktop/ui/discover.js`), each with a prompt,
+a schedule and the apps it needs. The spec has only offers drawn from
+evidence. The catalogue joins the two ideas: people can browse, and the
+evidence decides what comes first.
+
+**What a catalogue entry is.** One data file per routine, beside the
+connector catalogue (`catalog/routines/<id>.toml`). The server reads and
+validates it at startup, and the app gets it as one wire type defined in
+Rust. Each entry has:
+
+| Field | For example |
+| --- | --- |
+| `id`, `title`, `outcome` (one line) | `overdue-invoices`, "Overdue invoice sweep", "Every overdue invoice has a reminder drafted or a case open" |
+| `category` | Inbox, Purchasing, Receivables, Payables, Customers, Meetings, Team ops |
+| `requires` | Connectors it needs (`google-gmail` or `microsoft-outlook`, `xero` or `quickbooks`) |
+| `when` | A default schedule ("weekdays 08:00"), or an event ("an invoice passes its due date") |
+| `instructions` | What the work is, what done looks like, and which systems and documents are involved. Never a reasoning script (spec rule) |
+| `inputs` | What to fill in at install, such as which mailbox, which counterparties or what day. Each is pre-filled from evidence |
+| `per_account` | Whether it runs once for each connected mailbox, as Town's "once per account" does |
+| `mode` | Handle it or Just track, by default |
+| `principal` | Person or company. The overdue-invoice sweep belongs to the company's Magnus, and a morning brief to the person's |
+
+**How people see it.** The catalogue is a page in Explore, filtered to the
+systems the company has connected. Each entry that discovery has seen
+evidence for carries that evidence and sorts first: "You chased 6 overdue
+invoices by hand in the last 4 weeks." Entries with no evidence come after,
+by category. Onboarding's offers (P6) are the top of this same list, so
+there is one source and not two.
+
+**Installing** takes one tap. It copies the entry's instructions into a new
+routine and fills its inputs from evidence. The installed routine is the
+person's or company's own from then on, and they edit its instructions
+like any other routine. A routine someone writes in plain words is saved
+the same way. A company can share one of its own routines as a company
+template, so a teammate installs it with one tap. That is Town's library,
+plus the part a team needs.
+
+**The first set** is about 30 entries, sized for the first processes and a
+person's own day:
+
+- Inbox: morning brief, evening loose-ends sweep, follow-up on unanswered
+  sent mail, decline cold outreach.
+- Purchasing: PO confirmation chase, shipments due today, late-delivery
+  sweep, supplier price-list watch.
+- Receivables: overdue invoice sweep, Monday AR summary, payment-received
+  matching.
+- Payables: bills due this week, invoice-to-PO match.
+- Customers: unanswered customer threads, refund-request sweep.
+- Meetings: meeting briefing, post-meeting follow-up drafts.
+- Team ops: Friday expenses, Monday stock count, month-end reminders,
+  reconnect with quiet customers.
+
+**Replaced means removed.** The catalogue replaces `PLAYBOOKS` and the
+discovery wizard's matching. The same commit deletes both, along with
+their tests and the word "playbook" where users see it. "Playbook lessons"
+in Memory is a different feature and stays.
+
+### C2. Telegram
+
+Telegram is a channel to Magnus, built on the Telegram Bot API. It is the
+first personal channel to build after the app, for three reasons: it's
+free, it needs no business approval, and it can run without opening an
+inbound port.
+
+- **One bot per server.** In the cloud this is our bot. A company running
+  on its own premises creates its own bot with BotFather and puts the
+  token in the vault, so secrets still come from the vault only. Cloud
+  servers receive updates by webhook and check Telegram's secret-token
+  header. Servers on premises use long polling (`getUpdates`), so they
+  need no inbound port.
+- **Linking binds the Telegram account to one person.** In the app, under
+  Settings → Channels → Telegram, "Connect" opens
+  `t.me/<bot>?start=<one-time token>`. The token expires after a few
+  minutes, set as a named constant. The bot's `/start <token>` binds that
+  Telegram user id to the person. A message from an unbound account gets
+  one fixed reply, and nothing runs. Unlinking is done in the app or with
+  `/stop`.
+- **A message is the person talking to their own Magnus.** It runs as that
+  person's principal, in the same conversation the app shows, so memory
+  and context carry across channels. It counts as the person speaking, so
+  the memory rules for a person-authored run apply.
+- **Needs-you items and approvals arrive with buttons**: Approve, Change
+  and Reject, as an inline keyboard. A tap checks the binding and that the
+  item is still pending, then records the approval with `channel:
+  telegram`. Quiet hours and the interruption budget apply as they do in
+  the app (`proactive/windows.rs`).
+- **Voice notes** go to the existing transcription (`/v1/transcribe`).
+  **Photos and documents** (receipts, delivery notes, a supplier's price
+  photo) become attachments on the case: fetched when needed and
+  temporary, like every other attachment.
+- **Groups** are answered only by the company's Magnus, and only with
+  company scope. An admin links the group to the company or a project.
+  The bot keeps Telegram's privacy mode on, so it sees only mentions and
+  replies to it.
+- **Tell people the privacy terms where they connect.** Bot chats are
+  not end-to-end encrypted, and the connect screen says so in one line.
+
+Reading the person's own Telegram chats, for suppliers who use Telegram,
+needs Telegram's user-account API. That is a separate connector, built
+later and only if asked for.
+
+### C3. iMessage, through the Mac
+
+Many small-company owners run their suppliers, drivers and customers
+through iMessage. Apple offers no server API for it. Town reaches it
+through its Mac app, and Magnus can do the same with what it already has.
+
+**The desktop bridge already does the hard part.** `desktop/src-tauri/src/bridge.rs`
+lets the server call programs on the person's computer. The app long-polls
+its own server, listens nowhere, and sends each call to a loopback port it
+registered for a program the person enabled. iMessage becomes one more
+program on that bridge:
+
+- **A macOS build of the desktop app.** Today it ships `deb`, `appimage`
+  and `nsis` only. A Mac build needs a signed, notarized `dmg`, which takes
+  an Apple Developer account. That is an owner step.
+- **A local iMessage server** beside the app on the Mac, reached through
+  the bridge like any other program:
+  - `messages_search` and `messages_read` read
+    `~/Library/Messages/chat.db` live, without copying it. This needs Full
+    Disk Access, which the person grants once in System Settings. It
+    decodes `attributedBody`, where recent macOS keeps the text.
+  - `messages_send` sends through Messages. It needs the Automation
+    permission, and each send is approved like an email.
+  - `contacts_lookup` reads the Contacts framework, so a phone number
+    resolves to a name and counterparty.
+- **Reaching your Magnus by iMessage.** A message the person sends to
+  themselves ("note to self") wakes their Magnus. This is the same pattern
+  as magnus-teams' rule that mail sent to yourself wakes a review
+  (`decisions/2026-11-11-email-wakes-are-told-and-answered.md`). Replies
+  appear in that same conversation. It needs no third party.
+- **Limits, said plainly.** It works only while the Mac is awake and the
+  app is open. Sending through Messages scripting is not an official
+  Apple API, and an update to macOS can break it. When the Mac is offline,
+  calls fail with "your Mac is offline", and items go to the app and to
+  Telegram instead.
+- **Privacy rules.** iMessage threads are personal sources, read where
+  they are kept. A fact taken from one is personal and quotes its message.
+  It enters company memory only when the person shares it. Magnus never
+  answers a group text on its own: a reply to a group is a draft the
+  person approves.
+
+A hosted iMessage number would work with the Mac off. Hosted services do
+this by running Macs for you. But that puts a third party in the message
+path, so it is an open question for the owner, not part of this plan.
+
+### What the three change in memory and context
+
+- **One identity table for channel accounts.** It maps each Telegram user
+  id, iMessage handle and Slack user to one person. Each run's principal
+  comes from that table, and nothing else decides it.
+- **One conversation across channels.** A message from Telegram or
+  iMessage goes into the same thread and timeline as the app. The run
+  recalls the same facts whatever the channel.
+- **Contacts feed the identity index.** A phone number and name from Mac
+  Contacts become aliases of a counterparty or teammate (M1). That is what
+  lets "text Li that the boards ship Friday" resolve to the right person.
+- **Catalogue entries carry instructions, never facts.** An installed
+  routine recalls its own past runs as history (spec).
+
+## Other proposals
 
 ### P1. A Magnus address for each principal
 
@@ -146,10 +316,12 @@ The spec sends needs-you items and approvals "in the channel the person
 uses". It should name the channels, in this order:
 
 1. The app, and push notifications on the phone. These already exist.
-2. A Slack direct message and Microsoft Teams chat, for companies that use
+2. Telegram (C2) and iMessage through the Mac (C3), as the owner ranked
+   them.
+3. A Slack direct message and Microsoft Teams chat, for companies that use
    them. A person can answer a needs-you item there, and approve with one
    tap.
-3. WhatsApp and SMS, for owners and staff who work away from a desk, such
+4. WhatsApp and SMS, for owners and staff who work away from a desk, such
    as warehouses and drivers. This comes later.
 
 Each channel identity (Slack user, phone number, address) is bound to one
@@ -220,8 +392,8 @@ person states one, it becomes a personal fact like any other preference.
 
 - **Offers come in two groups**, as in Town: "Hand off now" (open threads
   and promises that can become cases) and "Keep running" (routines it saw
-  the person repeat). People pick from evidence, so the spec still needs no
-  catalogue.
+  the person repeat). These are the top of the catalogue (C1), ranked by
+  evidence.
 - **"Find me something to take on."** This is one entry point. Magnus reads
   the last few weeks and lists three candidate routines or processes, each
   with its evidence. It also covers a company with no open work, alongside
@@ -285,6 +457,9 @@ counterparty or item page, and `search` and `facts(about)` resolve them.
 | What people say in chat or on any channel | When it is said | Instructions, policies, or facts, routed by the spec's "What people tell Magnus" table |
 | Edits to Magnus's drafts | When the person approves | Proposed changes to the style page or a process's instructions ("edits teach") |
 | Reference files | When marked, then whenever the file changes | Chunks for `search` |
+| iMessage threads (C3) | Read live when a case or the person needs them | Personal facts, each quoting its message; never copied |
+| Mac Contacts (C3) | When a number or name needs resolving | Aliases in the identity index |
+| Telegram and iMessage messages to Magnus (C2, C3) | When sent | The same as chat in the app |
 | Closed cases | When a case closes | Counterparty facts and history |
 
 ### M3. How a fact is stored
@@ -420,3 +595,9 @@ machinery:
 4. **A training opt-in.** "Nothing you connect trains a model" is a new
    promise about data. Recommendation: make it, since no current plan
    trains on customer data.
+5. **An Apple Developer account** for a signed, notarized Mac build (C3).
+   This is a step I can't take myself.
+6. **A hosted iMessage number.** It would let people text Magnus with
+   their Mac off, but a third party would see the messages.
+   Recommendation: no, at least for now. The Mac bridge covers owners
+   who work on a Mac, and Telegram covers everyone else.
