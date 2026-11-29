@@ -170,9 +170,9 @@ await click({ "data-onb-finish": "" });
 assert.ok(calls.some(c => c[0] === "POST" && c[1] === "/v1/onboarding/start"), "Finish setup did not ask for the welcome");
 assert.equal(sandbox.location.hash, "#/chat/t-welcome");
 assert.equal(dlg().open, false);
-//    The thread may open a moment later: Finish waits for it.
-answers["POST /v1/onboarding/start"] = { welcome_thread: null, discovery: "running" };
-answers["GET /v1/onboarding"] = { welcome_thread: "t-late", discovery: "running" };
+//    The thread may open a moment later, even with nothing connected to read: Finish waits for it.
+answers["POST /v1/onboarding/start"] = { welcome_thread: null, discovery: "none" };
+answers["GET /v1/onboarding"] = { welcome_thread: "t-late", discovery: "none" };
 await click({ "data-onb-finish": "" });
 assert.equal(sandbox.location.hash, "#/chat/t-late");
 //    A server without the route and without a welcome: a new chat.

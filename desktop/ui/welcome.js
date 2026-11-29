@@ -32,8 +32,9 @@ const Welcome = (() => {
    */
   async function start() {
     try { info = await Server.call("POST", "/v1/onboarding/start", undefined, { background: true }); }
-    catch (err) { if (/** @type {any} */ (err)?.status !== 404) throw err; await refresh(); }
-    for (let waited = 0; !info?.welcome_thread && info?.discovery !== "none" && waited < WELCOME_WAIT_MS; waited += WELCOME_POLL_MS) {
+    catch (err) { if (/** @type {any} */ (err)?.status !== 404) throw err; return (asking = Promise.resolve(await refresh())); }
+    // The welcome opens even with nothing connected ("discovery": "none"), so wait for its thread whatever discovery says.
+    for (let waited = 0; !info?.welcome_thread && waited < WELCOME_WAIT_MS; waited += WELCOME_POLL_MS) {
       await new Promise(r => setTimeout(r, WELCOME_POLL_MS));
       await refresh();
     }
