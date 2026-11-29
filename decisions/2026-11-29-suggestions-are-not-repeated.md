@@ -28,6 +28,9 @@ Two causes, both in the kernel:
   (at any time, with or without a reason), was put off within 14 days, or
   was accepted within 30. The refusal names the earlier one and what
   became of it, never its words.
+- Two ideas about the same thing that differ in one verb ("rebuild the
+  backup index", "defragment the backup index") count as one: most of
+  their words are the same, and one card about it is enough.
 - `again` and `changed` are removed from `suggest`: a declined suggestion
   does not come back. If things really change, the person asks.
 - The ledger every run reads lists the For you suggestions with their

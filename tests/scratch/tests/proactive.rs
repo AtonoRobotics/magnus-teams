@@ -573,7 +573,7 @@ async fn a_review_suggests_a_task_the_person_accepts() {
             };
             match c.turn() {
                 0 => proposal("Rebuild the backup index", "Rebuild the stale backup index."),
-                1 => proposal("Defragment the backup index", "Defragment the stale backup index."),
+                1 => proposal("Archive last year's backups", "Move backups older than a year to cold storage."),
                 _ => done("Reviewed; nothing further."),
             }
         }
@@ -606,7 +606,7 @@ async fn a_review_suggests_a_task_the_person_accepts() {
 
     // Accepting one starts the task; rejecting the other ends it quietly.
     let accept = items.iter().find(|i| i["details"]["title"] == "Rebuild the backup index").expect("the approval is missing");
-    let reject = items.iter().find(|i| i["details"]["title"] == "Defragment the backup index").expect("the rejection is missing");
+    let reject = items.iter().find(|i| i["details"]["title"] == "Archive last year's backups").expect("the rejection is missing");
     assert!(bob.respond(accept["id"].as_str().unwrap(), json!({ "decision": "accept" })).await.is_success());
     let me = bob.clone();
     let task = eventually("the accepted proposal's task", Duration::from_secs(60), || {
@@ -623,5 +623,5 @@ async fn a_review_suggests_a_task_the_person_accepts() {
     let rejected = bob.inbox().await.into_iter().find(|i| i["id"] == reject["id"]).expect("the rejection vanished");
     assert_eq!(rejected["status"], "resolved", "the rejection is still open: {rejected}");
     let (_, tasks) = bob.get("/v1/tasks").await;
-    assert!(tasks["tasks"].as_array().into_iter().flatten().all(|t| t["title"] != "Defragment the backup index"), "the rejected proposal started anyway: {tasks}");
+    assert!(tasks["tasks"].as_array().into_iter().flatten().all(|t| t["title"] != "Archive last year's backups"), "the rejected proposal started anyway: {tasks}");
 }
