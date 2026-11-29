@@ -89,27 +89,20 @@ const SidePanel = (() => {
   }
 
   /**
-   * The computer status bar at the panel's foot (.companion-computer),
-   * shared by Cloud Computer (personal) and a shared project's computer.
-   * @param {{ id?: ?string, kindLabel: string, stateText: string, awake?: boolean, stateAttr?: boolean, pauseId?: ?string, watchHref?: ?string, watchOpen?: ?string, wakeId?: ?string, showSetupWhenMissing?: boolean }} f
+   * The computer status bar at the panel's foot (.companion-computer): the
+   * person's own Cloud Computer.
+   * @param {{ id?: ?string, kindLabel: string, stateText: string, awake?: boolean, pauseId?: ?string, watchOpen?: ?string, wakeId?: ?string }} f
    */
   function computerFoot(f) {
-    if (!f.id) {
-      if (!f.showSetupWhenMissing) return "";
-      return `<div class="companion-computer"><div class="comp-head"><span class="comp-dot idle" aria-hidden="true"></span><span class="muted">${esc(f.kindLabel)} ·</span><strong>Being set up</strong></div></div>`;
-    }
+    if (!f.id) return "";
     const dotCls = f.awake ? "ok" : "idle";
-    const dotAttr = f.stateAttr ? ` data-shared-comp-dot="${esc(f.id)}"` : "";
-    const stAttr = f.stateAttr ? ` data-shared-comp-state="${esc(f.id)}"` : "";
     const pauseBtn = f.pauseId ? `<button type="button" class="danger" data-pause-computer="${esc(f.pauseId)}" title="Pause computer and revoke accesses">Pause</button>` : "";
-    const actBtn = f.watchHref
-      ? `<a class="link comp-wake-btn" href="${f.watchHref}">Watch →</a>`
-      : f.watchOpen
-        ? `<button type="button" class="link comp-wake-btn" data-open="${esc(f.watchOpen)}">Watch →</button>`
-        : f.wakeId
-          ? `<button type="button" class="link comp-wake-btn" data-wake-computer="${esc(f.wakeId)}">Wake VM →</button>`
-          : "";
-    return `<div class="companion-computer" data-computer-bar="${esc(f.id)}"><div class="comp-head"><span class="comp-dot ${dotCls}" aria-hidden="true"${dotAttr}></span><span class="muted">${esc(f.kindLabel)} ·</span><strong${stAttr}>${esc(f.stateText)}</strong></div><div class="row comp-acts">${pauseBtn}${actBtn}</div></div>`;
+    const actBtn = f.watchOpen
+      ? `<button type="button" class="link comp-wake-btn" data-open="${esc(f.watchOpen)}">Watch →</button>`
+      : f.wakeId
+        ? `<button type="button" class="link comp-wake-btn" data-wake-computer="${esc(f.wakeId)}">Wake VM →</button>`
+        : "";
+    return `<div class="companion-computer" data-computer-bar="${esc(f.id)}"><div class="comp-head"><span class="comp-dot ${dotCls}" aria-hidden="true"></span><span class="muted">${esc(f.kindLabel)} ·</span><strong>${esc(f.stateText)}</strong></div><div class="row comp-acts">${pauseBtn}${actBtn}</div></div>`;
   }
 
   /**

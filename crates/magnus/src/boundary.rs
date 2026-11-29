@@ -312,8 +312,8 @@ impl Kernel {
             }
         }
 
-        // 3. Budget: the run's allowance for an action, its grant's, the
-        // month's and its shared project's limits with it (`spend::allowance`).
+        // 3. Budget: the run's allowance for an action, its grant's and the
+        // month's limits with it (`spend::allowance`).
         if a.issuer == Issuer::Model {
             if let Err(stop) = self.allowance(&a.run, Spender::Action) {
                 self.decision(a, "ask", "budget", &stop.why, None).await?;

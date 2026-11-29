@@ -28,13 +28,13 @@ pub const ERASED: &str = "(erased)";
 pub const SERVER_AGENT: &str = "server";
 
 /// One line of the ledger. Empty strings mean none: no person (the server's
-/// own call, a workspace's), no project.
+/// own call, or an older release's shared project computer), no project.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Line {
     /// `YYYY-MM`, the month the cost was folded in (UTC).
     pub month: String,
     pub person: String,
-    /// `personal`, `team:<workspace>` or [`SERVER_AGENT`].
+    /// `personal`, [`SERVER_AGENT`], or `team:<workspace>` on older lines.
     pub agent: String,
     /// `adapter/model`.
     pub model: String,

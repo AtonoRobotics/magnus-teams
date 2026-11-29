@@ -66,8 +66,8 @@ pub enum Change {
     /// A monthly limit in dollars was set, or lifted (None).
     LimitSet { scope: Scope, usd: Option<f64> },
     /// Admins were told that a limit's spend this month reached `percent`.
-    /// `limit` names it: `server`, `person:<id>` or `workspace:<ws>` (an
-    /// older release's `channel:<ws>/<channel>` named a shared conversation's).
+    /// `limit` names it: `server` or `person:<id>` (older releases also
+    /// wrote `workspace:<ws>` and `channel:<ws>/<channel>`).
     Alerted { limit: String, month: String, percent: u8, spent_usd: f64, limit_usd: f64 },
     /// A person at their limit asked for more this month.
     IncreaseAsked {
@@ -99,8 +99,9 @@ pub enum Change {
     },
     /// A model call's cost that no usage event of a run's own record
     /// holds: a side call that failed after the provider charged for it
-    /// (`run`), or one made for no run, paid by `owner` (`person:<id>`,
-    /// `workspace:<id>` or `server`). `model` is `adapter/model`.
+    /// (`run`), or one made for no run, paid by `owner` (`person:<id>` or
+    /// `server`; older releases also wrote `workspace:<id>`). `model` is
+    /// `adapter/model`.
     Charged {
         #[serde(default)]
         run: Option<String>,

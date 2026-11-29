@@ -72,7 +72,7 @@ impl Kernel {
     async fn memory_pass(self: &Arc<Self>, run_id: &str) -> Result<()> {
         let Some(run) = self.read(|s| s.runs.get(run_id).cloned()) else { return Ok(()) };
         // What it may spend is the run's allowance for an extra call, asked
-        // below; a grant's, the month's and the shared project's limits bound it too.
+        // below; a grant's and the month's limits bound it too.
         // Nor a person's agent in a project's channel: the project is its
         // people's, and their memory outlasts their place in it.
         if !run.config.module("memory_pass") || self.read(|s| s.in_project_channel(&run.id) || s.asked_in_shared_place(&run.id)) {

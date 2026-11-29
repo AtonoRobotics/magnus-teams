@@ -304,8 +304,8 @@ impl Kernel {
             ))
         };
         // No script past the run's allowance for an extra call (its calls,
-        // its dollars, the month's or the shared project's limits): the answer itself
-        // is heard as it is.
+        // its dollars, the month's limit): the answer itself is heard as it
+        // is.
         match self.paid_call(call, spoken).await {
             Ok(p) => Ok(script(&p.out.blocks)),
             Err(crate::spend::paid::Refused::Allowance(_) | crate::spend::paid::Refused::Model(_)) => Ok(e.text()),
