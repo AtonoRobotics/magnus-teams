@@ -186,7 +186,7 @@ impl State {
             let t = self.tasks.get(task)?;
             let thread = t.chat.as_ref()?.thread.clone();
             // A message's title is what the person said, recalled when listed.
-            let opener = t.chat.as_ref().and_then(|c| c.opener.as_deref()).map(crate::openers::title);
+            let opener = t.chat.as_ref().and_then(|c| c.opener.as_deref()).map(|o| crate::openers::thread_title(self, t, o));
             let (title, from) = match item.starts_with("m:") {
                 // Magnus's own opening: its text is the server's, not theirs.
                 true if opener.is_some() => (opener.unwrap_or_default(), None),
@@ -218,7 +218,7 @@ impl State {
             // by the server's instruction (review of #274).
             let (title, from) = match turns.first() {
                 Some((t, _)) => match t.chat.as_ref().and_then(|c| c.opener.as_deref()) {
-                    Some(o) => (crate::openers::title(o), None),
+                    Some(o) => (crate::openers::thread_title(self, t, o), None),
                     None => (String::new(), Some(TitleFrom::Text(t.seq))),
                 },
                 None => match &branch {

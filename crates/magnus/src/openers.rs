@@ -1,16 +1,18 @@
 //! Openers (behavior spec, Suggestions and proposals: "at cold start, and
 //! for each newly connected app, Magnus looks at what it may see and
 //! proposes two or three things it could take over"; behavior.md step 4,
-//! #255). Magnus starts a run itself: at the person's cold start (a sign-in
-//! while they have no conversation or task here yet), and when they connect
-//! an app for the first time.
+//! #255). Magnus starts a run itself: its welcome, and an app's opener.
 //!
-//! The cold start opens the person's welcome conversation
-//! (2026-11-28-learn-about-you, which supersedes 2026-11-21-ideas-go-to-explore
-//! for it; `onboarding`): a chat turn of Magnus's own, whose suggestions
-//! are its cards and Explore's ideas at once, and after it discovery.
+//! The welcome (2026-11-28-learn-about-you, 2026-11-28-when-the-welcome-opens;
+//! `onboarding`) opens once ever, at the first of: a sign-in at the cold
+//! start (the person has nothing here yet) with a mail or calendar app
+//! connected; the first connection of a mail or calendar app at the cold
+//! start, in place of that app's ideas in Explore; the onboarding's Finish
+//! setup. It is a chat turn of Magnus's own in the person's main
+//! conversation, whose suggestions are its cards and Explore's ideas at
+//! once, and after it discovery.
 //!
-//! An app's first connection opens no conversation (2026-11-21-ideas-go-to-explore;
+//! Any other first connection of an app opens no conversation (2026-11-21-ideas-go-to-explore;
 //! owner: "Put them in Explore, no new threads"). It runs as Magnus's own
 //! background work, as a review does, under the review's instructions and
 //! its text (`instructions/opener-app.md`). Its `suggest` calls are
@@ -30,6 +32,21 @@ use std::sync::Arc;
 /// One opener starts at a time, so two sign-ins at once start one.
 static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Whether `person` has a Magnus chat to open in: a workspace's sign-in has
+/// none of its own.
+fn has_chat(person: &str) -> bool {
+    !crate::team::sign_in::is_workspace_owner(person)
+}
+
+/// What a conversation Magnus opened is called: the welcome is the main
+/// thread; one opened before the welcome is called by why it was opened.
+pub fn thread_title(s: &crate::state::State, t: &crate::state::Task, o: &Opener) -> String {
+    match crate::onboarding::is_welcome_task(s, t) {
+        true => crate::onboarding::MAIN_THREAD.into(),
+        false => title(o),
+    }
+}
+
 /// What a conversation an opener opened before 2026-11-21 is called, and
 /// an opener's run is named in the run inspector.
 pub fn title(o: &Opener) -> String {
@@ -40,9 +57,11 @@ pub fn title(o: &Opener) -> String {
 }
 
 impl Kernel {
-    /// After a sign-in: the person's cold start, when they have nothing here yet.
+    /// After a sign-in: the welcome, at the person's cold start (they have
+    /// nothing here yet) with a mail or calendar app connected. Otherwise a
+    /// discovery the welcome waits on.
     pub fn open_after_sign_in(self: &Arc<Self>, person: &str) {
-        if !self.read(|s| s.tasks.values().any(|t| t.person == person) || s.thread_extras.branches().values().any(|b| b.person == person)) {
+        if self.welcome_due(person) && self.reads_mail(person) {
             self.open(person, None);
         } else {
             self.discover_if_due(person);
@@ -50,15 +69,37 @@ impl Kernel {
     }
 
     /// After an app is connected: its first connection by this person,
-    /// never a reconnection.
+    /// never a reconnection. A mail or calendar app's opens the welcome at
+    /// the cold start, in place of ideas in Explore, and starts a discovery
+    /// the welcome waits on.
     pub fn open_after_connect(self: &Arc<Self>, person: &str, app: &str) {
-        // A workspace's sign-in has no Magnus chat of its own to open in.
-        if crate::team::sign_in::is_workspace_owner(person) {
+        if !has_chat(person) {
             return;
         }
-        if self.read(|s| s.apps.connections(person, app)) == Some(1) {
+        let first = self.read(|s| s.apps.connections(person, app)) == Some(1);
+        if crate::onboarding::is_mail_or_calendar(app) {
+            if first && self.welcome_due(person) {
+                return self.open(person, None);
+            }
+            self.discover_if_due(person);
+        }
+        if first {
             self.open(person, Some(app));
         }
+    }
+
+    /// The onboarding's Finish setup: the welcome, if it is not open yet,
+    /// whatever is connected.
+    pub fn open_welcome_on_request(self: &Arc<Self>, person: &str) {
+        if has_chat(person) {
+            self.open(person, None);
+        }
+    }
+
+    /// Whether a sign-in or a connection opens the welcome: not opened yet,
+    /// and the person has nothing here yet.
+    fn welcome_due(&self, person: &str) -> bool {
+        self.read(|s| s.onboarding.welcome(person).is_none() && crate::onboarding::is_cold(s, person))
     }
 
     /// Start it in the background: the sign-in or the connection does not
@@ -88,7 +129,7 @@ impl Kernel {
         if self.read(|s| s.tasks.contains_key(&task) || s.openers.contains(&(person.to_string(), task.clone()))) {
             return Ok(());
         }
-        // The cold start: the welcome conversation.
+        // The welcome conversation.
         let Some(app) = app else { return self.open_welcome(person, task, run).await };
         let app_title = self.all_connectors().into_iter().find(|(c, _)| c.name == app).and_then(|(c, _)| c.title).unwrap_or_else(|| crate::connectors::title(app));
         let text = OPENER_APP.replace("{app}", &app_title);

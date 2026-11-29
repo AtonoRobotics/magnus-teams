@@ -1,17 +1,18 @@
 //! The welcome conversation and the discovery after it.
 //!
-//! At the person's cold start Magnus opens one conversation, marked as the
-//! welcome, with a chat turn of its own (`instructions/welcome.md`). Its
+//! Once ever (`openers.rs` says when) Magnus opens one conversation, marked
+//! as the welcome, with a chat turn of its own (`instructions/welcome.md`). Its
 //! suggestions are `suggestion` items: Explore's For you lists them, and
 //! the welcome shows each as a card after its message, grouped "Keep
 //! running" (a schedule) or "Hand off now" (one task). Start and Not now on
 //! a card answer the item itself, so the two places show one state.
 //!
-//! When the welcome turn ends, discovery starts: Magnus's own background
-//! run (`instructions/discovery.md`), once ever. When it ends having
-//! proposed what it noticed, the person gets one notice.
+//! When the welcome turn has ended and a mail or calendar app is
+//! connected, discovery starts: Magnus's own background run
+//! (`instructions/discovery.md`), once ever. When it ends having proposed
+//! what it noticed, the person gets one notice.
 
-use super::{cold_start_key, discovery_ids, is_discovery, is_welcome_turn, DISCOVERY, DISCOVERY_NOTICE, STILL_READING, YOU_PAGE};
+use super::{cold_start_key, discovery_ids, is_discovery, is_mail_or_calendar, is_welcome_turn, DISCOVERY, DISCOVERY_NOTICE, STILL_READING, YOU_PAGE};
 use crate::chat::CardRefusal;
 use crate::chat_thread::{Body, Entry, Kind};
 use crate::events::{ChatOrigin, Ev, Opener, WelcomeOpenedPayload};
@@ -28,6 +29,15 @@ static TELLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// What the discovery run is named in the run inspector.
 const DISCOVERY_TITLE: &str = "Getting to know you";
 
+/// How the welcome's message ends, with a mail or calendar app to read
+/// and without one.
+fn closing(reads: bool) -> String {
+    match reads {
+        true => format!("End with this sentence, exactly: \"{STILL_READING}\""),
+        false => "They have not connected their mail or calendar yet: end by saying that once they do, you will read them to learn how they work.".into(),
+    }
+}
+
 /// How a welcome card groups: "Keep running" a schedule, "Hand off now" one task.
 pub const KEEP_RUNNING: &str = "keep_running";
 pub const HAND_OFF: &str = "hand_off";
@@ -39,28 +49,33 @@ impl Kernel {
         let thread = crate::chat::derived("thread", &cold_start_key(person));
         let chat = ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation: vec![], opener: Some(Box::new(Opener::default())) };
         let o = NewRun { chat: Some(chat), ids: Some((task, run)), ..Default::default() };
-        let Admitted { task, run, actor, mut evs } = self.admit_new("kernel", person, crate::run::WELCOME_INSTRUCTION.to_string(), vec![], o).await?;
-        evs.push(Ev::WelcomeOpened(WelcomeOpenedPayload { person: person.into(), thread, task }));
+        let reads = self.reads_mail(person);
+        let text = crate::run::WELCOME_INSTRUCTION.replace("{closing}", &closing(reads));
+        let Admitted { task, run, actor, mut evs } = self.admit_new("kernel", person, text, vec![], o).await?;
+        evs.push(Ev::WelcomeOpened(WelcomeOpenedPayload { person: person.into(), thread, task, reads }));
         self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
         self.wake(&run);
         Ok(())
     }
 
-    /// A later sign-in: a discovery a welcome was left without (a restart
+    /// Whether the person has a mail or calendar app connected now.
+    pub(crate) fn reads_mail(&self, person: &str) -> bool {
+        self.all_connectors().into_iter().any(|(c, _)| is_mail_or_calendar(&c.name) && self.connected(&c, person))
+    }
+
+    /// A sign-in or a mail or calendar app's connection: a discovery the
+    /// welcome is waiting on (it had nothing to read, or a restart came
     /// between the two) starts now.
     pub(crate) fn discover_if_due(self: &Arc<Self>, person: &str) {
-        let due = self.read(|s| {
-            let ended = s.onboarding.welcome(person).and_then(|w| s.tasks.get(&w.task)).and_then(|t| s.runs.get(&t.run_id)).is_some_and(|r| r.status.terminal());
-            ended && !s.tasks.contains_key(&discovery_ids(person).0)
-        });
-        if due {
-            let (k, person) = (self.clone(), person.to_string());
-            tokio::spawn(async move {
-                if let Err(e) = k.start_discovery(&person).await {
-                    tracing::warn!("could not start discovery for {person}: {e:#}");
-                }
-            });
+        if !self.read(|s| discovery_waits(s, person)) || !self.reads_mail(person) {
+            return;
         }
+        let (k, person) = (self.clone(), person.to_string());
+        tokio::spawn(async move {
+            if let Err(e) = k.start_discovery(&person).await {
+                tracing::warn!("could not start discovery for {person}: {e:#}");
+            }
+        });
     }
 
     /// After a run ends: the welcome's end starts discovery, and
@@ -81,14 +96,15 @@ impl Kernel {
         Ok(())
     }
 
-    /// The person's discovery, once ever, and only after a welcome.
+    /// The person's discovery, once ever: after their welcome turn, with a
+    /// mail or calendar app to read.
     pub(crate) async fn start_discovery(self: &Arc<Self>, person: &str) -> anyhow::Result<()> {
-        if !self.cfg.proposals.openers || self.read(|s| s.vault.kill_switch()) {
+        if !self.cfg.proposals.openers || self.read(|s| s.vault.kill_switch()) || !self.reads_mail(person) {
             return Ok(());
         }
         let (task, run) = discovery_ids(person);
         let _one = STARTING.lock().await;
-        if self.read(|s| s.tasks.contains_key(&task) || s.onboarding.welcome(person).is_none()) {
+        if !self.read(|s| discovery_waits(s, person)) {
             return Ok(());
         }
         let o = NewRun { ids: Some((task, run)), title: Some(DISCOVERY_TITLE.into()), ..Default::default() };
@@ -135,9 +151,9 @@ impl Kernel {
     }
 
     /// The welcome's message ends saying Magnus reads on, whatever the
-    /// model wrote.
+    /// model wrote, when there was mail or a calendar to read.
     pub(crate) fn end_welcome(&self, t: &Task, e: &mut Entry) {
-        if e.kind != Kind::Answer || !self.read(|s| s.onboarding.welcome(&t.person).is_some_and(|w| w.task == t.task_id)) {
+        if e.kind != Kind::Answer || !self.read(|s| s.onboarding.welcome(&t.person).is_some_and(|w| w.task == t.task_id && w.reads)) {
             return;
         }
         if let Body::Said(c) = &mut e.body {
@@ -180,6 +196,12 @@ impl Kernel {
             Answer::Invalid(m) => Err(CardRefusal::Invalid(m)),
         }))
     }
+}
+
+/// Whether the person's welcome turn has ended and no discovery started.
+fn discovery_waits(s: &State, person: &str) -> bool {
+    let ended = s.onboarding.welcome(person).and_then(|w| s.tasks.get(&w.task)).and_then(|t| s.runs.get(&t.run_id)).is_some_and(|r| r.status.terminal());
+    ended && !s.tasks.contains_key(&discovery_ids(person).0)
 }
 
 /// The person's suggestion item `id`, when their welcome made it.

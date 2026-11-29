@@ -141,7 +141,7 @@ impl Kernel {
             for t in s.tasks.values().filter(|t| t.person == person) {
                 let Some(c) = t.chat.as_ref() else { continue };
                 // An opener is titled by why Magnus opened it, not by its instruction.
-                let first = || c.opener.as_deref().map(crate::openers::title).unwrap_or_else(|| w.text(t.seq).to_string());
+                let first = || c.opener.as_deref().map(|o| crate::openers::thread_title(s, t, o)).unwrap_or_else(|| w.text(t.seq).to_string());
                 if let Some(o) = c.opener.as_deref().filter(|_| c.turn) {
                     opened.insert(c.thread.clone(), (o.clone(), t.task_id.clone()));
                 }

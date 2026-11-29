@@ -1,17 +1,22 @@
 //! "Magnus learns about you" (decisions/2026-11-28-onboarding-in-magnus.md,
-//! decisions/2026-11-28-learn-about-you.md): at a person's first sign-in
-//! Magnus opens their welcome conversation, then reads their recent sent
-//! mail and calendar and proposes what it noticed about them.
+//! decisions/2026-11-28-learn-about-you.md, 2026-11-28-when-the-welcome-opens.md):
+//! Magnus opens the person's main conversation with its welcome, then
+//! reads their recent sent mail and calendar and proposes what it noticed
+//! about them.
 //!
-//! - **The welcome** (`welcome.rs`) is the cold-start opener: one chat turn
-//!   of Magnus's own in a conversation marked as the welcome
-//!   (`Ev::WelcomeOpened`). Its `suggest` calls are `suggestion` items, one
-//!   each, shown both as cards in that conversation and in Explore's For
-//!   you: one item, one state.
-//! - **Discovery** starts when the welcome turn ends: a run of Magnus's own,
-//!   as a review is, that may call `notice_fact` (`noticed.rs`). When it
-//!   ends having proposed something, the person gets one notice, "Here's
-//!   what I know about you".
+//! - **The welcome** (`welcome.rs`) opens once ever, at the first of: a
+//!   sign-in at the cold start with a mail or calendar app connected; the
+//!   first connection of one at the cold start; the onboarding's Finish
+//!   setup (`POST /v1/onboarding/start`). It is one chat turn of Magnus's own
+//!   in a conversation marked as the welcome (`Ev::WelcomeOpened`), titled
+//!   "Main thread". Its `suggest` calls are `suggestion` items, one each,
+//!   shown both as cards in that conversation and in Explore's For you: one
+//!   item, one state.
+//! - **Discovery** starts when the welcome turn has ended and a mail or
+//!   calendar app is connected, whichever comes last: a run of Magnus's
+//!   own, as a review is, that may call `notice_fact` (`noticed.rs`). When
+//!   it ends having proposed something, the person gets one notice,
+//!   "Here's what I know about you".
 //! - **A noticed fact is not memory** until the person keeps it: it is its
 //!   own kind (`Ev::FactNoticed`), never in a run's context nor in
 //!   `memory_search`. Keep writes a memory fact as the person's own; Wrong
@@ -57,6 +62,16 @@ pub const YOU_PAGE: &str = "#/you";
 pub const DISCOVERY_NOTICE: &str = "Here's what I know about you";
 /// How the welcome message ends, while Magnus reads on.
 pub const STILL_READING: &str = "I'm still reading your mail. I'll tell you when your page is ready.";
+/// What the welcome conversation is called.
+pub const MAIN_THREAD: &str = "Main thread";
+/// The apps (catalog ids) whose mail and calendar discovery reads, and
+/// whose connection at the cold start opens the welcome.
+pub const MAIL_AND_CALENDAR: [&str; 4] = ["google-gmail", "microsoft-outlook", "google-calendar", "microsoft-calendar"];
+
+/// Whether `app` is a mail or calendar app.
+pub fn is_mail_or_calendar(app: &str) -> bool {
+    MAIL_AND_CALENDAR.contains(&app)
+}
 
 /// The welcome conversation Magnus opened for a person.
 #[derive(Clone, Debug)]
@@ -64,6 +79,9 @@ pub struct Welcome {
     pub thread: String,
     pub task: String,
     pub at: DateTime<Utc>,
+    /// Whether a mail or calendar app was connected when it opened: its
+    /// message then says Magnus reads on.
+    pub reads: bool,
 }
 
 /// The person's answer to a noticed fact.
@@ -106,7 +124,7 @@ impl Ledger {
         match &e.ev {
             // Opened once: a second record changes nothing.
             Ev::WelcomeOpened(p) => {
-                self.welcomes.entry(p.person.clone()).or_insert(Welcome { thread: p.thread.clone(), task: p.task.clone(), at: e.at });
+                self.welcomes.entry(p.person.clone()).or_insert(Welcome { thread: p.thread.clone(), task: p.task.clone(), at: e.at, reads: p.reads });
             }
             Ev::FactNoticed(p) => {
                 let n = Noticed {
@@ -165,6 +183,21 @@ pub(crate) fn cold_start_key(person: &str) -> String {
     format!("opener:{person}")
 }
 
+/// Whether the person has nothing here yet: no conversation, task or
+/// branch of theirs, Magnus's own background work (an app's opener, a
+/// review) aside. Only then does a sign-in or a connection open the
+/// welcome, so no one already at work here is welcomed.
+pub(crate) fn is_cold(s: &State, person: &str) -> bool {
+    use crate::run::kind::RunKind;
+    let theirs = s.tasks.values().any(|t| t.person == person && RunKind::of(s, &t.run_id) != RunKind::Review);
+    !theirs && !s.thread_extras.branches().values().any(|b| b.person == person)
+}
+
+/// Whether `t` is its person's welcome.
+pub fn is_welcome_task(s: &State, t: &crate::state::Task) -> bool {
+    s.onboarding.welcome(&t.person).is_some_and(|w| w.task == t.task_id)
+}
+
 /// The task and run of a person's discovery, once ever.
 pub(crate) fn discovery_ids(person: &str) -> (String, String) {
     let key = format!("discovery:{person}");
@@ -187,17 +220,18 @@ pub(crate) fn placement(run: &Run, tool: &str) -> Option<String> {
     (tool == NOTICE_TOOL && !is_discovery(run)).then(|| format!("{NOTICE_TOOL} is only for Magnus's first reading of the person's mail and calendar, after their first sign-in."))
 }
 
-/// Where the person's discovery stands: running from the welcome until its
-/// run ends, done after, none when Magnus opened no welcome for them.
-pub fn discovery(s: &State, person: &str) -> Discovery {
+/// Where the person's discovery stands: running from the welcome (with a
+/// mail or calendar app connected, `reads`) until its run ends, done after,
+/// none while there is no welcome or nothing for it to read.
+pub fn discovery(s: &State, person: &str, reads: bool) -> Discovery {
     let (task, _) = discovery_ids(person);
     let ended = |task: &str| s.tasks.get(task).and_then(|t| s.runs.get(&t.run_id)).is_some_and(|r| r.status.terminal());
     if s.tasks.contains_key(&task) {
         return if ended(&task) { Discovery::Done } else { Discovery::Running };
     }
     match s.onboarding.welcome(person) {
-        Some(_) => Discovery::Running,
-        None => Discovery::None,
+        Some(_) if reads => Discovery::Running,
+        _ => Discovery::None,
     }
 }
 

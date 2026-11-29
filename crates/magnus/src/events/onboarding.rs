@@ -10,13 +10,15 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Magnus opened the person's welcome conversation: the cold start's chat
-/// turn (`task`) in `thread`.
+/// Magnus opened the person's welcome conversation: its chat turn
+/// (`task`) in `thread`. `reads`: a mail or calendar app was connected then.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct WelcomeOpenedPayload {
     pub person: String,
     pub thread: String,
     pub task: String,
+    #[serde(default)]
+    pub reads: bool,
 }
 
 /// One place a noticed fact rests on: a mail or calendar event the run

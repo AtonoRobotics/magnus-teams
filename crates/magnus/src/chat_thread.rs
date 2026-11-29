@@ -155,7 +155,7 @@ impl Kernel {
                 kind: Kind::Opener.as_str(),
                 app: o.app.clone(),
                 app_title: o.app_title.clone(),
-                text: crate::openers::title(o),
+                text: self.read(|s| crate::openers::thread_title(s, t, o)),
                 at: Some(t.created_at),
                 task_id: Some(t.task_id.clone()),
                 ..Default::default()
