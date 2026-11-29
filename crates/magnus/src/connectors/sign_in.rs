@@ -233,14 +233,13 @@ pub(crate) fn authorize_url(a: &Authorize, client_id: &str) -> Result<url::Url> 
     if !a.scopes.is_empty() {
         q.append_pair("scope", &a.scopes.join(" "));
     }
-    // A refresh token that lasts (Google gives one only when asked for
-    // offline access).
+    // Google and Microsoft otherwise sign in with the account the browser
+    // already has: someone with a work and a personal account must get to
+    // pick one, or add another. Google also asks for consent, the only way
+    // it gives a refresh token that lasts (with offline access).
     if a.endpoint.starts_with("https://accounts.google.com/") {
-        q.append_pair("access_type", "offline").append_pair("prompt", "consent");
+        q.append_pair("access_type", "offline").append_pair("prompt", "select_account consent");
     }
-    // Microsoft otherwise signs in silently with whichever account the
-    // browser already has: someone with a work and a personal account
-    // must get to pick one, or add another.
     if a.endpoint.starts_with(MICROSOFT_SIGN_IN) {
         q.append_pair("prompt", "select_account");
     }

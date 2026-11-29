@@ -62,7 +62,9 @@ fn the_sign_in_address_carries_the_challenge_and_the_resource() {
     let q = query(&authorize_url(&plain, "c").unwrap());
     assert!(!q.contains_key("code_challenge") && !q.contains_key("code_challenge_method"), "a challenge without PKCE: {q:?}");
     assert!(!q.contains_key("resource") && !q.contains_key("scope"), "{q:?}");
-    assert_eq!((q["access_type"].as_str(), q["prompt"].as_str()), ("offline", "consent"), "Google's lasting refresh token");
+    assert_eq!(q["access_type"], "offline", "Google's lasting refresh token");
+    // Space-separated: Google shows its account picker, then asks for consent.
+    assert_eq!(q["prompt"], "select_account consent", "Google signs in with the browser's account, or gives no lasting refresh token");
 }
 
 /// Someone with a work and a personal Microsoft account picks which one to
