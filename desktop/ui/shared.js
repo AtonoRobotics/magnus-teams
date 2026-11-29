@@ -13,7 +13,7 @@ const sharedRoleLabel = r => ({ owner: "Creator", admin: "Collaborator", member:
  * @typedef {{ id: string, name: string, role: string, online: boolean }} SharedMember
  * @typedef {{ id: string, name: string, project: ?string, mode: "mentions"|"when_helpful", notify: "all"|"mentions"|"off", unread: number, mentions: number, direct: ?{ people: string[], agent: boolean }, archived?: boolean, deleted?: boolean }} SharedChannel
  * @typedef {{ id: string, name: string, owner: string, members: string[], progress: { done: number, total: number }, channels: string[] }} SharedProject
- * @typedef {{ name: string, title: string, roles: string[], signs_in: boolean, signed_in: boolean }} SharedApp
+ * @typedef {{ name: string, title: string, roles: string[], signs_in: boolean, signed_in: boolean, web_sign_in?: boolean, web_return?: ?string }} SharedApp
  * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: SharedMember[], channels: SharedChannel[], projects: SharedProject[], apps?: SharedApp[] }} SharedHome
  * @typedef {{ kind: "home"|"channel"|"project"|"activity"|"search"|"people", id?: string, thread?: string, tab?: string, q?: string }} SharedPlace
  */
@@ -107,7 +107,7 @@ async function loadHome(ws) {
   return home;
 }
 
-/** Maps a legacy #/shared/:ws/... deep link to the unified Canvas view id. */
+/** The Canvas view a #/shared/:ws/... place opens: a link's, or the command bar's. */
 function sharedDeepLinkPanel(place) {
   if (place.kind === "people") return "shared:settings";
   if (place.kind === "activity") return "shared:activity";

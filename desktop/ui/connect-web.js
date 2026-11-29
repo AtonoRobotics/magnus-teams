@@ -88,7 +88,7 @@ const ConnectWeb = (() => {
     try {
       if (w.ws) await Server.workspaces.appSignInComplete(w.ws, w.name, body);
       else await Server.connectors.completeSignIn(w.name, body);
-      toast(w.ws ? `${w.title} is connected for the workspace.` : "Connected.");
+      toast(w.ws ? `${w.title} is connected for the shared project.` : "Connected.");
     } catch (e) {
       toast(/** @type {any} */ (e).body?.message || /** @type {Error} */ (e).message);
     }

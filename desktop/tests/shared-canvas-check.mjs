@@ -79,7 +79,7 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const f of ["side-panel.js", "user-avatar.js", "coedit.js", "shared.js", "shared-chat.js", "shared-panel.js", "shared-people.js", "shared-command.js", "shared-canvas.js"]) {
+for (const f of ["side-panel.js", "user-avatar.js", "coedit.js", "shared.js", "shared-chat.js", "shared-panel.js", "shared-people.js", "shared-apps.js", "shared-command.js", "shared-canvas.js"]) {
   vm.runInContext(readFileSync(join(here, "../ui", f), "utf8"), ctx, { filename: f });
 }
 vm.runInContext("globalThis.__x = { Shared, PANELS };", ctx);

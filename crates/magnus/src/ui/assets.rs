@@ -77,6 +77,7 @@ const UI: &[(&str, &str, &[u8])] = &[
     ("shared-panel.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/shared-panel.js")),
     ("shared-command.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/shared-command.js")),
     ("shared-people.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/shared-people.js")),
+    ("shared-apps.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/shared-apps.js")),
     ("shared-canvas.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/shared-canvas.js")),
     ("project-share.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/project-share.js")),
     ("chat-share.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/chat-share.js")),

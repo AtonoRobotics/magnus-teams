@@ -1,9 +1,10 @@
 // Pure peer collaboration settings: any collaborator can add people on the
 // server (1-click chips or typing a name) or invite by email / copy an invite
 // link. One merged roster shows each collaborator with their advertised
-// personal apps — no workspace Admin role bureaucracy, no shared agent,
-// no shared workspace apps, and no shared spend. Only the creator can delete
-// the shared project; anyone else can leave from the Danger Zone at the bottom.
+// personal apps: no shared agent and no shared spend. The project's own
+// apps are shared-apps.js's card, drawn between the roster and the Danger
+// Zone. Only the creator can delete the shared project; anyone else can
+// leave from the Danger Zone at the bottom.
 "use strict";
 
 /** @param {string} r */
@@ -32,8 +33,9 @@ const added = (r, name) => r?.asked ? `Asked ${r.asked} to add ${name}: it is th
  * @param {SharedHome} home
  * @param {{ id: string, name: string }[]} candidates
  * @param {Array<{ id: string, name?: string, avatar?: any, apps?: Array<{ name: string, title?: string }> }>} [caps]
+ * @param {string} [between] what is drawn between the roster and the Danger Zone
  */
-function sharedPeopleHtml(home, candidates, caps = []) {
+function sharedPeopleHtml(home, candidates, caps = [], between = "") {
   const creator = isSharedAdmin(home), peer = canCollaborate(home);
   const owners = home.members.filter(m => m.role === "owner").length;
   const candList = Array.isArray(candidates) ? candidates : [];
@@ -82,7 +84,7 @@ function sharedPeopleHtml(home, candidates, caps = []) {
     <div class="companion-sec-head people-head"><span>People <span class="count">${home.members.length}</span></span>${peer ? `<button type="button" class="link" data-invite-link>Copy invite link</button>` : ""}</div>
     ${addBlock}
     <div class="gbox people-roster" data-peer-roster>${home.members.map(row).join("")}</div>
-  </section>${dangerSec}`;
+  </section>${between}${dangerSec}`;
 }
 
 /**

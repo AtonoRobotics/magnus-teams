@@ -161,12 +161,13 @@ const SharedCanvas = (() => {
         peer ? Server.workspaces.people(ws).catch(() => []) : Promise.resolve([]),
         Server.workspaces.capabilities ? Server.workspaces.capabilities(ws).catch(() => []) : Promise.resolve([]),
       ]);
-      const body = sharedPeopleHtml(home, candidates, caps);
+      const body = sharedPeopleHtml(home, candidates, caps, sharedAppsHtml(home));
       return {
         head, body,
         after: el => {
           const again = async () => { await loadHome(ws); redraw(); };
           wirePeopleSettings(el, ws, home, candidates, again);
+          wireSharedApps(el, ws, home, again);
         },
       };
     }

@@ -93,3 +93,5 @@
 .people-roster .people-row { align-items: center; gap: 10px; }
 .people-danger { margin-top: 20px; }
 .people-danger-row { align-items: center; gap: 12px; }
+.shared-apps { margin-top: 20px; }
+.shared-app-row { align-items: center; gap: 10px; }
