@@ -2,13 +2,14 @@
 // Slack). The Settings card shows each channel the server offers, with
 // Connect or Link, or Unlink, and `Channels` is what the onboarding screen
 // calls too. Admin's Connectors section shows Magnus's Slack app, with Add
-// to Slack, or in Socket Mode a place to paste its bot token
-// (`Channels.slackAdmin`).
+// to Slack, or in Socket Mode a place to paste its bot token, and each
+// workspace's report channel (`Channels.slackAdmin`).
 "use strict";
 
-/** @typedef {{id: string, configured: boolean, available: boolean, linked: boolean, account?: string}} ChannelRow */
+/** @typedef {{id: string, configured: boolean, available: boolean, linked: boolean, account?: string, report?: string}} ChannelRow */
 /** @typedef {{linked: boolean, account?: string, url?: string}} SlackLink */
-/** @typedef {{id: string, name: string, by: string, at: string}} SlackWorkspace */
+/** @typedef {{id: string, name: string}} SlackRoom */
+/** @typedef {{id: string, name: string, by: string, at: string, report?: ?SlackRoom}} SlackWorkspace */
 /** @typedef {{enabled: boolean, socket: boolean, app_token: boolean, public: boolean, signing_secret: boolean, client_secret: boolean, workspaces: SlackWorkspace[], urls?: {events: string, interactivity: string, redirect: string}}} SlackAdmin */
 
 /** A channel's name and what the person reads about it before connecting. */
@@ -89,9 +90,14 @@ const Channels = {
     if (!v || !v.enabled) { el.innerHTML = ""; return; }
     const missing = (v.socket ? [!v.app_token && "the app-level token (slack_app_token)"]
       : [!v.public && "a public address", !v.signing_secret && "the signing secret (slack_signing_secret)", !v.client_secret && "the Slack client secret"]).filter(Boolean);
-    const rows = v.workspaces.map(w => `<div class="row" data-slack-workspace="${esc(w.id)}"><span>${esc(w.name)}
+    // The channels Magnus is in, for each workspace's report channel.
+    const rooms = await Promise.all(v.workspaces.map(w => Server.slack.channels(w.id).then(
+      (/** @type {{channels?: SlackRoom[]}} */ r) => ({ list: r.channels || [], error: "" }),
+      (/** @type {any} */ err) => ({ list: /** @type {SlackRoom[]} */ ([]), error: err.body?.error || err.message || "" }))));
+    const rows = v.workspaces.map((w, i) => `<div class="row" data-slack-workspace="${esc(w.id)}"><span>${esc(w.name)}
       <span class="small muted" style="display:block">Added by ${esc(w.by || "someone no longer here")}</span></span>
-      <button type="button" class="small" data-slack-remove="${esc(w.id)}">Remove</button></div>`).join("");
+      <button type="button" class="small" data-slack-remove="${esc(w.id)}">Remove</button></div>
+      ${Channels.reportPicker(w, rooms[i].list, rooms[i].error)}`).join("");
     const urls = v.urls && !v.socket ? `<p class="small muted">Slack posts to ${esc(v.urls.events)} (events) and ${esc(v.urls.interactivity)} (interactivity), and comes back to ${esc(v.urls.redirect)}.</p>` : "";
     paint(el, `<h2>Magnus in Slack</h2>
       <p class="small muted">People DM Magnus or @mention it in a thread; each request runs as the person who asked.</p>
@@ -128,6 +134,27 @@ const Channels = {
         }
       } catch (err) { if (!err.cancelled) toast(err.body?.error || err.message); }
     };
+    el.onchange = async e => {
+      const pick = /** @type {?HTMLSelectElement} */ (/** @type {HTMLElement} */ (e.target).closest("[data-slack-report]"));
+      if (!pick) return;
+      try {
+        await Server.slack.report(pick.dataset.slackReport || "", pick.value || null);
+        toast(pick.value ? "Reports go to that channel now." : "No report channel now.");
+        await Channels.slackAdmin(el);
+      } catch (err) { if (!err.cancelled) toast(err.body?.error || err.message); }
+    };
+  },
+
+  /** A workspace's report channel: where people's routines post their
+   * reports for everyone there, picked from the channels Magnus is in.
+   * @param {SlackWorkspace} w @param {SlackRoom[]} list @param {string} error */
+  reportPicker(w, list, error) {
+    const rooms = w.report && !list.some(r => r.id === w.report?.id) ? [w.report, ...list] : list;
+    const options = [`<option value="">None</option>`, ...rooms.map(r => `<option value="${esc(r.id)}"${w.report?.id === r.id ? " selected" : ""}>#${esc(r.name)}</option>`)].join("");
+    const note = error ? esc(error) : list.length ? "Routines can post their reports here, for everyone in the channel." : "Invite @Magnus to a channel in Slack to pick it here.";
+    return `<div class="row" data-slack-report-row="${esc(w.id)}"><label for="slack-report-${esc(w.id)}">Report channel</label>
+      <select id="slack-report-${esc(w.id)}" data-slack-report="${esc(w.id)}">${options}</select></div>
+      <p class="small muted">${note}</p>`;
   },
 };
 

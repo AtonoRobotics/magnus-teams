@@ -4,7 +4,10 @@
 // GET /v1/routines/catalog), the ones the person can run first. Installing
 // one makes a schedule through the schedule API with the entry's
 // instructions, inputs filled in, as its task; an on-demand one starts a
-// chat with them instead. Styles: routines.css.
+// chat with them instead. When the person's company has a Slack report
+// channel, a checkbox has the routine post its report there: one sentence
+// added to its instructions, so the post is the routine's own `slack_report`
+// call and waits for approval as any send does. Styles: routines.css.
 
 /**
  * @typedef {{ id: string, name: string, connected: boolean }} RoutineApp
@@ -15,6 +18,9 @@
 const RoutineCatalogue = (() => {
   /** The `when` of a routine the person starts themselves. */
   const ON_DEMAND = "on-demand";
+  /** What a routine's instructions gain when its report goes to the
+   * channel (`ROUTINE_SENTENCE`, channels/slack/report.rs). */
+  const REPORT_SENTENCE = "When it is done, post the report to the company's Slack report channel with slack_report.";
 
   /** The catalogue as last read. @type {?RoutineEntry[]} */
   let cached = null;
@@ -28,6 +34,10 @@ const RoutineCatalogue = (() => {
     values: {},
     /** Times chosen, by id. @type {Record<string, string>} */
     times: {},
+    /** The person's Slack report channel ("#name"), when they have one. */
+    report: "",
+    /** Whether each entry posts its report there, by id. @type {Record<string, boolean>} */
+    post: {},
   };
 
   /** @returns {Promise<RoutineEntry[]>} */
@@ -35,6 +45,15 @@ const RoutineCatalogue = (() => {
     const r = await Server.routines.catalog();
     cached = Array.isArray(r?.routines) ? r.routines : [];
     return cached;
+  }
+
+  /** The person's Slack report channel, or "" (the server offers none, or
+   * it cannot be read: the routine is installed without it). */
+  async function reportChannel() {
+    try {
+      const r = await Server.reach.list();
+      return String((r?.channels || []).find((/** @type {any} */ c) => c.id === "slack" && c.report)?.report || "");
+    } catch { return ""; }
   }
 
   /** A schedule's words split into what comes before its time, and the time. @param {string} when */
@@ -49,12 +68,14 @@ const RoutineCatalogue = (() => {
   /** @param {RoutineEntry} e @param {RoutineInput} i */
   const valueOf = (e, i) => state.values[`${e.id}:${i.key}`] ?? i.default ?? "";
 
-  /** The instructions with the inputs filled in. @param {RoutineEntry} e */
+  /** The instructions with the inputs filled in, and the report channel's
+   * sentence when its box is ticked. @param {RoutineEntry} e */
   function filled(e) {
-    return e.instructions.replace(/\{([a-z_]+)\}/g, (all, key) => {
+    const text = e.instructions.replace(/\{([a-z_]+)\}/g, (all, key) => {
       const i = e.inputs.find(x => x.key === key);
       return i ? (valueOf(e, i).trim() || i.placeholder) : all;
     });
+    return state.report && state.post[e.id] ? `${text.trim()} ${REPORT_SENTENCE}` : text;
   }
 
   /** The schedule words with the chosen time. @param {RoutineEntry} e */
@@ -83,8 +104,9 @@ const RoutineCatalogue = (() => {
     const fields = e.inputs.map(i => `<label class="routine-field"><span>${esc(i.label)}</span><input type="text" data-routine-input="${esc(e.id)}:${esc(i.key)}" placeholder="${esc(i.placeholder)}" value="${esc(valueOf(e, i))}"></label>`).join("");
     const at = demand ? "" : `<label class="routine-field"><span>${esc(whenLabel(e.when).replace(/ at \d{1,2}:\d{2}$/, ""))} at</span><input type="time" data-routine-time="${esc(e.id)}" value="${esc(state.times[e.id] || time)}"></label>`;
     const accounts = e.per_account ? e.requires.filter(a => a.connected) : [];
+    const post = state.report ? `<label class="routine-check"><input type="checkbox" data-routine-report="${esc(e.id)}"${state.post[e.id] ? " checked" : ""}> Post the report to ${esc(state.report)}</label>` : "";
     return `<div class="routine-install" data-install-for="${esc(e.id)}">
-      ${fields}${at}
+      ${fields}${at}${post}
       ${accounts.length > 1 ? `<p class="routine-note">It runs once for each of your accounts: ${esc(accounts.map(a => a.name).join(" and "))}.</p>` : ""}
       <details class="routine-what"><summary>What Magnus will do</summary><p>${esc(filled(e))}</p></details>
       ${state.error ? `<p class="routine-error" role="alert">${esc(state.error)}</p>` : ""}
@@ -154,7 +176,7 @@ const RoutineCatalogue = (() => {
   async function show(main, focus) {
     const seq = typeof App !== "undefined" ? App.seq : 0;
     let list;
-    try { list = await load(); } catch (err) { paint(main, `<div class="routines-page"><h1>Routines</h1><p class="routine-error">${esc(/** @type {Error} */ (err).message || "The routines could not be read.")}</p></div>`); return; }
+    try { [list, state.report] = await Promise.all([load(), reportChannel()]); } catch (err) { paint(main, `<div class="routines-page"><h1>Routines</h1><p class="routine-error">${esc(/** @type {Error} */ (err).message || "The routines could not be read.")}</p></div>`); return; }
     if (typeof App !== "undefined" && seq !== App.seq) return;
     if (focus && list.some(e => e.id === focus && e.available)) { state.open = focus; state.error = ""; }
     const draw = () => paint(main, pageHtml(list));
@@ -186,6 +208,13 @@ const RoutineCatalogue = (() => {
       if (t.dataset?.routineInput) state.values[t.dataset.routineInput] = t.value;
       else if (t.dataset?.routineTime) state.times[t.dataset.routineTime] = t.value;
     };
+    // Ticking the box changes what Magnus will do: shown again at once.
+    main.onchange = ev => {
+      const t = /** @type {HTMLInputElement} */ (ev.target);
+      if (!t.dataset?.routineReport) return;
+      state.post[t.dataset.routineReport] = !!t.checked;
+      draw();
+    };
   }
 
   /** A few routines the person can install now, for Explore. @param {number} n */
@@ -197,5 +226,5 @@ const RoutineCatalogue = (() => {
     </section>`;
   }
 
-  return { ON_DEMAND, load, show, teaserHtml, whenLabel, filled, chosenWhen, install, cached: () => cached };
+  return { ON_DEMAND, REPORT_SENTENCE, load, show, teaserHtml, whenLabel, filled, chosenWhen, install, cached: () => cached };
 })();

@@ -28,6 +28,7 @@
 .routine-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .routine-field input { min-height: 34px; }
 .routine-note { margin: 0; font-size: 13px; color: var(--muted); }
+.routine-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .routine-what summary { font-size: 13px; cursor: pointer; }
 .routine-what p { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg2); }
 .routine-error { margin: 0; font-size: 13px; color: var(--bad); }

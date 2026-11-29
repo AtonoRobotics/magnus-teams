@@ -247,6 +247,8 @@ const table = [
   ["slack.add", ["xoxb-1"], "POST", "/v1/slack/workspaces", { bot_token: "xoxb-1" }],
   ["slack.manifest", [], "GET", "/v1/slack/manifest", undefined],
   ["slack.remove", ["T 1"], "DELETE", "/v1/slack/workspaces/T%201", undefined],
+  ["slack.channels", ["T 1"], "GET", "/v1/slack/workspaces/T%201/channels", undefined],
+  ["slack.report", ["T 1", "C1"], "PUT", "/v1/slack/workspaces/T%201/report", { channel: "C1" }],
   ["channels.view", [W, C], "GET", `${c}/view`, undefined],
   ["channels.whispers", [W, C], "GET", `${c}/whispers`, undefined],
   ["channels.read", [W, C], "POST", `${c}/read`, {}],

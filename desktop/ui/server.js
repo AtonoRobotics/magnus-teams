@@ -202,14 +202,18 @@ const Server = (() => {
       unlink: (/** @type {string} */ id) => del(`/v1/channels/${enc(id)}`),
     },
 
-    /** Magnus's own Slack app, from Admin: its state, Add to Slack, and
-     * taking it out of a workspace. */
+    /** Magnus's own Slack app, from Admin: its state, Add to Slack, taking
+     * it out of a workspace, and each workspace's report channel. */
     slack: {
       status: () => get("/v1/slack"),
       install: () => post("/v1/slack/install"),
       add: (/** @type {string} */ botToken) => post("/v1/slack/workspaces", { bot_token: botToken }),
       manifest: () => get("/v1/slack/manifest"),
       remove: (/** @type {string} */ id) => del(`/v1/slack/workspaces/${enc(id)}`),
+      /** The channels Magnus is in, to pick the report channel from. */
+      channels: (/** @type {string} */ id) => get(`/v1/slack/workspaces/${enc(id)}/channels`),
+      /** Set the report channel, or clear it with null. */
+      report: (/** @type {string} */ id, /** @type {?string} */ channel) => put(`/v1/slack/workspaces/${enc(id)}/report`, { channel }),
     },
 
     preferences: {

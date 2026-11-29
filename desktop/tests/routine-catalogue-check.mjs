@@ -2,7 +2,8 @@
 // what the person can run first, by category; what needs an app links to
 // it in the Library; installing makes a schedule through the schedule API
 // with the entry's instructions, inputs filled in; an on-demand one starts
-// a chat with them instead.
+// a chat with them instead. With a Slack report channel, a box has the
+// routine post its report there.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -70,6 +71,7 @@ await click(main, "[data-routine-open]", { routineOpen: "overdue-invoices" });
 assert.match(main.innerHTML, /data-routine-input="overdue-invoices:days"[^>]*value="7"/);
 assert.match(main.innerHTML, /type="time" data-routine-time="overdue-invoices" value="09:00"/);
 assert.match(main.innerHTML, /Invoices more than 7 days past due/, "what Magnus will do, with the inputs filled in");
+assert.doesNotMatch(main.innerHTML, /data-routine-report/, "a report channel is offered where there is none");
 type(main, { routineInput: "overdue-invoices:days" }, "14");
 type(main, { routineTime: "overdue-invoices" }, "07:15");
 await click(main, "[data-routine-install]", { routineInstall: "overdue-invoices" });
@@ -115,7 +117,26 @@ assert.match(RoutineCatalogue.teaserHtml(2), /href="#\/routines\/unanswered-sent
 assert.doesNotMatch(RoutineCatalogue.teaserHtml(2), /overdue-invoices/);
 assert.doesNotMatch(RoutineCatalogue.teaserHtml(4), /pr-review-queue/);
 
-// 9. The page is served, loaded before Explore, and styled in its own sheet.
+// 9. With a Slack report channel, a ticked box has the routine post its report there.
+sandbox.App.schedules = [];
+sandbox.Server.reach = { list: async () => ({ channels: [{ id: "telegram", configured: true, available: true, linked: true }, { id: "slack", configured: true, available: true, linked: true, report: "#reports" }] }) };
+const reporting = newMain();
+await RoutineCatalogue.show(reporting, "overdue-invoices");
+assert.match(reporting.innerHTML, /<label class="routine-check"><input type="checkbox" data-routine-report="overdue-invoices"> Post the report to #reports<\/label>/);
+const sentence = RoutineCatalogue.REPORT_SENTENCE;
+assert.ok(!reporting.innerHTML.includes(esc(sentence)), "the report goes to the channel before the box is ticked");
+reporting.onchange({ target: { dataset: { routineReport: "overdue-invoices" }, checked: true } });
+assert.match(reporting.innerHTML, /data-routine-report="overdue-invoices" checked>/);
+assert.ok(reporting.innerHTML.includes(esc(sentence)), "what Magnus will do names the post");
+created.length = 0;
+await click(reporting, "[data-routine-install]", { routineInstall: "overdue-invoices" });
+assert.ok(created[0].text.endsWith(`nothing is sent. ${sentence}`), created[0].text);
+// The sentence names the tool the server offers, in the server's words.
+const report = readFileSync(join(here, "../../crates/magnus/src/channels/slack/report.rs"), "utf8");
+assert.equal(/ROUTINE_SENTENCE: &str = "([^"]+)";/.exec(report)?.[1], sentence);
+assert.ok(sentence.includes(/pub const TOOL: &str = "([^"]+)";/.exec(report)?.[1] || "?"));
+
+// 10. The page is served, loaded before Explore, and styled in its own sheet.
 const index = ui("index.html");
 assert.ok(index.indexOf('<script src="routine-catalogue.js">') < index.indexOf('<script src="discover.js">'));
 assert.match(index, /<link rel="stylesheet" href="routines\.css">/);

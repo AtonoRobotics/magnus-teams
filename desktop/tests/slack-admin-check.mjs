@@ -1,10 +1,11 @@
 // Admin › Connectors › Magnus in Slack: with a public address, Add to Slack
 // and the addresses to give Slack; in Socket Mode, only the app-level token
 // is needed, the app manifest is copied, and the admin pastes a
-// workspace's bot token instead.
+// workspace's bot token instead. Each workspace has a report channel,
+// picked from the channels Magnus is in.
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { load, node, same } from "./admin-harness.mjs";
+import { load, node, refused, same } from "./admin-harness.mjs";
 
 const workspace = { id: "T1", name: "Acme", by: "Sam", at: "2026-11-29T00:00:00Z" };
 const urls = { events: "https://m.example/slack/events", interactivity: "https://m.example/slack/interactivity", redirect: "https://m.example/oauth/slack/install" };
@@ -60,6 +61,34 @@ async function card(status, more = {}) {
   await el.onclick({ target: node({ "data-slack-paste": "" }) });
   assert.equal(r.ctx.calls.filter(c => c[0] === "POST").length, r.ctx.calls.slice(0, before).filter(c => c[0] === "POST").length, "an empty token was sent");
   assert.ok(r.ctx.toasts.includes("Paste the Bot User OAuth Token first."));
+}
+
+// The report channel: picked from the channels Magnus is in, set and cleared.
+{
+  const rooms = { channels: [{ id: "G2", name: "ops" }, { id: "C1", name: "reports" }] };
+  const status = { enabled: true, socket: true, app_token: true, public: false, signing_secret: false, client_secret: false, workspaces: [{ ...workspace, report: { id: "C1", name: "reports" } }] };
+  const { ctx, el } = await card(status, { "GET /v1/slack/workspaces/T1/channels": rooms, "PUT /v1/slack/workspaces/T1/report": status });
+  assert.match(el.html, /<label for="slack-report-T1">Report channel<\/label>/);
+  assert.match(el.html, /<select id="slack-report-T1" data-slack-report="T1"><option value="">None<\/option><option value="G2">#ops<\/option><option value="C1" selected>#reports<\/option><\/select>/);
+  ctx.calls.length = 0;
+  await el.onchange({ target: node({ "data-slack-report": "T1", value: "G2" }) });
+  same(ctx.calls[0], ["PUT", "/v1/slack/workspaces/T1/report", { channel: "G2" }]);
+  assert.ok(ctx.toasts.includes("Reports go to that channel now."), ctx.toasts.join("; "));
+  ctx.calls.length = 0;
+  await el.onchange({ target: node({ "data-slack-report": "T1", value: "" }) });
+  same(ctx.calls[0], ["PUT", "/v1/slack/workspaces/T1/report", { channel: null }], "None clears it");
+  ctx.calls.length = 0;
+  await el.onchange({ target: node({ "data-slack-token": "" }) });
+  assert.equal(ctx.calls.length, 0, "a change elsewhere picks nothing");
+
+  // Slack will not list the channels (the app lacks the scopes): the card says why and keeps the one chosen.
+  const why = "Magnus's Slack app needs the channels:read and groups:read scopes: add them in the app's settings and reinstall it";
+  const r = await card(status, { "GET /v1/slack/workspaces/T1/channels": refused(409, { error: why }) });
+  assert.ok(r.el.html.includes("needs the channels:read and groups:read scopes"), r.el.html);
+  assert.match(r.el.html, /<option value="C1" selected>#reports<\/option>/);
+  // Magnus is in no channel yet.
+  const none = await card({ ...status, workspaces: [workspace] }, { "GET /v1/slack/workspaces/T1/channels": { channels: [] } });
+  assert.match(none.el.html, /Invite @Magnus to a channel in Slack to pick it here\./);
 }
 
 // Off: nothing shows.
