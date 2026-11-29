@@ -66,6 +66,7 @@ span.onb-back { width: 32px; height: 32px; }
 .you-sect { margin-top: 30px; }
 .you-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .you-head h2 { margin: 0; }
+.you-sect > .onb-wait { margin-bottom: 10px; }
 .you-kv { display: grid; grid-template-columns: max-content 1fr; gap: 10px 24px; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
 .you-kv dt { color: var(--muted); }
 .you-kv dd { margin: 0; }
