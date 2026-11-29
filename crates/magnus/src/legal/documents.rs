@@ -5,24 +5,25 @@
 //! policies (github.com/basecamp/policies, © 37signals LLC, CC BY 4.0); the
 //! Tester Terms adapt the same base, since no openly licensed tester
 //! agreement fit. Each says so in its attribution line. They state only
-//! what this code does: who sees what is the code's rule (`team`,
+//! what this code does: who sees what is the code's rule (`shared`,
 //! `anonymize`, `admin_app`), and every fact the code cannot know comes
 //! from the `[legal]` config.
 //!
-//! The model (owner, 2026-11-11): outside a team each person is a private
-//! party; anything put in a shared project is the shared project's to see, its Team
-//! Admin owns and moderates it, and teams are isolated from each other; the
-//! Magnus admin supports accounts and runs the server and does not see
-//! anyone's data.
+//! The model (owner, 2026-11-11, and 2026-11-29: "Project owner is the one
+//! who shares it. No admin."): outside a shared project each person is a
+//! private party; anything put in a shared project is its people's to see,
+//! the one who shared it (or whoever they hand it to) owns and moderates it,
+//! and shared projects are isolated from each other; the Magnus admin
+//! supports accounts and runs the server and does not see anyone's data.
 
 use super::Settings;
 use serde::Serialize;
 
 /// The date each text was last written. With the digest of the text as
 /// rendered, it makes the version people accept.
-const TERMS_DATE: &str = "2026-11-11";
-const PRIVACY_DATE: &str = "2026-11-11";
-const TESTERS_DATE: &str = "2026-11-11";
+const TERMS_DATE: &str = "2026-11-29";
+const PRIVACY_DATE: &str = "2026-11-29";
+const TESTERS_DATE: &str = "2026-11-29";
 const USAGE_DATE: &str = "2026-11-11";
 /// Hex characters of a text's digest in its version.
 const DIGEST_HEX: usize = 8;
@@ -97,7 +98,7 @@ pub fn terms(l: &Settings) -> Doc {
     let mail = &l.contact;
     let sections = vec![
         s("Who these terms are with", &[
-            &format!("This Magnus server is run by {who} (\"we\", \"us\"). Magnus is an AI agent that works for you on a computer of its own on this server: it chats with you, does tasks, uses the apps you connect, and works with your team in shared workspaces."),
+            &format!("This Magnus server is run by {who} (\"we\", \"us\"). Magnus is an AI agent that works for you on a computer of its own on this server: it chats with you, does tasks, uses the apps you connect, and works with other people in shared projects."),
             "By using Magnus you agree to these terms and to the Privacy notice beside them. If you do not agree, do not use Magnus: sign out instead.",
             &format!("Questions about these terms go to {mail}."),
         ]),
@@ -107,17 +108,17 @@ pub fn terms(l: &Settings) -> Doc {
         ]),
         s("What you put in stays yours", &[
             "What you write, upload or connect stays yours. We store and process it only to run Magnus for you.",
-            "Outside a team workspace you are a private party: your chats, tasks, files, memory, rules and connected apps are yours alone. Nobody else on this server sees them unless you accept another agreement that says otherwise (the Tester Terms) or you share them in a team workspace.",
+            "Outside a shared project you are a private party: your chats, tasks, files, memory, rules and connected apps are yours alone. Nobody else on this server sees them unless you accept another agreement that says otherwise (the Tester Terms) or you share them in a shared project.",
         ]),
-        s("Team workspaces are shared", &[
-            "A team workspace is a shared space. Anything posted or shared in a team workspace is visible to every member of that team.",
-            "Each team workspace is owned by its Team Admin, who can moderate it and delete anything in it there.",
-            "Sharing something into a workspace puts a copy there. You keep your own original, and removing the copy from the workspace does not touch it.",
-            "Teams are isolated from each other: nothing in one team is visible to another team or to anyone outside it.",
+        s("Shared projects", &[
+            "A shared project is a space you share with the people you bring into it. Anything posted or shared in a shared project is visible to the people in it.",
+            "Each shared project is owned by the person who shared it, or by whoever they hand it to. Its owner can moderate it and delete anything in it there, except in a direct conversation between two of its people.",
+            "Sharing something into a shared project puts a copy there. You keep your own original, and removing the copy from the shared project does not touch it.",
+            "Shared projects are isolated from each other: nothing in one is visible to another, or to anyone outside it.",
         ]),
         s("What the Magnus admin does", &[
             "The Magnus admin supports people's accounts and runs this server: inviting people, resetting passwords, turning accounts off, removing people, the server's settings and the organisation's connectors, and, for the server's safety, pausing a computer or stopping a task.",
-            "The Magnus admin does not see your data or any team's content. Support that needs your data happens only in a session you grant.",
+            "The Magnus admin does not see your data or any shared project's content. Support that needs your data happens only in a session you grant.",
         ]),
         s("Magnus acts for you", &[
             "Magnus can send, buy, change and delete things in the apps you connect, within the rules you and your organisation set, and it asks first where those rules say so. It is software and can be wrong. Check what matters before you rely on it.",
@@ -158,8 +159,8 @@ pub fn privacy(l: &Settings) -> Doc {
         ]),
         s("Who sees what", &[
             "You see everything of yours.",
-            "Outside a team workspace, nobody else on this server sees your work. Anything you post or share in a team workspace is seen by that team's members, and its Team Admin can moderate and delete it there. Teams do not see each other.",
-            "The Magnus admin runs the server and supports accounts, and does not see your data or any team's content. Support that needs your data happens only in a session you grant.",
+            "Outside a shared project, nobody else on this server sees your work. Anything you post or share in a shared project is seen by the people in it, and its owner can moderate and delete it there. Shared projects do not see each other.",
+            "The Magnus admin runs the server and supports accounts, and does not see your data or any shared project's content. Support that needs your data happens only in a session you grant.",
             "To do your work, Magnus sends what a task needs to the AI model provider this server uses, and to the apps you connect, under their own terms.",
         ]),
         s("Magnus's developers", &[
@@ -196,7 +197,7 @@ pub fn testers(l: &Settings) -> Doc {
         s("What developers see", &[
             "While you are a tester, Magnus's developers may see your data in full to find and fix bugs: your conversations with Magnus, your tasks, every tool's inputs and results, the files your tasks touch, the web addresses Magnus reached, and the screens of your Magnus computer during tasks.",
             "Anonymous usage data is collected from you too, as the Privacy notice describes.",
-            "What you share in a team workspace stays as the Terms of Use say; joining does not show your teams' content to anyone outside them.",
+            "What you share in a shared project stays as the Terms of Use say; joining does not show your shared projects' content to anyone outside them.",
         ]),
         s("Who the developers are", &[&format!("The developers are the people {who}, who runs this server, gives the developer role. They use what they see only to find and fix problems in Magnus.")]),
         s("How long it is kept", &[

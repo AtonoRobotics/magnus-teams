@@ -16,10 +16,12 @@ import vm from "node:vm";
 const here = dirname(fileURLToPath(import.meta.url));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const calls = [];
+// Cloned out of the sandbox, whose objects are of another realm.
+const plain = v => JSON.parse(JSON.stringify(v));
 let confirm = true;
 const home = {
   id: "w", name: "Alpha", role: "owner", me: "dana", me_name: "Dana", agent: { id: "agent:me", name: "My Magnus", mention: "Magnus" }, computer: null,
-  members: [{ id: "dana", name: "Dana", role: "owner", online: true }, { id: "sam", name: "Sam", role: "admin", online: true }, { id: "leo", name: "Leo", role: "member", online: false }],
+  members: [{ id: "dana", name: "Dana", role: "owner", online: true }, { id: "sam", name: "Sam", role: "member", online: true }, { id: "leo", name: "Leo", role: "member", online: false }],
   channels: [{ id: "c1", name: "general", project: null, mode: "mentions", notify: "all", unread: 0, mentions: 0, direct: null }],
   projects: [],
 };
@@ -44,7 +46,7 @@ vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globa
 const { Shared } = sandbox.__x;
 Shared.home = home; Shared.ws = "w"; Shared.homes = { w: home };
 
-const owner = home, admin = { ...home, role: "admin", me: "sam" }, member = { ...home, role: "member", me: "leo" }, guest = { ...home, role: "guest", me: "leo" };
+const owner = home, member = { ...home, role: "member", me: "leo" }, guest = { ...home, role: "guest", me: "leo" };
 
 // The shared conversation header includes a direct Members chip opening
 // shared:settings in the unified Canvas, and legacy #/shared/:ws/people resolves there.
@@ -58,7 +60,7 @@ assert.equal(sandbox.sharedDeepLinkPanel({ kind: "people" }), "shared:settings")
 // unified Name or email input, 1-click suggestion chips, Copy invite link, and
 // a merged roster with zero role dropdowns, zero Shared Apps, and no row for a shared agent.
 const caps = [{ id: "leo", name: "Leo", apps: [{ name: "linear", title: "Linear" }] }];
-for (const h of [owner, admin, member]) {
+for (const h of [owner, member]) {
   const page = sandbox.sharedPeopleHtml(h, [{ id: "kim", name: "Kim" }], caps);
   assert.match(page, /data-people-input/, `a ${h.role} is missing the unified Name or email input`);
   assert.match(page, /data-quick-add="kim"[^>]*>\+ Kim/, `a ${h.role} is missing 1-click server candidate chips`);
@@ -114,6 +116,24 @@ assert.match(result.textContent, /Invitation emailed to ann@example\.com/);
 // The outcome is drawn with the panel, so the redraw after an invite (and
 // every refresh) keeps it instead of wiping the link to send.
 assert.match(sandbox.sharedPeopleHtml({ ...owner, id: "w" }, [], caps), /data-invite-result[^>]*>Invitation emailed to ann@example\.com/, "a redraw wiped the invite's outcome");
+
+// The owner leaving hands the project on first: only to a member, never a
+// guest; then they leave. With nobody to hand it to, they delete it instead.
+const ownerPage = sandbox.sharedPeopleHtml(owner, [], caps);
+assert.match(ownerPage, /data-hand-on/, "the owner cannot leave by handing the project on");
+assert.doesNotMatch(ownerPage, /data-leave/, "the owner is offered to leave without handing the project on");
+assert.deepEqual(plain(sandbox.sharedHeirs(owner).map(m => m.id)), ["sam", "leo"]);
+const alone = { ...owner, members: [owner.members[0], { id: "gus", name: "Gus", role: "guest", online: false }] };
+assert.doesNotMatch(sandbox.sharedPeopleHtml(alone, [], caps), /data-hand-on|data-leave/, "the owner is offered to hand the project to a guest");
+assert.match(sandbox.sharedPeopleHtml(alone, [], caps), /data-delete-workspace/);
+let heir = null;
+sandbox.askHeir = async () => heir;
+calls.length = 0;
+await fire("click", { target: { closest: s => (s === "[data-hand-on]" ? {} : null) } });
+assert.deepEqual(calls, [], "leaving went ahead though no new owner was chosen");
+heir = { id: "leo", name: "Leo" };
+await fire("click", { target: { closest: s => (s === "[data-hand-on]" ? {} : null) } });
+assert.equal(JSON.stringify(calls.filter(c => c[0] !== "GET")), JSON.stringify([["POST", "/v1/workspaces/w/members", { person: "leo", role: "owner" }], ["DELETE", "/v1/workspaces/w/members/dana", null]]), "handing on and leaving did not reach the server in order");
 
 // Switching workspaces rebinds context without adding duplicate listeners.
 sandbox.wirePeopleSettings(center, "v", { ...owner, id: "v" }, [], async () => {});

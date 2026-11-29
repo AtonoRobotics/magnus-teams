@@ -104,12 +104,12 @@ async fn set_project(State(k): K, Member { person: p, .. }: Member<at::Member>, 
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
-/// The project's owner or a workspace creator/admin may delete a workspace project.
+/// The project's owner, or the shared project's owner, deletes a project in it.
 async fn remove_project(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path((ws, id)): Path<(String, String)>) -> ApiResult {
     let Some(w) = workspace(&k, &ws) else { return refuse(StatusCode::NOT_FOUND, "no such workspace") };
     let Some(def) = w.projects.get(&id).filter(|d| d.may_read(&p.id)) else { return refuse(StatusCode::NOT_FOUND, "no such project") };
-    if def.owner != p.id && role < super::Role::Admin {
-        return refuse(StatusCode::FORBIDDEN, "only the project's owner or creator may delete it");
+    if def.owner != p.id && role < super::Role::Owner {
+        return refuse(StatusCode::FORBIDDEN, "only the project's owner, or the shared project's owner, deletes it");
     }
     send(&k, &p, Change::ProjectRemoved { workspace: ws, id }).await?;
     Ok(Json(json!({ "ok": true })).into_response())
@@ -120,7 +120,7 @@ struct Link {
     project: Option<String>,
 }
 
-/// An admin of the workspace, or the owner of the project, ties a channel to it.
+/// The shared project's owner, or the owner of the project, ties a channel to it.
 async fn link_channel(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path((ws, channel)): Path<(String, String)>, Json(b): Json<Link>) -> ApiResult {
     let Some(w) = workspace(&k, &ws) else { return refuse(StatusCode::NOT_FOUND, "no such workspace") };
     // Tying a channel to a project changes who sees it, so only someone who
@@ -216,12 +216,12 @@ fn readable(k: &Kernel, ws: &str, id: &str, p: &Person) -> Option<(Workspace, En
 
 /// The entry and its base, if this person may also keep it: a curator of
 /// its base, or the member whose words alone it holds, who fixes their own
-/// fact without an admin (2026-11-28-projects-without-hoops).
+/// fact without asking anyone (2026-11-28-projects-without-hoops).
 fn curated(k: &Kernel, ws: &str, id: &str, p: &Person) -> ApiResult<(Workspace, Entry)> {
     let Some((w, e)) = readable(k, ws, id, p) else { return refuse(StatusCode::NOT_FOUND, "no such entry") };
     let theirs = w.members.get(&p.id).is_some_and(|r| *r >= super::Role::Member) && !super::owner::from_others(&p.id, e.writers());
     if !theirs && !w.may_curate(e.project.as_deref(), &p.id) {
-        return refuse(StatusCode::FORBIDDEN, "someone else added this; the project's owner or an admin changes it");
+        return refuse(StatusCode::FORBIDDEN, "someone else added this; the project's owner, or the shared project's owner, changes it");
     }
     Ok((w, e))
 }

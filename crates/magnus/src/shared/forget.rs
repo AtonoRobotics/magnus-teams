@@ -8,7 +8,7 @@ use crate::kernel::Kernel;
 
 /// They leave every workspace as a removal does, with what was held back
 /// for them; their read marks, settings and reactions go, as do their
-/// whispers, their requests' runs and notes, and their Team Admin role.
+/// whispers, and their requests' runs and notes.
 /// Their messages in every channel are deleted for everyone, as a sender's
 /// own delete is: the text goes, the place stays so replies keep their
 /// thread without naming them, and others' messages keep their own words (owner, 2026-11-13:
@@ -52,7 +52,6 @@ impl Forget for Ledger {
         let (whispers, runs) = (&self.whispers, &self.runs);
         self.copies.keep(|t| whispers.contains_key(t) || runs.contains_key(t));
         self.notes.retain(|task, _| !who.tasks.contains(task));
-        self.admins.forget(p);
     }
 }
 

@@ -74,6 +74,7 @@ mod project_share_tests;
 #[cfg(test)]
 mod recorded_run;
 pub(crate) mod reply;
+mod role;
 mod routes;
 mod routine_sweep;
 #[cfg(test)]
@@ -83,7 +84,6 @@ mod search;
 pub(crate) mod sign_in;
 #[cfg(test)]
 mod talk_tests;
-pub mod team_admin;
 #[cfg(test)]
 mod trust_tests;
 pub(crate) mod upkeep;
@@ -94,6 +94,7 @@ pub(crate) use agent::shared_specs as specs;
 pub(crate) use agent::signs_in_per_person;
 pub(crate) use agent::{SharedOp, BUILTINS};
 pub use change::{Change, File, Message, Note, RecordedRun};
+pub use role::Role;
 pub use routes::router;
 pub use routines::schedule;
 pub use upkeep::{pack_files, unpack_files};
@@ -104,16 +105,6 @@ use whisper::Whisper;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// Lower roles come first. A ceiling is the lower of two.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    Guest,
-    Member,
-    Admin,
-    Owner,
-}
 
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct Workspace {
@@ -166,7 +157,6 @@ pub struct Ledger {
     seqs: BTreeMap<String, Vec<i64>>,
     /// Where messages are read again, or were copied (`copies`).
     copies: copies::SharedCopies,
-    pub(crate) admins: team_admin::Admins,
 }
 
 impl Ledger {
@@ -245,9 +235,6 @@ impl Ledger {
         }
         if let Change::Deleted { workspace } = c {
             self.workspaces.remove(workspace);
-            return;
-        }
-        if self.admins.apply(c) {
             return;
         }
         match c {
@@ -538,11 +525,6 @@ mod tests {
     }
 
     #[test]
-    fn roles_are_ordered_from_the_least() {
-        assert!(Role::Guest < Role::Member && Role::Member < Role::Admin && Role::Admin < Role::Owner);
-    }
-
-    #[test]
     fn shared_project_instructions_apply_and_clear() {
         let mut l = made();
         l.apply(&Change::Instructions { workspace: "w".into(), text: Some("Be concise.".into()), by: "alice".into() });
@@ -568,7 +550,7 @@ mod tests {
     #[test]
     fn an_empty_grant_takes_the_app_away() {
         let mut l = made();
-        l.apply(&Change::Connector { workspace: "w".into(), app: "crm".into(), roles: vec![Role::Admin] });
+        l.apply(&Change::Connector { workspace: "w".into(), app: "crm".into(), roles: vec![Role::Owner] });
         assert!(l.workspace("w").unwrap().connectors.contains_key("crm"));
         l.apply(&Change::Connector { workspace: "w".into(), app: "crm".into(), roles: vec![] });
         assert!(l.workspace("w").unwrap().connectors.is_empty());

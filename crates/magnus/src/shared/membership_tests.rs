@@ -1,6 +1,7 @@
-//! Who is in a workspace: an owner or admin adds and removes, anyone
-//! leaves, nobody touches a role above their own, and a workspace keeps an
-//! owner. sam owns the workspace; mo, ana and lee are people on the server.
+//! Who is in a shared project: its owner is the one who shared it, anyone
+//! in it adds people, the owner alone removes someone else, anyone leaves,
+//! and the owner hands the project on to a member before they go. sam owns
+//! the project; mo, ana and lee are people on the server.
 
 use super::membership::refuse;
 use super::{Change, Ledger, Role};
@@ -19,31 +20,31 @@ fn ledger(members: &[(&str, Role)]) -> Ledger {
 }
 
 #[test]
-fn a_workspace_keeps_an_owner_and_nobody_reaches_above_their_role() {
-    let l = ledger(&[("mo", Role::Admin), ("ana", Role::Member)]);
+fn a_shared_project_keeps_one_owner_and_nobody_reaches_above_their_role() {
+    let l = ledger(&[("mo", Role::Member), ("ana", Role::Member), ("gus", Role::Guest)]);
     let w = l.workspace("w").unwrap();
-    assert!(refuse(w, "mo", Role::Admin, "sam", None).is_some(), "an admin removed the owner");
-    assert!(refuse(w, "mo", Role::Admin, "sam", Some(Role::Member)).is_some(), "an admin demoted the owner");
+    assert!(refuse(w, "mo", Role::Member, "sam", None).is_some(), "a member removed the owner");
+    assert!(refuse(w, "mo", Role::Member, "sam", Some(Role::Member)).is_some(), "a member demoted the owner");
+    assert!(refuse(w, "mo", Role::Member, "ana", None).is_some(), "a member removed a peer");
+    assert!(refuse(w, "mo", Role::Member, "ana", Some(Role::Owner)).is_some(), "a member made an owner");
     assert!(refuse(w, "sam", Role::Owner, "sam", None).is_some(), "the only owner left");
-    assert!(refuse(w, "sam", Role::Owner, "sam", Some(Role::Admin)).is_some(), "the only owner stepped down");
-    assert!(refuse(w, "mo", Role::Admin, "ana", Some(Role::Owner)).is_some(), "an admin made an owner");
-    assert_eq!(refuse(w, "mo", Role::Admin, "ana", None), None);
+    assert!(refuse(w, "sam", Role::Owner, "sam", Some(Role::Member)).is_some(), "the only owner stepped down");
+    assert!(refuse(w, "sam", Role::Owner, "gus", Some(Role::Owner)).is_some(), "a guest was handed the project");
+    assert!(refuse(w, "sam", Role::Owner, "lee", Some(Role::Owner)).is_some(), "someone outside it was handed the project");
+    assert_eq!(refuse(w, "sam", Role::Owner, "ana", Some(Role::Owner)), None, "the owner could not hand it on");
+    assert_eq!(refuse(w, "sam", Role::Owner, "ana", None), None, "the owner could not remove a member");
     assert_eq!(refuse(w, "ana", Role::Member, "ana", None), None, "a member could not leave");
-    let l2 = ledger(&[("ana", Role::Member), ("lee", Role::Member)]);
-    let w2 = l2.workspace("w").unwrap();
-    assert!(refuse(w2, "ana", Role::Member, "lee", Some(Role::Guest)).is_some(), "a member made a peer a guest");
-    assert_eq!(refuse(w2, "ana", Role::Member, "lee", Some(Role::Member)), None, "a member could not keep a peer's role");
-    // Ownership handed on first, the old owner may go.
-    let l = ledger(&[("mo", Role::Owner)]);
-    assert_eq!(refuse(l.workspace("w").unwrap(), "sam", Role::Owner, "sam", None), None);
+    assert!(refuse(w, "ana", Role::Member, "mo", Some(Role::Guest)).is_some(), "a member made a peer a guest");
+    assert_eq!(refuse(w, "ana", Role::Member, "mo", Some(Role::Member)), None, "a member could not keep a peer's role");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn owners_and_admins_add_and_remove_and_anyone_leaves() {
+async fn the_owner_removes_anyone_leaves_and_the_owner_hands_it_on_to_go() {
     let s = server_with("", |_| Router::new()).await;
     let (sam, mo, ana) = (s.token("sam").await, s.token("mo").await, s.token("ana").await);
     let ws = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await.1["id"].as_str().unwrap().to_string();
     let base = format!("/v1/workspaces/{ws}");
+    let role = |p: &str| s.k.read(|st| st.shared.role(&ws, p));
 
     let (st, people) = s.get(&sam, &format!("{base}/people")).await;
     assert_eq!(st, 200, "{people}");
@@ -51,34 +52,34 @@ async fn owners_and_admins_add_and_remove_and_anyone_leaves() {
     assert!(ids.contains(&"mo") && ids.contains(&"lee") && !ids.contains(&"sam"), "{people}");
     assert!(people.to_string().find('@').is_none(), "an address reached the list: {people}");
 
+    // An older app asking for an admin gets a member: there is no admin.
     assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "admin" })).await.0, 200);
+    assert_eq!(role("mo"), Some(Role::Member));
     assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "ana", "role": "member" })).await.0, 200);
-    // Pure peer collaboration: any collaborator can see server people and add
-    // teammates (role defaults to member), while still unable to promote above
-    // their own standing or remove others.
+    // Peers add each other (the role is a member's), and only the owner
+    // removes anyone or hands the project on.
     let (st, ana_people) = s.get(&ana, &format!("{base}/people")).await;
     assert_eq!(st, 200, "a collaborator could not list server people: {ana_people}");
     assert!(ana_people.to_string().find('@').is_none(), "an address reached the list: {ana_people}");
     assert_eq!(s.post(&ana, &format!("{base}/members"), json!({ "person": "lee" })).await.0, 200, "a collaborator could not add a peer");
-    assert_eq!(s.k.read(|st| st.shared.role(&ws, "lee")), Some(Role::Member));
-    assert_eq!(s.post(&ana, &format!("{base}/members"), json!({ "person": "lee", "role": "owner" })).await.0, 403, "a collaborator promoted someone to owner");
+    assert_eq!(role("lee"), Some(Role::Member));
+    assert_eq!(s.post(&ana, &format!("{base}/members"), json!({ "person": "lee", "role": "owner" })).await.0, 403, "a member handed the project on");
     assert_eq!(s.call(&ana, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 403, "a member removed someone");
-    assert_eq!(s.call(&mo, Method::DELETE, &format!("{base}/members/sam"), None).await.0, 403, "an admin removed the owner");
+    assert_eq!(s.call(&mo, Method::DELETE, &format!("{base}/members/sam"), None).await.0, 403, "a member removed the owner");
     assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/sam"), None).await.0, 403, "the only owner left");
 
     let (st, v) = s.call(&ana, Method::DELETE, &format!("{base}/members/ana"), None).await;
     assert_eq!(st, 200, "a member could not leave: {v}");
     assert_eq!(s.get(&ana, &format!("{base}/home")).await.0, 404, "who left still reads the workspace");
+    assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/lee"), None).await.0, 200, "the owner could not remove a member");
+    assert_eq!(s.get(&s.token("lee").await, &format!("{base}/home")).await.0, 404, "a removed member still reads the workspace");
 
-    assert_eq!(s.call(&mo, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 200);
-    assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
-    assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 200);
-    assert_eq!(s.get(&mo, &format!("{base}/home")).await.0, 404, "a removed member still reads the workspace");
-
-    // Ownership handed on, the old owner may go.
+    // Handed on, the old owner is a member and may go; the project keeps one owner.
     assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "owner" })).await.0, 200);
+    assert_eq!((role("mo"), role("sam")), (Some(Role::Owner), Some(Role::Member)), "handing it on left two owners");
+    assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 403, "the old owner still removes people");
     assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/sam"), None).await.0, 200);
-    assert_eq!(s.k.read(|st| st.shared.role(&ws, "mo")), Some(Role::Owner));
+    assert_eq!(role("mo"), Some(Role::Owner));
     s.done().await;
 }
 

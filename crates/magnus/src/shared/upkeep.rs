@@ -1,4 +1,4 @@
-//! The rest of an admin's job: ceilings, who approves, the audit, and ending
+//! The rest of the owner's job: ceilings, who approves, the audit, and ending
 //! things properly when someone or something goes.
 use super::agent::{held_dir, volume_dir};
 use super::caller::{at, Member};
@@ -92,14 +92,14 @@ struct Ceiling {
     mode: crate::local::Mode,
 }
 
-async fn set_ceiling(State(k): K, Member { person: p, .. }: Member<at::Admin>, Path(ws): Path<String>, Json(b): Json<Ceiling>) -> ApiResult {
+async fn set_ceiling(State(k): K, Member { person: p, .. }: Member<at::Owner>, Path(ws): Path<String>, Json(b): Json<Ceiling>) -> ApiResult {
     send(&k, &p, Change::LocalCeiling { workspace: ws, mode: b.mode }).await?;
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
 /// Who asked, what acted and where, for every request here, and who changed
 /// what in the workspace.
-async fn audit(State(k): K, _: Member<at::Admin>, Path(ws): Path<String>) -> ApiResult {
+async fn audit(State(k): K, _: Member<at::Owner>, Path(ws): Path<String>) -> ApiResult {
     let runs: Vec<Value> = k.read(|s| {
         s.shared
             .runs_of(&ws)

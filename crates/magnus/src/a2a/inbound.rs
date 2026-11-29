@@ -85,11 +85,11 @@ fn target(params: &Value) -> Option<Target> {
 
 /// Whether what admitted `agent` to ask `to` still holds, read now: its
 /// member, for themselves; or, for a shared project, the member who added
-/// it still a Team Admin there, of a project that still is.
+/// it still the owner there, of a project that still is.
 pub(crate) fn still_admitted(s: &State, agent: &OutsideAgent, to: &Target) -> bool {
     match to {
         Target::Person(p) => *p == agent.person,
-        Target::Project(w) => s.shared.role(w, &agent.person).is_some_and(|r| r >= crate::shared::Role::Admin),
+        Target::Project(w) => s.shared.role(w, &agent.person).is_some_and(|r| r == crate::shared::Role::Owner),
     }
 }
 
@@ -192,7 +192,7 @@ impl Kernel {
         let policies: Vec<String> = self.read(|s| s.outside_agents.admissions(&agent.id).iter().map(|(_, p)| p.clone()).collect());
         match crate::policy::outside::admits(&policies, &agent.id, &to) {
             // A policy that admitted it once holds only while what made it
-            // still does (its member, or a project's Team Admin, still there).
+            // still does (its member, or a project's owner, still there).
             Ok(true) if self.read(|s| still_admitted(s, agent, &to)) => {}
             Ok(_) => return error(StatusCode::FORBIDDEN, id, NOT_ADMITTED, "you are not admitted to ask that person or shared project"),
             Err(e) => {

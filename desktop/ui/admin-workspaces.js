@@ -5,9 +5,7 @@
 "use strict";
 
 /**
- * @typedef {{ id: string, name: string, owner: boolean }} AdminWsAdmin
- * @typedef {{ id: string, name: string, team_admins?: AdminWsAdmin[], members: number, channels: number }} AdminWorkspace
- * @typedef {{ id: string, name: string, team_admin?: boolean }} AdminWsPerson
+ * @typedef {{ id: string, name: string, members: number, channels: number }} AdminWorkspace
  */
 
 /** @param {AdminWorkspace[]} list */

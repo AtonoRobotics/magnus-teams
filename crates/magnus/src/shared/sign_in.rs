@@ -1,8 +1,8 @@
 //! A workspace's own sign-in to an app (spec: "An identity is one account at
 //! one site, owned by a person or a workspace. A vault scope is per person
 //! or workspace"; "An admin grants a team connector … to the workspace with
-//! rules per role. Members use it under their role"). A Team Admin signs an
-//! app the workspace was granted in for the workspace; the sign-in is kept
+//! rules per role. Members use it under their role"). The shared project's
+//! owner signs an app the project was granted in for it; the sign-in is kept
 //! in the vault under the workspace's key, never a member's. A member's own
 //! agent asked in the project's chat acts through it when the member has no
 //! sign-in of their own (2026-11-28-projects-without-hoops).
@@ -105,10 +105,10 @@ fn granted(k: &Kernel, ws: &str, name: &str) -> Result<Connector, &'static str> 
     Ok(c)
 }
 
-/// A Team Admin starts the workspace's sign-in. They sign in with the
+/// The owner starts the shared project's sign-in. They sign in with the
 /// account the shared project shares, not their own: what it can reach, every member
 /// with a role it is open to can have the agent use.
-async fn sign_in(State(k): State<Arc<Kernel>>, _admin: Member<at::Admin>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignIn>) -> ApiResult {
+async fn sign_in(State(k): State<Arc<Kernel>>, _admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignIn>) -> ApiResult {
     let c = match granted(&k, &ws, &name) {
         Ok(c) => c,
         Err(why) => return refuse(StatusCode::NOT_FOUND, why),
@@ -122,10 +122,9 @@ async fn sign_in(State(k): State<Arc<Kernel>>, _admin: Member<at::Admin>, Path((
     })
 }
 
-/// Finished only for the workspace it was started for, by one of its Team
-/// Admins. No conversation opens about it: a workspace has no Magnus chat
+/// Finished only for the shared project it was started for, by its owner. No conversation opens about it: a workspace has no Magnus chat
 /// of its own to open one in.
-async fn sign_in_complete(State(k): State<Arc<Kernel>>, _admin: Member<at::Admin>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignInComplete>) -> ApiResult {
+async fn sign_in_complete(State(k): State<Arc<Kernel>>, _admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignInComplete>) -> ApiResult {
     let (Some(state), Some(code)) = (&b.state, &b.code) else { return refuse(StatusCode::BAD_REQUEST, "state and code are required") };
     if let Err(why) = granted(&k, &ws, &name) {
         return refuse(StatusCode::NOT_FOUND, why);
@@ -136,10 +135,10 @@ async fn sign_in_complete(State(k): State<Arc<Kernel>>, _admin: Member<at::Admin
     })
 }
 
-/// A Team Admin ends the workspace's sign-in. Its members' agents lose the
+/// The owner ends the shared project's sign-in. Its members' agents lose the
 /// app at once; members' own sign-ins are untouched. Turned off, an app keeps
 /// its sign-ins, so the workspace's can still be ended, as a person's can.
-async fn disconnect(State(k): State<Arc<Kernel>>, admin: Member<at::Admin>, Path((ws, name)): Path<(String, String)>) -> ApiResult {
+async fn disconnect(State(k): State<Arc<Kernel>>, admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>) -> ApiResult {
     if !k.all_connectors().iter().any(|(c, _)| c.name == name) {
         return refuse(StatusCode::NOT_FOUND, "no such app");
     }

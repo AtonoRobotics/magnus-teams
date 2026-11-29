@@ -59,11 +59,11 @@ function boardHtml(tasks, ws, name, edit) {
 
 /**
  * Scheduled routines in this shared project: any collaborator can add their own
- * routine and restart or remove routines they created (or any routine if creator).
+ * routine and restart or remove routines they created (or any routine if its owner).
  * @param {SharedPanelData} d @param {SharedHome} home @param {?string} channel @param {(id: string) => string} where
  */
 function routinesHtml(d, home, channel, where) {
-  const routines = d.routines || [], peer = home.role !== "guest", creator = isSharedAdmin(home);
+  const routines = d.routines || [], peer = home.role !== "guest", creator = isSharedOwner(home);
   if (!routines.length && !peer) return "";
   const targetChannel = channel || d.channels?.[0] || home.channels?.[0]?.id || "";
   const rows = routines.map(r => {

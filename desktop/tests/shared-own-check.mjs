@@ -33,8 +33,8 @@ const served = m => { const files = m.files || String(m.text || "").split("\n").
 const { Shared, Notices, ChatView } = sandbox.__x;
 
 const home = {
-  id: "w", name: "Alpha", role: "admin", me: "sam", me_name: "Sam", agent: { id: "agent:sam", name: "Sam's Magnus", mention: "Magnus" }, computer: null,
-  members: [{ id: "sam", name: "Sam", role: "admin", online: true }, { id: "dana", name: "Dana", role: "owner", online: true }, { id: "leo", name: "Leo", role: "member", online: false }],
+  id: "w", name: "Alpha", role: "owner", me: "sam", me_name: "Sam", agent: { id: "agent:sam", name: "Sam's Magnus", mention: "Magnus" }, computer: null,
+  members: [{ id: "sam", name: "Sam", role: "owner", online: true }, { id: "dana", name: "Dana", role: "member", online: true }, { id: "leo", name: "Leo", role: "member", online: false }],
   channels: [
     { id: "c1", name: "general", project: null, mode: "mentions", notify: "all", unread: 0, mentions: 0, direct: null },
     { id: "c2", name: "random", project: null, mode: "mentions", notify: "all", unread: 2, mentions: 0, direct: null },
@@ -52,7 +52,7 @@ assert.equal(sandbox.firstChannel({ ...home, channels: [home.channels[2], home.c
 assert.equal(sandbox.sharedDeepLinkPanel({ kind: "people" }), "shared:settings", "legacy #/shared/:ws/people deep link opens shared settings Canvas");
 
 // A deleted message keeps its place only where it has replies; one's own
-// message can be deleted, someone else's cannot (by a member: a project admin
+// message can be deleted, someone else's cannot (by a member: the project's owner
 // moderates a channel). Each is drawn by the one chat view (chat-view.js).
 const channelState = { ws: "w", channel: "c1", view: { messages: [], names: {} }, files: {}, pinsOnly: false, whispers: [], hidden: new Set(), unreadAtOpen: 0 };
 const messageHtml = (m, thread = null) => ChatView.item(sandbox.sharedEntry(served(m), sandbox.sharedReader(channelState, thread)), { conv: sandbox.sharedConversation(channelState, thread), ui: { editing: null, sharing: null } });
@@ -65,22 +65,23 @@ const M = words => Object.fromEntries(["edit", "retry", "feedback", "share", "sa
 assert.match(messageHtml({ id: "m2", sender: "sam", text: "mine", thread: null, at: "", may: M("edit share save task pin delete") }), /data-msg-act="delete"/, "a message the server lets me delete offers no Delete");
 assert.doesNotMatch(messageHtml({ id: "m3", sender: "dana", text: "hers", thread: null, at: "", may: M("share save task pin") }), /data-msg-act="delete"/, "a message the server does not let me delete offers Delete");
 
-// Pure peer Project Settings: no role dropdowns, creator can remove non-owners
-// and delete the project, non-sole-owners can leave from Danger Zone, and
-// server people appear as 1-click suggestion chips.
+// Pure peer Project Settings: no role dropdowns, its owner removes members
+// and deletes the project and leaves only by handing it on, a member
+// leaves, and server people appear as 1-click suggestion chips.
 const page = sandbox.sharedPeopleHtml(home, [{ id: "kim", name: "Kim" }]);
 const of = id => page.split(`data-member="${id}"`)[1].split("</div>")[0];
-assert.doesNotMatch(of("dana"), /data-remove|data-role/, "an admin is offered to change the creator");
+assert.doesNotMatch(of("sam"), /data-remove|data-role/, "the owner is offered to remove themselves");
+assert.match(of("sam"), /Owner/, "the owner is not shown as the owner");
+assert.match(of("dana"), /data-remove/);
 assert.match(of("leo"), /data-remove/);
-assert.doesNotMatch(page, /data-role|data-add-role/, "retired role dropdowns or Shared Apps still appear");
-assert.match(page, /data-leave/, "a non-sole-owner cannot leave from Danger Zone");
+assert.doesNotMatch(page, /data-role|data-add-role|admin/i, "retired role dropdowns, an admin, or Shared Apps still appear");
+assert.match(page, /data-hand-on/, "the owner cannot hand the project on to leave");
+assert.doesNotMatch(page, /data-leave/, "the only owner is offered to leave without handing it on");
 assert.match(page, /data-quick-add="kim"[^>]*>\+ Kim/, "people on the server are not offered as 1-click chips");
-assert.match(page, /data-delete-workspace/, "a creator/admin cannot delete the shared project");
-assert.doesNotMatch(page, /admin\/workspaces/);
-const owners = sandbox.sharedPeopleHtml({ ...home, role: "owner", me: "dana" }, []);
-assert.match(owners, /data-delete-workspace/, "the creator cannot delete the shared project");
-assert.doesNotMatch(owners, /data-leave/, "the only owner is offered to leave");
-assert.doesNotMatch(sandbox.sharedPeopleHtml({ ...home, role: "member", me: "sam" }, []), /data-delete-workspace/, "a member is offered to delete the shared project");
+assert.match(page, /data-delete-workspace/, "the owner cannot delete the shared project");
+const theirs = sandbox.sharedPeopleHtml({ ...home, role: "member", me: "dana" }, []);
+assert.match(theirs, /data-leave/, "a member cannot leave from the Danger Zone");
+assert.doesNotMatch(theirs, /data-delete-workspace|data-remove|data-hand-on/, "a member is offered to delete the shared project, remove someone or hand it on");
 
 // Admin › People › Shared projects: read-only names and counts only, zero admin toggles or mutation controls.
 const ws = sandbox.adminWorkspacesHtml([{ id: "w", name: "Alpha", channels: 3, members: 2 }]);

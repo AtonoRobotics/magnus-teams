@@ -43,6 +43,7 @@ pub enum Change {
     Connector {
         workspace: String,
         app: String,
+        #[serde(deserialize_with = "super::role::connector_roles")]
         roles: Vec<Role>,
     },
     /// A request the retired team agent took on, as older releases recorded
@@ -227,14 +228,15 @@ pub enum Change {
         #[serde(default)]
         chat: chat::Chat,
     },
-    /// A Magnus admin made someone a Team Admin, who starts workspaces, or
-    /// took it back (`team_admin`).
+    /// A role older releases kept, which a Magnus admin gave someone so
+    /// they could start shared projects. Read, and changes nothing: anyone
+    /// starts one now, and owns what they share.
     TeamAdmin {
         person: String,
         on: bool,
     },
-    /// Once, when Team Admin came in: everyone who owned a workspace then
-    /// became a Team Admin.
+    /// Once, in older releases: everyone who then owned a shared project
+    /// was given that role. Read, and changes nothing.
     TeamAdminsSeeded {
         people: Vec<String>,
     },

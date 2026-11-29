@@ -158,8 +158,6 @@ impl Kernel {
         if retired > 0 {
             tracing::info!("retired {retired} items of asks no longer made");
         }
-        // Whoever owned a workspace when Team Admin came in is one (once).
-        k.seed_team_admins().await?;
         // Memory filed before the memory update is history, never served (once).
         let archived = k.archive_memory_before(crate::memory_fresh_start::MEMORY_FRESH_START).await?;
         if archived > 0 {

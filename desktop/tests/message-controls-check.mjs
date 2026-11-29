@@ -28,7 +28,7 @@ const table = [
   ["personal: a task's result, nothing to read aloud", { agent: true, may: M("feedback share save task delete") }, { canReadAloud: false }, "*copy branch share export save task feedback delete"],
   ["shared: my message", { mine: true, may: M("edit share save task pin delete") }, shared, "*edit copy branch share export save task pin delete"],
   ["shared: someone else's message", { may: M("share save task pin") }, shared, "*copy branch share export save task pin"],
-  ["shared: someone else's message, pinned, as an admin", { pinned: true, may: M("share save task pin delete") }, shared, "*copy branch share export save task pin delete"],
+  ["shared: someone else's message, pinned, as its owner", { pinned: true, may: M("share save task pin delete") }, shared, "*copy branch share export save task pin delete"],
   ["shared: the agent's answer to me", { agent: true, readable: true, may: M("retry feedback share save task pin delete") }, shared, "*copy *listen retry branch share export save task pin feedback delete"],
   ["shared: the agent's answer to someone else", { agent: true, readable: true, may: M("share save task pin") }, shared, "*copy *listen branch share export save task pin"],
   ["shared: an answer only I may see", { agent: true, readable: true, may: M("retry feedback task pin delete") }, shared, "*copy *listen retry branch export task pin feedback delete"],

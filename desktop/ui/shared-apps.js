@@ -1,38 +1,38 @@
-// A shared project's apps (the spec: an admin grants a shared connector,
-// such as a shared mailbox or CRM, with rules per role). Someone
+// A shared project's apps (the spec grants a shared connector, such as a
+// shared mailbox or CRM, with rules per role). Someone
 // who asks their own Magnus in the project and has no sign-in of their own
 // to an app acts through the project's, when the app is open to their role
 // and the project is signed in to it (2026-11-28-projects-without-hoops, 4).
-// The project's admins choose; everyone else sees what is open to them.
+// The project's owner chooses; everyone else sees what is open to them.
 "use strict";
 
 /** The roles each choice opens an app to. A guest gets none. */
-const SHARED_APP_ROLES = { off: [], members: ["member", "admin", "owner"], admins: ["admin", "owner"] };
+const SHARED_APP_ROLES = { off: [], members: ["member", "owner"], owner: ["owner"] };
 
 /** @type {Array<[keyof typeof SHARED_APP_ROLES, string]>} */
-const SHARED_APP_CHOICES = [["off", "Not here"], ["members", "Everyone but guests"], ["admins", "Admins only"]];
+const SHARED_APP_CHOICES = [["off", "Not here"], ["members", "Everyone but guests"], ["owner", "Only me"]];
 
 /** Which choice an app's roles are. @param {SharedApp} a @returns {keyof typeof SHARED_APP_ROLES} */
-const sharedAppWho = a => !a.roles.length ? "off" : a.roles.includes("member") ? "members" : "admins";
+const sharedAppWho = a => !a.roles.length ? "off" : a.roles.includes("member") ? "members" : "owner";
 
-/** The Apps card in Project Settings: every app for an admin, the open ones
- * for everyone else, and nothing when no app is open. @param {SharedHome} home */
+/** The Apps card in Project Settings: every app for the owner, the ones open
+ * to them for everyone else, and nothing when no app is open. @param {SharedHome} home */
 function sharedAppsHtml(home) {
-  const admin = isSharedAdmin(home);
-  const apps = (home.apps || []).filter(a => admin || a.roles.length);
+  const owner = isSharedOwner(home);
+  const apps = (home.apps || []).filter(a => owner || a.roles.includes(home.role));
   if (!apps.length) return "";
   const row = (/** @type {SharedApp} */ a) => {
     const w = sharedAppWho(a);
     const label = SHARED_APP_CHOICES.find(([v]) => v === w)?.[1] || "";
-    const pick = admin
+    const pick = owner
       ? `<select data-app-roles aria-label="Who may have their Magnus use ${esc(a.title)} here">${SHARED_APP_CHOICES.map(([v, l]) => `<option value="${v}"${v === w ? " selected" : ""}>${l}</option>`).join("")}</select>`
       : `<span class="small muted">${esc(label)}</span>`;
     const sign = !a.signs_in || w === "off" ? "" : a.signed_in
-      ? `<span class="small faint">Connected</span>${admin ? `<button type="button" class="link" data-app-disconnect>Disconnect</button>` : ""}`
-      : admin ? `<button type="button" data-app-connect>Connect</button>` : `<span class="small faint">Not connected</span>`;
+      ? `<span class="small faint">Connected</span>${owner ? `<button type="button" class="link" data-app-disconnect>Disconnect</button>` : ""}`
+      : owner ? `<button type="button" data-app-connect>Connect</button>` : `<span class="small faint">Not connected</span>`;
     return `<div class="gbox-row shared-app-row" data-app="${esc(a.name)}" data-title="${esc(a.title)}"><span class="gbox-main"><span class="gbox-lbl">${esc(a.title)}</span></span>${pick}${sign}</div>`;
   };
-  const note = admin
+  const note = owner
     ? "When someone here has no sign-in of their own to an app, their Magnus uses the project's. Connect it with the account the project shares, not your own: everyone it is open to can have their Magnus act through it."
     : "When you have no sign-in of your own to one of these, your Magnus uses the project's.";
   return `<section class="companion-sec shared-apps" data-shared-apps><div class="companion-sec-head"><span>Apps</span></div>
@@ -40,7 +40,7 @@ function sharedAppsHtml(home) {
     <div class="gbox">${apps.map(row).join("")}</div></section>`;
 }
 
-/** An admin signs an app in for the shared project, as a person connects
+/** The owner signs an app in for the shared project, as a person connects
  * their own (app-library.js): the browser, then the sign-in caught here, or,
  * in a browser, back at the server's own address (connect-web.js).
  * @param {string} ws @param {SharedApp} a */

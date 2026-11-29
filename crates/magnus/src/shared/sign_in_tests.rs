@@ -1,5 +1,5 @@
 //! A workspace's own sign-in: kept under the workspace's key, which is never
-//! a person's, and made only by a Team Admin. sam owns the workspace, mo is
+//! a person's, and made only by its owner. sam owns the workspace, mo is
 //! a member.
 
 use super::{is_workspace_owner, owner_key};
@@ -58,10 +58,10 @@ async fn the_workspaces_apps_say_whether_it_is_signed_in() {
     s.done().await;
 }
 
-/// Only a Team Admin signs the workspace in, and only to a granted app
+/// Only the owner signs the shared project in, and only to a granted app
 /// people sign in to.
 #[tokio::test(flavor = "multi_thread")]
-async fn only_a_team_admin_signs_a_granted_app_in() {
+async fn only_the_owner_signs_a_granted_app_in() {
     let s = server_with(APPS, |_| Router::new()).await;
     let (ws, sam, mo) = workspace(&s).await;
     let body = json!({ "redirect_uri": "http://127.0.0.1:1/cb" });

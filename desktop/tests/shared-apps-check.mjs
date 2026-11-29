@@ -1,11 +1,12 @@
 // A shared project's apps can be granted and signed in from the app
-// (the spec's admin grant of a shared connector with rules per role;
+// (the spec's grant of a shared connector with rules per role;
 // 2026-11-28-projects-without-hoops, 4). The server half was
 // there, but the app's Apps card went with the retired shared agent, so granting an
 // app or signing the project in could be done only through the API. Now
-// Project Settings has the card: an admin picks who each app is open to and
-// connects or disconnects the project's own sign-in; everyone else sees
-// what is open to them and changes nothing.
+// Project Settings has the card: the project's owner picks who each app is
+// open to and connects or disconnects the project's own sign-in; everyone
+// else sees what is open to them and changes nothing. There is no admin
+// (the owner, 2026-11-29).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -18,8 +19,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const calls = [];
 let confirm = true;
 const apps = [
-  { name: "crm", title: "CRM", roles: ["member", "admin", "owner"], signs_in: true, signed_in: false },
-  { name: "mail", title: "Shared Mail", roles: ["admin", "owner"], signs_in: true, signed_in: true },
+  { name: "crm", title: "CRM", roles: ["member", "owner"], signs_in: true, signed_in: false },
+  { name: "mail", title: "Shared Mail", roles: ["member", "owner"], signs_in: true, signed_in: true },
+  { name: "books", title: "Books", roles: ["owner"], signs_in: false, signed_in: false },
   { name: "forge", title: "Forge", roles: [], signs_in: true, signed_in: false },
 ];
 const home = {
@@ -50,21 +52,22 @@ globalThis.Magnus = { kind: "desktop", api: (m, p, b) => api(m, p, b),
 
 const member = { ...home, role: "member", me: "leo" };
 
-// An admin sees every app, picks who each is open to, and connects or
+// The owner sees every app, picks who each is open to, and connects or
 // disconnects the project's sign-in to the open ones.
 const mine = sandbox.sharedAppsHtml(home);
-for (const a of apps) assert.match(mine, new RegExp(`data-app="${a.name}"`), `an admin does not see ${a.title}`);
-assert.equal((mine.match(/data-app-roles/g) || []).length, 3, "an admin cannot choose who each app is open to");
+for (const a of apps) assert.match(mine, new RegExp(`data-app="${a.name}"`), `the owner does not see ${a.title}`);
+assert.equal((mine.match(/data-app-roles/g) || []).length, 4, "the owner cannot choose who each app is open to");
 assert.match(mine.split('data-app="crm"')[1].split("data-app=")[0], /data-app-connect/, "an open app with no sign-in offers no Connect");
 assert.match(mine.split('data-app="mail"')[1].split("data-app=")[0], /Connected[^]*data-app-disconnect/, "a signed-in app offers no Disconnect");
 assert.doesNotMatch(mine.split('data-app="forge"')[1], /data-app-connect|data-app-disconnect/, "an app open to no one offers a sign-in");
-assert.match(mine, /<option value="admins" selected>Admins only/, "an app open to admins is not shown so");
+assert.match(mine.split('data-app="books"')[1], /<option value="owner" selected>Only me/, "an app open to the owner alone is not shown so");
+assert.doesNotMatch(mine, /admin/i, "the card still offers an admin choice");
 
-// Everyone else sees only what is open, and no control.
+// Everyone else sees only what is open to them, and no control.
 const theirs = sandbox.sharedAppsHtml(member);
 assert.match(theirs, /CRM[^]*Everyone but guests/);
 assert.match(theirs, /Shared Mail[^]*Connected/);
-assert.doesNotMatch(theirs, /Forge|data-app-roles|data-app-connect|data-app-disconnect/, "a member is offered to change the project's apps");
+assert.doesNotMatch(theirs, /Forge|Books|data-app-roles|data-app-connect|data-app-disconnect/, "a member is shown an app not open to them, or offered to change the project's apps");
 assert.equal(sandbox.sharedAppsHtml({ ...member, apps: [apps[2]] }), "", "a card with nothing open is drawn");
 
 // The card sits between the roster and the Danger Zone.
@@ -82,7 +85,7 @@ const row = name => ({ dataset: { app: name } });
 const target = (name, attr, value) => ({ value, matches: s => s === attr, closest: s => s === "[data-app]" ? row(name) : s === attr ? {} : null });
 
 await handlers.change[0]({ target: target("forge", "[data-app-roles]", "members") });
-assert.deepEqual(calls.at(-1), ["POST", "/v1/workspaces/w/connectors", { app: "forge", roles: ["member", "admin", "owner"] }]);
+assert.deepEqual(calls.at(-1), ["POST", "/v1/workspaces/w/connectors", { app: "forge", roles: ["member", "owner"] }]);
 await handlers.change[0]({ target: target("crm", "[data-app-roles]", "off") });
 assert.deepEqual(calls.at(-1), ["POST", "/v1/workspaces/w/connectors", { app: "crm", roles: [] }], "taking an app away sends roles");
 

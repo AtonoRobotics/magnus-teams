@@ -122,7 +122,7 @@ impl Workspace {
     pub fn may_curate(&self, project: Option<&str>, person: &str) -> bool {
         self.members.contains_key(person)
             && match project {
-                None => self.members.get(person).is_some_and(|r| *r >= Role::Admin),
+                None => self.members.get(person).is_some_and(|r| *r == Role::Owner),
                 Some(p) => self.projects.get(p).is_some_and(|p| p.may_curate(person)),
             }
     }
@@ -243,16 +243,16 @@ mod tests {
     }
 
     #[test]
-    fn a_project_is_read_only_by_its_people_even_an_admin() {
+    fn a_project_is_read_only_by_its_people_even_the_owner() {
         let mut w = Workspace::default();
-        w.members.insert("admin".into(), Role::Admin);
+        w.members.insert("lead".into(), Role::Owner);
         w.members.insert("in".into(), Role::Member);
         w.projects.insert("p".into(), Project { owner: "in".into(), ..Default::default() });
         assert!(w.may_read(Some("p"), "in"));
-        assert!(!w.may_read(Some("p"), "admin"));
-        assert!(w.may_read(None, "admin"));
-        assert!(w.may_curate(None, "admin") && !w.may_curate(None, "in"));
-        assert!(w.may_curate(Some("p"), "in") && !w.may_curate(Some("p"), "admin"));
+        assert!(!w.may_read(Some("p"), "lead"));
+        assert!(w.may_read(None, "lead"));
+        assert!(w.may_curate(None, "lead") && !w.may_curate(None, "in"));
+        assert!(w.may_curate(Some("p"), "in") && !w.may_curate(Some("p"), "lead"));
     }
 
     /// Someone taken out of a workspace reads none of its projects' bases,

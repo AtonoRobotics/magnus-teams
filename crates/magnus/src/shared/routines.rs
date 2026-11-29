@@ -38,12 +38,12 @@ pub struct Routine {
     pub channel: String,
     pub text: String,
     pub every_hours: i64,
-    /// The admin who set it. Its authority ends if they leave.
+    /// Who set it. Its authority ends if they leave.
     pub by: String,
     #[serde(default)]
     pub last_at: Option<chrono::DateTime<chrono::Utc>>,
     /// Its firings, oldest first, as the log records them: never written
-    /// with the routine itself, which is the admin's setting.
+    /// with the routine itself, which is its setter's setting.
     #[serde(skip)]
     pub fired: Vec<Firing>,
     /// Why it starts no more runs until it is changed or removed.
@@ -58,7 +58,7 @@ pub enum Firing {
     Started(String),
     /// It could not start a run.
     Failed,
-    /// Its admin changed it: what came before no longer counts toward stopping it.
+    /// Its setter changed it: what came before no longer counts toward stopping it.
     Changed,
 }
 
@@ -184,7 +184,7 @@ async fn update(State(k): K, Member { person: p, role, .. }: Member<at::Member>,
     let Some(existing) = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.routines.get(&id).cloned())) else {
         return refuse(StatusCode::NOT_FOUND, "no such routine");
     };
-    if existing.by != p.id && role < super::Role::Admin {
+    if existing.by != p.id && role < super::Role::Owner {
         return refuse(StatusCode::FORBIDDEN, "only who created this routine may change it");
     }
     let channel = b.channel.unwrap_or(existing.channel);
@@ -210,7 +210,7 @@ async fn update(State(k): K, Member { person: p, role, .. }: Member<at::Member>,
 async fn remove(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path((ws, id)): Path<(String, String)>) -> ApiResult {
     let existing = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.routines.get(&id).cloned()));
     if let Some(r) = existing {
-        if r.by != p.id && role < super::Role::Admin {
+        if r.by != p.id && role < super::Role::Owner {
             return refuse(StatusCode::FORBIDDEN, "only who created this routine may remove it");
         }
     }
@@ -220,7 +220,7 @@ async fn remove(State(k): K, Member { person: p, role, .. }: Member<at::Member>,
 
 impl Kernel {
     /// Starts the routines that are due. A routine that cannot start is
-    /// recorded and its admin told, and the rest still start; one whose last
+    /// recorded and its setter told, and the rest still start; one whose last
     /// run is open starts nothing; one whose firings keep failing stops
     /// (`routine_sweep`).
     pub(super) async fn run_due_routines(self: &Arc<Self>) -> Result<()> {

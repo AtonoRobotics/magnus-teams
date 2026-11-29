@@ -1,7 +1,7 @@
 //! The member asking, resolved once before a workspace route runs
-//! (decision `2026-11-14-handlers-take-a-caller.md`): `Member<at::Admin>`
+//! (decision `2026-11-14-handlers-take-a-caller.md`): `Member<at::Owner>`
 //! is someone signed in, in the workspace the path's `{ws}` names, holding
-//! at least its Admin role. It refuses as `routes::member` always did: a
+//! at least its Owner role. It refuses as `routes::member` always did: a
 //! 401 without a sign-in, a 404 that does not say the workspace exists, a
 //! 403 naming the role it takes. What a member may then do is one call,
 //! `shared::may::allow`.
@@ -28,7 +28,7 @@ pub mod at {
 
     pub struct Guest;
     pub struct Member;
-    pub struct Admin;
+    pub struct Owner;
 
     impl Floor for Guest {
         const ROLE: Role = Role::Guest;
@@ -36,8 +36,8 @@ pub mod at {
     impl Floor for Member {
         const ROLE: Role = Role::Member;
     }
-    impl Floor for Admin {
-        const ROLE: Role = Role::Admin;
+    impl Floor for Owner {
+        const ROLE: Role = Role::Owner;
     }
 }
 

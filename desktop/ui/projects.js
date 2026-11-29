@@ -102,7 +102,7 @@ const Projects = (() => {
       </li>`;
     }).join("");
     const sRows = (shared || []).map(w => {
-      const canDel = w.role === "owner" || w.role === "admin";
+      const canDel = w.role === "owner";
       return `<li class="project-row" data-workspace-row="${esc(w.id)}">
         <a class="project-row-link" href="#/shared/${enc(w.id)}">${icon("people")}<span class="project-row-main"><strong>${esc(w.name)}</strong><span class="small muted">Shared</span></span></a>
         ${canDel ? `<button type="button" class="icon-btn project-row-del" data-del-shared="${esc(w.id)}" data-del-name="${esc(w.name)}" title="Delete ${esc(w.name)}" aria-label="Delete ${esc(w.name)}">${icon("trash")}</button>` : ""}
@@ -321,7 +321,7 @@ const Projects = (() => {
   function sharedPageHtml(home, panel) {
     const ws = home.id;
     const edit = home.role !== "guest";
-    const admin = home.role === "owner" || home.role === "admin";
+    const owns = home.role === "owner";
     const chats = (home.channels || []).filter(c => !c.direct && !c.deleted);
     const files = panel?.files || [];
     const members = home.members || [];
@@ -334,7 +334,7 @@ const Projects = (() => {
       name: home.name,
       rename: edit ? `data-shared-rename="${esc(ws)}"` : "",
       ask: edit ? `data-shared-project-ask="${esc(ws)}"` : "",
-      acts: admin ? `<button type="button" class="icon-btn" data-shared-project-delete="${esc(ws)}" data-shared-project-name="${esc(home.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>` : "",
+      acts: owns ? `<button type="button" class="icon-btn" data-shared-project-delete="${esc(ws)}" data-shared-project-name="${esc(home.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>` : "",
       chats: [
         ...chats.map(c => ({ href: `#/shared/${enc(ws)}/c/${enc(c.id)}`, title: c.name, note: c.unread ? `${c.unread} new` : "" })),
         // This person's own chats from before it was shared: still theirs alone.

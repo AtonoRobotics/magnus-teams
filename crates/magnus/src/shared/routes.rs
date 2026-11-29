@@ -143,9 +143,9 @@ async fn rename(State(k): K, Member { person: p, .. }: Member<at::Member>, Path(
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
-/// Delete the shared project: only its creator (or legacy workspace admin) may
-/// delete it for everyone; any collaborator may leave on their own.
-async fn remove(State(k): K, Member { person: p, .. }: Member<at::Admin>, Path(ws): Path<String>) -> ApiResult {
+/// Delete the shared project: only its owner deletes it for everyone; anyone
+/// else leaves on their own.
+async fn remove(State(k): K, Member { person: p, .. }: Member<at::Owner>, Path(ws): Path<String>) -> ApiResult {
     if let Err(e) = k.delete_workspace(&format!("person:{}", p.id), &ws).await {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"));
     }
@@ -198,7 +198,7 @@ async fn set_member(State(k): K, Member { person: p, role, .. }: Member<at::Memb
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
-/// An owner or admin removes a member; anyone leaves on their own.
+/// The owner removes a member; anyone leaves on their own.
 async fn remove_member(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Path((ws, person)): Path<(String, String)>) -> ApiResult {
     allow(role, &p.id, Act::Remove { person: &person })?;
     if k.read(|s| s.shared.role(&ws, &person)).is_none() {
@@ -209,12 +209,21 @@ async fn remove_member(State(k): K, Member { person: p, role, .. }: Member<at::G
 }
 
 /// A role given or a member taken out, once the rules of who may allow it.
+/// An owner who makes someone else the owner hands the project on: they are
+/// a member of it from then, so it keeps one owner.
 pub(super) async fn membership(k: &Kernel, p: &Person, mine: Role, ws: &str, person: &str, to: Option<Role>) -> Result<(), Box<Reply>> {
     let why = k.read(|s| s.shared.workspace(ws).and_then(|w| super::membership::refuse(w, &p.id, mine, person, to)));
     if let Some(why) = why {
         return Err(Box::new(err(StatusCode::FORBIDDEN, why)));
     }
-    k.set_workspace_role(&format!("person:{}", p.id), ws, person, to).await.map_err(|e| Box::new(err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))))
+    let failed = |e: anyhow::Error| Box::new(err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")));
+    let actor = format!("person:{}", p.id);
+    k.set_workspace_role(&actor, ws, person, to).await.map_err(failed)?;
+    let handed_on = to == Some(Role::Owner) && person != p.id && k.read(|s| s.shared.role(ws, &p.id)) == Some(Role::Owner);
+    if handed_on {
+        k.set_workspace_role(&actor, ws, &p.id, Some(Role::Member)).await.map_err(failed)?;
+    }
+    Ok(())
 }
 
 async fn add_channel(State(k): K, Member { person: p, .. }: Member<at::Member>, Path(ws): Path<String>, Json(b): Json<Named>) -> ApiResult {
@@ -335,10 +344,12 @@ pub(super) async fn post_and_ask(
 #[derive(Deserialize)]
 struct GrantConnector {
     app: String,
+    /// An older app's "admin" is the owner here, never a member.
+    #[serde(deserialize_with = "super::role::connector_roles")]
     roles: Vec<Role>,
 }
 
-async fn grant_connector(State(k): K, Member { person: p, .. }: Member<at::Admin>, Path(ws): Path<String>, Json(b): Json<GrantConnector>) -> ApiResult {
+async fn grant_connector(State(k): K, Member { person: p, .. }: Member<at::Owner>, Path(ws): Path<String>, Json(b): Json<GrantConnector>) -> ApiResult {
     if !k.connectors().iter().any(|c| c.name == b.app) {
         return refuse(StatusCode::NOT_FOUND, "no such app");
     }
@@ -393,7 +404,7 @@ async fn write_file(
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
-/// Whoever put it there, or an owner or admin, may delete a file.
+/// Whoever put it there, or the owner, may delete a file.
 async fn delete_file(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path((ws, name)): Path<(String, String)>) -> ApiResult {
     let by = k.read(|s| s.shared.workspace(&ws).filter(|w| w.sees_file(&name, &p.id)).and_then(|w| w.files.get(&name).map(|f| f.by.clone())));
     let Some(by) = by else { return refuse(StatusCode::NOT_FOUND, "no such file") };

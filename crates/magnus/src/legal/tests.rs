@@ -29,16 +29,16 @@ fn a_server_missing_a_legal_fact_does_not_start_and_says_which() {
 }
 
 #[test]
-fn the_terms_describe_teams_admins_and_privacy_as_the_owner_set_them() {
+fn the_terms_describe_shared_projects_owners_and_privacy_as_the_owner_set_them() {
     let l = settings();
     let terms = all_text(&documents::terms(&l));
     for must in [
-        "Anything posted or shared in a team workspace is visible to every member of that team",
-        "owned by its Team Admin, who can moderate it and delete anything in it there",
+        "Anything posted or shared in a shared project is visible to the people in it",
+        "owned by the person who shared it, or by whoever they hand it to",
         "You keep your own original",
-        "Teams are isolated from each other",
+        "Shared projects are isolated from each other",
         "you are a private party",
-        "The Magnus admin does not see your data or any team's content",
+        "The Magnus admin does not see your data or any shared project's content",
         "only in a session you grant",
         "pausing a computer or stopping a task",
         "Example Ltd",
@@ -106,7 +106,7 @@ async fn a_person_accepts_the_terms_answers_the_prompt_and_joins_and_leaves_the_
     let s = server().await;
     let page = reqwest::get(format!("{}{}", s.base, documents::TERMS_PATH)).await.unwrap();
     assert_eq!(page.status().as_u16(), 200, "the terms are not public");
-    assert!(page.text().await.unwrap().contains("Teams are isolated from each other"));
+    assert!(page.text().await.unwrap().contains("Shared projects are isolated from each other"));
 
     let ann = s.token("ann").await;
     let (_, me) = s.get(&ann, "/v1/legal").await;

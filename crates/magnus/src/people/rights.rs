@@ -164,12 +164,6 @@ impl Rights<'_> {
     pub fn may_choose_identity_provider(&self) -> bool {
         self.is_server_owner()
     }
-
-    /// Whether their roles here let them start a workspace. The server also
-    /// keeps Team Admins of its own (`Kernel::is_team_admin`).
-    pub fn holds_team_admin_role(&self) -> bool {
-        self.holds(crate::shared::team_admin::ROLE)
-    }
 }
 
 /// Whether a password set here signs this person in: everyone's way in

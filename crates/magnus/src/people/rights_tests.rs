@@ -32,7 +32,6 @@ const QUESTIONS: &[(&str, Question)] = &[
     ("every_model", |p, _| rights(p).uses_every_model()),
     ("owners", |p, _| rights(p).may_change_owners()),
     ("idp", |p, _| rights(p).may_choose_identity_provider()),
-    ("team_admin_role", |p, _| rights(p).holds_team_admin_role()),
 ];
 
 /// What every person may: their own policy layer, and a reversible write.
@@ -91,7 +90,8 @@ fn each_question_answers_from_the_roles_it_names() {
         (&["knowledge:endorse"], Directory::Member, &["endorse"]),
         (&["policy:group:ops"], Directory::Member, &["layer_group_ops"]),
         (&["policy:group:sales"], Directory::Member, &[]),
-        (&["team-admin"], Directory::Member, &["team_admin_role"]),
+        // A role older releases gave to start shared projects: anyone does now.
+        (&["team-admin"], Directory::Member, &[]),
         // A role is a whole name: nothing near it counts.
         (&["Owner", "owners", "admin "], Directory::Member, &[]),
     ];

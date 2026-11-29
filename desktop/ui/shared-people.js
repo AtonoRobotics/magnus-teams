@@ -3,15 +3,18 @@
 // link. One merged roster shows each collaborator with their advertised
 // personal apps: no shared agent and no shared spend. The project's own
 // apps are shared-apps.js's card, drawn between the roster and the Danger
-// Zone. Only the creator can delete the shared project; anyone else can
-// leave from the Danger Zone at the bottom.
+// Zone. Its owner, the one who shared it, removes people and deletes it;
+// anyone leaves from the Danger Zone at the bottom, and an owner leaving
+// first picks who owns it after them (the owner, 2026-11-29: "Owner can
+// assign project owner to another user if they leave it").
 "use strict";
 
-/** @param {string} r */
-const sharedRank = r => SHARED_ROLES.indexOf(r);
+/** Whether the viewer owns the shared project. @param {SharedHome} home */
+const isSharedOwner = home => home.role === "owner";
 
-/** Whether the viewer is the creator (or legacy admin) of the shared project. @param {SharedHome} home */
-const isSharedAdmin = home => sharedRank(home.role) >= sharedRank("admin");
+/** Who an owner leaving may hand the project to: its other members, not
+ * its guests. @param {SharedHome} home */
+const sharedHeirs = home => home.members.filter(m => m.id !== home.me && m.role === "member");
 
 /** Whether the viewer is a peer collaborator (any non-guest member). @param {SharedHome} home */
 const canCollaborate = home => home.role !== "guest";
@@ -36,7 +39,7 @@ const added = (r, name) => r?.asked ? `Asked ${r.asked} to add ${name}: it is th
  * @param {string} [between] what is drawn between the roster and the Danger Zone
  */
 function sharedPeopleHtml(home, candidates, caps = [], between = "") {
-  const creator = isSharedAdmin(home), peer = canCollaborate(home);
+  const owner = isSharedOwner(home), peer = canCollaborate(home);
   const owners = home.members.filter(m => m.role === "owner").length;
   const candList = Array.isArray(candidates) ? candidates : [];
   const capById = new Map((Array.isArray(caps) ? caps : []).map(c => [c.id, c]));
@@ -60,8 +63,8 @@ function sharedPeopleHtml(home, candidates, caps = [], between = "") {
     const cap = capById.get(m.id);
     const appNames = (cap?.apps || []).map(a => a.title || a.name).filter(Boolean);
     const sub = appNames.length ? appNames.join(" · ") : "Personal Magnus";
-    const badge = m.role === "owner" ? `<span class="chip">Creator</span>` : m.role === "guest" ? `<span class="chip">Guest</span>` : "";
-    const canRemove = creator && !me && m.role !== "owner";
+    const badge = m.role === "owner" ? `<span class="chip">Owner</span>` : m.role === "guest" ? `<span class="chip">Guest</span>` : "";
+    const canRemove = owner && !me && m.role !== "owner";
     const action = canRemove ? `<button type="button" class="link" data-remove>Remove</button>` : "";
     return `<div class="gbox-row people-row" data-member="${esc(m.id)}" data-name="${esc(m.name)}">
       <span class="shared-face${m.online ? " on" : ""}">${avatar(m.name, false, m.id)}</span>
@@ -70,10 +73,13 @@ function sharedPeopleHtml(home, candidates, caps = [], between = "") {
     </div>`;
   };
 
+  const handOn = lastOwner && sharedHeirs(home).length > 0;
   const leaveBtn = !lastOwner
     ? `<div class="gbox-row people-danger-row"><span class="gbox-main"><span class="gbox-lbl">Leave ${esc(home.name)}</span></span><button type="button" data-leave>Leave</button></div>`
-    : "";
-  const deleteBtn = creator
+    : handOn
+      ? `<div class="gbox-row people-danger-row"><span class="gbox-main"><span class="gbox-lbl">Leave ${esc(home.name)}</span><span class="small muted">You choose who owns it after you.</span></span><button type="button" data-hand-on>Leave</button></div>`
+      : "";
+  const deleteBtn = owner
     ? `<div class="gbox-row people-danger-row"><span class="gbox-main"><span class="gbox-lbl">Delete ${esc(home.name)}</span></span><button type="button" class="danger" data-delete-workspace>Delete project</button></div>`
     : "";
   const dangerSec = (leaveBtn || deleteBtn)
@@ -192,6 +198,17 @@ function wirePeopleSettings(root, ws, home, candidates, onReload) {
       try { await Server.workspaces.removeMember(ctx.ws, ctx.home.me); leftWorkspaceQuietly(ctx.ws); toast(`You left ${ctx.home.name}.`); } catch (err) { toast(err.message); }
       return;
     }
+    if (e.target.closest?.("[data-hand-on]")) {
+      const heir = await askHeir(ctx.home);
+      if (!heir) return;
+      try {
+        await Server.workspaces.setMember(ctx.ws, heir.id, "owner");
+        await Server.workspaces.removeMember(ctx.ws, ctx.home.me);
+        leftWorkspaceQuietly(ctx.ws);
+        toast(`You left ${ctx.home.name}. ${heir.name} owns it now.`);
+      } catch (err) { toast(err.message); }
+      return;
+    }
     if (e.target.closest?.("[data-delete-workspace]")) {
       await Projects.deleteShared(ctx.ws, ctx.home.name);
     }
@@ -203,6 +220,26 @@ function leftWorkspaceQuietly(ws) {
   delete Shared.homes[ws];
   if (Shared.ws === ws) { Shared.ws = null; Shared.home = null; }
   location.hash = "#/projects";
+}
+
+/** The owner leaving picks who owns the project after them, among its
+ * members. Resolves the one picked, or null when they stay.
+ * @param {SharedHome} home @returns {Promise<?{ id: string, name: string }>} */
+function askHeir(home) {
+  const heirs = sharedHeirs(home);
+  return new Promise(done => {
+    const d = document.createElement("dialog");
+    d.className = "ask"; d.setAttribute("aria-label", `Leave ${home.name}`);
+    d.innerHTML = `<p>${esc(`Who owns ${home.name} after you? They can remove people, choose its apps and delete it. You lose access to its chats and files.`)}</p>
+      <label class="stack small">New owner<select data-heir>${heirs.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select></label>
+      <div class="row"><button data-ask="no">Cancel</button><button class="danger" data-ask="yes">Hand on and leave</button></div>`;
+    const pick = /** @type {HTMLSelectElement} */ ($("[data-heir]", d));
+    d.addEventListener("click", e => { const b = e.target.closest("[data-ask]"); if (b) d.close(b.dataset.ask); });
+    d.addEventListener("close", () => { d.remove(); done(d.returnValue === "yes" ? heirs.find(m => m.id === pick.value) || null : null); });
+    document.body.append(d);
+    d.showModal();
+    pick.focus();
+  });
 }
 
 /** A confirmation for what cannot be undone: the button works once

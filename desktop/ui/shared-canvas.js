@@ -115,7 +115,7 @@ const SharedCanvas = (() => {
     if (kind === "knowledge") {
       const entries = await Server.workspaces.knowledge(ws, project || "").catch(() => []);
       const proj = home.projects.find(p => p.id === project);
-      const curator = isSharedAdmin(home) || (proj && (proj.owner === home.me || (proj.curators || []).includes(home.me)));
+      const curator = isSharedOwner(home) || (proj && (proj.owner === home.me || (proj.curators || []).includes(home.me)));
       const types = [...new Set([...SHARED_KB_TYPES, ...entries.map(k => k.kind)])];
       const body = `<div class="row"><span class="grow small faint">Durable facts the group and ${esc(home.agent.name)} rely on.</span><button class="link" data-kb-export>Export</button></div>
         ${entries.length ? `<ul class="shared-kb">${entries.map(k => kbEntryHtml(k, entries, nameOf, curator)).join("")}</ul>` : `<p class="empty">Nothing recorded yet. ${esc(home.agent.name)} adds what it learns here, and you can too.</p>`}

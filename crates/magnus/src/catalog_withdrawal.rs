@@ -226,9 +226,9 @@ impl Kernel {
                     SignInOwner::Person(p) => (vec![p.clone()], "Your connection".to_string()),
                     SignInOwner::Project(ws) => self.read(|s| {
                         let w = s.shared.workspace(ws);
-                        let admins: Vec<String> =
-                            w.map(|w| w.members.iter().filter(|(_, r)| **r >= crate::shared::Role::Admin).map(|(p, _)| p.clone()).collect()).unwrap_or_default();
-                        (admins, format!("The shared project {}'s connection", w.map(|w| w.name.as_str()).unwrap_or(ws)))
+                        let owners: Vec<String> =
+                            w.map(|w| w.members.iter().filter(|(_, r)| **r == crate::shared::Role::Owner).map(|(p, _)| p.clone()).collect()).unwrap_or_default();
+                        (owners, format!("The shared project {}'s connection", w.map(|w| w.name.as_str()).unwrap_or(ws)))
                     }),
                 };
                 for person in told {

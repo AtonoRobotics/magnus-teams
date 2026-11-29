@@ -115,7 +115,8 @@ pub(super) fn live(k: &Kernel, code: &str) -> Option<(String, String, Invite, Ro
 
 /// The role an invite lets someone into `ws` with, if it still lets anyone
 /// in: only while whoever made it is still on the server and in the
-/// workspace, never above the role they hold there now, and only as a guest
+/// workspace, never above the role they hold there now nor above a member
+/// (ownership is handed on, not given by a link), and only as a guest
 /// when the server holds them to a guest's limits. Every way in asks this:
 /// the signed-in join, the link's page and an account invitation accepted.
 pub(super) fn admits(k: &Kernel, ws: &str, inv: &Invite) -> Option<Role> {
@@ -124,7 +125,7 @@ pub(super) fn admits(k: &Kernel, ws: &str, inv: &Invite) -> Option<Role> {
     if crate::people::rights(&issuer).held_to_guest_limits() {
         return Some(Role::Guest);
     }
-    Some(inv.role.unwrap_or(Role::Member).min(theirs))
+    Some(inv.role.unwrap_or(Role::Member).min(theirs).min(Role::Member))
 }
 
 #[derive(Deserialize)]
@@ -148,6 +149,9 @@ async fn invite(State(k): K, Member { person: p, role: mine, .. }: Member<at::Me
     }
     if role > mine {
         return refuse(StatusCode::FORBIDDEN, "you cannot give a role above your own");
+    }
+    if role == Role::Owner {
+        return refuse(StatusCode::BAD_REQUEST, "an invite brings someone in as a member or a guest; the owner hands the project on from its settings");
     }
     let Some(email) = b.email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()) else { return Ok(by_link(&k, &p, ws, role).await) };
     if !crate::invitations::valid_email(&email) {

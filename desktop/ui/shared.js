@@ -3,11 +3,11 @@
 // shared-chat.js, its views in the Canvas in shared-canvas.js (drawn with
 // shared-panel.js's parts) and its commands in shared-command.js.
 UI.people = '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5M18 14.5a6 6 0 0 1 3 5.5"/>';
-const SHARED_FALLBACK_POLL_MS = 30000, SHARED_ROLES = ["guest", "member", "admin", "owner"];
+const SHARED_FALLBACK_POLL_MS = 30000;
 
-/** A collaborator's standing as people read it: no Admin bureaucracy.
+/** A collaborator's standing as people read it: the one who shared it owns it.
  * @param {string} r */
-const sharedRoleLabel = r => ({ owner: "Creator", admin: "Collaborator", member: "Collaborator", guest: "Guest" })[r] || r;
+const sharedRoleLabel = r => ({ owner: "Owner", member: "Collaborator", guest: "Guest" })[r] || r;
 
 /**
  * @typedef {{ id: string, name: string, role: string, online: boolean }} SharedMember

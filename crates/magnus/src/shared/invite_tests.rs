@@ -3,8 +3,8 @@
 //! address joins at once; an unknown one gets an account invitation by
 //! email and joins when they choose a password; a link makes an account
 //! for someone new and joins them; ended links are refused; roles are capped.
-//! sam owns the server and the workspace; mo is a server member and an
-//! admin of the workspace.
+//! sam owns the server and the workspace; mo is a server member and a
+//! member of the workspace.
 
 use crate::admin_app::tests::{server_with, Server};
 use crate::shared::chat::{Chat, Invite};
@@ -67,13 +67,13 @@ fn mail(port: u16) -> String {
     format!("[mail]\nhost = \"127.0.0.1\"\nport = {port}\ntls = \"none\"\nfrom = \"magnus@example.com\"\nlink_base = \"{BASE}\"\n")
 }
 
-/// A workspace sam owns, with mo as its admin, and mo's session.
+/// A workspace sam owns, with mo as a member, and mo's session.
 async fn workspace(s: &Server) -> (String, String) {
     let sam = s.token("sam").await;
     let (st, v) = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await;
     assert_eq!(st, 200, "{v}");
     let ws = v["id"].as_str().unwrap().to_string();
-    assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "admin" })).await.0, 200);
+    assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
     (ws, s.token("mo").await)
 }
 
@@ -179,14 +179,17 @@ async fn mail_that_fails_is_never_claimed_sent() {
 
 /// A link: someone new makes their account and joins with its role, a
 /// server member however high that role; an ended code is refused and
-/// counted; a workspace admin cannot give a role above their own.
+/// counted; a member cannot give a role above their own, and no link,
+/// not even the owner's, makes someone the owner.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_makes_an_account_for_someone_new() {
     let s = server_with(&mail(1), |_| Router::new()).await;
     let (ws, mo) = workspace(&s).await;
     let invites = format!("/v1/workspaces/{ws}/invites");
-    assert_eq!(s.post(&mo, &invites, json!({ "role": "owner" })).await.0, 403, "an admin gave the owner role");
-    let (st, v) = s.post(&mo, &invites, json!({ "role": "admin" })).await;
+    assert_eq!(s.post(&mo, &invites, json!({ "role": "owner" })).await.0, 403, "a member gave the owner role");
+    let sam = s.token("sam").await;
+    assert_eq!(s.post(&sam, &invites, json!({ "role": "owner" })).await.0, 400, "a link makes someone the owner");
+    let (st, v) = s.post(&mo, &invites, json!({ "role": "member" })).await;
     assert_eq!(st, 200, "{v}");
     let code = v["code"].as_str().unwrap().to_string();
     assert_eq!(v["link"].as_str(), Some(format!("{BASE}/join?code={code}").as_str()));
@@ -199,8 +202,8 @@ async fn a_link_makes_an_account_for_someone_new() {
     };
     let (st, to, session, _) = post(fields("ada@example.com")).await;
     assert_eq!((st, to, session), (303, format!("/#/shared/{ws}"), true), "the newcomer was not signed in to the workspace");
-    assert_eq!(ws_role(&s, &ws, "ada"), Some(Role::Admin), "the link's role was not given");
-    assert_eq!(server_role(&s, "ada").await, "member", "a workspace admin made a server admin");
+    assert_eq!(ws_role(&s, &ws, "ada"), Some(Role::Member), "the link's role was not given");
+    assert_eq!(server_role(&s, "ada").await, "member", "a shared project's link made a server admin");
     assert_eq!(s.k.accounts.local_person("ada").unwrap().email.as_deref(), Some("ada@example.com"));
     // The link works for the next newcomer too, until it expires.
     assert_eq!(post(fields("bo@example.com")).await.0, 303);

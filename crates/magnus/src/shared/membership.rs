@@ -1,7 +1,9 @@
-//! Who is in a workspace. An owner or admin adds people the server knows and
-//! removes members; anyone leaves on their own; nobody changes someone whose
-//! role is above theirs; and a workspace always keeps an owner, so its owner
-//! goes only by handing ownership on first or by deleting the workspace.
+//! Who is in a shared project. Its owner is the one who shared it; anyone
+//! in it adds people the server knows, the owner alone removes someone
+//! else, and anyone leaves on their own. The owner hands ownership on to a
+//! member, and becomes a member themselves, before they leave; a project
+//! with nobody to hand it to is deleted instead (the owner, 2026-11-29:
+//! "Owner can assign project owner to another user if they leave it").
 use super::caller::{at, Member};
 use super::routes::K;
 use super::{Change, Role, Workspace};
@@ -27,19 +29,27 @@ pub fn router() -> Router<Arc<Kernel>> {
 /// route's to say; this is what holds whoever asks.
 pub(crate) fn refuse(w: &Workspace, by: &str, mine: Role, person: &str, to: Option<Role>) -> Option<&'static str> {
     let now = w.members.get(person).copied();
+    if to == Some(Role::Owner) && now != Some(Role::Owner) {
+        if mine < Role::Owner {
+            return Some("only the owner hands the shared project on");
+        }
+        if now.is_none_or(|r| r < Role::Member) {
+            return Some("hand the shared project to a member of it, not a guest or someone outside it");
+        }
+    }
     if to.is_some_and(|r| r > mine) {
         return Some("you cannot give a role above your own");
     }
     if person != by && now.is_some_and(|r| r > mine) {
         return Some("you cannot change someone whose role is above yours");
     }
-    // Peers add each other; lowering or removing someone else is an admin's.
-    if person != by && mine < Role::Admin && now.is_some_and(|r| to.is_none_or(|t| t < r)) {
-        return Some("only an admin lowers someone else's role");
+    // Peers add each other; lowering or removing someone else is the owner's.
+    if person != by && mine < Role::Owner && now.is_some_and(|r| to.is_none_or(|t| t < r)) {
+        return Some("only the owner lowers someone else's role or removes them");
     }
     let owners = w.members.values().filter(|r| **r == Role::Owner).count();
     if now == Some(Role::Owner) && to != Some(Role::Owner) && owners <= 1 {
-        return Some("a workspace keeps an owner: make someone else its owner first, or delete the workspace");
+        return Some("a shared project keeps an owner: hand it to a member first, or delete it");
     }
     None
 }

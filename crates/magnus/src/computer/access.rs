@@ -16,7 +16,7 @@ pub(super) enum Access {
     /// any member of its workspace.
     Open,
     /// Changing what it is: its egress, credentials, apps, backups, resets.
-    /// Its person, or its workspace's Team Admins.
+    /// Its person, or its shared project's owner.
     Control,
     /// Pausing it, which is always safe: those who control it, and a server
     /// owner or admin.

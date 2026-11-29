@@ -154,10 +154,10 @@ fn an_agents_post_in_the_thread_is_not_in_get_tasks_answer() {
 }
 
 /// What admitted an agent to a project is read again at each request: once
-/// the member who added it is no Team Admin there, or the project is gone,
+/// the member who added it is no longer its owner, or the project is gone,
 /// it is refused with nothing posted. Before, the stored policy alone decided.
 #[test]
-fn an_agent_whose_admitting_admin_left_is_refused_with_nothing_run() {
+fn an_agent_whose_admitting_owner_stepped_down_is_refused_with_nothing_run() {
     on_big_stacks(async {
         let s = server().await;
         let f = fake::agent("", WORKING, WORKING).await;

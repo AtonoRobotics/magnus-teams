@@ -4,7 +4,7 @@
 //! signature verifies; its security schemes choose the authentication; the
 //! credential the member gives is kept in the vault. The agent is then a
 //! Cedar principal no policy admits, until its member admits it for
-//! themselves, or, as a Team Admin, for a shared project, where it is a guest.
+//! themselves, or, as its owner, for a shared project, where it is a guest.
 
 use super::client::credential_name;
 use super::ledger::{Change, OutsideAgent, Scheme, Target};
@@ -112,7 +112,7 @@ impl Kernel {
         self.read(|s| s.outside_agents.agent(id).filter(|a| a.person == actor).cloned()).ok_or_else(|| refusal(StatusCode::NOT_FOUND, "no such outside agent of yours"))
     }
 
-    /// Admit `id` to ask `to`: its member for themselves, or a Team Admin
+    /// Admit `id` to ask `to`: its member for themselves, or the owner
     /// of a shared project, who connected it, for the project, where it is
     /// then a guest. One Cedar policy each.
     pub(crate) async fn admit_outside_agent(&self, actor: &str, id: &str, to: Target) -> Result<Value, Refusal> {
@@ -124,8 +124,8 @@ impl Kernel {
             Target::Person(p) if p == actor => {}
             Target::Person(_) => return Err(refusal(StatusCode::FORBIDDEN, "an outside agent is admitted for a person by that person alone")),
             Target::Project(w) => {
-                if !self.read(|s| s.shared.role(w, actor)).is_some_and(|r| r >= Role::Admin) {
-                    return Err(refusal(StatusCode::FORBIDDEN, "only a Team Admin of that shared project adds an outside agent to it as a guest"));
+                if !self.read(|s| s.shared.role(w, actor)).is_some_and(|r| r == Role::Owner) {
+                    return Err(refusal(StatusCode::FORBIDDEN, "only the owner of that shared project adds an outside agent to it as a guest"));
                 }
             }
         }

@@ -11,9 +11,9 @@
 //!   do nothing;
 //! - only who asked asks again, or gives feedback on the answer;
 //! - who wrote a message edits it; who wrote it, or whom the agent wrote for,
-//!   deletes it, and so do the workspace's owners and admins outside a direct
-//!   conversation ("The teams admin can moderate and delete it only from
-//!   teams", the owner, 2026-11-11).
+//!   deletes it, and so does the shared project's owner outside a direct
+//!   conversation (the owner, 2026-11-29: "Project owner is the one who
+//!   shares it. No admin.").
 use super::items::{self, SharedItem};
 use super::member_view::{MemberView, Runs, Said};
 use super::Role;
@@ -34,7 +34,7 @@ pub fn may<R: Runs>(v: &MemberView<R>, channel: &str, e: &SharedItem) -> Option<
     let w = v.workspace();
     let role = w.members.get(me).copied().unwrap_or(Role::Guest);
     let guest = role == Role::Guest;
-    let moderates = role >= Role::Admin && !w.chat.direct.contains_key(channel);
+    let moderates = role == Role::Owner && !w.chat.direct.contains_key(channel);
     let agent = e.sender.as_deref().is_some_and(crate::agent_id::is_agent);
     let mine = e.sender.as_deref() == Some(me);
     let for_me = agent && e.requester.as_deref() == Some(me);
@@ -77,24 +77,25 @@ pub enum Act<'a> {
     /// or start a conversation with the agent: a guest reads and chats, and
     /// has the agent do nothing.
     Post { with_agent: bool },
-    /// Take `person` out of the workspace: anyone leaves, an admin removes.
+    /// Take `person` out of the workspace: anyone leaves, its owner removes.
     Remove { person: &'a str },
-    /// Delete a file `by` added: they may, and so may an admin.
+    /// Delete a file `by` added: they may, and so may its owner.
     DeleteFile { by: &'a str },
     /// Tie a channel to a project its `owner` keeps, or untie it (None):
-    /// the project's owner or an admin ties, an admin unties.
+    /// that project's owner or the shared project's owner ties, the shared
+    /// project's owner unties.
     LinkChannel { owner: Option<&'a str> },
 }
 
 /// Whether a member with `role`, `me`, may do `a`: why not when not.
 pub fn act(role: Role, me: &str, a: Act) -> Result<(), &'static str> {
-    let admin = role >= Role::Admin;
+    let owns = role == Role::Owner;
     let (ok, why) = match a {
         Act::Post { with_agent } => (!with_agent || role > Role::Guest, "a guest can read and chat, and cannot have the agent act"),
-        Act::Remove { person } => (person == me || admin, "that takes the Admin role here"),
-        Act::DeleteFile { by } => (by == me || admin, "only who added it, or an admin, may delete it"),
-        Act::LinkChannel { owner: Some(owner) } => (owner == me || admin, "the project's owner or an admin ties a channel to it"),
-        Act::LinkChannel { owner: None } => (admin, "an admin unties a channel"),
+        Act::Remove { person } => (person == me || owns, "only the shared project's owner removes someone else"),
+        Act::DeleteFile { by } => (by == me || owns, "only who added it, or the shared project's owner, may delete it"),
+        Act::LinkChannel { owner: Some(owner) } => (owner == me || owns, "that project's owner or the shared project's owner ties a channel to it"),
+        Act::LinkChannel { owner: None } => (owns, "the shared project's owner unties a channel"),
     };
     if ok {
         Ok(())
@@ -115,20 +116,20 @@ mod act_tests {
     /// Each workspace rule by role, for oneself and for another member.
     #[test]
     fn each_role_may_what_the_shared_rules_say() {
-        let roles = [Role::Guest, Role::Member, Role::Admin, Role::Owner];
+        let roles = [Role::Guest, Role::Member, Role::Owner];
         for role in roles {
-            let admin = role >= Role::Admin;
+            let owns = role == Role::Owner;
             assert!(act(role, "me", Act::Post { with_agent: false }).is_ok(), "{role:?} could not chat");
             assert_eq!(act(role, "me", Act::Post { with_agent: true }).is_ok(), role != Role::Guest, "{role:?} with the agent");
             assert!(act(role, "me", Act::Remove { person: "me" }).is_ok(), "{role:?} could not leave");
-            assert_eq!(act(role, "me", Act::Remove { person: "you" }).is_ok(), admin, "{role:?} removed another");
+            assert_eq!(act(role, "me", Act::Remove { person: "you" }).is_ok(), owns, "{role:?} removed another");
             assert!(act(role, "me", Act::DeleteFile { by: "me" }).is_ok());
-            assert_eq!(act(role, "me", Act::DeleteFile { by: "you" }).is_ok(), admin, "{role:?} deleted another's file");
+            assert_eq!(act(role, "me", Act::DeleteFile { by: "you" }).is_ok(), owns, "{role:?} deleted another's file");
             assert!(act(role, "me", Act::LinkChannel { owner: Some("me") }).is_ok());
-            assert_eq!(act(role, "me", Act::LinkChannel { owner: Some("you") }).is_ok(), admin);
-            assert_eq!(act(role, "me", Act::LinkChannel { owner: None }).is_ok(), admin, "{role:?} untied a channel");
+            assert_eq!(act(role, "me", Act::LinkChannel { owner: Some("you") }).is_ok(), owns);
+            assert_eq!(act(role, "me", Act::LinkChannel { owner: None }).is_ok(), owns, "{role:?} untied a channel");
         }
         assert_eq!(act(Role::Guest, "me", Act::Post { with_agent: true }), Err("a guest can read and chat, and cannot have the agent act"));
-        assert_eq!(act(Role::Member, "me", Act::Remove { person: "you" }), Err("that takes the Admin role here"));
+        assert_eq!(act(Role::Member, "me", Act::Remove { person: "you" }), Err("only the shared project's owner removes someone else"));
     }
 }

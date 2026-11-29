@@ -208,7 +208,7 @@ assert.equal(sandbox.serverLink({ code: "c", link: null, path: "/join?code=c" })
 const found = sandbox.foundItems({ messages: [{ channel: "c1", channel_name: "magnus-alpha", id: "m1", thread: null, sender: "dana", text: "the deck" }], tasks: [{ id: "t", title: "Deck", status: "todo", project: "p1" }], files: [], knowledge: [] }, home);
 assert.deepEqual(plain(found.map(f => f.run.place?.kind)), ["channel", "project"]);
 assert.equal(found[1].run.place.tab, "board");
-const groups = sandbox.commandsFor({ ...home, role: "admin" }, Shared.place, "ann@example.com").map(c => c.group);
+const groups = sandbox.commandsFor({ ...home, role: "owner" }, Shared.place, "ann@example.com").map(c => c.group);
 assert.equal(groups.filter((g, i) => g !== groups[i - 1]).length, new Set(groups).size, "a group of the menu is split in two");
 
 assert.match(workItem({ ...work, doing: null, status_line: null, steps: 1 }), /Thinking it through/, "work with no action yet says it is starting");
