@@ -1,7 +1,7 @@
 //! Discovery reads every connected work app, with no opt-in of its own
 //! (decisions/2026-11-29-onboarding-gathers-context.md): connecting Asana
 //! alone starts it, an app connected after it gets a reading of its own
-//! once, and Asana and Shopify tell an owner or admin about the company,
+//! once, and Asana, Shopify, Linear and Notion tell an owner or admin about the company,
 //! never a member.
 
 use super::context_tests::{app, discovery_of, mail, on_big_stacks, profile, read_as, stepped};
@@ -233,6 +233,96 @@ fn a_connection_as_discovery_ends_is_read_exactly_once() {
         until(&s, "Asana's reading started", |st| st.tasks.contains_key(&asana)).await;
         tokio::time::sleep(POLL_EVERY * 10).await;
         assert_eq!(readings(&s).len(), 2, "{:?}", readings(&s));
+        s.done().await;
+    });
+}
+
+/// Connecting Linear alone, no mail or calendar, starts discovery at once.
+#[test]
+fn connecting_linear_alone_starts_discovery() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "linear", &["list_issues", "list_teams"]).await;
+        connect(&s, "linear").await;
+        until(&s, "mo's discovery started at Linear's connection", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
+        assert!(s.k.read(|st| st.onboarding.welcome("mo").is_none()), "Linear opened the welcome");
+        s.done().await;
+    });
+}
+
+/// Linear tells an admin who handles what (two of its groups, by id) and how
+/// a project is going (its state, a typed value, stated on its own). A
+/// project's free text is no stated field.
+#[test]
+fn linear_tells_an_admin_its_teams_and_how_a_project_is_going() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "linear", &["list_teams", "list_projects"]).await;
+        let run = discovery_of(&s, "ana").await;
+        let groups = json!({ "nodes": [{ "id": "tm-1", "name": "Platform", "description": "Owns the core product and its API" }, { "id": "tm-2", "name": "Payments", "description": "Owns billing and invoices" }] });
+        read_as(&s, &run, "l1", "linear__list_teams", groups).await;
+        let projects = json!({ "projects": [{ "id": "pr-1", "name": "Spring checkout", "state": "started", "progress": 0.45, "description": "Going well, ahead of plan" }] });
+        read_as(&s, &run, "l2", "linear__list_projects", projects).await;
+        let who = json!({ "kind": "company_who", "statement": "Platform: the core product; Payments: billing", "sources": [mail("tm-1", "Owns the core product"), mail("tm-2", "Owns billing and invoices")] });
+        let (text, is_error) = act(&s, &run, 0, "notice_fact", who).await;
+        assert!(!is_error, "{text}");
+        let going = |field: &str, quote: &str| json!({ "kind": "company_projects", "statement": "Spring checkout: started, 45% done", "sources": [profile("linear__list_projects", field, quote)] });
+        let (text, is_error) = act(&s, &run, 1, "notice_fact", going("description", "Going well, ahead of plan")).await;
+        assert!(is_error && text.contains("not a stated field"), "a project's free text was taken as stated: {text}");
+        let (text, is_error) = act(&s, &run, 2, "notice_fact", going("state", "started")).await;
+        assert!(!is_error, "a project's state was refused: {text}");
+        let kinds: Vec<String> = s.k.read(|st| st.onboarding.noticed_of("ana").map(|n| n.kind.clone()).collect());
+        assert_eq!(kinds, vec!["company_who", "company_projects"]);
+        s.done().await;
+    });
+}
+
+/// The company's own Notion pages tell an admin what it does, quoted as
+/// mail is: two pages make it; one is no pattern.
+#[test]
+fn notion_pages_tell_an_admin_what_the_company_does() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "notion", &["search", "fetch"]).await;
+        let run = discovery_of(&s, "ana").await;
+        read_as(&s, &run, "n1", "notion__fetch", json!({ "id": "pg-about", "title": "About Acme", "text": "Acme makes espresso machines for cafés and offices." })).await;
+        read_as(&s, &run, "n2", "notion__fetch", json!({ "id": "pg-handbook", "title": "Handbook", "text": "We build and service espresso machines across Germany." })).await;
+        let does = |sources: Vec<serde_json::Value>| json!({ "kind": "company_does", "statement": "It makes and services espresso machines.", "sources": sources });
+        let (text, is_error) = act(&s, &run, 0, "notice_fact", does(vec![mail("pg-about", "makes espresso machines")])).await;
+        assert!(is_error && text.contains("at least 2 sources"), "one page made a pattern: {text}");
+        let (text, is_error) = act(&s, &run, 1, "notice_fact", does(vec![mail("pg-about", "makes espresso machines"), mail("pg-handbook", "service espresso machines")])).await;
+        assert!(!is_error, "{text}");
+        let n = s.k.read(|st| st.onboarding.noticed_of("ana").next().cloned().unwrap());
+        assert_eq!(n.kind, "company_does");
+        s.done().await;
+    });
+}
+
+/// A member's reading proposes nothing about the company from Linear or
+/// Notion; their own Linear issues show a priority.
+#[test]
+fn a_members_reading_proposes_no_company_facts_from_linear_or_notion() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "linear", &["list_projects", "list_issues"]).await;
+        app(&s, "notion", &["fetch"]).await;
+        let run = discovery_of(&s, "mo").await;
+        read_as(&s, &run, "l1", "linear__list_projects", json!({ "projects": [{ "id": "pr-1", "name": "Spring checkout", "state": "started" }] })).await;
+        read_as(&s, &run, "n1", "notion__fetch", json!({ "id": "pg-about", "text": "Acme makes espresso machines for cafés and offices." })).await;
+        read_as(&s, &run, "n2", "notion__fetch", json!({ "id": "pg-handbook", "text": "We build and service espresso machines across Germany." })).await;
+        let projects = json!({ "kind": "company_projects", "statement": "Spring checkout: started", "sources": [profile("linear__list_projects", "state", "started")] });
+        let (text, is_error) = act(&s, &run, 0, "notice_fact", projects).await;
+        assert!(is_error && text.contains("owner or admin"), "a member's reading proposed the company from Linear: {text}");
+        let does = json!({ "kind": "company_does", "statement": "It makes espresso machines.", "sources": [mail("pg-about", "makes espresso machines"), mail("pg-handbook", "service espresso machines")] });
+        let (text, is_error) = act(&s, &run, 1, "notice_fact", does).await;
+        assert!(is_error && text.contains("owner or admin"), "a member's reading proposed the company from Notion: {text}");
+        let issues = json!({ "issues": [{ "id": "is-1", "title": "Checkout: cut payment errors", "assignee": "mo" }, { "id": "is-2", "title": "Payment errors on retry", "assignee": "mo" }] });
+        read_as(&s, &run, "l2", "linear__list_issues", issues).await;
+        let p = json!({ "kind": "priority", "statement": "Mo is cutting payment errors at checkout.", "sources": [mail("is-1", "cut payment errors"), mail("is-2", "Payment errors on retry")] });
+        let (text, is_error) = act(&s, &run, 2, "notice_fact", p).await;
+        assert!(!is_error, "{text}");
+        let kinds: Vec<String> = s.k.read(|st| st.onboarding.noticed_of("mo").map(|n| n.kind.clone()).collect());
+        assert_eq!(kinds, vec!["priority"]);
         s.done().await;
     });
 }

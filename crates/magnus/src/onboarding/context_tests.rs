@@ -244,7 +244,7 @@ fn a_stated_field_is_one_source_in_outlook_and_gmail() {
         let (text, is_error) = act(&s, &run, 0, "notice_fact", role(vec![profile("microsoft-outlook__get_profile", "job_title", "Chief Buyer")])).await;
         assert!(is_error && text.contains("not in the field job_title"), "{text}");
         let (text, is_error) = act(&s, &run, 1, "notice_fact", role(vec![profile("microsoft-outlook__list_messages", "job_title", "Head of Purchasing")])).await;
-        assert!(is_error && text.contains("not a profile"), "{text}");
+        assert!(is_error && text.contains("not a stated field"), "{text}");
         let (text, is_error) = act(&s, &run, 2, "notice_fact", role(vec![profile("google-gmail__get_profile", "title", "Head of Purchasing")])).await;
         assert!(is_error && text.contains("did not read"), "{text}");
         let (text, is_error) = act(&s, &run, 3, "notice_fact", role(vec![profile("microsoft-outlook__get_profile", "job_title", "Head of Purchasing")])).await;

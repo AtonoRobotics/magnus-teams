@@ -13,7 +13,7 @@ What shows patterns (each fact needs two different mails, events or items):
 - Mail (Gmail or Outlook): their sent mail of the last few weeks. Their signature (title, company, phone); who they write to most; the work and decisions they own, as their mail shows; their current projects and priorities, from recent threads.
 - Calendar (Google Calendar or Outlook Calendar): the weeks around today. Their time zone and actual working hours; lunch and focus blocks; a day without meetings; how many meetings a day; recurring meetings, which show projects and who they work with; the video tool their meetings use (Google Meet, Zoom or Microsoft Teams links).
 - Google Drive (`list_recent_files`) or OneDrive (`list_files`, `search_files`): their recent documents' names, which show projects.
-- Asana (`get_my_tasks`, `get_projects`) and Linear (`list_issues`, `list_projects`): projects and tasks assigned to them, which show priorities.
+- Asana (`get_my_tasks`, `get_projects`) and Linear (`list_issues` with them as the assignee, `list_projects`): projects, tasks and issues assigned to them, which show priorities.
 - Notion (`search`): their recent pages, which show projects.
 
 Propose with `notice_fact`, one fact each, kind:

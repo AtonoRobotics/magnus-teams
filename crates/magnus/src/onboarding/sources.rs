@@ -10,8 +10,10 @@
 //! - **A stated field** (`profile`, `field` and `quote`): a field of a
 //!   profile, settings or directory read (`PROFILE_TOOLS`), such as a job
 //!   title, Outlook's `working_hours` or a directory entry's department,
-//!   whose value holds `quote`. What the person or their organisation
-//!   stated is not inferred, so one such source is enough.
+//!   whose value holds `quote`, or a typed value an app keeps
+//!   (`STATED_FIELDS`, such as a Linear project's state). What the person
+//!   or their organisation stated is not inferred, so one such source is
+//!   enough. Free text, a Notion page's included, is an item, not a field.
 
 use super::{MAX_NOTICED_QUOTE_CHARS, MAX_NOTICED_SOURCES, MAX_SOURCE_LABEL_CHARS, MIN_NOTICED_QUOTE_CHARS, MIN_NOTICED_SOURCES};
 use crate::events::NoticedSource;
@@ -30,6 +32,23 @@ use serde_json::Value;
 /// store counts them).
 pub const PROFILE_TOOLS: [&str; 9] =
     ["get_profile", "list_directory", "list_people", "list_contacts", "get_me", "lookup_user", "get-shop-info", "get_status_overview", "run-analytics-query"];
+
+/// Reads of which only some fields are stated, by app, read and field: the
+/// typed values an app keeps, never its free text. Linear's projects keep
+/// their state and progress, its groups their names.
+pub const STATED_FIELDS: [(&str, &str, &[&str]); 4] = [
+    ("linear", "list_projects", &["state", "progress"]),
+    ("linear", "get_project", &["state", "progress"]),
+    ("linear", "list_teams", &["name"]),
+    ("linear", "get_team", &["name"]),
+];
+
+/// Whether the field `key` of a read is stated: any field of a profile,
+/// settings or directory read, or a typed field `STATED_FIELDS` names.
+fn is_stated(f: &crate::boundary::Facts, key: &str) -> bool {
+    PROFILE_TOOLS.contains(&f.remote.as_str())
+        || STATED_FIELDS.iter().any(|(app, read, fields)| f.app == *app && f.remote == *read && fields.iter().any(|k| k.eq_ignore_ascii_case(key)))
+}
 
 /// A text field, trimmed; empty when missing.
 fn text(v: &Value, k: &str) -> String {
@@ -123,12 +142,15 @@ fn held_in(reads: &[(&Intent, &ResultRec, crate::boundary::Facts)], handle: &str
 /// is no source.
 fn stated_in(reads: &[(&Intent, &ResultRec, crate::boundary::Facts)], tool: &str, field: &str, quote: &str) -> Result<NoticedSource, String> {
     let mut read = false;
+    let key = field.rsplit('.').next().unwrap_or(field);
     for (i, res, f) in reads.iter().filter(|(i, _, _)| i.tool == tool) {
-        if !PROFILE_TOOLS.contains(&f.remote.as_str()) {
-            return Err(format!("names {tool}, which is not a profile, settings or directory read ({}): quote a mail or event instead", PROFILE_TOOLS.join(", ")));
+        if !is_stated(f, key) {
+            return Err(format!(
+                "names {tool}'s {field}, which is not a stated field: only a profile, settings or directory read ({}) or a typed value such as a Linear project's state states one. Quote the item instead",
+                PROFILE_TOOLS.join(", ")
+            ));
         }
         read = true;
-        let key = field.rsplit('.').next().unwrap_or(field);
         let parsed = serde_json::from_str::<Value>(&res.text).ok();
         let mut texts = vec![];
         for v in parsed.iter().chain(res.data.iter()) {
