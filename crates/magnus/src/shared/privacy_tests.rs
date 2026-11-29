@@ -177,7 +177,7 @@ async fn a_shared_projects_words_stay_private_in_a_members_own_runs() {
         let who = if mine { "sam" } else { "mo" };
         let (task, _) = s.k.whisper(&ws, &channel, None, who, crate::say::Said { text: "sum this up".into(), ..Default::default() }).await.unwrap();
         let run = s.k.read(|st| st.runs.get(&st.tasks[&task].run_id).cloned().unwrap());
-        assert!(run.private, "{who}'s whisper run is not private, so it could file the team's words for everyone");
+        assert!(run.private, "{who}'s whisper run is not private, so it could file the project's words for everyone");
     }
     let mo = s.token("mo").await;
     let (task, _) = ask(&s, &mo, &ws, &channel, "@Magnus what is the price").await;

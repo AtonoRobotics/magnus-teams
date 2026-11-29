@@ -76,7 +76,7 @@ async fn self_deletion_removes_the_account_or_refuses() {
     let sam = s.token("sam").await;
     let (st, v) = s.call(&sam, reqwest::Method::DELETE, "/v1/account", Some(json!({ "confirm": "DELETE" }))).await;
     assert_eq!(st, 409, "the last owner deleted their own account: {v}");
-    assert_eq!(owner_of(&s, "sams").as_deref(), Some("sam"), "a refused self-deletion erased their team work");
+    assert_eq!(owner_of(&s, "sams").as_deref(), Some("sam"), "a refused self-deletion erased their shared project work");
     let lee = s.token("lee").await;
     let (st, v) = s.call(&lee, reqwest::Method::DELETE, "/v1/account", Some(json!({ "confirm": "DELETE" }))).await;
     assert_eq!((st, v["deleted"].as_bool()), (200, Some(true)), "{v}");

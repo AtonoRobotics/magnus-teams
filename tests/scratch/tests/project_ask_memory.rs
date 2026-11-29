@@ -32,7 +32,7 @@ async fn an_ask_in_a_projects_channel_files_nothing_into_personal_memory() {
     let m = FakeModel::start(model()).await;
     let app = TestServer::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
-    let (_, made) = alice.post("/v1/workspaces", json!({ "name": "Team" })).await;
+    let (_, made) = alice.post("/v1/workspaces", json!({ "name": "Ops" })).await;
     let ws = made["id"].as_str().unwrap().to_string();
     assert_eq!(alice.post(&format!("/v1/workspaces/{ws}/members"), json!({ "person": "bob", "role": "member" })).await.0, 200);
     let (_, made) = alice.post(&format!("/v1/workspaces/{ws}/projects"), json!({ "name": "Apollo", "members": ["bob"] })).await;

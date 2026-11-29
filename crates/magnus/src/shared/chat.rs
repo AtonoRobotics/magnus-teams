@@ -404,7 +404,7 @@ mod tests {
 
     fn ws() -> Ledger {
         let mut l = Ledger::default();
-        l.apply(&Change::Created { workspace: "w".into(), name: "Team".into(), owner: "alice".into() });
+        l.apply(&Change::Created { workspace: "w".into(), name: "Ops".into(), owner: "alice".into() });
         l.apply(&Change::Member { workspace: "w".into(), person: "bob".into(), role: Role::Member });
         l.apply(&Change::Channel { workspace: "w".into(), channel: "c".into(), name: "general".into() });
         l

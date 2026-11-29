@@ -67,7 +67,7 @@ mod tests {
         assert!(same(&approved(&server(), &serde_json::Value::Null), &server()));
     }
 
-    /// The teams server's failed schedule run of 2026-11-10: the schedule
+    /// The server's failed schedule run of 2026-11-10: the schedule
     /// was proposed with the model's own estimate of 3 model calls and
     /// $0.50 as its budget. Its runs, and a new card's, take the server's.
     #[test]

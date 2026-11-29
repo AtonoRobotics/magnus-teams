@@ -57,8 +57,8 @@ impl Kernel {
 
     pub(crate) async fn record_call(self: &Arc<Self>, run: &Run, call_id: &str, _step_id: &str, name: &str, input: &Value) -> Result<Flow> {
         let rid = run.id.as_str();
-        // The one rule of what a run may use (`admission`): a chat turn or a
-        // team run has no contract, plan or Done, and ends with its answer.
+        // The one rule of what a run may use (`admission`): a chat turn has
+        // no contract, plan or Done, and ends with its answer.
         match self.admits(run, name) {
             Ok(()) => {}
             Err(admission::Refusal::Halted { reason, .. }) => {

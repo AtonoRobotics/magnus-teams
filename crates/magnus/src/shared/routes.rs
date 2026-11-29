@@ -408,7 +408,7 @@ async fn delete_file(State(k): K, Member { person: p, role, .. }: Member<at::Mem
 }
 
 /// The requester's own choice to put a held file on the shared volume. The
-/// team gets a copy; theirs goes to their own library, so an admin deleting
+/// shared project gets a copy; theirs goes to their own library, so an admin deleting
 /// the shared project's copy, or the workspace, leaves it with them. `share=coedit`
 /// makes the shared project's copy the project's, to co-edit (`coedit`).
 async fn share_held(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((ws, name)): Path<(String, String)>, q: Query<HashMap<String, String>>) -> ApiResult {

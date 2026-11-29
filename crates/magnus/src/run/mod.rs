@@ -432,7 +432,7 @@ impl Kernel {
 
     /// Every tool there is for this run on this server, before the one rule
     /// of what it may use (`admission`): the built-ins this server can carry
-    /// out, the chat and team tools, the person's families, and their
+    /// out, the chat and shared tools, the person's families, and their
     /// connected apps (past `LOAD_ALL`, those found, unless `every`).
     pub(crate) async fn tool_catalog(&self, run: &Run, every: bool) -> Vec<ToolSpec> {
         let mut specs =

@@ -19,8 +19,8 @@ async fn workspace(s: &Server) -> (String, String, String) {
     (ws, sam, s.token("mo").await)
 }
 
-/// A file the team agent kept back for mo, as `team_write` does for a run
-/// that read mo's own data.
+/// A file kept back for mo, as one built from mo's own data is held for
+/// them.
 async fn hold(s: &Server, ws: &str, name: &str, text: &str) {
     let dir = held_dir(&s.k, ws, "mo");
     std::fs::create_dir_all(&dir).unwrap();

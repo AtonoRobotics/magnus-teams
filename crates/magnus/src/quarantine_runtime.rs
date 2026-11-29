@@ -288,8 +288,8 @@ pub(crate) struct Unattended<'a> {
     pub person: &'a str,
     /// What it asks.
     pub text: &'a str,
-    /// Its answer goes to others without its person seeing it first: a team
-    /// routine's, posted to its room.
+    /// Its answer goes to others without its person seeing it first: a shared
+    /// project's routine's, posted to its channel.
     pub posts_to_others: bool,
 }
 

@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(w.agent_answers("c", Role::Member, "magnus, summarize this"), None, "bare word does not start a task");
         assert_eq!(w.agent_answers("c", Role::Member, "Thanks Magnus."), None, "bare word does not start a task");
         assert_eq!(w.agent_answers("c", Role::Member, "lunch at noon?"), None);
-        assert_eq!(w.agent_answers("c", Role::Member, "my Magnus has notes on this"), None, "a personal agent is not the team's");
+        assert_eq!(w.agent_answers("c", Role::Member, "my Magnus has notes on this"), None, "\"my Magnus\" is not a request");
         assert_eq!(w.agent_answers("c", Role::Member, "the magnusson file"), None);
     }
 

@@ -23,7 +23,7 @@ struct World {
 impl World {
     fn new() -> World {
         let mut ledger = Ledger::default();
-        ledger.apply(&Change::Created { workspace: "w".into(), name: "Team".into(), owner: "sam".into() });
+        ledger.apply(&Change::Created { workspace: "w".into(), name: "Ops".into(), owner: "sam".into() });
         ledger.apply(&Change::Member { workspace: "w".into(), person: "mo".into(), role: Role::Member });
         ledger.apply(&Change::Member { workspace: "w".into(), person: "ana".into(), role: Role::Guest });
         ledger.apply(&Change::Channel { workspace: "w".into(), channel: "c".into(), name: "general".into() });

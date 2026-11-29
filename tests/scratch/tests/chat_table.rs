@@ -12,7 +12,7 @@ fn workspace_root() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-const ANSWER: &str = "Memory is close. Personal facts load into personal runs only; team runs and project channels get no personal facts. Keep those boundaries and the single Postgres store.
+const ANSWER: &str = "Memory is close. Personal facts load into personal runs only; shared projects get no personal facts. Keep those boundaries and the single Postgres store.
 
 ```magnus-ui
 table columns=Priority,Finding,Fix

@@ -117,7 +117,7 @@ async fn share(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((w
 }
 
 /// Save the message as a Markdown file in the workspace's files, which the
-/// whole team (or the channel's project) sees.
+/// whole shared project (or the channel's project) sees.
 async fn save(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((ws, channel, id)): Path<(String, String, String)>) -> ApiResult {
     let m = found(&k, &ws, &channel, &id, &p.id, |m| m.save, PRIVATE)?;
     let Some(name) = free_name(&m.workspace, &message_file::file_name(&m.text)) else { return refuse(StatusCode::CONFLICT, "too many files have that name") };

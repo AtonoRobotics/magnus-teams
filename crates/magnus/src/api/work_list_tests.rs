@@ -45,7 +45,7 @@ async fn a_live_stream_on_an_ended_task_closes() {
     s.done().await;
 }
 
-/// A task a teammate (or the team agent for them) made for someone holds
+/// A task a teammate made for someone holds
 /// none of that someone's words: its addresses are not ones they named and
 /// Auto Review is not told they asked for it.
 #[tokio::test(flavor = "multi_thread")]

@@ -2,7 +2,7 @@
 //! the console's, and a person deleting their own account (decision
 //! `2026-11-23-one-reader-for-server-roles.md`). Everything that could
 //! refuse it is asked first, under the account lock, so a refused removal
-//! changes nothing; then their team work is passed on or deleted, their
+//! changes nothing; then their shared project work is passed on or deleted, their
 //! data erased and their account removed, or, for someone the config names,
 //! turned off.
 

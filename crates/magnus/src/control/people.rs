@@ -100,7 +100,7 @@ pub(super) async fn enable(State(k): State<Arc<Kernel>>, Path(id): Path<String>,
 /// Delete them: their content erased, then their local account where the
 /// server keeps one. A config person cannot be unmade here, so they are
 /// turned off instead and stay listed, disabled. With `projects`
-/// ("transfer" to `to`, or "delete"), their team work is passed on or
+/// ("transfer" to `to`, or "delete"), their shared project work is passed on or
 /// deleted first; without, it is left as it is.
 pub(super) async fn delete(State(k): State<Arc<Kernel>>, Path(id): Path<String>, Body(b): Body<Value>) -> Response {
     let Some(actor) = actor(&b) else { return (StatusCode::BAD_REQUEST, Json(json!({ "error": "name who deletes them" }))).into_response() };

@@ -15,8 +15,8 @@ use std::collections::HashMap;
 const PUBLIC: &str = "https://teams.pyrallon.ai";
 const BACK: &str = "https://teams.pyrallon.ai/connected";
 /// The stand-in web client the release provisions here.
-const WEB_ID: &str = "teams-web.apps.googleusercontent.com";
-const ASANA_ID: &str = "teams-asana";
+const WEB_ID: &str = "magnus-web.apps.googleusercontent.com";
+const ASANA_ID: &str = "magnus-asana";
 
 fn card(list: &Value, name: &str) -> Value {
     list["connectors"].as_array().unwrap().iter().find(|c| c["name"] == name).cloned().unwrap_or_else(|| panic!("{name} is not in the Library: {list}"))

@@ -62,7 +62,7 @@ fn review_tool(properties: Value, required: &[&str]) -> ToolSpec {
 impl Kernel {
     /// One reviewer call, through the one paid call (`spend::paid`). None
     /// when the run's allowance admits no extra call (its calls, its
-    /// dollars, its grant's, the month's or its team's limits), its worst
+    /// dollars, its grant's, the month's or its shared project's limits), its worst
     /// case does not fit what is left, the model may not be used, or the
     /// provider failed (what it charged is recorded): the reviewer then
     /// says nothing.

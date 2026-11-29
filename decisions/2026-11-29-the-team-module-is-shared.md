@@ -79,3 +79,14 @@ Records of what older releases stored say the retired team agent. Test and
 function names that said team say shared (`end_shared_tasks`,
 `posting_in_a_shared_project_asks_no_one`, and the rest); names that are
 the stored kind or the `team` folder keep it. Count 412 -> 391.
+
+## Then: the last comments and test values
+A person's removal passes on their shared project work, a routine's answer
+posts to its shared project's channel, a reviewer call is held to the shared
+project's limits, and a run's catalogue holds the shared tools. A chat turn is
+the one run with no contract. Test workspaces are named Ops, test client IDs
+say magnus, and the injection suite's planted post is a shared project post.
+What stays: the stored kind and app `team`, the `team` folder, the
+`team-draft:` keys the app clears from devices, the Team Admin role and the
+legal text (the owner's), spec and owner quotes, and ordinary English (a
+team offsite, team@example.com). Count 391 -> 367.

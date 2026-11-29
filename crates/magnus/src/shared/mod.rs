@@ -528,7 +528,7 @@ mod tests {
 
     fn made() -> Ledger {
         let mut l = Ledger::default();
-        l.apply(&Change::Created { workspace: "w".into(), name: "Team".into(), owner: "alice".into() });
+        l.apply(&Change::Created { workspace: "w".into(), name: "Ops".into(), owner: "alice".into() });
         l
     }
 

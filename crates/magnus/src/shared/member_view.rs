@@ -234,7 +234,7 @@ impl<'a, R: Runs> MemberView<'a, R> {
         self.w.channels.iter().filter(|(id, _)| self.sees(id))
     }
 
-    /// The team-volume files this person may read.
+    /// The shared project's files this person may read.
     pub fn files(&self) -> impl Iterator<Item = &'a File> + '_ {
         self.w.files.values().filter(|f| self.w.sees_file(&f.name, self.person))
     }
