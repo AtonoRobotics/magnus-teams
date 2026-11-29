@@ -3,9 +3,11 @@ version = "1.0.0"
 name = "Shopify"
 summary = "Magnus can look into your Shopify store's products, orders, customers, stock and sales, and change products, prices, stock and discounts when your request needs it."
 # Held out of the shipped catalog (`catalog.rs`, HELD): Shopify's server
-# signs clients in only by a client ID metadata document, which Magnus does
-# not have yet (decisions/2026-11-10-asana-and-shopify.md). Checked like
-# every shipped manifest, so it is ready when that lands.
+# signs clients in only by a client ID metadata document, and takes only
+# the documents on its own list. Magnus's is not on it, so every sign-in
+# would be refused (decisions/2026-11-29-shopify-client-metadata.md).
+# Checked like every shipped manifest, so it ships once Shopify lists
+# Magnus's document.
 #
 # The Library's card and page (connectors spec, Catalog and connector
 # manifests; Library): who makes it, its category chip, what Magnus can do
@@ -15,7 +17,7 @@ summary = "Magnus can look into your Shopify store's products, orders, customers
 publisher = "Shopify"
 category = "work"
 abilities = ["Answer questions about your store's orders, customers, stock and sales", "Find a product or collection and read its details", "Change products, collections and stock, when your request needs it", "Set prices and create discount codes, when you allow each one"]
-asks = ["See your store's sales reports", "See all your store's orders, older ones too", "Read and change your store's orders", "Read and change your products and collections", "Read and change your stock levels", "Read and change your customers", "Create discounts", "Put products and collections on your online store", "Create digital products"]
+asks = ["See your store's sales reports", "Run reports on your store's sales, orders and visitors", "See all your store's orders, older ones too", "Read and change your store's orders", "Read and change your products and collections", "Read and change your stock levels", "Read and change your customers", "Create discounts", "Put products and collections on your online store", "Create digital products"]
 can = "Read your store's products, collections, orders, customers, stock and sales reports, and change products, collections, stock, prices and discounts when you allow each one"
 cannot = "Refund an order, change your live theme or your staff, switch to another of your stores, or change anything you did not ask for without asking you first"
 letters = "Sh"
@@ -30,19 +32,30 @@ endpoint = "https://setup.shopify.com/mcp"
 audience = "public"
 label = "private+untrusted"
 # No registration endpoint; `client_id_metadata_document_supported: true`,
-# and `token_endpoint_auth_methods_supported: ["none"]`. A plain client ID
-# is accepted only with a redirect on Shopify's own allowlist (a loopback
-# one is refused: "redirect_uri is not in the allowed origins list").
+# and `token_endpoint_auth_methods_supported: ["none"]`. The client ID is
+# this server's document, `<public_url>/v1/connections/client-metadata.json`,
+# and its one redirect is `<public_url>/v1/connections/callback`
+# (`connectors::client_metadata`). Shopify refuses any document not on its
+# own list before fetching it (probed 2026-11-29).
 registration = "cimd"
 remove_access = "https://admin.shopify.com/settings/apps"
 # Of the 37 its metadata offers, the ones its built-in tools need. Shopify
 # has no read-only scope for orders or customers beyond these: a write
 # scope also reads. `write_orders` and `write_customers` are asked for to
 # read; the tools that would change orders or customers are classed below.
-scopes = ["read_analytics", "read_all_orders", "write_orders", "write_products", "write_inventory", "write_customers", "write_discounts", "write_publications", "write_digital_products_product"]
+# The store context Magnus reads is asked for by default, with no step
+# after: the shop (`get-shop-info`, no scope), products and collections
+# (`write_products`, as Shopify offers no `read_products` here) and sales
+# (`run-analytics-query` runs ShopifyQL, whose `shopifyqlQuery` requires
+# `read_reports`, Shopify's Admin GraphQL reference).
+scopes = ["read_analytics", "read_reports", "read_all_orders", "write_orders", "write_products", "write_inventory", "write_customers", "write_discounts", "write_publications", "write_digital_products_product"]
 
 # The 37 tools setup.shopify.com/mcp lists to anyone (tools/list,
-# 2026-11-10), with Shopify's own hints read but not trusted: anything that
+# 2026-11-10), with Shopify's own hints read but not trusted. On 2026-11-29
+# the list it gives with no sign-in had changed (36 tools: theme, file and
+# new-store tools added, and the product, order and customer tools gone);
+# a signed-in list may differ, so it is read again, signed in, before this
+# ships. The classes: anything that
 # sets or changes a price, or puts priced products on sale, is financial;
 # anything public on the storefront is irreversible.
 [tools]

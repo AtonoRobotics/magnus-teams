@@ -23,10 +23,11 @@ A preregistered provider's client ID may be absent from
 `registrations.toml`: then only the ID the release provisions is used
 (Asana's), and the connector cannot be connected until it is.
 
-A manifest whose provider signs clients in only in a way Magnus lacks is
-held: written, checked by the catalog's tests (`HELD`), and not shipped.
-`shopify.toml` is held for `cimd`, a client ID metadata document
-(decisions/2026-11-10-asana-and-shopify.md).
+A manifest whose provider does not yet let Magnus sign in is held:
+written, checked by the catalog's tests (`HELD`), and not shipped.
+`shopify.toml` signs in with `cimd`, this server's client ID metadata
+document, and is held because Shopify takes only the documents on its own
+list (decisions/2026-11-29-shopify-client-metadata.md).
 
 Classes: `read`, `reversible_write`, `irreversible`, `financial`, and
 `prohibited` (listed by the server, never offered to Magnus and refused
