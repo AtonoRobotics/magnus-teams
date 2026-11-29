@@ -144,7 +144,7 @@
   const MODES = [["light", "Light"], ["dark", "Dark"], ["system", "Match computer"]];
   const BACKGROUNDS = [["off", "Off"], ["particles", "Particles"], ["ribbons", "Ribbons"], ["constellation", "Constellation"]];
   const BACKGROUND_HINTS = {
-    off: "Soft ambient color wash only.",
+    off: "Nothing moves behind the workspace.",
     particles: "Sparse translucent 3D depth motes drifting slowly behind the workspace.",
     ribbons: "Slow luminous silk ribbons flowing softly behind the workspace.",
     constellation: "Sparse 3D depth motes linked by faint near-plane filaments.",

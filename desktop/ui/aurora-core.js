@@ -1,14 +1,14 @@
-// AuroraCore: the single runtime hub for Aurora and Obsidian 2 Aurora
+// AuroraCore: the single runtime hub for the stage look (Theme.stage)
 // (decisions/2026-11-22-aurora-unified-state-and-contrast.md).
 // - One canonical 9-state engine (ready, listening, thinking, planning,
-//   working, waiting, control, done, failed) driving the avatar, ambient
-//   canvas, particles and the composer's status line without contradicting
-//   each other.
-// - One shared requestAnimationFrame clock so the ambient wash, particle
-//   field and avatar orbs stay phase-synchronized and pause when hidden or
-//   outside full motion.
-// - One coordinated MutationObserver hub so Aurora modules share a single
-//   DOM watch instead of running separate subtree observers across the page.
+//   working, waiting, control, done, failed) driving the avatar, the motion
+//   background and the composer's status line without contradicting each
+//   other.
+// - One shared requestAnimationFrame clock so the motion background and the
+//   avatars stay phase-synchronized and pause when hidden or outside full
+//   motion.
+// - One coordinated MutationObserver hub so the stage's modules share a
+//   single DOM watch instead of running separate subtree observers.
 "use strict";
 
 /** How long the done state holds after a run ends well. */
