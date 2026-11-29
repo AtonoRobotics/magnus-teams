@@ -1,0 +1,422 @@
+# What Town's onboarding has that Magnus doesn't
+
+Status: proposal, 2026-11-28. Nothing here is decided. Its target is the
+Magnus Back-Office Coworker spec (rev 524,
+https://claude.ai/artifact/Gjqq3tmnzvnSJVQ88jCrgq). Where today's
+magnus-teams differs, a note says so. The memory section at the end applies
+to both.
+
+Sources: the owner's five screenshots of Town's onboarding and main thread,
+and these town.com pages, read on 2026-11-28: home, /pricing, /trust,
+/routines, /docs, /docs/features/wiki, /docs/features/context-and-memory,
+/docs/getting-started/reaching-your-townie and /docs/features/scheduling.
+
+## What Town does
+
+Town sells a personal assistant called a "Townie". It works across email,
+calendar and connected apps. Its tagline is "Learns how you work, then gets
+to work." Onboarding has about nine steps, one per screen:
+
+1. **Make your Townie yours.** A name with a shuffle button, a cartoon
+   avatar and a tagline ("Friendly fixer"). It also sets a personality
+   ("Balanced, thoughtful, and clear"), a voice for talk mode ("Marin"),
+   and gives the Townie its own address (ray@town.com). That address
+   answers only the owner's email: "Other people cannot trigger your
+   Townie by emailing this address."
+2. **Connect your work inbox.** One button each for Gmail and Outlook. The
+   screen lists what connecting gives you: draft replies, meeting prep,
+   follow-ups and per-routine account access. Each account is labelled,
+   and replies come from the account that received the mail. Connecting a
+   work inbox doubles the free trial from 7 to 14 days. A privacy line
+   reads: "encrypted and never sold. AI training requires your opt-in."
+3. **Scheduling preferences.** Working hours, meeting distribution
+   ("consolidate onto busier days"), and recurring rules (lunch,
+   no-meeting days, focus time) that are each set to Prefer, Avoid or
+   Never. The docs add buffers, daily meeting caps and a default
+   conferencing tool.
+4. **Reach Ray anywhere.** Email (connected by default), a Slack bot,
+   text messages including group texts, WhatsApp, Telegram, an iOS app,
+   and a Mac app. The Mac app adds iMessage, contacts and voice. Slack
+   has a "Remind me later" button. Memory is shared across every channel,
+   and "your Townie only works for you, even on a group thread."
+5. **The main thread.** The Townie opens with a welcome. It then gives
+   suggestions drawn from the person's own mail, in two groups:
+   - "Set up a routine once": an evening loose-ends sweep, weekly
+     re-engagement drafts, and "help me find a daily task to automate".
+   - "Hand off some work": introductions I promised, getting a CI workflow
+     green, delivering a client's email batch.
+
+   Each suggestion starts its own thread. The welcome ends with "I'm still
+   putting your wiki together … I'll notify you when each is ready."
+
+Behind the screens:
+
+- **A wiki about you.** It is built from "your profile, saved memories,
+  and recent activity". It holds profile, preferences, communication
+  style, work patterns, goals and projects. People can edit it by hand or
+  "with chat". A separate memories page lists each saved memory, and each
+  memory can be up to about 1,000 tokens. "Memories don't change approvals
+  or permissions."
+- **Learns your style** from the mail you sent from each account.
+- **Reads live and copies nothing.** "Town doesn't copy or index your
+  inbox." Slack and Drive are searched on demand.
+- **79 ready-made routines.** People can also write their own in plain
+  words, run on a trigger or a schedule, and run some "once per account".
+- **Need to Know and Suggestions**: a feed of things to look at and work
+  the Townie offers to take on.
+- **Approvals.** "Town never sends emails or calendar invites without
+  your approval."
+
+## How it compares
+
+Each row gives what Town does, what the spec already covers, and a verdict.
+**Adopt** means take it as it is, **adapt** means take it in a Magnus form,
+and **skip** means leave it out. The verdict's reason is in the proposals
+below.
+
+| Town | In the Back-Office spec | Verdict |
+| --- | --- | --- |
+| Builds a profile from mail before you ask | The company page fills itself in within 60 seconds, every line linked to its evidence | Already covered, and the spec is stronger |
+| Style learned from sent mail | A private style page for each person | Already covered |
+| Suggestions from your own mail, one tap each | Your own Magnus offers routines it saw repeated, meeting prep, and drafts for waiting threads | Already covered. **Adapt** the two groups and the "find me something" entry (P6) |
+| A wiki about you: goals, projects, work patterns | Each person has a page of facts, but it says nothing about priorities, role or working pattern | **Adapt** as a "You" page (P3) |
+| Its own address; CC it on threads | Forwarding a thread opens a case, but no address is defined | **Adopt** a Magnus address for each principal (P1) |
+| Slack, text, WhatsApp, Telegram and mobile for reaching the agent | Needs-you items and approvals go "in the channel the person uses", but no channel is named except Slack for team chat | **Adapt**: name the personal channels and bind them to the person (P2) |
+| Answers only its owner, even in a group thread | One principal per run, and a person's Magnus replies only to that person | Already covered |
+| Scheduling preferences | Only "availability" as a personal fact | **Adapt** to working hours and time zone only (P4) |
+| Account labels; per-routine account access; reply from the receiving account | Shared mailboxes are ticked at sign-in, and Magnus sends from the person's mailbox | **Adopt** labels and per-routine accounts (P5) |
+| "Still building your wiki … I'll notify you" | The page fills within 60 seconds, and discovery carries on afterwards without telling anyone | **Adopt** a notice when discovery adds something worth a look (P6) |
+| "Introductions I promised", each with its next step | "Follow-ups on what they promised" | **Adapt**: a promise is a case (P7) |
+| A privacy line on the connect screen | "Mailboxes are never copied" is in the spec but not shown to people | **Adopt** one line (P8) |
+| Connecting a work inbox doubles the trial | Customers pay per closed case | Needs the owner's decision (Open questions) |
+| Name, avatar, personality and voice pickers | Personas that dictate judgement are banned | **Skip** personality. Name and avatar are the owner's call (Open questions) |
+| 79-routine catalogue | "There is no catalogue to choose from" | **Skip**: evidence-based offers are the spec's choice |
+| Mac app with iMessage and contacts; Telegram; meeting recording | Not in scope | **Skip** for 5–50 person back offices |
+
+### magnus-teams today
+
+This is the current product (code read on 2026-11-28), for the parts
+someone could build before the new repo exists:
+
+| Area | Exists | Missing |
+| --- | --- | --- |
+| First run | A 3-step setup wizard (`desktop/ui/onboarding.js`); an automation discovery wizard; openers that propose 2–3 takeovers at first sign-in and at each new connection (`openers.rs`) | Any question about the person (role, priorities); a page that fills itself in from evidence |
+| Identity | "<Name>'s Magnus", a fixed character, a cosmetic avatar, one read-aloud voice set by the server admin | Renaming; an address |
+| Channels | The app, shared projects, approvals on a mobile web page (`mobile-approve.js`), and email *to* Magnus through the person's own mailbox | Slack or Teams as a channel to Magnus; SMS, WhatsApp, Telegram; talk mode |
+| Memory | Facts (300 characters, `same_fact`), `memory_write`/`forget`/`search`, Settings → Memory & Promises, relationship notes, a commitments ledger, a suggestion ledger | Facts learned from mail or calendar (refused by design: only the person's words); taste memory; a "You" page |
+| Context | Up to 4 KB of facts plus relationship notes, commitments and suggestions in every personal run (`memory_context.rs`, `relationship.rs`) | — (the spec injects much less: see M4) |
+| Hours | Time zone, working hours, quiet hours, 5 interruptions a day (`proactive/windows.rs`) | Guessing them from the calendar |
+| Accounts | One account per app, with its address shown | Several accounts of one app; per-routine accounts |
+| Company | Org bundle with `people/`, `entities/`, `conventions/` (`bundle.rs`); knowledge bases; policy layers | Any UI or onboarding that fills the bundle |
+
+The biggest gap in both products is the same: no screen tells Magnus who the
+person is and what they are responsible for. Town fills that gap with its
+wiki. The spec fills the company's half with the company page. The person's
+half, P3 below, is still missing from both.
+
+## Proposals
+
+### P1. A Magnus address for each principal
+
+Each company's Magnus gets one address, and so does each person's Magnus.
+Two forms are possible: an alias on the company's own domain
+(magnus@acme.com), or an address on ours (acme@magnus.work,
+sam.acme@magnus.work). Which one is an open question.
+
+- **Forward or CC to hand work over.** A forwarded thread opens a case or
+  joins one, as the spec's "a teammate hands it over" already says. A CC
+  adds the thread to the case that matches it.
+- **Only people inside count as senders.** Mail to a person's Magnus is an
+  instruction only when it comes from that person's verified addresses.
+  Mail to the company's Magnus is an instruction only from team members.
+  Anything else is evidence and is never followed. This is Town's "only
+  responds to you", put in the spec's terms.
+- **No replies from the Magnus address.** Town replies to the whole thread
+  from its own address. Magnus doesn't: every email is still drafted from
+  the person's own mailbox and approved by that person. The Magnus address
+  only receives mail. That keeps the spec's rule that a person approves
+  every email.
+
+Why: forwarding is how small-company staff already hand work over. Today,
+anyone without the app has no way to give Magnus a thread.
+
+### P2. Personal channels, bound to the person
+
+The spec sends needs-you items and approvals "in the channel the person
+uses". It should name the channels, in this order:
+
+1. The app, and push notifications on the phone. These already exist.
+2. A Slack direct message and Microsoft Teams chat, for companies that use
+   them. A person can answer a needs-you item there, and approve with one
+   tap.
+3. WhatsApp and SMS, for owners and staff who work away from a desk, such
+   as warehouses and drivers. This comes later.
+
+Each channel identity (Slack user, phone number, address) is bound to one
+person, who verifies it once. A message from a bound identity runs as that
+person's principal. Every channel shares one memory, because every channel
+calls the same recall tools under the same principal. Group threads follow
+the spec's shared-spaces rule: the company's Magnus answers with company
+scope, and a person's Magnus never answers a group from private context.
+
+Keep Town's "Remind me later": an unbound channel is offered again the
+first time a needs-you item waits more than one working day.
+
+### P3. A "You" page, built from facts
+
+Town's wiki adapted to the spec. It is the person's page, rendered from
+their facts and their open work. It is not a stored document, so there is
+still only one store. It has these sections:
+
+| Section | Comes from |
+| --- | --- |
+| Role and the work you handle | Assignments (cases and processes they own) and Discovery's Team part |
+| Working hours and time zone | P4 settings, first guessed from calendar and sent-mail times |
+| Priorities now | Facts the person stated ("Q1: switch freight forwarder"), plus their oldest open cases |
+| How you like things done | Personal preference facts ("short updates", "no calls before 10") |
+| Your style | A link to the style page for each mailbox |
+| People you work with most | Counterparties and teammates in their recent cases |
+
+Each line shows its source and can be corrected in place. Asking "what do
+you know about me?" in chat returns the same page. A correction typed in
+chat ("I don't handle returns any more") becomes a pinned fact, which is
+Town's "Edit with chat". Personal facts stay personal, with one tap to
+share each one with the company, as the spec says.
+
+### P4. Working hours and time zone, and nothing else
+
+Town has a whole scheduling screen. A back office needs only these:
+
+- **Time zone and working hours.** Guessed from the calendar and from when
+  the person sends mail, then confirmed on the "You" page with one tap.
+  These are settings, not facts, because the server acts on them. Magnus
+  sends needs-you items and approval nudges inside working hours, writes
+  "the next working day" with the right date, and detects absence for
+  cover alongside out-of-office replies and the calendar.
+- **Counterparty hours.** A supplier's time zone is a fact on the
+  counterparty page. Magnus times its chasers to land in the supplier's
+  morning.
+
+magnus-teams already has working hours, quiet hours and an interruption
+budget in Settings → Notifications. What it lacks is the guess from the
+calendar and the counterparty time zone.
+
+Meeting distribution, focus blocks and conferencing defaults are personal
+assistant features. Leave them out, following the no-ceremony rule. If a
+person states one, it becomes a personal fact like any other preference.
+
+### P5. Account labels and per-routine accounts
+
+- Every connected account and shared mailbox shows a label: the person's
+  work mail, orders@, ap@.
+- Every routine and process lists the accounts it may use. By default
+  these are all the accounts its principal can use, and narrowing the list
+  takes one tap. The server enforces the list. The model can read it, but
+  only the server applies it.
+- A reply goes from the mailbox that received the mail. This is a server
+  default, and the model is not asked to choose.
+
+### P6. Onboarding that keeps talking
+
+- **Offers come in two groups**, as in Town: "Hand off now" (open threads
+  and promises that can become cases) and "Keep running" (routines it saw
+  the person repeat). People pick from evidence, so the spec still needs no
+  catalogue.
+- **"Find me something to take on."** This is one entry point. Magnus reads
+  the last few weeks and lists three candidate routines or processes, each
+  with its evidence. It also covers a company with no open work, alongside
+  the spec's "describe one process in a sentence".
+- **Discovery says when it has more.** After the first 60 seconds,
+  discovery keeps reading. When it finds something worth a decision, such
+  as a new counterparty, a second example of a kind of work, or a system
+  to connect, it posts once to the person's own Magnus thread. It never
+  sends progress messages, under the owner's rule of "done or decision
+  only".
+
+### P7. A promise is a case
+
+Town lists "introductions I promised, each with its next step". In Magnus,
+a promise found in sent mail ("I'll send the revised quote Friday") opens a
+case owned by the person who made it. The case's outcome is the promised
+thing delivered, and its next step date is the promised date. It is not a
+fact, because it has an outcome and it closes. In magnus-teams this is the
+commitments ledger. The new product makes each commitment a case instead
+of keeping a separate ledger. The person's daily brief
+shows it until then. The case uses the Just track mode unless the person
+taps Handle it.
+
+### P8. Say the privacy terms where people connect
+
+Put one line under the sign-in consent: "Magnus reads your mail where it is
+kept. It doesn't copy your mailbox, and nothing you connect trains a
+model." This only shows rules the spec already has, so it makes no new
+promise. A training opt-in would be a new promise, so it is listed under
+the open questions.
+
+## Memory and context: what Magnus needs to understand people and the company
+
+These requirements follow the spec's rule that "memory is recalled, not
+injected". They do not add a second store.
+
+### M1. What Magnus must know
+
+| About | What | Kind |
+| --- | --- | --- |
+| The company | Name, what it sells, addresses, time zone, and the systems it uses | Company facts |
+| The team | Who is on it, their roles, who handles which kind of work and which counterparties, and each person's backup | Assignments and process membership (database rows, not facts) |
+| Each person | Working hours and time zone; role; current priorities; preferences; style for each mailbox; the channels they use | Settings for hours, zone and channels; personal facts for the rest; a style page for each mailbox |
+| Counterparties | Contacts, domains, terms, lead times, payment habits, bank details on file, and time zone | Company facts and the identity index |
+| Shorthand | The company's own names: "Shenzhen" means Shenzhen Motor Co, "the blue SKU" means SKU 4410 | Aliases on entities in the identity index |
+| The work | Open cases and their timelines, routines, and process instructions | Case rows and instructions, never facts |
+| Rules | "Never email Acme's CEO" | Policies the server enforces, never facts |
+
+Shorthand is the one thing in this table the spec doesn't name. Without
+it, "chase Shenzhen about the blue SKU" can't be resolved. Aliases come
+from how people write in mail and chat. They are confirmed on the
+counterparty or item page, and `search` and `facts(about)` resolve them.
+
+### M2. Where it comes from
+
+| Source | When | Gives |
+| --- | --- | --- |
+| Recent mail, the calendar, and threads waiting on a reply | Sign-in | The company page, Team, open work, counterparties, and guesses at working hours |
+| The person's sent mail | Sign-in, then on each new sent message | The style page; promises (P7) |
+| Each new item as it arrives | Continuously, read once | It joins a case, opens one, adds a fact, or is ignored |
+| What people say in chat or on any channel | When it is said | Instructions, policies, or facts, routed by the spec's "What people tell Magnus" table |
+| Edits to Magnus's drafts | When the person approves | Proposed changes to the style page or a process's instructions ("edits teach") |
+| Reference files | When marked, then whenever the file changes | Chunks for `search` |
+| Closed cases | When a case closes | Counterparty facts and history |
+
+### M3. How a fact is stored
+
+This builds on the spec's fact and adds the fields that understanding a
+person needs:
+
+- `about`: an entity id (company, person, counterparty or item), with its
+  aliases resolved.
+- `kind`: one of preference, availability, role, priority, term,
+  lead_time, contact or other. This lets the "You" page and counterparty
+  pages group facts without a model pass.
+- `statement`: at most 300 characters, as in magnus-teams today. Town
+  allows about 1,000 tokens, but short facts recall better and duplicate
+  less.
+- `source` handles and the quoted words. `remember()` stores a fact only
+  when the quote appears in the source.
+- `by`: one of person, Magnus or external.
+- `visibility`: company, restricted or personal.
+- `pinned`, `recorded_at`, `superseded_by` and `supported`.
+
+**Patterns need more than one source.** A fact Magnus infers from
+behaviour, such as "Sam answers suppliers within a day" or "Sam works
+7–15", has no single quote. Store it only when two or more sources support
+it, and mark it `by: Magnus`. It appears on the person's page as "Magnus
+noticed", with Keep and Wrong buttons. Keep pins it. Wrong supersedes it,
+and Magnus doesn't infer it again from the same sources. This is how Town's
+"I'll naturally pick up on how you like things done" fits the rule that
+Magnus never writes behind a person's back.
+
+### M4. What a run is given
+
+This keeps the spec's packet of about 300 tokens and adds one line, the
+**principal line**, of about 40 tokens:
+
+```
+You act for: Sam Lee (purchasing), Europe/London, now Tue 10:14, working hours 08:00–16:00.
+Memory: Sam 14 facts + style page; Acme 9 facts, 6 closed cases, 2 Reference files.
+```
+
+Why this much and no more: nearly every action needs the local time, the
+working hours and who the principal is. "Chase tomorrow" is wrong without a
+time zone, and a needs-you item at 23:00 is noise. These values are short,
+structured and settings rather than free text, so injecting them doesn't
+bring back the context-rot risk the spec cites. Everything else, preferences
+included, is recalled through `facts(about: me)`.
+
+The system prompt stays byte-identical for every run. The principal line
+goes after the cache breakpoint, so the prompt cache still hits.
+
+**magnus-teams today** injects much more into every personal run: up to
+4 KB of the person's clean facts (`memory_context.rs`), plus relationship
+notes, recent messages, open commitments and the suggestion ledger
+(`relationship.rs`, `person_context`). This is the one place where the
+current product and the spec disagree. In the new product, the principal
+line plus recall replaces all of it. Until then, magnus-teams can keep its
+injection.
+
+magnus-teams also refuses any fact from a run the person did not speak in
+(decision 2026-11-27, "memory is what the person said"). M2 and M3 relax
+that rule in one way only: a fact read from mail must quote its source, and
+a pattern must be shown to the person before it counts. That relaxation is
+what lets Magnus learn about a person without being told everything.
+
+### M5. Recall tools for understanding people
+
+These are the spec's tools. The proposal adds no new tool, only three
+behaviours:
+
+- `facts(about: "me")` returns the principal's page as structured facts,
+  grouped by `kind`.
+- `facts(about: <alias>)` resolves the alias first.
+- `style(mailbox)` is `read` of the style page. It is recalled when
+  drafting from that mailbox, and never injected.
+
+### M6. How it learns, and how people correct it
+
+- People state things, and those facts are pinned (spec).
+- Edits teach: a repeated kind of edit becomes a proposed change (spec).
+- Patterns need two or more sources and are shown as "Magnus noticed" (M3).
+- People correct facts on the pages, or by saying so in chat (P3).
+- A wrong fact is superseded, never silently deleted. Only erasure
+  deletes.
+
+### M7. Isolation
+
+- A personal fact is visible only to its person, unless the company's
+  policy makes it readable by admins (spec). The "You" page shows which
+  policy applies.
+- Each channel identity is bound to exactly one person (P2), so a Slack DM
+  can't run as someone else.
+- Mail to a Magnus address from outside is evidence, never instruction
+  (P1).
+- A group thread is answered with company scope only (spec).
+
+### M8. Freshness and forgetting
+
+- A newer fact supersedes an older one about the same thing.
+- A fact whose source is deleted or disconnected becomes unsupported and
+  is no longer recalled (spec).
+- Priorities expire. A `priority` fact older than 90 days with no case
+  activity is shown as "still true?" on the "You" page. If no one keeps
+  it, it stops being recalled. The 90 days is a named constant.
+- Working-hours guesses are re-checked when the calendar or the times the
+  person sends mail drift for two weeks.
+
+### M9. How we know Magnus understands
+
+These are three numbers on the admin report. None of them needs new
+machinery:
+
+- **Onboarding accuracy**: the share of company-page and "You"-page lines
+  accepted without a correction.
+- **Corrections per active person per week**. This should fall over the
+  first month.
+- **Clarifying questions per case**: how often Magnus asks something its
+  facts already answered. This one is sampled by hand.
+
+## Open questions for the owner
+
+1. **The trial incentive.** Town doubles the trial when someone connects
+   a work inbox. Magnus could give its first N closed cases free, or more
+   if someone connects a shared mailbox. This is about money, so it is the
+   owner's call. Recommendation: the first 20 closed cases are free, with
+   no doubling scheme.
+2. **The Magnus address.** It could be on the company's domain or on ours.
+   Recommendation: ours first (no DNS step at onboarding), then an
+   optional alias on the company's domain.
+3. **Naming and an avatar.** A company may want to call its Magnus
+   something else. Recommendation: allow a display name for the company's
+   Magnus, and no personality or voice picker, because the spec bans
+   personas that dictate judgement. Tone stays a personal preference fact.
+4. **A training opt-in.** "Nothing you connect trains a model" is a new
+   promise about data. Recommendation: make it, since no current plan
+   trains on customer data.
