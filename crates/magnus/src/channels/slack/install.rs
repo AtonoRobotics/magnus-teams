@@ -214,7 +214,7 @@ async fn paste(State(k): K, Caller(p): Caller, Json(b): Json<Pasted>) -> ApiResu
     let i = match Web::new(&s.api_url)?.installed_as(token).await {
         Ok(i) if !i.workspace.is_empty() => i,
         Ok(_) => return refuse(StatusCode::BAD_REQUEST, "Slack did not say which workspace that token is for"),
-        Err(e) => return refuse(StatusCode::BAD_REQUEST, &format!("{e:#}")),
+        Err(e) => return refuse(StatusCode::BAD_REQUEST, format!("{e:#}")),
     };
     keep(&k, &p.id, i).await?;
     Ok(Json(admin_view(&k)).into_response())
