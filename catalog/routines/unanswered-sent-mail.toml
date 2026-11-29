@@ -1,0 +1,20 @@
+id = "unanswered-sent-mail"
+title = "Follow up on unanswered mail"
+outcome = "Every email I sent that got no answer has a follow-up drafted"
+category = "Inbox"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 10:00"
+per_account = true
+principal = "person"
+instructions = """
+Mail I sent in the last two weeks that asked something and has had no reply for {days} working days. \
+Done is a short, polite follow-up drafted in each of those threads, and a list of them for me. \
+Automated mail, mail to colleagues and threads I closed myself are left out. \
+Every follow-up stays a draft for my approval; nothing is sent.
+"""
+
+[[inputs]]
+key = "days"
+label = "Working days without a reply"
+placeholder = "3"
+default = "3"

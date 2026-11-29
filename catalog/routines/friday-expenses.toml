@@ -1,0 +1,13 @@
+id = "friday-expenses"
+title = "Friday expenses"
+outcome = "The week's receipts gathered in one expense list"
+category = "Office ops"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekly fri 15:00"
+per_account = true
+principal = "person"
+instructions = """
+Receipts and order confirmations for business purchases that arrived in my mailbox this week. \
+Done is one expense list with date, supplier, amount, tax where shown and a link to each receipt, \
+with the week's total. Nothing is submitted or sent.
+"""

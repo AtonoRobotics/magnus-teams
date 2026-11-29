@@ -1,0 +1,13 @@
+id = "meeting-requests"
+title = "Answer meeting requests"
+outcome = "Every meeting request has a reply drafted with times that are free"
+category = "Meetings"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 08:15"
+per_account = true
+principal = "person"
+instructions = """
+Emails asking me to meet that came in since the last sweep. Done is a reply drafted to each offering two times \
+that are free in my calendar within my working hours, and a list of the requests. \
+Every reply stays a draft for my approval; no invitation is sent or accepted.
+"""

@@ -1,0 +1,18 @@
+id = "channel-catchup"
+title = "Catch up on a channel"
+outcome = "A summary of the week's decisions, open questions and owners in one channel"
+category = "Inbox"
+requires = ["slack"]
+when = "on-demand"
+per_account = false
+principal = "person"
+instructions = """
+A catch-up on {channel} in Slack for the past week. \
+Done is a short summary of the decisions made, the questions still open and who owns each next step, \
+each linked to its message. Nothing is posted in Slack.
+"""
+
+[[inputs]]
+key = "channel"
+label = "Channel or topic"
+placeholder = "#operations"

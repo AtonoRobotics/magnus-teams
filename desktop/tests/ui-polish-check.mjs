@@ -202,9 +202,8 @@ assert.match(app, /document\.addEventListener\("visibilitychange", visibilityHan
 assert.match(read("notices.js"), /if \(this\.polling\) return;/, "Notices.poll guards against overlapping requests");
 assert.match(read("aurora-avatar.js"), /lookRaf = requestAnimationFrame\(/, "avatar pointermove throttled with requestAnimationFrame");
 assert.match(stageJs, /answersCache/, "answersOf caches parsed approval HTML");
-assert.match(read("aurora-explore.js"), /AuroraCore\.onDom\(onMutate\)/, "aurora-explore routes through AuroraCore.onDom");
 
-const webpAssets = ["hero-antigravity.webp", "hero-gemini.webp", "card-inbox.webp", "card-research.webp", "card-monitor.webp", "card-eng.webp"];
+const webpAssets = ["hero-antigravity.webp", "hero-gemini.webp"];
 let totalWebpBytes = 0;
 const assetsRs = readFileSync(join(root, "crates/magnus/src/ui/assets.rs"), "utf8");
 for (const f of webpAssets) {

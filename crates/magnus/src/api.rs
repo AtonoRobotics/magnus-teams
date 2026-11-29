@@ -183,6 +183,7 @@ pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
         .route("/v1/memory/{id}", axum::routing::delete(forget))
         .route("/v1/playbook", get(playbook_list))
         .route("/v1/playbook/{id}", axum::routing::delete(playbook_retire))
+        .route("/v1/routines/catalog", get(crate::routines::catalog_route))
         .route("/v1/schedules", get(schedules).post(add_schedule))
         .route("/v1/schedules/{id}", axum::routing::delete(remove_schedule).patch(edit_schedule))
         .route("/v1/schedules/{id}/resume", post(resume_schedule))

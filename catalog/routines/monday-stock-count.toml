@@ -1,0 +1,18 @@
+id = "monday-stock-count"
+title = "Monday stock count"
+outcome = "A Monday list of what is running low and what to reorder"
+category = "Office ops"
+requires = ["google-drive", "microsoft-onedrive"]
+when = "weekly mon 08:00"
+per_account = false
+principal = "person"
+instructions = """
+The stock levels in {sheet}. Done is a list of the items at or below their reorder level, \
+with the quantity to reorder and the usual supplier where the sheet names one, \
+and a purchase order drafted for each supplier. Every order stays a draft for my approval; nothing is sent or changed in the sheet.
+"""
+
+[[inputs]]
+key = "sheet"
+label = "The stock sheet"
+placeholder = "the Stock levels spreadsheet"

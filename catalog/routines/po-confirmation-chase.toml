@@ -1,0 +1,20 @@
+id = "po-confirmation-chase"
+title = "PO confirmation chase"
+outcome = "Every purchase order sent is confirmed by the supplier or has a chaser drafted"
+category = "Purchasing"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 09:30"
+per_account = false
+principal = "person"
+instructions = """
+Purchase orders I sent to suppliers by email in the last month. \
+A PO with no confirmation of quantity, price and delivery date after {days} working days gets a short chaser \
+drafted in its thread. Done is a list of open POs, each marked confirmed or chased, with the confirmed delivery dates. \
+Every chaser stays a draft for my approval; nothing is sent.
+"""
+
+[[inputs]]
+key = "days"
+label = "Working days to wait for a confirmation"
+placeholder = "2"
+default = "2"

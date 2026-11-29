@@ -553,29 +553,6 @@ dialog.settings-modal::backdrop {
 }
 .explore-app:hover { border-color: var(--line-strong); background: var(--raised); text-decoration: none; }
 .explore-app.on { border-color: var(--ok); }
-.explore-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.explore-controls .hero-tabs { width: auto; }
-#explore-search { min-width: 220px; min-height: 34px; }
-.explore-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.explore-card {
-  display: flex; flex-direction: column; gap: 10px; padding: 16px 18px;
-  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden;
-}
-.explore-card .card-media { width: calc(100% + 36px); height: 104px; margin: -16px -18px 4px; }
-.explore-card h3 { margin: 0; font-size: 15px; line-height: 1.3; }
-.explore-card p { margin: 0; line-height: 1.45; }
-.explore-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.explore-steps > summary { cursor: pointer; color: var(--accent-text); font-weight: 500; }
-.explore-steps ol { margin: 8px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--fg2); }
-.explore-prompt { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--hair); color: var(--fg2); white-space: pre-wrap; }
-.explore-card-foot { margin-top: auto; padding-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
-.explore-guardrail { display: inline-flex; align-items: center; gap: 6px; color: var(--fg2); }
-.explore-guardrail svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--ok); }
-.explore-inline { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--line); }
-.explore-inline label { display: flex; flex-direction: column; gap: 4px; color: var(--fg2); }
-.explore-inline-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.explore-connect { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--raised); color: var(--fg); font-size: 13px; font-weight: 500; text-decoration: none; }
-.explore-connect:hover { border-color: var(--fg); text-decoration: none; }
 .explore-scan-msg { margin-top: 6px; color: var(--accent-text); }
 /* Magnus's own ideas, For you (explore-ideas.js): their cards are the
    inbox's, two to a row, one on a phone. */
@@ -605,12 +582,11 @@ dialog.settings-modal::backdrop {
 .mobile-approve-item { width: 100%; }
 .mobile-approve-batch { white-space: nowrap; }
 @media (max-width: 760px) {
-  .explore-grid { grid-template-columns: 1fr; }
   .explore-ideas-list { grid-template-columns: 1fr; }
   .mobile-approve-shell { padding: 12px; }
 }
 @media (pointer: coarse) {
-  .explore-app, #explore-search { min-height: 44px; }
+  .explore-app { min-height: 44px; }
   .trow-del { min-width: 44px; min-height: 44px; }
   .mobile-approve-shell button, .mobile-approve-shell a.button { min-height: 44px; }
 }

@@ -1,0 +1,14 @@
+id = "evening-loose-ends"
+title = "Evening loose-ends sweep"
+outcome = "Nothing promised today is left without a reply or a reminder"
+category = "Inbox"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 17:30"
+per_account = true
+principal = "person"
+instructions = """
+An end-of-day sweep of today's mail. It finds the threads where I promised something \
+("I'll send it tomorrow", "let me check") and the questions sent to me that are still unanswered. \
+Done is a short list of those threads, each with a reply drafted where one is due. \
+Every reply stays a draft for my approval; nothing is sent.
+"""

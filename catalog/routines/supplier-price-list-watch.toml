@@ -1,0 +1,19 @@
+id = "supplier-price-list-watch"
+title = "Supplier price-list watch"
+outcome = "Price changes from your suppliers are noticed the week they arrive"
+category = "Purchasing"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekly mon 09:00"
+per_account = false
+principal = "person"
+instructions = """
+Price lists, quotes and price-change notices that arrived last week from {suppliers}. \
+Done is a short table of what changed: item, old price where an earlier list or quote shows it, new price, \
+and the date it takes effect, each linked to its email. Nothing is sent.
+"""
+
+[[inputs]]
+key = "suppliers"
+label = "Which suppliers"
+placeholder = "all my suppliers"
+default = "all my suppliers"

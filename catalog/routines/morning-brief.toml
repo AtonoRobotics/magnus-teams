@@ -1,0 +1,14 @@
+id = "morning-brief"
+title = "Morning brief"
+outcome = "One short message each morning with what needs you today"
+category = "Inbox"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 08:00"
+per_account = true
+principal = "person"
+instructions = """
+A morning brief from my mailbox and calendar. It lists the mail that needs a reply from me today, \
+what came in overnight from customers and suppliers, and today's meetings with who is attending. \
+Done is one message I can read in two minutes, each item linked to its email or event. \
+Newsletters, receipts and notifications are left out. Nothing is sent or changed in my mailbox.
+"""

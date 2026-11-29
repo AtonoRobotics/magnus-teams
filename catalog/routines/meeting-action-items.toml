@@ -1,0 +1,17 @@
+id = "meeting-action-items"
+title = "Action items from meeting notes"
+outcome = "Action items with owners and dates, and follow-ups drafted"
+category = "Meetings"
+requires = []
+when = "on-demand"
+per_account = false
+principal = "person"
+instructions = """
+The action items from the notes of {meeting}. Done is a list of each action with its owner and due date, \
+and a follow-up email drafted to each owner. Every follow-up stays a draft for my approval; nothing is sent.
+"""
+
+[[inputs]]
+key = "meeting"
+label = "Which meeting"
+placeholder = "the notes I attach, or Tuesday's supplier review"

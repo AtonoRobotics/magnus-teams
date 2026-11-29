@@ -1,0 +1,14 @@
+id = "refund-requests"
+title = "Refund and return requests"
+outcome = "Every refund or return request is logged with a reply drafted"
+category = "Customers"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 13:00"
+per_account = false
+principal = "person"
+instructions = """
+Refund, return and complaint emails from customers since the last sweep. \
+Done is a list with customer, order, what they ask for and the amount, and a reply drafted for each \
+that follows our returns policy where my documents state one. \
+Every reply stays a draft for my approval; no refund is issued and nothing is sent.
+"""

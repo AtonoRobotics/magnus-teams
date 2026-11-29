@@ -573,90 +573,15 @@ html[data-style="nova"] .explore-hero {
   padding-right: 56px;
 }
 
-/* Explore is the mockup's: the filters and the cards, each a title and one
-   line. The page's blurb, the connected-apps strip and a card's guardrail,
-   tools and steps are what the mockup leaves out (owner, 2026-11-27: "more
-   information than is required"). */
-html[data-style="nova"] :is(.explore-hero p, .explore-apps),
-html[data-style="nova"] .explore-grid > .explore-card :is(.card-flow, .explore-guardrail, .hello-card-tools, .explore-steps) {
+/* Explore is the mockup's: ideas, and routines each a title and one line.
+   The page's blurb and the connected-apps strip are what the mockup leaves
+   out (owner, 2026-11-27: "more information than is required"). */
+html[data-style="nova"] :is(.explore-hero p, .explore-apps) {
   display: none;
 }
 
 html[data-style="nova"] .explore-hero h1 {
   font-size: 18px;
-}
-
-html[data-style="nova"] .explore-grid {
-  position: relative;
-  gap: 16px;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card {
-  position: relative;
-  isolation: isolate;
-  min-height: 192px;
-  min-width: 0;
-  overflow: visible;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 16px;
-  border-radius: var(--r-xl);
-  color: #f5f7fb;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card .card-media {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  width: auto;
-  height: auto;
-  margin: 0;
-  border-radius: inherit;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card .card-media::after {
-  background: linear-gradient(180deg, rgba(0, 0, 0, .1) 0%, rgba(0, 0, 0, .5) 42%, rgba(0, 0, 0, .94) 78%);
-}
-
-html[data-style="nova"] .explore-grid > .explore-card .explore-card-head {
-  margin-bottom: auto;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card .explore-card-foot {
-  margin-top: 0;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card .card-media img {
-  opacity: .92;
-  transition: transform .8s var(--ease);
-}
-
-html[data-style="nova"] .explore-grid > .explore-card:hover .card-media img {
-  transform: scale(1.03);
-}
-
-html[data-style="nova"] .explore-grid > .explore-card h3 {
-  font-size: 15px;
-  letter-spacing: -0.01em;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card p.muted {
-  color: rgba(235, 240, 250, .8);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card .explore-card-foot :is(button, a) {
-  min-height: 28px;
-  padding: 3px 12px;
-  font-size: 12px;
-}
-
-html[data-style="nova"] .explore-grid > .explore-card.explore-leaving {
-  pointer-events: none;
-  z-index: 0;
 }
 
 html[data-style="nova"] section.conv {

@@ -84,7 +84,6 @@ assert.match(stageSrc, /b\.dataset\.tier\s*=/, "aurora-stage.js must set data-ti
 const novaCss = ui("nova.css");
 assert.match(novaCss, /section\.conv:has\(\.hello-hero\)/, "nova.css must center empty Home intro");
 assert.match(novaCss, /html\[data-style="nova"\] \.lgrid/, "nova.css must style 2-column Apps grid");
-assert.match(novaCss, /html\[data-style="nova"\] \.explore-grid/, "nova.css must style 3-column Explore grid");
 assert.match(novaCss, /\.stage-tile\[data-tier="financial"\]/, "nova.css must style Side Bento financial receipt tiles");
 
 // 6. Complete theme isolation: dead Aurora stylesheets are retired and nova-stage.css paints no opaque overlay.

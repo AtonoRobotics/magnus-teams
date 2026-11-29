@@ -1,4 +1,6 @@
-// Content-rich hero & Explore gallery checks (desktop/ui/discover.js).
+// The new-conversation hero and the Explore page (desktop/ui/discover.js):
+// the hero's ways in, and Explore's ideas, apps and routines from the
+// routine catalogue.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -20,6 +22,10 @@ const sandbox = {
       { name: "github", title: "GitHub", state: "available", for_you: true },
     ],
   },
+  RoutineCatalogue: {
+    load: async () => [],
+    teaserHtml: n => `<section class="routine-teaser">first ${n}</section>`,
+  },
   location: { hash: "#/chat/new" },
   Event: class { constructor(type) { this.type = type; } },
 };
@@ -27,62 +33,30 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(readFileSync(join(here, "../ui/discover.js"), "utf8") + "\nglobalThis.Discover = Discover;", sandbox);
 const { Discover } = sandbox;
 
-// 1. Hero renders personalized greeting, capability strip, category tabs, playbook cards, and 3 pillars.
+// 1. The hero greets the person and offers its ways in: apps, routines, setting Magnus up.
 const hero = Discover.heroHtml();
 assert.match(hero, /Hello, Alex/);
-assert.match(hero, /data-open-discovery/);
-assert.match(hero, /data-open-setup/);
-assert.match(hero, /href="#\/explore"/);
-assert.match(hero, /Morning Inbox &amp; Calendar Triage|Morning Inbox &#38; Calendar Triage/);
+assert.match(hero, /href="#\/library"/);
+assert.match(hero, /href="#\/routines"[^>]*>.*Browse routines/s);
+assert.match(hero, /href="#\/start"[^>]*>.*Set up Magnus/s);
 assert.match(hero, /1\. Give a goal/);
 assert.match(hero, /3\. Pauses for your OK/);
+assert.doesNotMatch(hero, /data-open-discovery|hello-card|hero-tab/, "the hero has no starter cards or wizard of its own");
 
-// 2. Clicking a playbook card in the hero populates the composer textarea and dispatches input.
-let focused = false;
-let dispatched = false;
-const box = {
-  value: "",
-  focus() { focused = true; },
-  dispatchEvent() { dispatched = true; },
-};
-const cardEl = { dataset: { starterPrompt: Discover.PLAYBOOKS[0].prompt } };
-const handled = Discover.handleHeroClick({
-  target: { closest: sel => (sel === ".hello-card" ? cardEl : null) },
-}, { section: { querySelector: s => (s === "textarea" ? box : null) } });
-assert.equal(handled, true);
-assert.equal(box.value, Discover.PLAYBOOKS[0].prompt);
-assert.equal(focused, true);
-assert.equal(dispatched, true);
+// 2. The hero's setup link opens the onboarding flow at #/start; it is a link, not a wizard.
+assert.equal(Discover.handleHeroClick, undefined);
 
-// 3. Explore page renders connected apps, all playbooks, and filters cleanly.
+// 3. Explore shows the connected apps and a few routines from the catalogue.
 const main = { innerHTML: "", onclick: null, oninput: null };
 await Discover.show(main);
 assert.match(main.innerHTML, /Explore what Magnus can do/);
 assert.match(main.innerHTML, /\(1 connected\)/);
 assert.match(main.innerHTML, /Gmail/);
 assert.match(main.innerHTML, /GitHub/);
-assert.match(main.innerHTML, /Daily PR Review Queue/);
+assert.match(main.innerHTML, /<section class="routine-teaser">first 4<\/section>/);
 
-// Filter by Engineering category.
-await main.onclick({ target: { closest: sel => (sel === "[data-exp-cat]" ? { dataset: { expCat: "eng" } } : null) } });
-assert.match(main.innerHTML, /Daily PR Review Queue/);
-assert.doesNotMatch(main.innerHTML, /Morning Inbox/);
-// GitHub is unconnected in the fixture, so GitHub playbooks show a Connect CTA instead of a dead-end Run button.
-assert.match(main.innerHTML, /Connect GitHub/);
-assert.match(main.innerHTML, /Read-only · never touches code/);
-
-// 4. Inline configure & run opens inline fields and substitutes placeholders cleanly.
-await main.onclick({ target: { closest: sel => (sel === "[data-exp-cat]" ? { dataset: { expCat: "research" } } : null) } });
-await main.onclick({ target: { closest: sel => (sel === "[data-explore-config]" ? { dataset: { exploreConfig: "market-matrix" } } : null) } });
-assert.match(main.innerHTML, /data-explore-field="market-matrix:space"/);
-main.oninput({ target: { id: "", dataset: { exploreField: "market-matrix:space" }, value: "robotics" } });
-await main.onclick({ target: { closest: sel => (sel === "[data-explore-launch]" ? { dataset: { exploreLaunch: "market-matrix" } } : null) } });
-assert.match(sandbox.App.appSearch, /competitors in robotics/);
-assert.equal(sandbox.location.hash, "#/chat/new");
-
-// 5. usePlaybook preloads prompt and navigates to #/chat/new.
-Discover.usePlaybook("supplier-rfq");
-assert.match(sandbox.App.appSearch, /compare prices across suppliers/);
-assert.equal(sandbox.location.hash, "#/chat/new");
+// 4. The ready-made list the catalogue replaced is gone.
+const src = readFileSync(join(here, "../ui/discover.js"), "utf8");
+assert.doesNotMatch(src, /explore-card|data-exp-cat/);
 
 console.log("discover check passed");

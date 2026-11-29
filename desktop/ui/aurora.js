@@ -118,7 +118,7 @@
   let heroKey = null;
   const answerSeen = new Set();
   const ANSWER_SEEN_MAX = 5000;
-  const CARD_SELECTOR = ".hello-card, .explore-card, .hello-caps > *, .teams-page .team-list a, .tiles > div";
+  const CARD_SELECTOR = ".routine-card, .hello-caps > *, .teams-page .team-list a, .tiles > div";
 
   function stagger(root) {
     root.querySelectorAll(CARD_SELECTOR).forEach((el, idx) => {
@@ -382,7 +382,7 @@
       if (!ev) return;
       parTargetX = ((ev.clientX / Math.max(1, window.innerWidth)) - 0.5) * 0.09;
       parTargetY = ((ev.clientY / Math.max(1, window.innerHeight)) - 0.5) * 0.09;
-      const targetEl = ev.target instanceof Element ? ev.target.closest(".hello-card, .explore-card, .card, .say, .stage-tile, .companion-active-card, .gbox") : null;
+      const targetEl = ev.target instanceof Element ? ev.target.closest(".routine-card, .card, .say, .stage-tile, .companion-active-card, .gbox") : null;
       if (lastSpotEl && lastSpotEl !== targetEl) {
         lastSpotEl.style.removeProperty("--aurora-mx");
         lastSpotEl.style.removeProperty("--aurora-my");

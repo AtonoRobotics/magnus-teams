@@ -1,0 +1,17 @@
+id = "failing-build"
+title = "Investigate a failing build"
+outcome = "The cause of a failing build and a proposed fix for your review"
+category = "Office ops"
+requires = ["github"]
+when = "on-demand"
+per_account = false
+principal = "person"
+instructions = """
+The latest failing build in {repo} on GitHub. Done is the failure reproduced on Magnus's computer, \
+its cause explained, and a fix proposed as a branch or patch for my review. Nothing is merged or pushed to the main branch.
+"""
+
+[[inputs]]
+key = "repo"
+label = "Repository"
+placeholder = "owner/repo"

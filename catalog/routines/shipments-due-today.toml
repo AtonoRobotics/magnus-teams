@@ -1,0 +1,13 @@
+id = "shipments-due-today"
+title = "Shipments due today"
+outcome = "A morning list of every delivery expected today, with its tracking"
+category = "Purchasing"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 07:30"
+per_account = false
+principal = "person"
+instructions = """
+Deliveries expected today, from order confirmations, dispatch notices and tracking emails in my mailbox. \
+Done is one list: supplier, what is coming, the PO or order number, the carrier and its tracking link, \
+and any notice of a delay. Nothing is sent or changed in my mailbox.
+"""

@@ -29,6 +29,7 @@ const NovaFrame = (() => {
     if (/^#\/project\//.test(h)) return heading ? `Project Hub · ${heading}` : "Project Hub";
     if (h === "#/briefing") return "Morning Briefing & Routines";
     if (h === "#/explore") return "Explore & Artifacts";
+    if (h.startsWith("#/routines")) return "Routines";
     if (/^#\/library/.test(h)) return "Apps & Skills";
     if (h === "#/teams") return "Teams";
     if (h === "#/trash") return "Trash";

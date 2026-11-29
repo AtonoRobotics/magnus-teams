@@ -111,6 +111,7 @@ const table = [
   ["tasks.steer", ["t 1", "use staging"], "POST", "/v1/tasks/t%201/steer", { text: "use staging" }],
   ["tasks.undo", ["t 1", "c 1"], "POST", "/v1/tasks/t%201/undo/c%201", {}],
   ["tasks.stopAll", [], "POST", "/v1/tasks/stop-all", {}],
+  ["routines.catalog", [], "GET", "/v1/routines/catalog", undefined],
   ["schedules.create", [{ text: "Check inbox", daily_at: "08:00" }], "POST", "/v1/schedules", { text: "Check inbox", daily_at: "08:00" }],
   ["schedules.edit", ["s 1", { text: "Updated" }], "PATCH", "/v1/schedules/s%201", { text: "Updated" }],
   ["schedules.run", ["s 1"], "POST", "/v1/schedules/s%201/run", {}],

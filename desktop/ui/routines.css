@@ -1,0 +1,48 @@
+/* The routine catalogue (#/routines, routine-catalogue.js) and its few
+   routines on Explore. One sheet for the area (docs/ui-styles.md). */
+
+.routines-page { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; padding-bottom: 32px; }
+.routines-head h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+.routines-head p { margin: 0; max-width: 640px; font-size: 14px; line-height: 1.5; }
+.routine-part { margin: 12px 0 0; font-size: 16px; }
+.routine-group { display: flex; flex-direction: column; gap: 8px; }
+.routine-category { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.routine-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 720px) {
+  .routine-grid { grid-template-columns: 1fr; }
+}
+
+.routine-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+}
+.routine-card.routine-off { background: var(--main); }
+.routine-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.routine-top h3 { margin: 0; font-size: 15px; }
+.routine-outcome { margin: 0; font-size: 14px; line-height: 1.45; color: var(--fg2); }
+.routine-needs { margin: 0; font-size: 13px; color: var(--muted); }
+.routine-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; }
+.routine-manage { margin-right: auto; font-size: 13px; }
+
+.routine-install { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.routine-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.routine-field input { min-height: 34px; }
+.routine-note { margin: 0; font-size: 13px; color: var(--muted); }
+.routine-what summary { font-size: 13px; cursor: pointer; }
+.routine-what p { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg2); }
+.routine-error { margin: 0; font-size: 13px; color: var(--bad); }
+
+.routine-teaser {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+}
+.routine-teaser ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.routine-teaser a { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--main); color: var(--fg); text-decoration: none; }
+.routine-teaser a:hover { border-color: var(--line-strong); background: var(--raised); }
+@media (max-width: 720px) {
+  .routine-teaser ul { grid-template-columns: 1fr; }
+}
+@media (pointer: coarse) {
+  .routine-field input { min-height: 44px; }
+  .routine-teaser a { min-height: 44px; }
+}

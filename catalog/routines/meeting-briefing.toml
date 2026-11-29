@@ -1,0 +1,13 @@
+id = "meeting-briefing"
+title = "Meeting briefing"
+outcome = "You walk into each external meeting knowing the history"
+category = "Meetings"
+requires = ["google-calendar", "microsoft-calendar"]
+when = "weekdays 07:45"
+per_account = false
+principal = "person"
+instructions = """
+A briefing for each of today's meetings with people outside the company: who they are, \
+our last emails with them, open orders, invoices or questions between us, and what the meeting is for. \
+Done is one short briefing per meeting, linked to the emails and documents it draws on. Nothing is sent.
+"""

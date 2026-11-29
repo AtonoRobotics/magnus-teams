@@ -117,6 +117,8 @@ route(/^#\/approve(?:\?(.*))?$/, (main, qs) => MobileApprove.show(main, qs));
 // The Library is the connector catalog, a page of its own (connectors spec,
 // Library); a connector's page is under it.
 route(/^#\/explore$/, main => Discover.show(main));
+// The routine catalogue, and one routine opened to install.
+route(/^#\/routines(?:\/([^/]+))?$/, (main, id) => RoutineCatalogue.show(main, id));
 route(/^#\/library(?:\/([^/]+))?$/, (main, name) => showLibrary(main, name));
 route(/^#\/new$/, main => home(main), true);
 route(/^#\/file\/([^/]+)$/, (main, id) => home(main, `file:${id}`), true);

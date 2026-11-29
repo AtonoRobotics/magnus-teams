@@ -20,11 +20,6 @@ assert.equal(existsSync(join(here, "../ui/aurora-pages.js")), false, "retired au
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   let fullPaints = 0;
   let ideasHtml = "";
-  let gridHtml = "";
-  const gridNode = {
-    set outerHTML(v) { gridHtml = v; },
-    get outerHTML() { return gridHtml; },
-  };
   const ideasNode = { innerHTML: "", _html: "" };
   const main = {
     innerHTML: "",
@@ -33,7 +28,6 @@ assert.equal(existsSync(join(here, "../ui/aurora-pages.js")), false, "retired au
     oninput: null,
     querySelector(sel) {
       if (sel === ".explore-page") return main.innerHTML ? {} : null;
-      if (sel === ".explore-grid") return gridNode;
       if (sel === "[data-explore-ideas]") return ideasNode;
       return null;
     },
@@ -62,10 +56,9 @@ assert.equal(existsSync(join(here, "../ui/aurora-pages.js")), false, "retired au
   vm.runInContext(`${read("ui/discover.js")}\nglobalThis.Discover = Discover;`, ctx);
   await ctx.Discover.show(main);
   assert.equal(fullPaints, 1, "initial draw paints #main once");
-  await main.onclick({ target: { closest: sel => (sel === "[data-exp-cat]" ? { dataset: { expCat: "eng" } } : null) } });
   await ctx.App.redraw();
   await ctx.App.redraw();
-  assert.equal(fullPaints, 1, "background App.redraw() after filter click must not full-repaint #main");
+  assert.equal(fullPaints, 1, "background App.redraw() must not full-repaint #main");
   ideasHtml = "<section class='explore-ideas'>New idea</section>";
   await ctx.App.redraw();
   assert.equal(fullPaints, 1, "updating For you ideas patches only [data-explore-ideas]");
@@ -75,7 +68,6 @@ assert.equal(existsSync(join(here, "../ui/aurora-pages.js")), false, "retired au
 // 3. Aurora entrance, ghost, stage-flicker, drawer, rail, header, and update guards stay wired.
 const aurora = read("ui/aurora.js");
 const stage = read("ui/aurora-stage.js");
-const exploreAnim = read("ui/aurora-explore.js");
 const rail = read("ui/aurora-rail.js");
 const app = readAppBundle();
 const admin = read("ui/admin.js");
@@ -86,7 +78,6 @@ assert.match(aurora, /querySelector\("#main > \*:not\(section\.conv\):not\(\.aur
 assert.match(aurora, /clearDetailGhosts\(\)/, "aurora.js clears detail ghosts on route change");
 assert.match(stage, /a\.id === "stage-slide"\) a\.cancel\(\)/, "aurora-stage.js cancels prior slide animation before measuring");
 assert.match(stage, /lastBentoWidth/, "aurora-stage.js ResizeObserver only slides on width changes");
-assert.match(exploreAnim, /EXPLORE_LEAVE_FALLBACK_MS/, "aurora-explore.js has a fallback cleanup timeout");
 assert.match(rail, /addEventListener\("hashchange"/, "aurora-rail.js closes navigation drawer on hashchange");
 assert.doesNotMatch(app, /class="nav-teams primary-nav/, "left rail has no separate Teams icon");
 assert.match(app, /data-nav-del-shared/, "sidebar merges shared projects into Projects");

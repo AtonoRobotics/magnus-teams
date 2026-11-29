@@ -1,0 +1,17 @@
+id = "exec-brief"
+title = "One-page brief from documents"
+outcome = "A one-page brief of the decisions, risks and owners in a set of documents"
+category = "Office ops"
+requires = []
+when = "on-demand"
+per_account = false
+principal = "person"
+instructions = """
+A one-page brief of {documents}. Done is the key decisions, the risks and who owns each next step, \
+each with the document and page it comes from, saved to my Files.
+"""
+
+[[inputs]]
+key = "documents"
+label = "Which documents"
+placeholder = "the files I attach, or the Q4 plan in Drive"
