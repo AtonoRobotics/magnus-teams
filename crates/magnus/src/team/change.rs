@@ -290,8 +290,11 @@ pub struct File {
     pub coedit: bool,
 }
 
+/// A run an older release recorded in a shared thread (`Change::Run`): none
+/// is made now, and these keep their workspace and channel for spend,
+/// erasure and the history views.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct TeamRun {
+pub struct RecordedRun {
     pub workspace: String,
     pub channel: String,
     pub thread: Option<String>,
@@ -302,8 +305,8 @@ pub struct TeamRun {
     pub outside: bool,
 }
 
-impl From<TeamRun> for Change {
-    fn from(t: TeamRun) -> Change {
+impl From<RecordedRun> for Change {
+    fn from(t: RecordedRun) -> Change {
         Change::Run { workspace: t.workspace, channel: t.channel, thread: t.thread, task: t.task, requester: t.requester, history: t.history, sub: t.sub, outside: t.outside }
     }
 }

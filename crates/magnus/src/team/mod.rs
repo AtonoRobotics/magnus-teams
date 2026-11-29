@@ -94,7 +94,7 @@ pub(crate) use agent::refusal;
 pub(crate) use agent::signs_in_per_person;
 pub(crate) use agent::team_specs as specs;
 pub(crate) use agent::{TeamOp, BUILTINS};
-pub use change::{Change, File, Message, Note, TeamRun};
+pub use change::{Change, File, Message, Note, RecordedRun};
 pub use routes::router;
 pub use routines::schedule;
 pub use upkeep::{pack_files, unpack_files};
@@ -159,7 +159,7 @@ pub struct Channel {
 #[derive(Default, Clone, Debug)]
 pub struct Ledger {
     workspaces: BTreeMap<String, Workspace>,
-    runs: BTreeMap<String, TeamRun>,
+    runs: BTreeMap<String, RecordedRun>,
     /// A task, then its working notes.
     notes: BTreeMap<String, Vec<Note>>,
     whispers: BTreeMap<String, Whisper>,
@@ -201,7 +201,7 @@ impl Ledger {
             return;
         }
         if let Change::Run { workspace, channel, thread, task, requester, history, sub, outside } = c {
-            let run = TeamRun {
+            let run = RecordedRun {
                 workspace: workspace.clone(),
                 channel: channel.clone(),
                 thread: thread.clone(),
@@ -438,12 +438,12 @@ impl Ledger {
     }
 
     /// The team request a task carries out, if it is one.
-    pub fn run_of(&self, task: &str) -> Option<&TeamRun> {
+    pub fn run_of(&self, task: &str) -> Option<&RecordedRun> {
         self.runs.get(task)
     }
 
     /// The requests that answer in a channel. A sub-agent answers its parent.
-    pub fn runs_in(&self, workspace: &str, channel: &str) -> Vec<&TeamRun> {
+    pub fn runs_in(&self, workspace: &str, channel: &str) -> Vec<&RecordedRun> {
         self.runs.values().filter(|r| r.workspace == workspace && r.channel == channel && !r.sub).collect()
     }
 
@@ -452,7 +452,7 @@ impl Ledger {
     }
 
     /// Every request made in a workspace, sub-agents' too.
-    pub fn runs_of(&self, workspace: &str) -> Vec<&TeamRun> {
+    pub fn runs_of(&self, workspace: &str) -> Vec<&RecordedRun> {
         self.runs.values().filter(|r| r.workspace == workspace).collect()
     }
 
