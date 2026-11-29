@@ -30,7 +30,7 @@ async fn member(s: &Server, id: &str) -> String {
 fn off(s: &Server, id: &str, fp: &str) {
     let due = s.k.read(|st| st.arrangements.schedules().values().filter(|x| x.person == id && x.next_due().is_some()).count());
     assert_eq!(due, 0, "{id}'s schedule still fires");
-    assert!(s.k.refuse_new(id, false).is_some(), "new work starts for {id}");
+    assert!(s.k.refuse_new(id).is_some(), "new work starts for {id}");
     assert!(!s.k.devices.is_live(fp), "{id}'s device still passes the device gate");
 }
 
@@ -53,6 +53,6 @@ async fn after_either_way_of_turning_off_no_schedule_fires_and_the_device_is_ref
     assert_eq!(s.k.hold_disabled_accounts().await, 1, "the account turned off on the command line was not held");
     off(&s, "kit", &kit);
     assert_eq!(s.k.hold_disabled_accounts().await, 0, "someone already held was turned off again");
-    assert!(s.k.refuse_new("lee", false).is_none(), "someone still on was held");
+    assert!(s.k.refuse_new("lee").is_none(), "someone still on was held");
     s.done().await;
 }

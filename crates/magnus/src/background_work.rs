@@ -6,28 +6,16 @@
 //! ... It asks only when Auto Review says ask." An ask from background work
 //! goes to its person like any other, and the work waits on it as unwatched
 //! work does (`unattended`): 30 minutes, then a message stays a draft and
-//! the run carries on with what does not depend on the ask. The team agent's
-//! own routines are the exception: they run under the workspace's standing
-//! authority and report to the channel, with no person of their own to ask.
+//! the run carries on with what does not depend on the ask.
 
 use crate::state::{State, Status};
 
 impl State {
-    /// Whether background work of this run may put an ask in front of its
-    /// person: all of it but a team agent's own routines (and their
-    /// sub-agents), recorded by older releases, which have no person. A
-    /// routine's lane in its author's agent asks its author and waits as
-    /// unwatched work does, instead of being refused
-    /// (2026-11-28-gates-beyond-the-invariants).
-    pub fn background_asks(&self, run: &str) -> bool {
-        let task = self.runs.get(run).map(|r| r.task.as_str()).unwrap_or_default();
-        self.team.run_of(task).is_none()
-    }
-
     /// Whether a background run stopping for `reason` waits for its person
-    /// rather than ending: only on an ask, and only where it may ask.
-    pub fn background_waits(&self, run: &str, reason: &str) -> bool {
-        reason == "approval" && self.background_asks(run)
+    /// rather than ending: only on an ask. A routine's ask goes to its
+    /// author (2026-11-28-gates-beyond-the-invariants).
+    pub fn background_waits(&self, reason: &str) -> bool {
+        reason == "approval"
     }
 
     /// Whether a review of this person's is going that holds the next one.
@@ -41,14 +29,6 @@ impl State {
             .any(|(run, _)| !self.runs.get(run).is_some_and(|r| r.status == Status::Suspended && r.reason.as_deref() == Some("approval")))
     }
 
-    /// Whether an ask of this run's is refused rather than put to anyone:
-    /// background work that may not ask, a sub-agent of a team routine
-    /// included, since authority is looked up through the parent chain
-    /// (2026-11-10, 2026-11-13-run-kind).
-    pub fn asks_no_one(&self, run: &str) -> bool {
-        self.run_kind(run).is_background() && !self.background_asks(run)
-    }
-
     /// What `settle_background` ends and puts away: background work, a
     /// sub-agent of it included, left waiting on its person for anything but
     /// an ask (or a timer, an update or a halt), and each open card of such
@@ -60,10 +40,10 @@ impl State {
             .runs
             .values()
             .filter(|r| r.status == Status::Suspended && !r.reason.as_deref().is_some_and(held))
-            .filter(|r| self.run_kind(&r.id).is_background() && !r.reason.as_deref().is_some_and(|x| self.background_waits(&r.id, x)))
+            .filter(|r| self.run_kind(&r.id).is_background() && !r.reason.as_deref().is_some_and(|x| self.background_waits(x)))
             .map(|r| r.id.clone())
             .collect();
-        let asks = |i: &crate::state::Item| i.kind == "approval" && i.run.as_deref().is_some_and(|r| self.background_asks(r));
+        let asks = |i: &crate::state::Item| i.kind == "approval" && i.run.is_some();
         let items: Vec<String> = self
             .inbox
             .items()
@@ -98,10 +78,9 @@ mod tests {
         let mut s = State::default();
         task(&mut s, "review", "rv", Value::Null, json!({}));
         assert!(s.tasks["rv"].background());
-        assert!(s.background_asks("r_rv"), "a review cannot ask its person");
-        assert!(s.background_waits("r_rv", "approval"), "a review's ask ended the review");
-        assert!(!s.background_waits("r_rv", "question"), "a review waits on a question");
-        assert!(!s.background_waits("r_rv", "budget"), "a review waits on its budget");
+        assert!(s.background_waits("approval"), "a review's ask ended the review");
+        assert!(!s.background_waits("question"), "a review waits on a question");
+        assert!(!s.background_waits("budget"), "a review waits on its budget");
     }
 
     /// A review waiting on an ask holds no later review; a running one does.

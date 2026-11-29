@@ -130,32 +130,3 @@ async fn a_routine_waits_out_its_authors_pause() {
     assert!(matches!(routine_now().fired.as_slice(), [Firing::Started(_)]), "the routine did not fire after the pause: {:?}", routine_now().fired);
     s.done().await;
 }
-
-/// A routine's run asks its author, as other background work asks its
-/// person, instead of refusing what would ask
-/// (2026-11-28-gates-beyond-the-invariants). So do a follow-up and an
-/// ordinary ask.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_routines_run_asks_its_author_and_a_follow_up_still_asks() {
-    let s = server_with("", |_| Router::new()).await;
-    room(&s, "w", "mo").await;
-    s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
-    s.k.run_due_routines().await.unwrap();
-    let fired = s.k.read(|st| st.team.workspace("w").unwrap().routines["r"].fired.clone());
-    let [Firing::Started(task)] = fired.as_slice() else { panic!("the routine did not fire: {fired:?}") };
-    let run = own_background_run(&s, task, "mo");
-    assert!(!s.k.read(|st| st.asks_no_one(&run.id)), "a routine's run refused what would ask its author");
-
-    // Started as the sweep starts it, with no `RoutineRan` after it.
-    let fires = Some(("r2".to_string(), chrono::Utc::now()));
-    let (task, run) = s.k.reply_in_room_as("poll", "w", "c", "mo", "Count the open deals.", None, None, Default::default(), false, fires).await.unwrap();
-    own_background_run(&s, &task, "mo");
-    assert!(!s.k.read(|st| st.asks_no_one(&run)), "a routine's run refused what would ask before its firing was recorded");
-
-    let (task, run) = s.k.reply_in_room_as("poll", "w", "c", "mo", "Who has the deck?", Some("q".into()), None, Default::default(), true, None).await.unwrap();
-    own_background_run(&s, &task, "mo");
-    assert!(!s.k.read(|st| st.asks_no_one(&run)), "a follow-up no longer asks its person");
-    let (_, run) = s.k.reply_in_room("w", "c", "mo", "Plan it.", None, Default::default(), false).await.unwrap();
-    assert!(!s.k.read(|st| st.asks_no_one(&run)), "an ordinary ask no longer asks its person");
-    s.done().await;
-}

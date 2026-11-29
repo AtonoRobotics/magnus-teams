@@ -348,8 +348,6 @@ impl Kernel {
             model: Some((parent.config.adapter.clone(), parent.config.model.clone())),
             ids: Some((task.clone(), child.clone())),
             scope,
-            // A sub-agent of a team run is a team run from its first call.
-            team: self.team_of(&parent.task).map(|t| crate::team::TeamRun { sub: true, ..t }),
             ..Default::default()
         };
         // Recorded before the child starts: its first call already acts

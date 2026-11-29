@@ -4,10 +4,8 @@
 //! (2026-11-22-retire-team-agent-runs), so what a start was given went
 //! with them.
 
-use super::TeamRun;
 use crate::admin_app::tests::{server_with, Server};
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use crate::state::{Run, Status};
 use axum::Router;
 use serde_json::json;
@@ -61,7 +59,7 @@ async fn a_team_run_and_its_sub_agent_stop_once_the_workspace_limit_is_lowered_p
     let sam = s.token("sam").await;
     let (ws, channel) = workspace(&s, &sam).await;
     limit(&s, &sam, &ws, json!({ "usd": 10.0 })).await;
-    let (task, run) = s.k.recorded_team_run(&ws, &channel, "sam", "summarise the launch page").await.unwrap();
+    let (_, run) = s.k.recorded_team_run(&ws, &channel, "sam", "summarise the launch page").await.unwrap();
     let before = stopped(&s, &run).await;
     assert_ne!(before.reason.as_deref(), Some("spend_limit"), "stopped for the limit before it was reached");
 
@@ -71,14 +69,6 @@ async fn a_team_run_and_its_sub_agent_stop_once_the_workspace_limit_is_lowered_p
     let after = stopped(&s, &run).await;
     assert_eq!(after.reason.as_deref(), Some("spend_limit"), "a team run went on past its workspace's lowered limit");
 
-    // A sub-agent is held to its top run's workspace, as start_sub_agent makes one.
-    let (child_task, child) = ("task-child".to_string(), "run-child".to_string());
-    s.k.emit("kernel", Ev::SubAgent(crate::sub_agents::SubAgent { child: child.clone(), parent: run.clone(), tools: vec![] })).await.unwrap();
-    let team = s.k.team_of(&task).map(|t| TeamRun { sub: true, ..t });
-    let o = NewRun { team, ids: Some((child_task, child.clone())), budget: Some(crate::config::Budget { max_usd: 1.0, ..s.k.cfg.budget.clone() }), ..Default::default() };
-    s.k.create_run(&format!("run:{run}"), "sam", "check the page".into(), vec![], o).await.unwrap();
-    let sub = stopped(&s, &child).await;
-    assert_eq!(sub.reason.as_deref(), Some("spend_limit"), "a sub-agent went on past its top run's workspace limit");
     s.done().await;
 }
 

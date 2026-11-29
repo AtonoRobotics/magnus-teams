@@ -24,28 +24,11 @@ fn task(s: &mut State, actor: &str, task: &str, chat: Value, returns: bool) {
     ev(s, actor, json!({ "kind": "task_created", "task": task, "run": format!("r_{task}"), "person": "carol", "text": "x", "config": config, "chat": chat }));
 }
 
-fn team(s: &mut State, task: &str, sub: bool) {
-    let run = crate::team::Change::Run {
-        workspace: "ws".into(),
-        channel: "ch".into(),
-        thread: None,
-        task: task.into(),
-        requester: "carol".into(),
-        history: String::new(),
-        sub,
-        outside: false,
-    };
-    apply(s, "kernel", Ev::Team(run));
-}
-
 /// A sub-agent `r_{task}` of `parent`, recorded before its task as
-/// `start_sub_agent` records it; a team run's child is a team run too.
-fn sub(s: &mut State, parent: &str, task: &str, in_team: bool) {
+/// `start_sub_agent` records it.
+fn sub(s: &mut State, parent: &str, task: &str) {
     ev(s, "kernel", json!({ "kind": "sub_agent", "child": format!("r_{task}"), "parent": parent, "tools": [] }));
     self::task(s, &format!("run:{parent}"), task, Value::Null, false);
-    if in_team {
-        team(s, task, true);
-    }
 }
 
 /// One of every kind, and a sub-agent of each top kind that differs.
@@ -54,21 +37,15 @@ fn every_kind() -> State {
     task(&mut s, "person:carol", "turn", json!({ "thread": "th", "turn": true }), false);
     task(&mut s, "chat:r_turn", "fromchat", json!({ "thread": "th", "turn": false, "from_run": "r_turn" }), true);
     task(&mut s, "outcome:fromchat", "oturn", json!({ "thread": "th", "turn": true }), false);
-    task(&mut s, "person:carol", "request", Value::Null, false);
-    team(&mut s, "request", false);
-    task(&mut s, "poll", "routine", Value::Null, false);
-    team(&mut s, "routine", false);
     task(&mut s, "person:carol", "plain", Value::Null, false);
     task(&mut s, "schedule:sc1", "sched", json!({ "thread": "schedule-sc1", "turn": false }), true);
     task(&mut s, "review", "review", Value::Null, false);
     task(&mut s, "poll", "poll", Value::Null, false);
-    sub(&mut s, "r_turn", "sub_turn", false);
-    sub(&mut s, "r_review", "sub_review", false);
-    sub(&mut s, "r_routine", "sub_routine", true);
-    sub(&mut s, "r_request", "sub_request", true);
-    sub(&mut s, "r_sched", "sub_sched", false);
+    sub(&mut s, "r_turn", "sub_turn");
+    sub(&mut s, "r_review", "sub_review");
+    sub(&mut s, "r_sched", "sub_sched");
     // A sub-agent's own sub-agent has the kind of the run at the top.
-    sub(&mut s, "r_sub_routine", "sub_sub_routine", true);
+    sub(&mut s, "r_sub_sched", "sub_sub_sched");
     s
 }
 
@@ -76,13 +53,10 @@ fn every_kind() -> State {
 #[derive(Debug, PartialEq)]
 struct Answers {
     chat: bool,
-    converses: bool,
-    records: bool,
     prompt: Prompt,
     background: bool,
     scheduled: bool,
     unattended: bool,
-    team: bool,
     loop_governed: bool,
     wakes_review: bool,
     label: &'static str,
@@ -93,13 +67,10 @@ fn answers(s: &State, run: &str) -> Answers {
     let k = s.run_kind(run);
     Answers {
         chat: k.is_chat_turn(),
-        converses: k.converses(),
-        records: k.offers_records(),
         prompt: k.prompt(),
         background: k.is_background(),
         scheduled: k.under_schedule(),
         unattended: k.unattended(),
-        team: k.in_team(),
         loop_governed: k.loop_governed(),
         wakes_review: s.end_wakes_review(run),
         label: k.label(),
@@ -110,31 +81,26 @@ fn answers(s: &State, run: &str) -> Answers {
 #[test]
 fn every_kind_answers_every_question() {
     use OutcomeReturn::*;
-    use Prompt::{Chat, Review, Task, Team};
+    use Prompt::{Chat, Review, Task};
     let s = every_kind();
     let sub_of = |k: RunKind| RunKind::SubAgent(Box::new(k));
     #[rustfmt::skip]
     let table: Vec<(&str, RunKind, Answers)> = vec![
-        // run, kind, then (chat turn, converses, records, prompt, background,
-        // under schedule, unattended, team, loop governed, end wakes review,
+        // run, kind, then (chat turn, prompt, background,
+        // under schedule, unattended, loop governed, end wakes review,
         // label, outcome)
-        ("r_turn", RunKind::ChatTurn, a(true, true, false, Chat, false, false, false, false, false, false, "chat", None)),
-        ("r_oturn", RunKind::OutcomeTurn, a(true, true, false, Chat, false, false, false, false, false, false, "chat", None)),
-        ("r_request", RunKind::TeamRequest, a(false, true, false, Team, false, false, false, true, false, true, "task", None)),
-        ("r_routine", RunKind::TeamRoutine, a(false, true, false, Team, true, false, true, true, false, false, "background", None)),
-        ("r_plain", RunKind::Task, a(false, false, true, Task, false, false, false, false, false, true, "task", None)),
-        ("r_fromchat", RunKind::Task, a(false, false, true, Task, false, false, false, false, false, false, "task", Some(ToConversation))),
-        ("r_sched", RunKind::Scheduled, a(false, false, true, Task, false, true, true, false, true, false, "scheduled", Some(ToScheduleThread))),
-        ("r_review", RunKind::Review, a(false, false, true, Review, true, false, true, false, true, false, "background", None)),
-        ("r_poll", RunKind::Poll, a(false, false, true, Task, true, false, true, false, false, false, "background", None)),
-        ("r_sub_turn", sub_of(RunKind::ChatTurn), a(false, false, true, Task, false, false, false, false, false, false, "sub_agent", Some(ToParent))),
-        ("r_sub_review", sub_of(RunKind::Review), a(false, false, true, Task, true, false, true, false, true, false, "sub_agent", Some(ToParent))),
-        ("r_sub_routine", sub_of(RunKind::TeamRoutine), a(false, false, true, Task, true, false, true, true, false, false, "sub_agent", Some(ToParent))),
-        ("r_sub_sub_routine", sub_of(RunKind::TeamRoutine), a(false, false, true, Task, true, false, true, true, false, false, "sub_agent", Some(ToParent))),
-        ("r_sub_request", sub_of(RunKind::TeamRequest), a(false, false, true, Task, false, false, false, true, false, false, "sub_agent", Some(ToParent))),
-        ("r_sub_sched", sub_of(RunKind::Scheduled), a(false, false, true, Task, false, true, true, false, true, false, "sub_agent", Some(ToParent))),
+        ("r_turn", RunKind::ChatTurn, a(true, Chat, false, false, false, false, false, "chat", None)),
+        ("r_oturn", RunKind::OutcomeTurn, a(true, Chat, false, false, false, false, false, "chat", None)),
+        ("r_plain", RunKind::Task, a(false, Task, false, false, false, false, true, "task", None)),
+        ("r_fromchat", RunKind::Task, a(false, Task, false, false, false, false, false, "task", Some(ToConversation))),
+        ("r_sched", RunKind::Scheduled, a(false, Task, false, true, true, true, false, "scheduled", Some(ToScheduleThread))),
+        ("r_review", RunKind::Review, a(false, Review, true, false, true, true, false, "background", None)),
+        ("r_poll", RunKind::Poll, a(false, Task, true, false, true, false, false, "background", None)),
+        ("r_sub_turn", sub_of(RunKind::ChatTurn), a(false, Task, false, false, false, false, false, "sub_agent", Some(ToParent))),
+        ("r_sub_review", sub_of(RunKind::Review), a(false, Task, true, false, true, true, false, "sub_agent", Some(ToParent))),
+        ("r_sub_sched", sub_of(RunKind::Scheduled), a(false, Task, false, true, true, true, false, "sub_agent", Some(ToParent))),
         // A run the log does not hold answers as a plain task.
-        ("r_gone", RunKind::Task, a(false, false, true, Task, false, false, false, false, false, true, "task", None)),
+        ("r_gone", RunKind::Task, a(false, Task, false, false, false, false, true, "task", None)),
     ];
     for (run, kind, want) in table {
         assert_eq!(s.run_kind(run), kind, "{run} is the wrong kind");
@@ -147,33 +113,16 @@ fn every_kind_answers_every_question() {
 #[allow(clippy::too_many_arguments)]
 fn a(
     chat: bool,
-    converses: bool,
-    records: bool,
     prompt: Prompt,
     background: bool,
     scheduled: bool,
     unattended: bool,
-    team: bool,
     loop_governed: bool,
     wakes_review: bool,
     label: &'static str,
     outcome: Option<OutcomeReturn>,
 ) -> Answers {
-    Answers { chat, converses, records, prompt, background, scheduled, unattended, team, loop_governed, wakes_review, label, outcome }
-}
-
-/// A sub-agent of a team routine asks no one, as its routine does: it was
-/// read off its own task, which is no background work, so it put an ask in
-/// front of a person the routine has none of.
-#[test]
-fn a_sub_agent_of_a_team_routine_asks_no_one() {
-    let s = every_kind();
-    assert!(s.asks_no_one("r_routine"), "a team routine asks a person");
-    assert!(s.asks_no_one("r_sub_routine"), "a sub-agent of a team routine asks a person");
-    assert!(s.asks_no_one("r_sub_sub_routine"), "a nested sub-agent of a team routine asks a person");
-    for run in ["r_review", "r_poll", "r_sub_review", "r_plain", "r_turn", "r_request", "r_sub_request", "r_sched"] {
-        assert!(!s.asks_no_one(run), "{run} may not ask its person");
-    }
+    Answers { chat, prompt, background, scheduled, unattended, loop_governed, wakes_review, label, outcome }
 }
 
 /// A sub-agent of a review left waiting on a question is ended with it, as
@@ -182,7 +131,7 @@ fn a_sub_agent_of_a_team_routine_asks_no_one() {
 #[test]
 fn a_sub_agent_of_a_review_left_on_a_question_is_settled() {
     let mut s = every_kind();
-    sub(&mut s, "r_review", "sub_asks", false);
+    sub(&mut s, "r_review", "sub_asks");
     for (task, item_kind, reason) in [("sub_review", "question", "question"), ("sub_asks", "approval", "approval"), ("plain", "question", "question")] {
         let (run, item) = (format!("r_{task}"), format!("i_{task}"));
         ev(&mut s, "kernel", json!({ "kind": "item", "id": item, "item_kind": item_kind, "task": task, "run": run, "person": "carol", "summary": "?" }));
@@ -200,7 +149,6 @@ fn a_sub_agent_of_a_review_left_on_a_question_is_settled() {
 #[test]
 fn a_sub_agent_is_held_to_its_top_runs_loop_policy() {
     let mut s = every_kind();
-    sub(&mut s, "r_sub_sched", "sub_sub_sched", false);
     ev(&mut s, "person:alice", json!({ "kind": "policy_set", "layer": "org", "cedar": "forbid(principal, action == Action::\"interrupt\", resource);" }));
     let carol: crate::config::Person = serde_json::from_value(json!({ "id": "carol" })).unwrap();
     let deny = |run: &str, op: &str| s.loop_deny(&s.runs[run], Some(&carol), op, None);
@@ -208,7 +156,7 @@ fn a_sub_agent_is_held_to_its_top_runs_loop_policy() {
         assert!(deny(run, "interrupt").is_some(), "{run} interrupted where the org forbids it");
         assert!(deny(run, "suggest").is_none(), "{run} was denied a suggestion the org allows");
     }
-    for run in ["r_plain", "r_turn", "r_sub_turn", "r_request", "r_sub_request", "r_poll"] {
+    for run in ["r_plain", "r_turn", "r_sub_turn", "r_poll"] {
         assert!(deny(run, "interrupt").is_none(), "{run} is person-directed work, which the loop policy does not govern");
     }
     // A governed run with no person, or a sub-agent whose top run's task is

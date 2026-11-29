@@ -139,7 +139,7 @@ pub(super) static DECLS: &[Decl] = &[
     Decl::record("notify", ALWAYS, |_| obj(json!({ "message": { "type": "string" } }), &["message"])),
     Decl::record("observe", ALWAYS, |_| obj(json!({ "what": { "type": "string" }, "why": { "type": "string" }, "evidence": { "type": "string" } }), &["what", "why", "evidence"])),
     Decl::record("interrupt", ALWAYS, |_| obj(json!({ "what": { "type": "string" }, "why": { "type": "string" } }), &["what", "why"])),
-    Decl::tool("web_fetch", WEB, Exec::Core(Op::WebFetch), ALWAYS, |_| obj(json!({ "url": { "type": "string" } }), &["url"])).doing(PAGE_WORDS).web(WebRead::OpensUrl).in_team(),
+    Decl::tool("web_fetch", WEB, Exec::Core(Op::WebFetch), ALWAYS, |_| obj(json!({ "url": { "type": "string" } }), &["url"])).doing(PAGE_WORDS).web(WebRead::OpensUrl),
     Decl::tool("memory_write", MEMORY, Exec::Core(Op::MemoryWrite), ALWAYS, |_| obj(json!({ "fact": { "type": "string" }, "topic": { "type": "string" } }), &["fact"])),
     // A remembered fact that is wrong or taken back, by the id shown with
     // it: into the person's trash, where they can restore it.
@@ -213,7 +213,7 @@ pub(super) static DECLS: &[Decl] = &[
         obj(json!({ "query": { "type": "string" } }), &["query"])
     })
     .taint(Taint::Returned),
-    Decl::tool("web_search", WEB, Exec::Core(Op::WebSearch), SEARCH, |_| obj(json!({ "query": { "type": "string" } }), &["query"])).doing("Searching the web").web(WebRead::Query).in_team(),
+    Decl::tool("web_search", WEB, Exec::Core(Op::WebSearch), SEARCH, |_| obj(json!({ "query": { "type": "string" } }), &["query"])).doing("Searching the web").web(WebRead::Query),
     Decl::tool("open_attachment", Class::new("sandbox", Risk::Sandbox, Label::UNTRUSTED, Audience::Private), Exec::Core(Op::Side), SANDBOX, |_| {
         obj(json!({ "name": attachment_name(), "command": { "type": "string", "description": "optional: a command to run on the file, which is at /workspace/inputs/attachment" } }), &["name"])
     }),
@@ -232,8 +232,7 @@ pub(super) static DECLS: &[Decl] = &[
             &["goal"],
         )
     })
-    .taint(Taint::Returned)
-    .in_team(),
+    .taint(Taint::Returned),
     Decl::tool("research_web", WEB, Exec::Core(Op::Side), ALWAYS, |_| {
         obj(
             json!({
@@ -245,19 +244,17 @@ pub(super) static DECLS: &[Decl] = &[
     })
     .doing("Researching the web")
     .web(WebRead::Research)
-    .taint(Taint::Returned)
-    .in_team(),
-    Decl::tool("browser_navigate", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "url": { "type": "string" } }), &["url"])).doing(PAGE_WORDS).web(WebRead::OpensUrl).in_team(),
-    Decl::tool("browser_snapshot", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({}), &[])).doing(PAGE_WORDS).web(WebRead::OpenPage).in_team(),
-    Decl::tool("browser_click", BROWSE_ACT, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "target": target() }), &["target"])).doing(BROWSING).in_team(),
+    .taint(Taint::Returned),
+    Decl::tool("browser_navigate", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "url": { "type": "string" } }), &["url"])).doing(PAGE_WORDS).web(WebRead::OpensUrl),
+    Decl::tool("browser_snapshot", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({}), &[])).doing(PAGE_WORDS).web(WebRead::OpenPage),
+    Decl::tool("browser_click", BROWSE_ACT, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "target": target() }), &["target"])).doing(BROWSING),
     Decl::tool("browser_type", BROWSE_ACT, Exec::Core(Op::Browser), BROWSER, |_| {
         obj(json!({ "target": target(), "text": { "type": "string" }, "submit": { "type": "boolean" } }), &["target", "text"])
     })
-    .doing(BROWSING)
-    .in_team(),
-    Decl::tool("browser_select", BROWSE_ACT, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "target": target(), "value": { "type": "string" } }), &["target", "value"])).doing(BROWSING).in_team(),
-    Decl::tool("browser_back", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({}), &[])).doing(BROWSING).web(WebRead::OpenPage).in_team(),
-    Decl::tool("browser_screenshot", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({}), &[])).doing(BROWSING).web(WebRead::Picture).in_team(),
+    .doing(BROWSING),
+    Decl::tool("browser_select", BROWSE_ACT, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "target": target(), "value": { "type": "string" } }), &["target", "value"])).doing(BROWSING),
+    Decl::tool("browser_back", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({}), &[])).doing(BROWSING).web(WebRead::OpenPage),
+    Decl::tool("browser_screenshot", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({}), &[])).doing(BROWSING).web(WebRead::Picture),
     // As a person's signed-in identity: never a team thread's.
     Decl::tool("browser_as_navigate", AS_READ, Exec::Core(Op::Browser), COMPUTER, |_| as_identity(json!({ "url": { "type": "string" } }), &["url"])).doing(BROWSING),
     Decl::tool("browser_as_snapshot", AS_READ, Exec::Core(Op::Browser), COMPUTER, |_| as_identity(json!({}), &[])).doing(BROWSING),
@@ -273,30 +270,27 @@ pub(super) static DECLS: &[Decl] = &[
         obj(json!({ "identity": { "type": "string", "description": "the identity's id" }, "username_field": target(), "password_field": target() }), &["identity", "password_field"])
     })
     .doing("Signing in"),
-    Decl::tool(crate::computer::REQUEST_TOOL, mine("computer", Risk::Read), Exec::Core(Op::Computer), COMPUTER, crate::computer::request_schema).doing(COMPUTER_WORDS).in_team(),
-    Decl::tool(crate::computer::EXEC_TOOL, Class::new("computer", Risk::Sandbox, Label::UNTRUSTED, Audience::Private), Exec::Core(Op::Computer), COMPUTER, crate::computer::exec_schema).doing(COMPUTER_WORDS).in_team(),
-    Decl::tool(crate::computer::INSTALL_TOOL, mine("computer", Risk::ReversibleWrite), Exec::Core(Op::Computer), COMPUTER, crate::computer::install_schema).doing(COMPUTER_WORDS).in_team(),
+    Decl::tool(crate::computer::REQUEST_TOOL, mine("computer", Risk::Read), Exec::Core(Op::Computer), COMPUTER, crate::computer::request_schema).doing(COMPUTER_WORDS),
+    Decl::tool(crate::computer::EXEC_TOOL, Class::new("computer", Risk::Sandbox, Label::UNTRUSTED, Audience::Private), Exec::Core(Op::Computer), COMPUTER, crate::computer::exec_schema).doing(COMPUTER_WORDS),
+    Decl::tool(crate::computer::INSTALL_TOOL, mine("computer", Risk::ReversibleWrite), Exec::Core(Op::Computer), COMPUTER, crate::computer::install_schema).doing(COMPUTER_WORDS),
     Decl::tool("add_computer_destination", Class::new("computer", Risk::ReversibleWrite, Label::PRINCIPAL, Audience::Public), Exec::Core(Op::Side), COMPUTER, |_| {
         obj(json!({ "host": { "type": "string" } }), &["host"])
     }),
-    Decl::tool("computer_screenshot", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({}), &[])).doing(COMPUTER_WORDS).in_team(),
+    Decl::tool("computer_screenshot", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({}), &[])).doing(COMPUTER_WORDS),
     Decl::tool("computer_click", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| {
         obj(json!({ "x": xy(), "y": xy(), "button": { "type": "string", "enum": ["left", "right", "middle"] }, "double": { "type": "boolean" } }), &["x", "y"])
     })
-    .doing(COMPUTER_WORDS)
-    .in_team(),
-    Decl::tool("computer_type", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "text": { "type": "string" } }), &["text"])).doing(COMPUTER_WORDS).in_team(),
-    Decl::tool("computer_key", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "keys": { "type": "string" } }), &["keys"])).doing(COMPUTER_WORDS).in_team(),
-    Decl::tool("computer_scroll", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "x": xy(), "y": xy(), "down": { "type": "integer" } }), &["x", "y", "down"])).doing(COMPUTER_WORDS).in_team(),
+    .doing(COMPUTER_WORDS),
+    Decl::tool("computer_type", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "text": { "type": "string" } }), &["text"])).doing(COMPUTER_WORDS),
+    Decl::tool("computer_key", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "keys": { "type": "string" } }), &["keys"])).doing(COMPUTER_WORDS),
+    Decl::tool("computer_scroll", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "x": xy(), "y": xy(), "down": { "type": "integer" } }), &["x", "y", "down"])).doing(COMPUTER_WORDS),
     Decl::tool("deliver_file", IN_SANDBOX, Exec::Core(Op::DeliverFile), SANDBOX, |_| {
         obj(json!({ "path": { "type": "string" }, "name": { "type": "string" }, "from": { "type": "string", "enum": ["computer", "sandbox"] } }), &["path"])
-    })
-    .in_team(),
-    Decl::tool("sandbox_exec", IN_SANDBOX, Exec::Core(Op::SandboxExec), SANDBOX, |_| obj(json!({ "command": { "type": "string" }, "timeout_s": { "type": "integer" } }), &["command"])).doing(COMPUTER_WORDS).in_team(),
+    }),
+    Decl::tool("sandbox_exec", IN_SANDBOX, Exec::Core(Op::SandboxExec), SANDBOX, |_| obj(json!({ "command": { "type": "string" }, "timeout_s": { "type": "integer" } }), &["command"])).doing(COMPUTER_WORDS),
     Decl::tool("sandbox_write_file", IN_SANDBOX, Exec::Core(Op::SandboxWrite), SANDBOX, |_| {
         obj(json!({ "path": { "type": "string" }, "content": { "type": "string" }, "base64": { "type": "boolean" } }), &["path", "content"])
     })
-    .doing(COMPUTER_WORDS)
-    .in_team(),
-    Decl::tool("sandbox_read_file", IN_SANDBOX, Exec::Core(Op::SandboxRead), SANDBOX, |_| obj(json!({ "path": { "type": "string" } }), &["path"])).doing(COMPUTER_WORDS).in_team(),
+    .doing(COMPUTER_WORDS),
+    Decl::tool("sandbox_read_file", IN_SANDBOX, Exec::Core(Op::SandboxRead), SANDBOX, |_| obj(json!({ "path": { "type": "string" } }), &["path"])).doing(COMPUTER_WORDS),
 ];

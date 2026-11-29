@@ -3,9 +3,9 @@
 //! or workspace"; "An admin grants a team connector … to the workspace with
 //! rules per role. Members use it under their role"). A Team Admin signs an
 //! app the workspace was granted in for the workspace; the sign-in is kept
-//! in the vault under the workspace's key, never a member's, and only the
-//! workspace's team threads act through it. A member's own sign-in still
-//! never serves a team thread (`signs_in_per_person`).
+//! in the vault under the workspace's key, never a member's. A member's own
+//! agent asked in the project's chat acts through it when the member has no
+//! sign-in of their own (2026-11-28-projects-without-hoops).
 use super::caller::{at, Member};
 use super::signs_in_per_person;
 use crate::api::{err, internal};
@@ -36,23 +36,20 @@ pub(crate) fn is_workspace_owner(owner: &str) -> bool {
 }
 
 impl Kernel {
-    /// Whose sign-in a run's call to `c` acts through: in a team thread, an
-    /// app people sign in to acts through the workspace's own sign-in;
-    /// everywhere else, and for an app with no sign-in, through the run's
-    /// person, as before.
+    /// Whose sign-in a run's call to `c` acts through: its person's, or,
+    /// when they have none, that of the shared project it was asked in
+    /// (`room_app_workspace`).
     pub(crate) fn app_owner(&self, run: &Run, c: &Connector) -> String {
-        match self.team_of(&run.task) {
-            Some(t) if signs_in_per_person(c) => owner_key(&t.workspace),
-            None if signs_in_per_person(c) && !self.connected(c, &run.person) => self.room_app_workspace(run, c).map_or_else(|| run.person.clone(), |w| owner_key(&w)),
-            _ => run.person.clone(),
+        if signs_in_per_person(c) && !self.connected(c, &run.person) {
+            return self.room_app_workspace(run, c).map_or_else(|| run.person.clone(), |w| owner_key(&w));
         }
+        run.person.clone()
     }
 
     /// The shared project whose sign-in to `c` a person's own run asked in
     /// one of its chats acts through, when the person has none of their own:
     /// one that granted `c` to their role and is signed in to it
-    /// (2026-11-28-projects-without-hoops). Before, only the retired team
-    /// agent's runs used a shared project's apps, so granting one did nothing.
+    /// (2026-11-28-projects-without-hoops).
     fn room_app_workspace(&self, run: &Run, c: &Connector) -> Option<String> {
         let ws = self.read(|s| {
             let ws = s.lineage(&run.id).iter().find_map(|t| s.team.whisper_of(t).map(|w| w.workspace.clone()))?;
@@ -61,39 +58,6 @@ impl Kernel {
             (*role != super::Role::Guest && w.connectors.get(&c.name).is_some_and(|roles| roles.contains(role))).then_some(ws)
         })?;
         self.workspace_signed_in(&ws, c).then_some(ws)
-    }
-
-    /// What a team run is told of apps: each the workspace was granted,
-    /// with the roles it is open to and whether it works here now, and the
-    /// server's other apps, which a Team Admin can grant. So the agent
-    /// knows what exists and how the team gets it, and never invents a way.
-    pub(crate) fn workspace_apps(&self, workspace: &str, w: &super::Workspace) -> String {
-        let all = self.connectors();
-        let title = |c: &Connector| c.title.clone().unwrap_or_else(|| crate::connectors::title(&c.name));
-        let mut text = String::new();
-        let granted: Vec<&Connector> = all.iter().filter(|c| w.connectors.contains_key(&c.name)).collect();
-        if !granted.is_empty() {
-            text.push_str("\nThe workspace's apps:");
-            for c in &granted {
-                let roles: Vec<String> = w.connectors[&c.name].iter().map(|r| format!("{r:?}").to_lowercase()).collect();
-                let stands = if !signs_in_per_person(c) {
-                    "Works here."
-                } else if self.workspace_signed_in(workspace, c) {
-                    "Connected for the workspace with the team's own account."
-                } else {
-                    "Not connected for the workspace yet: a Team Admin connects it with the team's account on the workspace's People page."
-                };
-                text.push_str(&format!("\n- {} ({}), open to {}: {stands}", title(c), c.name, roles.join(", ")));
-            }
-        }
-        let others: Vec<String> = all.iter().filter(|c| !w.connectors.contains_key(&c.name)).map(|c| format!("{} ({})", title(c), c.name)).collect();
-        if !others.is_empty() {
-            text.push_str(&format!(
-                "\nOther apps on this server, not the workspace's: {}. A Team Admin grants one to the workspace on its People page. When a request needs an app the workspace does not have working, say which and how it gets it; a member's own connection never serves a team thread, and there is no other way in.",
-                others.join(", ")
-            ));
-        }
-        text
     }
 
     /// Every app on the server as the workspace's Apps section shows it: the
@@ -172,8 +136,8 @@ async fn sign_in_complete(State(k): State<Arc<Kernel>>, _admin: Member<at::Admin
     })
 }
 
-/// A Team Admin ends the workspace's sign-in. Its team threads lose the app
-/// at once; members' own sign-ins are untouched. Turned off, an app keeps
+/// A Team Admin ends the workspace's sign-in. Its members' agents lose the
+/// app at once; members' own sign-ins are untouched. Turned off, an app keeps
 /// its sign-ins, so the workspace's can still be ended, as a person's can.
 async fn disconnect(State(k): State<Arc<Kernel>>, admin: Member<at::Admin>, Path((ws, name)): Path<(String, String)>) -> ApiResult {
     if !k.all_connectors().iter().any(|(c, _)| c.name == name) {

@@ -419,7 +419,6 @@ impl Kernel {
     /// the kill switch is on (owner's ruling 11, 2026-11-01).
     pub async fn create_run(self: &Arc<Self>, actor: &str, person: &str, text: String, attachments: Vec<serde_json::Value>, o: NewRun) -> Result<(String, String)> {
         let Admitted { task, run, actor, evs } = self.admit_new(actor, person, text, attachments, o).await?;
-        // One write: no reader sees the task without its team thread.
         self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
         self.wake(&run);
         Ok((task, run))
@@ -431,7 +430,7 @@ impl Kernel {
     /// anything changes. The caller writes `evs` (with whatever must be
     /// written with them) and wakes `run`.
     pub(crate) async fn admit_new(&self, actor: &str, person: &str, text: String, attachments: Vec<serde_json::Value>, o: NewRun) -> Result<Admitted> {
-        if let Some(e) = self.refuse_new(person, o.team.is_some()) {
+        if let Some(e) = self.refuse_new(person) {
             return Err(e);
         }
         let (task, run) = match &o.ids {
@@ -461,8 +460,6 @@ impl Kernel {
                 crate::run::review_instructions_version()
             } else if o.chat.as_ref().is_some_and(|c| c.turn) {
                 crate::run::chat_instructions_version()
-            } else if o.team.as_ref().is_some_and(|t| !t.sub) {
-                crate::run::team_instructions_version()
             } else {
                 crate::run::instructions_version()
             },
@@ -484,7 +481,6 @@ impl Kernel {
                 })
             })
         });
-        let team = o.team.map(|t| Ev::Team(crate::team::TeamRun { task: task.clone(), ..t }.into()));
         let start_label = self.clean_starting_label(person, config.playbook, o.label);
         let created = Ev::TaskCreated {
             task: task.clone(),
@@ -503,7 +499,7 @@ impl Kernel {
             scope: o.scope,
             grant: o.grant,
         };
-        Ok(Admitted { task, run, actor: actor.into(), evs: std::iter::once(created).chain(team).collect() })
+        Ok(Admitted { task, run, actor: actor.into(), evs: vec![created] })
     }
 
     /// Keep runs moving: restart drivers for running runs, wake due timers,
@@ -571,7 +567,7 @@ impl Kernel {
         // 142: it asks when Auto Review says ask; `background_work`). Any
         // other stop ends it, and the next wake tries again. The log keeps
         // why, for the run inspector; the person sees nothing.
-        if self.run_kind(run).is_background() && !crate::halts::is_kill(reason) && !self.read(|s| s.background_waits(run, reason)) {
+        if self.run_kind(run).is_background() && !crate::halts::is_kill(reason) && !self.read(|s| s.background_waits(reason)) {
             let ended = Ev::Failed { run: run.into(), reason: format!("background work ended rather than wait on its person ({reason})"), by: "kernel".into() };
             self.emit("kernel", ended).await?;
             self.on_stop(run, true).await;

@@ -60,8 +60,7 @@ impl Kernel {
     /// Runs `person`'s own personal Magnus in a shared conversation on behalf
     /// of `actor` (`person:<id>` or `"poll"` for routines and quiet-thread
     /// follow-ups). When `routine` is `Some((id, at))`, `RoutineRan` is
-    /// emitted before the run wakes so `State::background_asks` knows it is a
-    /// routine run that asks no one.
+    /// emitted before the run wakes, so the routine's firing names its task.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn reply_in_room_as(
         self: &Arc<Self>,
@@ -86,7 +85,7 @@ impl Kernel {
         if !super::routes::has_channel(self, workspace, channel, person) || self.person(person).is_none() {
             anyhow::bail!("{person} is not a member in this conversation of workspace {workspace}");
         }
-        if let Some(e) = self.refuse_new(person, false) {
+        if let Some(e) = self.refuse_new(person) {
             return Err(e);
         }
         self.admit_run(person, pick.model.clone(), self.cfg.budget.clone()).await?;

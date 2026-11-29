@@ -40,14 +40,6 @@ pub(crate) const CONTRACT_RETIRED: &str =
 /// or ask.
 pub const CHAT_INSTRUCTIONS: &str = concat!(include_str!("../../instructions/chat.md"), "\n", include_str!("../../instructions/character.md"));
 
-/// What a member's request in a team thread runs under: a chat reply posted
-/// to the thread, not a task with an outcome page.
-pub const TEAM_INSTRUCTIONS: &str = concat!(include_str!("../../instructions/team.md"), "\n", include_str!("../../instructions/character.md"));
-
-pub fn team_instructions_version() -> String {
-    version_of("team.md", TEAM_INSTRUCTIONS)
-}
-
 pub fn instructions_version() -> String {
     version_of("agent.md", INSTRUCTIONS)
 }
@@ -378,10 +370,9 @@ impl Kernel {
     /// offered, so its opinions about itself rest on facts, not guesses.
     fn harness_context(&self, run: &Run) -> String {
         let who = self.person(&run.person).map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() }).unwrap_or_else(|| run.person.clone());
-        // A team run is told of no member's own apps (spec rev 142), and
-        // any run only of what `poll_due` polls for its person.
+        // A run is told only of what `poll_due` polls for its person.
         let held = |app: Option<&str>| self.hold(&crate::halts::Subject::person_app(&run.person, app), crate::halts::Phase::Call).is_some();
-        let watched_on = self.cfg.proactive.on && !self.run_kind(&run.id).in_team() && !held(None);
+        let watched_on = self.cfg.proactive.on && !held(None);
         let mut watched: Vec<(String, u64)> = if watched_on {
             self.connectors()
                 .iter()
@@ -491,15 +482,11 @@ impl Kernel {
     async fn app_tool_specs(&self, run: &Run) -> Vec<ToolSpec> {
         let mut specs = vec![];
         let Some(person) = self.person(&run.person) else { return specs };
-        let team = self.run_kind(&run.id).in_team();
         let eligible: Vec<_> = self
             .connectors()
             .into_iter()
             .filter_map(|c| {
                 let owner = self.app_owner(run, &c);
-                if team && crate::team::signs_in_per_person(&c) && owner == run.person {
-                    return None;
-                }
                 if !self.connected(&c, &owner) || self.lapsed(&c, &owner) {
                     return None;
                 }

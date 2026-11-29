@@ -117,8 +117,6 @@ pub(crate) struct Decl {
     pub doing: Option<&'static str>,
     pub web: WebRead,
     pub taint: Taint,
-    /// Serves a team thread (spec rev 142: nothing personal to a member does).
-    pub in_team: bool,
     /// Its calls are its person's alone (#232, #233, #257).
     pub person_only: bool,
 }
@@ -126,11 +124,11 @@ pub(crate) struct Decl {
 impl Decl {
     /// A tool that passes the boundary.
     pub(crate) const fn tool(name: &'static str, class: Class, exec: Exec, offer: Offer, schema: fn(&Describe) -> Value) -> Decl {
-        Decl { name, class: Some(class), exec, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, in_team: false, person_only: false }
+        Decl { name, class: Some(class), exec, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false }
     }
     /// A run record.
     pub(crate) const fn record(name: &'static str, offer: Offer, schema: fn(&Describe) -> Value) -> Decl {
-        Decl { name, class: None, exec: Exec::Record, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, in_team: false, person_only: false }
+        Decl { name, class: None, exec: Exec::Record, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false }
     }
     pub(crate) const fn doing(mut self, words: &'static str) -> Decl {
         self.doing = Some(words);
@@ -142,10 +140,6 @@ impl Decl {
     }
     pub(crate) const fn taint(mut self, t: Taint) -> Decl {
         self.taint = t;
-        self
-    }
-    pub(crate) const fn in_team(mut self) -> Decl {
-        self.in_team = true;
         self
     }
     pub(crate) const fn person_only(mut self) -> Decl {

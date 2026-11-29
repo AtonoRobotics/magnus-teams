@@ -400,7 +400,7 @@ impl Kernel {
             // title, the suggesting run's model and taint, and it starts now
             // (#393).
             ("suggestion", "accept") => {
-                match self.hold(&crate::halts::Subject::new_work(&item.person, false), crate::halts::Phase::Start) {
+                match self.hold(&crate::halts::Subject::new_work(&item.person), crate::halts::Phase::Start) {
                     Some(crate::halts::Hold::Server) => return Ok(Answer::Conflict("the kill switch is engaged")),
                     Some(_) => return Ok(Answer::Conflict("a kill switch or a pause holds this person's agent")),
                     None => {}

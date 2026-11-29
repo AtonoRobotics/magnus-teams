@@ -142,19 +142,6 @@ fn web_reads_are_declared() {
     }
 }
 
-/// The team agent's tools are the same declarations, filtered.
-#[test]
-fn a_team_thread_is_offered_a_view_of_the_same_tools() {
-    let team: Vec<&str> = all().filter(|t| t.in_team).map(|t| t.name).collect();
-    for t in ["web_fetch", "sandbox_exec", "computer_click", "find_tools", "team_read_knowledge"] {
-        assert!(team.contains(&t), "{t} does not serve a team thread");
-    }
-    for t in ["memory_search", "browser_as_click", "browser_sign_in", "project_read", "open_attachment", "relationship_note"] {
-        assert!(!team.contains(&t), "{t}, personal, serves a team thread");
-    }
-    assert!(all().filter(|t| t.person_only).all(|t| !t.in_team));
-}
-
 /// The person's computer reaches registries, app hosts and pages it opened,
 /// so what its shell and screen return taints the run like any page.
 #[test]

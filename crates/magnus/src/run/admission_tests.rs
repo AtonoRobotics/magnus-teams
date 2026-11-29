@@ -3,8 +3,7 @@
 //! exactly when the boundary would let its call through; and the places
 //! the two had drifted apart, each read the safer way.
 
-use super::{Admission, Refusal, Setting, HARD_DENIAL};
-use crate::events::Ev;
+use super::{Admission, Refusal};
 use crate::log::Event;
 use crate::state::State;
 use serde_json::{json, Value};
@@ -23,31 +22,8 @@ fn task(s: &mut State, actor: &str, task: &str, chat: Value) {
     ev(s, actor, json!({ "kind": "task_created", "task": task, "run": format!("r_{task}"), "person": "carol", "text": "x", "config": config(), "chat": chat }));
 }
 
-/// A team run carol asked for in workspace `ws`, which the log holds no
-/// membership of: she is no longer a member.
-fn team(s: &mut State, task: &str, sub: bool) {
-    let run = crate::team::Change::Run {
-        workspace: "ws".into(),
-        channel: "ch".into(),
-        thread: None,
-        task: task.into(),
-        requester: "carol".into(),
-        history: String::new(),
-        sub,
-        outside: false,
-    };
-    let seq = s.last_seq + 1;
-    s.apply(&Event { seq, at: chrono::Utc::now(), actor: "kernel".into(), ev: Ev::Team(run) });
-}
-
-fn sub(s: &mut State, parent: &str, task: &str, tools: &[&str]) {
-    ev(s, "kernel", json!({ "kind": "sub_agent", "child": format!("r_{task}"), "parent": parent, "tools": tools }));
-    self::task(s, &format!("run:{parent}"), task, Value::Null);
-}
-
 fn admits(s: &State, run: &str, tool: &str) -> Result<(), Refusal> {
-    let setting = Setting { computers: true, ..Setting::default() };
-    Admission::new(s, &s.runs[run], &setting).admits(tool)
+    Admission::new(s, &s.runs[run]).admits(tool)
 }
 
 fn denied(r: Result<(), Refusal>) -> String {
@@ -75,47 +51,6 @@ fn reading_team_knowledge_needs_a_workspace() {
     let mut s = State::default();
     task(&mut s, "person:carol", "plain", Value::Null);
     assert!(denied(admits(&s, "r_plain", "team_read_knowledge")).contains("in no workspace"));
-}
-
-/// A team run whose requester has left the workspace was still offered the
-/// web, the computer and the team's tools, every call of which the boundary
-/// refused. It is offered none of them; its records stay its own.
-#[test]
-fn a_team_run_for_someone_no_longer_a_member_is_offered_nothing_to_act_with() {
-    let mut s = State::default();
-    task(&mut s, "person:carol", "routine", Value::Null);
-    team(&mut s, "routine", false);
-    for tool in ["web_fetch", "team_read_knowledge", "computer_click"] {
-        assert!(denied(admits(&s, "r_routine", tool)).contains("no longer a member"), "{tool}");
-    }
-}
-
-/// A sub-agent of a team run given only some tools was offered every team
-/// tool anyway (they were added after its limit was applied), and the
-/// boundary refused them. It is offered only what it was given.
-#[test]
-fn a_team_sub_agent_is_offered_only_what_it_was_given() {
-    let mut s = State::default();
-    task(&mut s, "person:carol", "request", Value::Null);
-    team(&mut s, "request", false);
-    sub(&mut s, "r_request", "child", &["web_fetch"]);
-    team(&mut s, "child", true);
-    let r = admits(&s, "r_child", "team_read_knowledge");
-    assert!(matches!(&r, Err(Refusal::Denied { why, rule: Some(HARD_DENIAL) }) if why.contains("not given")), "{r:?}");
-}
-
-/// A team request ends with its answer, as chat does: it is not offered a
-/// task's records, and now a record call it makes anyway is refused rather
-/// than carried out. The rich-answer tools are any run's.
-#[test]
-fn a_team_request_has_no_task_records() {
-    let mut s = State::default();
-    task(&mut s, "person:carol", "request", Value::Null);
-    team(&mut s, "request", false);
-    for record in ["task_complete", "task_fail", "task_plan", "wait_until", "show"] {
-        assert!(admits(&s, "r_request", record).is_err(), "{record}");
-    }
-    assert_eq!(admits(&s, "r_request", "ui_catalog"), Ok(()), "a record was judged as a team run's action");
 }
 
 /// A run the server's switch holds is offered nothing, and any call of it

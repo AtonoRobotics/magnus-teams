@@ -58,8 +58,6 @@ pub struct NewRun {
     pub modules: std::collections::BTreeMap<String, bool>,
     pub scope: Option<String>,
     pub grant: Option<String>,
-    /// The team thread it serves, recorded with the task.
-    pub team: Option<crate::team::TeamRun>,
     /// Its untrusted reads are quarantined, under this schema (`quarantine_runtime`).
     pub quarantine: Option<serde_json::Value>,
 }

@@ -24,8 +24,8 @@ pub(crate) fn placement(kind: &RunKind, tool: &str) -> Option<String> {
 }
 
 /// The run records: `show` is chat's, the rich-answer tools are any run's,
-/// and a task's own records (plan, Done, failure, asks) are a task's. A run
-/// that ends with its answer, a chat turn or a team run, has none.
+/// and a task's own records (plan, Done, failure, asks) are a task's: a chat
+/// turn, which ends with its answer, has none.
 fn record_placement(kind: &RunKind, tool: &str) -> Option<String> {
     if UI_RECORDS.contains(&tool) {
         return None;
@@ -33,10 +33,7 @@ fn record_placement(kind: &RunKind, tool: &str) -> Option<String> {
     if tool == "show" {
         return (!kind.is_chat_turn()).then(|| "show is for chat. A task's outcome is the deliverable of task_complete.".to_string());
     }
-    if kind.is_chat_turn() {
-        return Some(format!("{tool} is not available in chat. When the work is done, reply with your answer as text."));
-    }
-    (!kind.offers_records()).then(|| format!("{tool} is not available in a team thread. When the work is done, reply with your answer as text."))
+    kind.is_chat_turn().then(|| format!("{tool} is not available in chat. When the work is done, reply with your answer as text."))
 }
 
 /// The run records every run has: the rich-answer tools.
@@ -110,14 +107,12 @@ mod tests {
     fn records_by_kind() {
         assert_eq!(placement(&CHAT, "show"), None);
         assert!(placement(&TASK, "show").is_some());
-        for kind in [CHAT, TASK, RunKind::TeamRequest, RunKind::TeamRoutine] {
+        for kind in [CHAT, TASK] {
             assert_eq!(placement(&kind, "ui_catalog"), None, "{kind:?}");
         }
-        for kind in [RunKind::TeamRequest, RunKind::TeamRoutine] {
-            assert!(placement(&kind, "task_complete").is_some(), "{kind:?} may end as a task does");
-        }
+        assert!(placement(&CHAT, "task_complete").is_some(), "a chat turn may end as a task does");
         assert_eq!(placement(&TASK, "task_complete"), None);
-        assert_eq!(placement(&RunKind::SubAgent(Box::new(RunKind::TeamRequest)), "task_complete"), None, "a team run's sub-agent is a task");
+        assert_eq!(placement(&RunKind::SubAgent(Box::new(RunKind::ChatTurn)), "task_complete"), None, "a chat turn's sub-agent is a task");
     }
 
     /// The instructions a turn runs under tell it to do the work, not to

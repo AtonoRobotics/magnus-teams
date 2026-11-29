@@ -6,8 +6,8 @@
 //!
 //! A sub-agent's kind holds the kind of the run at the top of its parents,
 //! looked up through the chain as its authority is (2026-11-10, sub-agents
-//! carry their parent's authority): it is background work, scheduled work
-//! or team work exactly when its top run is. Its own prompt and tools are
+//! carry their parent's authority): it is background work or scheduled
+//! work exactly when its top run is. Its own prompt and tools are
 //! a task's: it is no chat turn, and does not talk in a thread.
 
 use crate::state::State;
@@ -20,11 +20,6 @@ pub enum RunKind {
     /// A chat turn the server started to return an ended task's outcome
     /// (`outcomes`): the person asked nothing in it.
     OutcomeTurn,
-    /// A member's request in a team thread: it talks as a chat turn does.
-    TeamRequest,
-    /// A team routine: the team agent's own work on its interval, which
-    /// reports to its channel.
-    TeamRoutine,
     /// Work the person asked for, from a conversation or elsewhere.
     Task,
     /// A schedule's run.
@@ -42,7 +37,6 @@ pub enum RunKind {
 pub enum Prompt {
     Review,
     Chat,
-    Team,
     Task,
 }
 
@@ -51,7 +45,6 @@ impl Prompt {
         match self {
             Prompt::Review => super::REVIEW_INSTRUCTIONS,
             Prompt::Chat => super::CHAT_INSTRUCTIONS,
-            Prompt::Team => super::TEAM_INSTRUCTIONS,
             Prompt::Task => super::INSTRUCTIONS,
         }
     }
@@ -92,9 +85,6 @@ impl RunKind {
         if t.is_chat_turn() {
             return if s.outcomes.of(&t.task_id).is_some() { RunKind::OutcomeTurn } else { RunKind::ChatTurn };
         }
-        if s.team.run_of(&t.task_id).is_some() {
-            return if t.poll { RunKind::TeamRoutine } else { RunKind::TeamRequest };
-        }
         if t.review {
             RunKind::Review
         } else if t.poll {
@@ -108,23 +98,9 @@ impl RunKind {
 
     /// A chat turn of the person's (an outcome turn too): offered the chat
     /// tools and `show`, never a task's records, and told the person's
-    /// grants. A team request talks like one but is not one: its thread is
-    /// the workspace's, which the person's chat tools do not serve.
+    /// grants.
     pub fn is_chat_turn(&self) -> bool {
         matches!(self, RunKind::ChatTurn | RunKind::OutcomeTurn)
-    }
-
-    /// Whether the run ends with its answer, as a chat turn does: a reply
-    /// with no tool call ends it (2026-11-12, team requests talk like chat).
-    pub fn converses(&self) -> bool {
-        self.is_chat_turn() || matches!(self, RunKind::TeamRequest | RunKind::TeamRoutine)
-    }
-
-    /// Whether it may use a task's records (plan, Done, failure). A run
-    /// that converses ends with its answer instead, and a record call it
-    /// makes is refused (`run::admission`).
-    pub fn offers_records(&self) -> bool {
-        !self.converses()
     }
 
     /// The instructions it runs under. A sub-agent's are a task's.
@@ -132,7 +108,6 @@ impl RunKind {
         match self {
             RunKind::Review => Prompt::Review,
             _ if self.is_chat_turn() => Prompt::Chat,
-            RunKind::TeamRequest | RunKind::TeamRoutine => Prompt::Team,
             _ => Prompt::Task,
         }
     }
@@ -141,7 +116,7 @@ impl RunKind {
     /// it included: it reaches the person only through what it produces.
     pub fn is_background(&self) -> bool {
         match self {
-            RunKind::Review | RunKind::Poll | RunKind::TeamRoutine => true,
+            RunKind::Review | RunKind::Poll => true,
             RunKind::SubAgent(top) => top.is_background(),
             _ => false,
         }
@@ -169,16 +144,6 @@ impl RunKind {
         match self {
             RunKind::Review | RunKind::Scheduled => true,
             RunKind::SubAgent(top) => top.loop_governed(),
-            _ => false,
-        }
-    }
-
-    /// Team work: a request, a routine, or a sub-agent of one. It never
-    /// uses a member's own apps, notes or memory (spec rev 142).
-    pub fn in_team(&self) -> bool {
-        match self {
-            RunKind::TeamRequest | RunKind::TeamRoutine => true,
-            RunKind::SubAgent(top) => top.in_team(),
             _ => false,
         }
     }

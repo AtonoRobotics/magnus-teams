@@ -203,11 +203,10 @@ pub fn halt(s: &State, run: &Run, tool: Option<&str>) -> Option<(String, String)
     may_proceed(s, &Subject::of_run(s, run, tool), Phase::Continue).map(|h| (h.reason(), h.said()))
 }
 
-/// Why new work for `person` may not start, if it may not: `team` when the
-/// team agent would do it. The server's switch, the switches below it, a
-/// pause, and the person turned off.
-pub fn holds_new(s: &State, person: &str, team: bool) -> Option<String> {
-    may_proceed(s, &Subject::new_work(person, team), Phase::Start).map(|h| h.refusal())
+/// Why new work for `person` may not start, if it may not: the server's
+/// switch, the switches below it, a pause, and the person turned off.
+pub fn holds_new(s: &State, person: &str) -> Option<String> {
+    may_proceed(s, &Subject::new_work(person), Phase::Start).map(|h| h.refusal())
 }
 
 /// Whether a running run falls under a switch now being pulled: for a
@@ -226,5 +225,5 @@ pub fn due_schedules(s: &State, now: DateTime<Utc>) -> Vec<Schedule> {
     if s.vault.kill_switch() {
         return vec![];
     }
-    s.arrangements.schedules().values().filter(|x| x.next_due().is_some_and(|t| t <= now) && holds_new(s, &x.person, false).is_none()).cloned().collect()
+    s.arrangements.schedules().values().filter(|x| x.next_due().is_some_and(|t| t <= now) && holds_new(s, &x.person).is_none()).cloned().collect()
 }

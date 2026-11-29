@@ -67,8 +67,7 @@ pub enum TeamMissionEvent {
         /// after a restart posts where the request was made.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thread: Option<String>,
-        /// The routine this lane fires for: background work that asks no
-        /// one (`State::background_asks`). Recorded before its run wakes.
+        /// The routine this lane fired for, recorded before its run woke.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         routine: Option<String>,
     },

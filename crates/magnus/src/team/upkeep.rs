@@ -145,6 +145,16 @@ async fn audit(State(k): K, _: Member<at::Admin>, Path(ws): Path<String>) -> Api
 }
 
 impl Kernel {
+    /// Ends every team-agent run an older release left unfinished, with its
+    /// sub-agents, before anything resumes one: none has started since
+    /// 2026-11-22, and nothing serves one now (2026-11-28-team-run-code-removed).
+    pub async fn end_old_team_runs(&self) {
+        let tasks: Vec<String> = self.read(|s| {
+            s.runs.values().filter(|r| !r.status.terminal() && s.sub_agents.top(&r.id).is_none()).filter(|r| s.team.run_of(&r.task).is_some()).map(|r| r.task.clone()).collect()
+        });
+        self.end_team_tasks("kernel", &tasks).await;
+    }
+
     /// Stops these tasks whoever is asking: a removal is what ends them,
     /// not the removed person's own say.
     pub(super) async fn end_team_tasks(&self, actor: &str, tasks: &[String]) {
@@ -269,3 +279,7 @@ mod tests {
         assert!(unpack(&to.path().join("team"), &bad).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "old_runs_tests.rs"]
+mod old_runs_tests;

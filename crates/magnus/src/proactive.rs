@@ -29,7 +29,7 @@ impl crate::kernel::Kernel {
         // Everyone the server keeps: config people and those invited since.
         let people: Vec<String> = self.people().ids();
         for person in people {
-            let start = crate::halts::Subject::new_work(&person, false);
+            let start = crate::halts::Subject::new_work(&person);
             if self.read(|s| crate::halts::may_proceed(s, &start, crate::halts::Phase::Start).is_some() || s.reviewing(&person)) {
                 continue;
             }

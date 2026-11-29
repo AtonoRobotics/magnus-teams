@@ -84,6 +84,5 @@ pub(super) static DECLS: &[Decl] = &[
         Exec::Core(Op::FindTools),
         Offer::FindTools,
         |_| json!({ "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] }),
-    )
-    .in_team(),
+    ),
 ];

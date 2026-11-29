@@ -41,7 +41,7 @@ pub fn plan(s: &State, now: DateTime<Utc>, stop_after_failures: u32) -> Vec<Due>
             // uncounted, as a person's schedule does (`due_schedules`).
             w.routines
                 .iter()
-                .filter(|(_, r)| r.stopped.is_none() && r.due(now) && w.members.contains_key(&r.by) && crate::halts::holds_new(s, &r.by, false).is_none())
+                .filter(|(_, r)| r.stopped.is_none() && r.due(now) && w.members.contains_key(&r.by) && crate::halts::holds_new(s, &r.by).is_none())
                 .map(|(id, r)| Due { workspace: w.id.clone(), id: id.clone(), routine: r.clone(), step: step(s, r, stop_after_failures) })
         })
         .collect()

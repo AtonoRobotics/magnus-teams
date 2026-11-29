@@ -24,10 +24,9 @@ impl Subject {
         Subject { person: run.person.clone(), agent: agent_of(s, run), connector: tool.and_then(connector_of).map(String::from) }
     }
 
-    /// New work for `person`, by the team agent when `team`.
-    pub fn new_work(person: &str, team: bool) -> Subject {
-        let agent = if team { TEAM_AGENT.to_string() } else { agent_of_person(person) };
-        Subject { person: person.into(), agent, connector: None }
+    /// New work for `person`, by their own agent.
+    pub fn new_work(person: &str) -> Subject {
+        Subject { person: person.into(), agent: agent_of_person(person), connector: None }
     }
 
     /// The person's own agent reaching `app` for them outside any run: a

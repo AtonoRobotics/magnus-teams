@@ -232,9 +232,6 @@ impl Kernel {
     /// recent messages are those that ended before it started, outside
     /// its own conversation, so its context is the same at every call.
     pub(crate) async fn person_context(&self, run: &Run) -> anyhow::Result<(String, Option<u32>)> {
-        if self.run_kind(&run.id).in_team() {
-            return Ok((String::new(), None));
-        }
         // Their notes, as they stood when it started (#259).
         let (notes, version) = self.relationship_at(&run.person, run.created_at).await?;
         let thread = self.read(|s| s.tasks.get(&run.task).and_then(|t| t.chat.as_ref().map(|c| c.thread.clone())));

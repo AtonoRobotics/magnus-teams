@@ -200,7 +200,6 @@ impl Kernel {
             model: Some(worker_model),
             ids: Some((task.clone(), child.clone())),
             title: Some(research_title(query)),
-            team: self.team_of(&parent.task).map(|t| crate::team::TeamRun { sub: true, ..t }),
             ..Default::default()
         };
 

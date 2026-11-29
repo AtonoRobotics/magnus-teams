@@ -75,8 +75,8 @@ fn a_persons_switch_holds_everything_done_for_them_and_nothing_else() {
     assert_eq!(halt_of(&s, "rb", None).as_deref(), Some("kill_switch:person:bob"));
     assert_eq!(halt_of(&s, "rt", None).as_deref(), Some("kill_switch:person:bob"), "the team agent's work Bob asked for went on");
     assert_eq!(halt_of(&s, "ra", None), None, "Alice's run was held by Bob's switch");
-    assert!(holds_new(&s, "bob", false).is_some() && holds_new(&s, "bob", true).is_some());
-    assert!(holds_new(&s, "alice", false).is_none() && holds_new(&s, "alice", true).is_none());
+    assert!(holds_new(&s, "bob").is_some());
+    assert!(holds_new(&s, "alice").is_none());
 }
 
 #[test]
@@ -85,10 +85,10 @@ fn an_agents_switch_holds_that_agent_alone() {
     engage(&mut s, 5, json!({ "level": "agent", "id": "team" }));
     assert_eq!(halt_of(&s, "rt", None).as_deref(), Some("kill_switch:agent:team"));
     assert_eq!(halt_of(&s, "rb", None), None, "Bob's own agent was held by the team agent's switch");
-    assert!(holds_new(&s, "bob", true).is_some() && holds_new(&s, "bob", false).is_none());
+    assert!(holds_new(&s, "bob").is_none());
     engage(&mut s, 6, json!({ "level": "agent", "id": "person:alice" }));
     assert_eq!(halt_of(&s, "ra", None).as_deref(), Some("kill_switch:agent:person:alice"));
-    assert!(holds_new(&s, "alice", false).is_some());
+    assert!(holds_new(&s, "alice").is_some());
 }
 
 #[test]
@@ -98,11 +98,10 @@ fn a_connectors_switch_holds_a_call_to_it_and_takes_its_tools_away() {
     assert_eq!(halt_of(&s, "ra", None), None, "a run that does not call it was held");
     assert_eq!(halt_of(&s, "ra", Some("mail__send")).as_deref(), Some("kill_switch:connector:mail"));
     assert_eq!(halt_of(&s, "ra", Some("notes__list")), None);
-    assert!(holds_new(&s, "alice", false).is_none(), "a connector's switch refused work that may not need it");
+    assert!(holds_new(&s, "alice").is_none(), "a connector's switch refused work that may not need it");
     let spec = |n: &str| magnus_adapter_proto::ToolSpec { name: n.into(), description: String::new(), input_schema: json!({}) };
     // Offered by the same rule the boundary asks (`run::admission`).
-    let setting = crate::run::admission::Setting::default();
-    let admission = crate::run::admission::Admission::new(&s, &s.runs["ra"], &setting);
+    let admission = crate::run::admission::Admission::new(&s, &s.runs["ra"]);
     let kept: Vec<String> = admission.filter(vec![spec("mail__send"), spec("notes__list")]).into_iter().map(|t| t.name).collect();
     assert_eq!(kept, ["notes__list"]);
     // Running work that needs it: a run that has called it.
@@ -127,10 +126,9 @@ fn a_paused_agent_starts_nothing_new_and_its_running_work_goes_on() {
     let mut s = world();
     ev(&mut s, 5, "admin:root", json!({ "kind": "halt", "change": "paused", "agent": "person:alice", "name": "Root" }));
     assert_eq!(halt_of(&s, "ra", None), None, "a pause stopped running work");
-    assert!(holds_new(&s, "alice", false).unwrap().contains("paused"));
-    assert!(holds_new(&s, "alice", true).is_none(), "pausing Alice's agent paused the team agent's work for her");
+    assert!(holds_new(&s, "alice").unwrap().contains("paused"));
     ev(&mut s, 6, "admin:root", json!({ "kind": "halt", "change": "unpaused", "agent": "person:alice" }));
-    assert!(holds_new(&s, "alice", false).is_none());
+    assert!(holds_new(&s, "alice").is_none());
 }
 
 #[test]
@@ -227,14 +225,14 @@ fn a_hold_says_itself_without_rewording() {
     engage(&mut s, 6, json!({ "level": "person", "id": "bob" }));
     let (reason, why) = halt(&s, &s.runs["rb"], None).unwrap();
     assert_eq!((reason.as_str(), why.as_str()), ("kill_switch", "the kill switch is engaged"), "the server's switch is not first");
-    assert_eq!(holds_new(&s, "bob", false).unwrap(), crate::kernel::KillSwitchOn.to_string());
+    assert_eq!(holds_new(&s, "bob").unwrap(), crate::kernel::KillSwitchOn.to_string());
     ev(&mut s, 7, "person:alice", json!({ "kind": "kill_switch", "engaged": false }));
     let (reason, why) = halt(&s, &s.runs["rb"], None).unwrap();
     assert_eq!((reason.as_str(), why.as_str()), ("kill_switch:person:bob", "the kill switch on bob's agents is on"));
-    assert_eq!(holds_new(&s, "bob", false).unwrap(), "The kill switch on bob's agents is on: nothing new starts until an admin releases it.");
+    assert_eq!(holds_new(&s, "bob").unwrap(), "The kill switch on bob's agents is on: nothing new starts until an admin releases it.");
     ev(&mut s, 8, "admin:root", json!({ "kind": "halt", "change": "released", "scope": { "level": "person", "id": "bob" } }));
     ev(&mut s, 9, "admin:root", json!({ "kind": "halt", "change": "paused", "agent": "person:bob", "name": "Root" }));
-    assert_eq!(holds_new(&s, "bob", false).unwrap(), "bob's agent is paused: nothing new starts until an admin resumes it.");
+    assert_eq!(holds_new(&s, "bob").unwrap(), "bob's agent is paused: nothing new starts until an admin resumes it.");
 }
 
 /// New work for a person turned off at the organisation's sign-in is
@@ -244,9 +242,8 @@ fn a_hold_says_itself_without_rewording() {
 fn a_person_turned_off_starts_nothing_new_and_their_running_work_is_not_stopped() {
     let mut s = world();
     turn_off(&mut s, 5, "bob");
-    assert!(holds_new(&s, "bob", false).unwrap().contains("turned off"));
-    assert!(holds_new(&s, "bob", true).is_some(), "the team agent started work bob asked for while he is turned off");
-    assert!(holds_new(&s, "alice", false).is_none());
+    assert!(holds_new(&s, "bob").unwrap().contains("turned off"));
+    assert!(holds_new(&s, "alice").is_none());
     assert_eq!(halt(&s, &s.runs["rb"], Some("mail__list")), None, "his running run was stopped");
     let call = Subject::of_run(&s, &s.runs["rb"], Some("mail__list"));
     assert_eq!(may_proceed(&s, &call, Phase::Call), Some(Hold::TurnedOff("bob".into())));

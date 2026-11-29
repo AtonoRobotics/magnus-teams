@@ -17,10 +17,10 @@ use crate::state::Run;
 pub const MAX_LOADED_MEMORY_BYTES: usize = 4096;
 
 impl Kernel {
-    /// The memory section of `run`'s system context: empty for a team's
-    /// run or a project's channel, where personal memory never appears.
+    /// The memory section of `run`'s system context: empty in a project's
+    /// channel, where personal memory never appears.
     pub(crate) async fn memory_section(&self, run: &Run) -> anyhow::Result<String> {
-        if self.run_kind(&run.id).in_team() || self.read(|s| s.in_project_channel(&run.id)) {
+        if self.read(|s| s.in_project_channel(&run.id)) {
             return Ok(String::new());
         }
         let started = run.created_at;

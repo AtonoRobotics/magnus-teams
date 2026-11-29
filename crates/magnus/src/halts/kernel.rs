@@ -45,8 +45,8 @@ impl Kernel {
     /// New work for `person` (by the team agent when `team`), refused when
     /// a switch, a pause or their account turned off holds it: the
     /// server's first.
-    pub fn refuse_new(&self, person: &str, team: bool) -> Option<anyhow::Error> {
-        self.read(|s| super::may_proceed(s, &super::Subject::new_work(person, team), super::Phase::Start)).map(|h| h.error())
+    pub fn refuse_new(&self, person: &str) -> Option<anyhow::Error> {
+        self.read(|s| super::may_proceed(s, &super::Subject::new_work(person), super::Phase::Start)).map(|h| h.error())
     }
 
     /// What holds `who`'s work at `phase` now, if anything does.
