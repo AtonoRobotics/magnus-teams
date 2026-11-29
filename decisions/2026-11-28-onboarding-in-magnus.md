@@ -22,17 +22,28 @@ Choice:
   4. **Your Magnus.** Magnus's ideas, grouped into "Keep running" (a
      suggestion with a schedule) and "Hand off now" (one task). Under them
      are "Browse routines" and "Find me something to take on".
-- **Ideas stay in Explore.** The last screen shows the For you items. It
-  opens no conversation and posts no welcome message
-  (`2026-11-21-ideas-go-to-explore`: "Put them in Explore, no new
-  threads"). "Find me something to take on" is a chat the person starts
-  themselves.
+- **A welcome in the main conversation.** At first sign-in, the opener
+  opens the person's main conversation with Magnus's welcome. The welcome
+  lists Magnus's offers in two groups, "Keep running" and "Hand off now",
+  each with Start and Not now. It ends with "I'm still reading your mail.
+  I'll tell you when your page is ready." The same offers also appear in
+  Explore's For you. Finishing the onboarding lands in this conversation.
+  This supersedes `2026-11-21-ideas-go-to-explore` for the first-sign-in
+  opener. (Owner, 2026-11-28: "The requirement I stated now is not
+  refuted week old decision logs.")
+- **Magnus learns about the person from their mail.** During discovery,
+  Magnus reads the person's recent sent mail and calendar. It proposes
+  "Magnus noticed" facts: role, working pattern, priorities and
+  preferences. Each one needs at least two sources, and each source must
+  quote the text it relies on. A proposal is not memory until the person
+  taps Keep. Wrong rejects it, and Magnus doesn't propose it again from
+  the same sources. When discovery is done, the person gets one notice:
+  "Here's what I know about you". This supersedes the part of
+  `2026-11-27-memory-is-what-the-person-said` that said nothing from mail
+  may become a fact. A kept fact still counts as the person's own.
 - **A "You" page** at `#/you` collects what Magnus uses about the person:
-  hours and time zone, channels, connected accounts, what Magnus remembers
-  (facts the person stated) and their routines. Facts are still only what
-  the person said (`2026-11-27-memory-is-what-the-person-said`). The
-  proposal's "Magnus noticed" facts, inferred from mail, are not built,
-  because they would reverse that ruling.
+  hours and time zone, channels, connected accounts, "Magnus noticed" with
+  Keep and Wrong, what Magnus remembers, and the person's routines.
 - **The routine catalogue** (`catalog/routines/*.toml`, served as one Rust
   wire type) replaces `PLAYBOOKS` in `discover.js` and the wizard's
   `DISCOVERY_PROPOSALS` and `WIZARD_TIERS`. All three are removed.
