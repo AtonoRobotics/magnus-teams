@@ -8,12 +8,15 @@
 //! a card answer the item itself, so the two places show one state.
 //!
 //! Discovery starts as soon as a newcomer (or someone Magnus welcomed) has
-//! a mail or calendar app connected: at the connection on the onboarding's
+//! an app connected that it can read: at the connection on the onboarding's
 //! first screen, a sign-in with one connected, or the welcome turn's end,
 //! whichever comes first. It is Magnus's own background run
-//! (`instructions/discovery.md`), once ever, one at a time. When it ends
-//! having proposed what it noticed, the person gets one notice.
+//! (`instructions/discovery.md`), once ever; an app connected in the first
+//! week gets a reading of its own after it, one at a time (`readings.rs`).
+//! When the first reading ends having proposed what it noticed, the person
+//! gets one notice.
 
+use super::readings::{follow_up_ids, Trigger};
 use super::{cold_start_key, discovery_ids, is_cold, is_discovery, is_mail_or_calendar, is_welcome_turn, DISCOVERY, DISCOVERY_NOTICE, STILL_READING, YOU_PAGE};
 use crate::chat::CardRefusal;
 use crate::chat_thread::{Body, Entry, Kind};
@@ -31,12 +34,11 @@ static TELLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// What the discovery run is named in the run inspector.
 const DISCOVERY_TITLE: &str = "Getting to know you";
 
-/// How the welcome's message ends, with a mail or calendar app to read
-/// and without one.
+/// How the welcome's message ends, with an app to read and without one.
 fn closing(reads: bool) -> String {
     match reads {
         true => format!("End with this sentence, exactly: \"{STILL_READING}\""),
-        false => "They have not connected their mail or calendar yet: end by saying that once they do, you will read them to learn how they work.".into(),
+        false => "They have not connected any of their work apps yet: end by saying that once they connect one (their mail, calendar, Asana, Slack or the like), you will read it to learn how they work.".into(),
     }
 }
 
@@ -51,7 +53,7 @@ impl Kernel {
         let thread = crate::chat::derived("thread", &cold_start_key(person));
         let chat = ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation: vec![], opener: Some(Box::new(Opener::default())) };
         let o = NewRun { chat: Some(chat), ids: Some((task, run)), ..Default::default() };
-        let reads = self.reads_mail(person);
+        let reads = self.reads_work(person);
         let text = crate::run::WELCOME_INSTRUCTION.replace("{closing}", &closing(reads));
         let Admitted { task, run, actor, mut evs } = self.admit_new("kernel", person, text, vec![], o).await?;
         evs.push(Ev::WelcomeOpened(WelcomeOpenedPayload { person: person.into(), thread, task, reads }));
@@ -60,59 +62,74 @@ impl Kernel {
         Ok(())
     }
 
-    /// Whether the person has a mail or calendar app connected now.
-    pub(crate) fn reads_mail(&self, person: &str) -> bool {
+    /// Whether the person has a mail or calendar app connected now: a
+    /// sign-in at the cold start then opens the welcome.
+    pub(crate) fn has_mail_or_calendar(&self, person: &str) -> bool {
         self.all_connectors().into_iter().any(|(c, _)| is_mail_or_calendar(&c.name) && self.connected(&c, person))
     }
 
-    /// A sign-in or a mail or calendar app's connection: a discovery that
-    /// is due (`discovery_waits`) starts now, beside the welcome if that
-    /// opens too.
-    pub(crate) fn discover_if_due(self: &Arc<Self>, person: &str) {
-        if !self.read(|s| discovery_waits(s, person)) || !self.reads_mail(person) {
+    /// A sign-in or an app's connection: a discovery that is due
+    /// (`discovery_waits`) starts now, beside the welcome if that opens
+    /// too; or the connected app's own reading, when that is due.
+    pub(crate) fn discover_if_due(self: &Arc<Self>, person: &str, trigger: Trigger) {
+        let app = match trigger {
+            Trigger::Connected(app) => Some(app.to_string()),
+            _ => None,
+        };
+        if !self.reads_work(person) || (app.is_none() && !self.read(|s| discovery_waits(s, person))) {
             return;
         }
         let (k, person) = (self.clone(), person.to_string());
         tokio::spawn(async move {
-            if let Err(e) = k.start_discovery(&person).await {
+            let trigger = app.as_deref().map_or(Trigger::SignIn, Trigger::Connected);
+            if let Err(e) = k.start_discovery(&person, trigger).await {
                 tracing::warn!("could not start discovery for {person}: {e:#}");
             }
         });
     }
 
     /// After a run ends: the welcome's end starts a discovery not started
-    /// yet, and discovery's end tells the person what it noticed.
+    /// yet; a reading's end tells the person what it noticed and starts
+    /// the next app's reading, if one is due.
     pub(crate) async fn onboarding_after_end(self: &Arc<Self>, run: &str) -> anyhow::Result<()> {
-        let Some((person, welcome, discovery)) = self.read(|s| {
+        let Some((person, welcome, discovery, started)) = self.read(|s| {
             let r = s.runs.get(run).filter(|r| r.status.terminal())?;
-            Some((r.person.clone(), is_welcome_turn(s, run), is_discovery(r)))
+            Some((r.person.clone(), is_welcome_turn(s, run), is_discovery(r), r.created_at))
         }) else {
             return Ok(());
         };
         if welcome {
-            self.start_discovery(&person).await?;
+            self.start_discovery(&person, Trigger::SignIn).await?;
         }
         if discovery {
             self.tell_discovery(run).await?;
+            self.start_discovery(&person, Trigger::Ended(started)).await?;
         }
         Ok(())
     }
 
-    /// The person's discovery, once ever: when it is due, with a mail or
-    /// calendar app to read. What it may propose about the company is for
-    /// an owner or admin alone.
-    pub(crate) async fn start_discovery(self: &Arc<Self>, person: &str) -> anyhow::Result<()> {
-        if !self.cfg.proposals.openers || self.read(|s| s.vault.kill_switch()) || !self.reads_mail(person) {
+    /// The person's discovery, once ever, when it is due, with an app to
+    /// read; once it started, the reading of one app connected after it,
+    /// when that is due (`follow_up_due`). What a reading may propose about
+    /// the company is for an owner or admin alone.
+    pub(crate) async fn start_discovery(self: &Arc<Self>, person: &str, trigger: Trigger<'_>) -> anyhow::Result<()> {
+        if !self.cfg.proposals.openers || self.read(|s| s.vault.kill_switch()) || !self.reads_work(person) {
             return Ok(());
         }
-        let (task, run) = discovery_ids(person);
         let _one = STARTING.lock().await;
-        if !self.read(|s| discovery_waits(s, person)) {
-            return Ok(());
-        }
-        let o = NewRun { ids: Some((task, run)), title: Some(DISCOVERY_TITLE.into()), ..Default::default() };
+        let first = self.read(|s| discovery_waits(s, person));
+        let due = if first { None } else { self.follow_up_due(person, trigger).await? };
+        let (ids, title, only) = match (first, due) {
+            (true, _) => (discovery_ids(person), DISCOVERY_TITLE.to_string(), None),
+            (false, Some((app, called))) => (follow_up_ids(person, &app), format!("{DISCOVERY_TITLE}: {called}"), Some(called)),
+            (false, None) => return Ok(()),
+        };
+        let o = NewRun { ids: Some(ids), title: Some(title), ..Default::default() };
         let company = if self.administers(person).await { crate::run::DISCOVERY_COMPANY } else { crate::run::DISCOVERY_NO_COMPANY };
-        let text = crate::run::DISCOVERY_INSTRUCTION.replace("{company}", company.trim_end());
+        let mut text = crate::run::DISCOVERY_INSTRUCTION.replace("{company}", company.trim_end());
+        if let Some(app) = only {
+            text = format!("{}\n\n{text}", crate::run::DISCOVERY_APP.trim_end().replace("{app}", &app));
+        }
         // Magnus's own background work, as a review is: no conversation.
         match self.create_run("review", person, text, vec![], o).await {
             Err(e) if !crate::halts::is_refusal(&e) => Err(e),

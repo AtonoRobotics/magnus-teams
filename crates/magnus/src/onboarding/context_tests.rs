@@ -17,20 +17,20 @@ use serde_json::{json, Value};
 /// of this size (`cli.rs`), and so do these tests.
 const WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
 
-fn on_big_stacks(f: impl std::future::Future<Output = ()> + Send + 'static) {
+pub(super) fn on_big_stacks(f: impl std::future::Future<Output = ()> + Send + 'static) {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(WORKER_STACK_BYTES).build().unwrap();
     rt.block_on(async { tokio::spawn(f).await.unwrap() })
 }
 
 /// An app of the server's named `name`, with `tools` it reads.
-async fn app(s: &Server, name: &str, tools: &[&str]) {
+pub(super) async fn app(s: &Server, name: &str, tools: &[&str]) {
     let tools: serde_json::Map<String, Value> = tools.iter().map(|t| (t.to_string(), json!({ "risk": "read" }))).collect();
     let c = json!({ "name": name, "url": format!("https://{name}.example/mcp"), "audience": "internal", "label": "private", "tools": tools });
     s.k.emit("admin:root", serde_json::from_value(json!({ "kind": "connector_added", "connector": c })).unwrap()).await.unwrap();
 }
 
 /// `person`'s discovery, idle.
-async fn discovery_of(s: &Server, person: &str) -> String {
+pub(super) async fn discovery_of(s: &Server, person: &str) -> String {
     let o = NewRun { ids: Some(discovery_ids(person)), ..Default::default() };
     let (_, run) = s.k.create_run("review", person, crate::run::DISCOVERY_INSTRUCTION.into(), vec![], o).await.unwrap();
     idle(s, &run).await;
@@ -38,7 +38,7 @@ async fn discovery_of(s: &Server, person: &str) -> String {
 }
 
 /// The run read `result` with `tool`, in call `call`.
-async fn read_as(s: &Server, run: &str, call: &str, tool: &str, result: Value) {
+pub(super) async fn read_as(s: &Server, run: &str, call: &str, tool: &str, result: Value) {
     let intent = json!({ "kind": "intent", "run": run, "call_id": call, "step_id": call, "key": call, "tool": tool, "input": {}, "issuer": "model" });
     let res = json!({ "kind": "tool_result", "run": run, "call_id": call, "key": call, "status": "done", "text": result.to_string(), "is_error": false, "label": { "untrusted": true, "private": true } });
     for e in [intent, res] {
@@ -47,7 +47,7 @@ async fn read_as(s: &Server, run: &str, call: &str, tool: &str, result: Value) {
 }
 
 /// A session that has just confirmed its password, for an admin change.
-async fn stepped(s: &Server, id: &str) -> String {
+pub(super) async fn stepped(s: &Server, id: &str) -> String {
     let t = s.token(id).await;
     mark(&t, chrono::Utc::now());
     t
@@ -60,11 +60,11 @@ async fn mos_context(s: &Server) -> String {
     s.k.context_with(&r).await.unwrap().0
 }
 
-fn profile(tool: &str, field: &str, quote: &str) -> Value {
+pub(super) fn profile(tool: &str, field: &str, quote: &str) -> Value {
     json!({ "profile": tool, "field": field, "quote": quote })
 }
 
-fn mail(handle: &str, quote: &str) -> Value {
+pub(super) fn mail(handle: &str, quote: &str) -> Value {
     json!({ "handle": handle, "quote": quote })
 }
 

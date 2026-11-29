@@ -1,6 +1,6 @@
 //! "Your company": what the company is, what it does and sells, its
-//! website, its main customers and suppliers, and who handles what, as its
-//! owners and admins wrote it (decisions/2026-11-29-onboarding-gathers-context.md).
+//! website, its main customers and suppliers, who handles what, its active
+//! projects and how its sales go, as its owners and admins wrote it (decisions/2026-11-29-onboarding-gathers-context.md).
 //!
 //! It is one org document of the bundle, `/conventions/company/profile.md`:
 //! a convention, the bundle's kind for how this organisation works, which
@@ -39,6 +39,8 @@ pub struct Company {
     pub customers: String,
     pub suppliers: String,
     pub who: String,
+    pub projects: String,
+    pub sales: String,
 }
 
 /// `PUT /v1/onboarding/company`: the fields to change (an empty one clears
@@ -52,19 +54,23 @@ pub struct CompanyChange {
     pub customers: Option<String>,
     pub suppliers: Option<String>,
     pub who: Option<String>,
+    pub projects: Option<String>,
+    pub sales: Option<String>,
     #[serde(default)]
     pub kept: Vec<String>,
 }
 
 /// Each field: its name on the wire and its line in the document. The
 /// noticed kind that proposes it is `company_` and its name.
-const FIELDS: [(&str, &str); 6] = [
+const FIELDS: [(&str, &str); 8] = [
     ("name", "Name"),
     ("does", "What it does and sells"),
     ("website", "Website"),
     ("customers", "Main customers"),
     ("suppliers", "Main suppliers and partners"),
     ("who", "Who handles what"),
+    ("projects", "Active projects and how they are going"),
+    ("sales", "How sales are going"),
 ];
 
 fn one_line(s: &str) -> String {
@@ -80,12 +86,14 @@ impl Company {
             "customers" => &mut self.customers,
             "suppliers" => &mut self.suppliers,
             "who" => &mut self.who,
+            "projects" => &mut self.projects,
+            "sales" => &mut self.sales,
             _ => return None,
         })
     }
 
-    fn values(&self) -> [&String; 6] {
-        [&self.name, &self.does, &self.website, &self.customers, &self.suppliers, &self.who]
+    fn values(&self) -> [&String; 8] {
+        [&self.name, &self.does, &self.website, &self.customers, &self.suppliers, &self.who, &self.projects, &self.sales]
     }
 
     pub fn is_empty(&self) -> bool {
@@ -140,6 +148,8 @@ impl Kernel {
             ("customers", &change.customers),
             ("suppliers", &change.suppliers),
             ("who", &change.who),
+            ("projects", &change.projects),
+            ("sales", &change.sales),
         ];
         for (name, v) in asked {
             let Some(v) = v.as_deref().map(one_line) else { continue };
@@ -174,7 +184,7 @@ impl Kernel {
         let fm: Value = json!({
             "type": "Convention",
             "title": TITLE,
-            "description": "What the company is, what it does and sells, who it works with and who handles what, as its owners and admins wrote it.",
+            "description": "What the company is, what it does and sells, who it works with, who handles what, its active projects and how its sales go, as its owners and admins wrote it.",
             "sources": [{ "resource": me }],
             "generated": { "by": me, "at": chrono::Utc::now().to_rfc3339() },
             "verified": verified,

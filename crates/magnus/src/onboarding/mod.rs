@@ -13,10 +13,12 @@
 //!   shown both as cards in that conversation and in Explore's For you: one
 //!   item, one state.
 //! - **Discovery** starts at the first moment a newcomer (or someone with a
-//!   welcome) has a mail or calendar app connected: on the onboarding's
-//!   first screen, so its proposals arrive while they go through the next
-//!   ones. A run of Magnus's own, as a review is, once ever, that may call
-//!   `notice_fact` (`noticed.rs`) and `notice_schedule` (`schedule.rs`).
+//!   welcome) has an app connected that it can read, any app with a tool
+//!   that reads: on the onboarding's first screen, so its proposals arrive
+//!   while they go through the next ones. An app connected in their first
+//!   week is read too (`readings.rs`). Each reading is a run of Magnus's
+//!   own, as a review is, one at a time, that may call `notice_fact`
+//!   (`noticed.rs`) and `notice_schedule` (`schedule.rs`).
 //!   When it ends having proposed something, the person gets one notice,
 //!   "Here's what I know about you".
 //! - **A noticed fact is not memory** until the person keeps it: it is its
@@ -31,6 +33,7 @@
 mod about;
 mod company;
 mod noticed;
+mod readings;
 mod routes;
 mod schedule;
 mod sources;
@@ -39,6 +42,7 @@ mod wire;
 
 pub use about::AboutYou;
 pub use company::{Company, COMPANY_PATH};
+pub(crate) use readings::Trigger;
 pub use routes::router;
 pub use sources::PROFILE_TOOLS;
 pub use wire::{Discovery, NoticedFact, NoticedList, NoticedSourceWire, OnboardingState};
@@ -55,7 +59,7 @@ pub const NOTICE_TOOL: &str = "notice_fact";
 pub const SCHEDULE_TOOL: &str = "notice_schedule";
 /// What a noticed fact may be about: the person, then (`company_`, for an
 /// owner or admin alone) the company, one kind for each field of its context.
-pub const KINDS: [&str; 14] = [
+pub const KINDS: [&str; 16] = [
     "role",
     "responsibility",
     "priority",
@@ -70,6 +74,8 @@ pub const KINDS: [&str; 14] = [
     "company_customers",
     "company_suppliers",
     "company_who",
+    "company_projects",
+    "company_sales",
 ];
 /// The kind of a noticed role: one fact, so keeping one replaces the last.
 pub const ROLE: &str = "role";
@@ -104,14 +110,15 @@ pub const YOU_PAGE: &str = "#/you";
 /// What that notice says.
 pub const DISCOVERY_NOTICE: &str = "Here's what I know about you";
 /// How the welcome message ends, while Magnus reads on.
-pub const STILL_READING: &str = "I'm still reading your mail. I'll tell you when your page is ready.";
+pub const STILL_READING: &str = "I'm still reading your apps. I'll tell you when your page is ready.";
 /// What the welcome conversation is called.
 pub const MAIN_THREAD: &str = "Main thread";
-/// The apps (catalog ids) whose mail and calendar discovery reads, and
-/// whose connection at the cold start opens the welcome.
+/// The apps (catalog ids) whose connection at the cold start opens the
+/// welcome: mail and calendar, where most of a person's work shows. Any
+/// app with a tool that reads starts discovery (`readings.rs`).
 pub const MAIL_AND_CALENDAR: [&str; 4] = ["google-gmail", "microsoft-outlook", "google-calendar", "microsoft-calendar"];
 
-/// Whether `app` is a mail or calendar app.
+/// Whether `app` is a mail or calendar app, whose connection opens the welcome.
 pub fn is_mail_or_calendar(app: &str) -> bool {
     MAIL_AND_CALENDAR.contains(&app)
 }
@@ -122,7 +129,7 @@ pub struct Welcome {
     pub thread: String,
     pub task: String,
     pub at: DateTime<Utc>,
-    /// Whether a mail or calendar app was connected when it opened: its
+    /// Whether an app discovery reads was connected when it opened: its
     /// message then says Magnus reads on.
     pub reads: bool,
 }
@@ -258,15 +265,18 @@ pub fn is_welcome_task(s: &State, t: &crate::state::Task) -> bool {
     s.onboarding.welcome(&t.person).is_some_and(|w| w.task == t.task_id)
 }
 
-/// The task and run of a person's discovery, once ever.
+/// The task and run of a person's discovery, their first reading, once
+/// ever. An app's own reading after it is `readings::follow_up_ids`.
 pub(crate) fn discovery_ids(person: &str) -> (String, String) {
     let key = format!("discovery:{person}");
     (crate::chat::derived("task", &key), crate::chat::derived("run", &key))
 }
 
-/// Whether `run` is its person's discovery: not a sub-agent of it.
+/// Whether `run` is one of its person's readings, their discovery or an
+/// app's after it: not a sub-agent of one.
 pub fn is_discovery(run: &Run) -> bool {
-    run.task == discovery_ids(&run.person).0
+    let (first, _) = discovery_ids(&run.person);
+    run.task == first || run.task.strip_prefix(&first).is_some_and(|rest| rest.starts_with('_'))
 }
 
 /// Whether `run` is its person's welcome turn.
@@ -292,14 +302,14 @@ impl crate::kernel::Kernel {
     }
 }
 
-/// Where the person's discovery stands: running from the welcome (with a
-/// mail or calendar app connected, `reads`) until its run ends, done after,
-/// none while there is no welcome or nothing for it to read.
+/// Where the person's discovery stands: running from the welcome (with an
+/// app it reads connected, `reads`) while any reading of theirs runs, done
+/// after, none while there is no welcome or nothing for it to read.
 pub fn discovery(s: &State, person: &str, reads: bool) -> Discovery {
     let (task, _) = discovery_ids(person);
-    let ended = |task: &str| s.tasks.get(task).and_then(|t| s.runs.get(&t.run_id)).is_some_and(|r| r.status.terminal());
     if s.tasks.contains_key(&task) {
-        return if ended(&task) { Discovery::Done } else { Discovery::Running };
+        let running = s.runs.values().any(|r| r.person == person && is_discovery(r) && !r.status.terminal());
+        return if running { Discovery::Running } else { Discovery::Done };
     }
     match s.onboarding.welcome(person) {
         Some(_) if reads => Discovery::Running,
@@ -321,3 +331,6 @@ mod welcome_tests;
 
 #[cfg(test)]
 mod context_tests;
+
+#[cfg(test)]
+mod readings_tests;

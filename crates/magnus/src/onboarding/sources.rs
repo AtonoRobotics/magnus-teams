@@ -23,9 +23,13 @@ use serde_json::Value;
 /// The reads whose fields are stated, not inferred: a person's profile and
 /// mailbox settings (`get_profile`), their organisation's directory
 /// (`list_directory`), the people and contacts their mail app keeps
-/// (`list_people`, `list_contacts`), and an app's own account of who they
-/// are (`get_me`, Slack's `lookup_user`, Shopify's `get-shop-info`).
-pub const PROFILE_TOOLS: [&str; 7] = ["get_profile", "list_directory", "list_people", "list_contacts", "get_me", "lookup_user", "get-shop-info"];
+/// (`list_people`, `list_contacts`), an app's own account of who they are
+/// (`get_me`, Slack's `lookup_user`, Shopify's `get-shop-info`), and an
+/// app's own figures and statuses (Asana's `get_status_overview`, as its
+/// projects' owners set them; Shopify's `run-analytics-query`, as its
+/// store counts them).
+pub const PROFILE_TOOLS: [&str; 9] =
+    ["get_profile", "list_directory", "list_people", "list_contacts", "get_me", "lookup_user", "get-shop-info", "get_status_overview", "run-analytics-query"];
 
 /// A text field, trimmed; empty when missing.
 fn text(v: &Value, k: &str) -> String {

@@ -1,8 +1,10 @@
 The person is an owner or admin here: they keep the company's context, which Magnus uses for everyone in the company. Propose its fields too, with `notice_fact` and these kinds, the statement being the field's value:
-- company_name: the company's name, from signatures, the profile's company (Outlook) or organizations (Gmail), or the directory;
-- company_does: what it does and sells, from mail with customers, and from Shopify (`get-shop-info`, `search_products`) when connected;
-- company_website: its website, from signatures or the mail domain;
-- company_customers: its main customers, from the mail it exchanges with them;
+- company_name: the company's name, from signatures, the profile's company (Outlook) or organizations (Gmail), the directory, Asana's workspace (`get_me`) or Shopify's store (`get-shop-info`);
+- company_does: what it does and sells, from mail with customers, and from Shopify: the store (`get-shop-info`: its name, domain, currency and country), its products (`search_products`) and collections (`search_collections`);
+- company_website: its website, from signatures, the mail domain or the store's domain (`get-shop-info`);
+- company_customers: its main customers, from the mail it exchanges with them, by company, never a shop's individual buyers;
 - company_suppliers: its main suppliers and partners, from the mail it exchanges with them;
-- company_who: who handles what, from the people at the same mail domain and the directory's titles and departments, as "Ana: invoices and payments; Lee: purchasing".
-Only what you read through the person's apps is a source: a web page, the company's own site included, is not one. Never propose these from a single mail.
+- company_who: who handles what, from the people at the same mail domain, the directory's titles and departments, and Asana's teams and people (`get_teams`, `get_users`), as "Ana: invoices and payments; Lee: purchasing";
+- company_projects: its active projects and how they are going, from Asana's projects, portfolios and status updates (`get_projects`, `get_portfolios`, `get_status_overview`), as "Spring range launch: on track; New warehouse: at risk";
+- company_sales: how its sales have gone over recent weeks, from Shopify's analytics (`run-analytics-query`), as totals and trends alone, such as "About 1,200 orders a month, up since September". Never name a customer, an order or anyone's details, and do not call `list-customers`.
+Only what you read through the person's apps is a source: a web page, the company's own site included, is not one. Never propose these from a single mail. A stated field (the store's name, the workspace's name) is enough on its own; a pattern (what it sells, who handles what, how projects go) needs two different items.

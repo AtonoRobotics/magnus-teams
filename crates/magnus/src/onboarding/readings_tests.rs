@@ -1,0 +1,161 @@
+//! Discovery reads every connected work app, with no opt-in of its own
+//! (decisions/2026-11-29-onboarding-gathers-context.md): connecting Asana
+//! alone starts it, an app connected after it gets a reading of its own
+//! once, and Asana and Shopify tell an owner or admin about the company,
+//! never a member.
+
+use super::context_tests::{app, discovery_of, mail, on_big_stacks, profile, read_as, stepped};
+use super::discovery_ids;
+use super::noticed_tests::boot;
+use super::readings::follow_up_ids;
+use crate::admin_app::tests::Server;
+use crate::chat::derived;
+use crate::events::Ev;
+use crate::state::State;
+use crate::tools_core::tests::{act, POLLS, POLL_EVERY};
+use serde_json::json;
+
+/// Wait until `f` holds of the state; fail when it never does.
+async fn until(s: &Server, what: &str, f: impl Fn(&State) -> bool) {
+    for _ in 0..POLLS {
+        if s.k.read(&f) {
+            return;
+        }
+        tokio::time::sleep(POLL_EVERY).await;
+    }
+    panic!("never: {what}");
+}
+
+/// mo connects `name`, for the first time or again.
+async fn connect(s: &Server, name: &str) {
+    s.k.emit("person:mo", Ev::AppConnected { app: name.into(), person: "mo".into(), account: None }).await.unwrap();
+    s.k.open_after_connect("mo", name);
+}
+
+fn ended(st: &State, task: &str) -> bool {
+    st.tasks.get(task).and_then(|t| st.runs.get(&t.run_id)).is_some_and(|r| r.status.terminal())
+}
+
+/// Connecting Asana alone, no mail or calendar, starts discovery at once:
+/// no app needs an opt-in first. Asana is no mail, so its ideas go to
+/// Explore and no welcome opens. Notion, connected after, gets a reading
+/// of its own, once; connected again, none.
+#[test]
+fn connecting_asana_alone_starts_discovery_and_a_later_app_is_read_once() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "asana", &["get_me", "get_my_tasks", "get_teams"]).await;
+        app(&s, "notion", &["search"]).await;
+        connect(&s, "asana").await;
+        until(&s, "mo's discovery started at Asana's connection", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
+        until(&s, "Asana's ideas went to Explore", |st| st.tasks.contains_key(&derived("task", "opener:mo:app:asana"))).await;
+        assert!(s.k.read(|st| st.onboarding.welcome("mo").is_none()), "Asana opened the welcome");
+        until(&s, "mo's discovery ended", |st| ended(st, &discovery_ids("mo").0)).await;
+        let notion = follow_up_ids("mo", "notion").0;
+        connect(&s, "notion").await;
+        until(&s, "Notion's own reading started", |st| st.tasks.contains_key(&notion)).await;
+        let r = s.k.read(|st| st.runs[&st.tasks[&notion].run_id].clone());
+        assert!(super::is_discovery(&r), "Notion's reading may not notice");
+        until(&s, "Notion's reading ended", |st| ended(st, &notion)).await;
+        connect(&s, "notion").await;
+        connect(&s, "asana").await;
+        tokio::time::sleep(POLL_EVERY * 10).await;
+        let readings = s.k.read(|st| st.runs.values().filter(|r| r.person == "mo" && super::is_discovery(r)).count());
+        assert_eq!(readings, 2, "an app connected again was read again");
+        assert!(!s.k.read(|st| st.tasks.contains_key(&follow_up_ids("mo", "asana").0)), "Asana, read by the first, was read on its own");
+        s.done().await;
+    });
+}
+
+/// Asana tells an admin how the company works: its teams (two of them, a
+/// pattern) say who handles what, and its status overview (stated by the
+/// projects' owners) how a project is going. Kept, they are the company's.
+#[test]
+fn asana_tells_an_admin_who_handles_what_and_how_projects_go() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "asana", &["get_teams", "get_status_overview"]).await;
+        let run = discovery_of(&s, "ana").await;
+        let teams = json!({ "data": [{ "gid": "tm1", "name": "Finance and payments" }, { "gid": "tm2", "name": "Purchasing and suppliers" }] });
+        read_as(&s, &run, "a1", "asana__get_teams", teams).await;
+        let status = json!({ "data": [{ "gid": "p1", "name": "Spring range launch", "status": "On track" }] });
+        read_as(&s, &run, "a2", "asana__get_status_overview", status).await;
+        let who = json!({ "kind": "company_who", "statement": "Finance: payments; Purchasing: suppliers", "sources": [mail("tm1", "Finance and payments"), mail("tm2", "Purchasing and suppliers")] });
+        let (text, is_error) = act(&s, &run, 0, "notice_fact", who).await;
+        assert!(!is_error, "{text}");
+        let projects =
+            json!({ "kind": "company_projects", "statement": "Spring range launch: on track", "sources": [profile("asana__get_status_overview", "status", "On track")] });
+        let (text, is_error) = act(&s, &run, 1, "notice_fact", projects).await;
+        assert!(!is_error, "a project's stated status was refused: {text}");
+        let ana = stepped(&s, "ana").await;
+        let (_, got) = s.get(&ana, "/v1/memory/noticed").await;
+        let ids: Vec<String> = got["noticed"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(ids.len(), 2, "{got}");
+        let change = json!({ "who": "Finance: payments; Purchasing: suppliers", "projects": "Spring range launch: on track", "kept": ids });
+        let (status, got) = s.call(&ana, reqwest::Method::PUT, "/v1/onboarding/company", Some(change)).await;
+        assert_eq!(status, 200, "{got}");
+        assert_eq!(got["projects"], "Spring range launch: on track");
+        let (_, got) = s.get(&ana, "/v1/memory/noticed").await;
+        assert_eq!(got, json!({ "noticed": [] }), "the kept proposals are still open");
+        s.done().await;
+    });
+}
+
+/// Shopify tells an admin what the company sells, from its tools by their
+/// names: the store's name (stated by `get-shop-info`), what it sells (two
+/// products of `search_products`), and how sales go (stated by
+/// `run-analytics-query`). One product alone is no pattern.
+#[test]
+fn shopify_tells_an_admin_the_shop_what_it_sells_and_how_sales_go() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "shopify", &["get-shop-info", "search_products", "run-analytics-query"]).await;
+        let run = discovery_of(&s, "ana").await;
+        let shop = json!({ "shop": { "name": "Acme Coffee Roasters", "primaryDomain": { "host": "acmecoffee.example" }, "currencyCode": "EUR", "country": "DE" } });
+        read_as(&s, &run, "s1", "shopify__get-shop-info", shop).await;
+        let products = json!({ "products": [{ "id": "gid://shopify/Product/1", "title": "Ethiopia single-origin beans" }, { "id": "gid://shopify/Product/2", "title": "Espresso blend beans, 1 kg" }] });
+        read_as(&s, &run, "s2", "shopify__search_products", products).await;
+        let sales = json!({ "tableData": { "rows": [{ "month": "2026-10", "orders": 1180 }, { "month": "2026-11", "orders": 1240 }] } });
+        read_as(&s, &run, "s3", "shopify__run-analytics-query", sales).await;
+        let name = json!({ "kind": "company_name", "statement": "Acme Coffee Roasters", "sources": [profile("shopify__get-shop-info", "name", "Acme Coffee Roasters")] });
+        let (text, is_error) = act(&s, &run, 0, "notice_fact", name).await;
+        assert!(!is_error, "the store's name was refused: {text}");
+        let one = json!({ "kind": "company_does", "statement": "It roasts and sells coffee beans.", "sources": [mail("gid://shopify/Product/1", "single-origin beans")] });
+        let (text, is_error) = act(&s, &run, 1, "notice_fact", one).await;
+        assert!(is_error && text.contains("at least 2 sources"), "one product made a pattern: {text}");
+        let does = json!({ "kind": "company_does", "statement": "It roasts and sells coffee beans.", "sources": [mail("gid://shopify/Product/1", "single-origin beans"), mail("gid://shopify/Product/2", "Espresso blend beans")] });
+        let (text, is_error) = act(&s, &run, 2, "notice_fact", does).await;
+        assert!(!is_error, "{text}");
+        let sold = json!({ "kind": "company_sales", "statement": "About 1,200 orders a month, up since October.", "sources": [profile("shopify__run-analytics-query", "orders", "1240")] });
+        let (text, is_error) = act(&s, &run, 3, "notice_fact", sold).await;
+        assert!(!is_error, "the store's own figure was refused: {text}");
+        let kinds: Vec<String> = s.k.read(|st| st.onboarding.noticed_of("ana").map(|n| n.kind.clone()).collect());
+        assert_eq!(kinds, vec!["company_name", "company_does", "company_sales"]);
+        s.done().await;
+    });
+}
+
+/// A member's reading proposes nothing about the company, from Asana as
+/// from anywhere: their teams read, a company kind is refused, and their
+/// own priority from their Asana tasks is taken.
+#[test]
+fn a_members_reading_proposes_no_company_facts_from_asana() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "asana", &["get_teams", "get_my_tasks"]).await;
+        let run = discovery_of(&s, "mo").await;
+        let teams = json!({ "data": [{ "gid": "tm1", "name": "Finance and payments" }, { "gid": "tm2", "name": "Purchasing and suppliers" }] });
+        read_as(&s, &run, "a1", "asana__get_teams", teams).await;
+        let who = json!({ "kind": "company_who", "statement": "Finance: payments; Purchasing: suppliers", "sources": [mail("tm1", "Finance and payments"), mail("tm2", "Purchasing and suppliers")] });
+        let (text, is_error) = act(&s, &run, 0, "notice_fact", who).await;
+        assert!(is_error && text.contains("owner or admin"), "a member's reading proposed the company: {text}");
+        let tasks = json!({ "data": [{ "gid": "t1", "name": "Freight tender: cut costs" }, { "gid": "t2", "name": "Renegotiate freight costs" }] });
+        read_as(&s, &run, "a2", "asana__get_my_tasks", tasks).await;
+        let p = json!({ "kind": "priority", "statement": "Mo is cutting freight costs.", "sources": [mail("t1", "Freight tender: cut costs"), mail("t2", "Renegotiate freight costs")] });
+        let (text, is_error) = act(&s, &run, 1, "notice_fact", p).await;
+        assert!(!is_error, "{text}");
+        let kinds: Vec<String> = s.k.read(|st| st.onboarding.noticed_of("mo").map(|n| n.kind.clone()).collect());
+        assert_eq!(kinds, vec!["priority"]);
+        s.done().await;
+    });
+}

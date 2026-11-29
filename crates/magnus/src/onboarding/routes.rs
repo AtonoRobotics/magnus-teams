@@ -69,7 +69,7 @@ async fn start(State(k): K, Caller(p): Caller) -> Json<OnboardingState> {
 }
 
 async fn state(k: &Kernel, person: &str) -> OnboardingState {
-    let reads = k.reads_mail(person);
+    let reads = k.reads_work(person);
     let company_due = k.company_due(person).await;
     k.read(|s| OnboardingState { welcome_thread: welcome_thread(s, person), discovery: discovery(s, person, reads), company_due })
 }

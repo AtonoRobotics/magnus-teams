@@ -87,7 +87,7 @@ async fn welcome(s: &Server) -> String {
 
 /// A cold start with nothing to read opens no welcome by itself, and an
 /// app that is no mail or calendar leaves its ideas in Explore: no
-/// conversation.
+/// conversation. Discovery reads it all the same.
 #[test]
 fn a_cold_start_with_nothing_connected_opens_no_welcome() {
     on_big_stacks(async {
@@ -107,8 +107,10 @@ fn a_cold_start_with_nothing_connected_opens_no_welcome() {
         s.k.open_after_sign_in("mo");
         a_moment().await;
         assert!(s.k.read(|st| st.onboarding.welcome("mo").is_none()));
+        until(&s, "mo's discovery started at the app's connection", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
         let (_, got) = s.get(&s.token("mo").await, "/v1/onboarding").await;
-        assert_eq!(got, json!({ "welcome_thread": null, "discovery": "none", "company_due": false }));
+        assert_eq!(got["welcome_thread"], json!(null));
+        assert_ne!(got["discovery"], "none", "{got}");
         s.done().await;
     });
 }
@@ -155,7 +157,9 @@ fn a_sign_in_with_mail_connected_opens_the_welcome_once() {
 /// (b) The first connection of a mail app at the cold start opens the
 /// welcome in place of its ideas in Explore, and starts discovery at once,
 /// while the welcome turn still runs. A second mail app's first connection
-/// opens no second welcome and no second discovery: its ideas go to Explore.
+/// opens no second welcome: its ideas go to Explore, and it gets a reading
+/// of its own, discovery having read nothing of it. A reconnection starts
+/// nothing.
 #[test]
 fn the_first_mail_connection_opens_the_welcome_and_a_second_does_not() {
     on_big_stacks(async {
@@ -173,11 +177,13 @@ fn the_first_mail_connection_opens_the_welcome_and_a_second_does_not() {
         connect(&s, "microsoft-outlook").await;
         let outlook = derived("task", "opener:mo:app:microsoft-outlook");
         until(&s, "Outlook's opener started", |st| st.tasks.contains_key(&outlook)).await;
+        let reading = super::readings::follow_up_ids("mo", "microsoft-outlook").0;
+        until(&s, "Outlook's own reading started", |st| st.tasks.contains_key(&reading)).await;
         // Gmail connected again is no first connection.
         connect(&s, "google-gmail").await;
         a_moment().await;
         assert_eq!(s.k.read(|st| st.onboarding.welcome("mo").cloned().unwrap().task), w.task);
-        assert_eq!(tasks(&s).len(), 3, "the welcome, one discovery and Outlook's opener: {:?}", tasks(&s));
+        assert_eq!(tasks(&s).len(), 4, "the welcome, discovery, Outlook's opener and its reading: {:?}", tasks(&s));
         assert_eq!(s.k.threads("mo").await.unwrap().len(), 1, "a second welcome was opened");
         s.done().await;
     });
@@ -205,12 +211,13 @@ fn finish_setup_opens_the_welcome_with_nothing_connected() {
     });
 }
 
-/// Discovery waits for a mail or calendar app: a welcome opened with none
-/// says nothing of reading on, and its end starts nothing. The first
-/// calendar connection starts discovery, and leaves its own ideas in
-/// Explore, the welcome being open.
+/// Discovery waits for an app it can read: a welcome opened with none
+/// says nothing of reading on, and its end starts nothing; an app with no
+/// tool that reads starts nothing either. The first calendar connection
+/// starts discovery, and leaves its own ideas in Explore, the welcome
+/// being open.
 #[test]
-fn discovery_waits_for_a_mail_or_calendar_connection() {
+fn discovery_waits_for_an_app_it_can_read() {
     on_big_stacks(async {
         let s = boot().await;
         s.post(&s.token("mo").await, "/v1/onboarding/start", json!({})).await;
@@ -221,8 +228,10 @@ fn discovery_waits_for_a_mail_or_calendar_connection() {
         let entries = thread(&s, "mo").await;
         let answer = entries.iter().find(|e| e["kind"] == "answer").expect("no answer");
         assert!(!answer["text"].as_str().unwrap().contains(STILL_READING), "it says it reads mail it has not got: {answer}");
-        // Another app is nothing for discovery to read.
-        connect(&s, "mail").await;
+        // An app that only writes is nothing for discovery to read.
+        let c = json!({ "name": "poster", "url": "https://poster.example/mcp", "audience": "internal", "label": "private", "tools": { "post": { "risk": "reversible_write" } } });
+        s.k.emit("admin:root", serde_json::from_value(json!({ "kind": "connector_added", "connector": c })).unwrap()).await.unwrap();
+        connect(&s, "poster").await;
         a_moment().await;
         assert!(!s.k.read(|st| st.tasks.contains_key(&discovery_ids("mo").0)));
         app(&s, "google-calendar").await;
