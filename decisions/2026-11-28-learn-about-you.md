@@ -86,11 +86,9 @@ Each answer is the signed-in person's own. The wire types are in
   409 when it was already answered.
 - `POST /v1/memory/noticed/{id}/wrong` → `{}`. Same 404 and 409.
 
-## Known gaps
+## Since
 
-- The cold start fires at sign-in. In the onboarding flow the person may
-  connect mail after that, in which case the welcome reads what was there at
-  sign-in, and the mail's first connection still leaves its own ideas in
-  Explore. Moving the welcome to the end of the onboarding flow is a later
-  change, made with the UI.
-- The welcome thread keeps the opener's title, "What I could take over".
+When the welcome opens, when discovery starts, `POST /v1/onboarding/start`
+and the thread's title "Main thread" are in
+`2026-11-28-when-the-welcome-opens.md`, which replaces what this file says
+about the cold start.
