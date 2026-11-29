@@ -163,6 +163,12 @@ pub fn admit(on: bool, peer: SocketAddr, headers: &axum::http::HeaderMap, method
     if crate::channels::slack::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p) {
         return Ok(());
     }
+    // A provider fetches the client ID metadata document, and the person's
+    // browser comes back from an app's sign-in, which only hands a waiting
+    // sign-in its answer (`connectors::client_metadata`).
+    if crate::connectors::client_metadata::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p) {
+        return Ok(());
+    }
     if live {
         Ok(())
     } else {
@@ -498,6 +504,20 @@ mod tests {
         assert!(admit(true, peer, &headers, &axum::http::Method::POST, "/oauth/slack/callback", false).is_err());
         assert!(admit(true, peer, &headers, &get, "/v1/connectors", false).is_err());
         assert!(admit(true, peer, &headers, &get, "/v1/health", false).is_ok());
+    }
+
+    /// A provider fetching the client ID metadata document, and a browser
+    /// coming back from a sign-in, hold no device certificate.
+    #[test]
+    fn the_client_metadata_document_and_its_callback_need_no_device_certificate() {
+        let peer: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("cf-connecting-ip", "203.0.113.8".parse().unwrap());
+        let get = axum::http::Method::GET;
+        for path in ["/v1/connections/client-metadata.json", "/v1/connections/callback"] {
+            assert!(admit(true, peer, &headers, &get, path, false).is_ok(), "{path}");
+            assert!(admit(true, peer, &headers, &axum::http::Method::POST, path, false).is_err(), "POST {path}");
+        }
     }
 
     #[tokio::test]

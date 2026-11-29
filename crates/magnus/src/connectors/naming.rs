@@ -28,7 +28,8 @@ fn a_slack_answer_keeps_the_persons_token_not_the_bots() {
     let google = serde_json::json!({ "access_token": "ya29", "refresh_token": "1//", "expires_in": 3600, "token_type": "Bearer" });
     assert_eq!(super::sign_in::granted(&google).unwrap().access, "ya29");
     assert!(super::sign_in::granted(&serde_json::json!({ "ok": false, "error": "invalid_code" })).is_err());
-    let bounced = super::slack::slack_handoff_url("st", Some("the-code"), Some("https://mcp.slack.com"), None);
+    let answer = super::sign_in::Answer { state: "st", code: Some("the-code"), iss: Some("https://mcp.slack.com"), error: None, error_description: None };
+    let bounced = answer.at(super::SLACK_HANDOFF);
     assert!(bounced.starts_with("http://127.0.0.1:17321/callback?"));
     let back: std::collections::HashMap<String, String> = url::Url::parse(&bounced).unwrap().query_pairs().into_owned().collect();
     assert_eq!(back.get("code").map(String::as_str), Some("the-code"));

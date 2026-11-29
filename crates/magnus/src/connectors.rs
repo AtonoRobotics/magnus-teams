@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 mod admin;
+pub mod client_metadata;
 mod discovery;
 mod gone;
 pub(crate) mod relay;
@@ -188,9 +189,14 @@ impl Kernel {
 
     /// Whether a catalog connector's provider client is complete on this
     /// server: its secret, when it has one, provisioned by Alpha Vector,
-    /// and its client ID, when the catalog names none. Only a deployment
-    /// that has not yet had them is incomplete.
+    /// and its client ID, when the catalog names none; or, for one that
+    /// signs in with a client ID metadata document, the server's public
+    /// address. Only a deployment that has not yet had them is incomplete.
     pub fn provider_ready(&self, c: &Connector) -> bool {
+        // Its client ID is this server's document, on its public address.
+        if c.cimd {
+            return self.cfg.server.public_url.is_some();
+        }
         match c.registration.as_deref() {
             None => true,
             Some(p) => crate::catalog::client(p).is_some_and(|cl| {

@@ -27,6 +27,7 @@ fn waiting(app: &str, person: &str, pkce: bool, resource: &str, at: Instant) -> 
         iss_required: false,
         pkce,
         kept: None,
+        hand_on: None,
         at,
     }
 }

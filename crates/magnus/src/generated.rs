@@ -166,6 +166,7 @@ fn connector_of(person: &str, d: &Definition) -> Result<Connector> {
         system_of_record: false,
         scopes: vec![],
         registration: None,
+        cimd: false,
         title: Some(d.title.trim().to_string()),
         summary: Some(d.description.clone()),
         catalog: false,

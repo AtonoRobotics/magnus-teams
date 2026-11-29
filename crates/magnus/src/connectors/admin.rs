@@ -190,6 +190,7 @@ impl Kernel {
             client_id: None,
             scopes: vec![],
             registration: None,
+            cimd: false,
             title: None,
             summary: None,
             catalog: false,

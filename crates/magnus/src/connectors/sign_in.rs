@@ -37,6 +37,10 @@ pub(crate) struct Pending {
     /// The vault name of the registered client this sign-in used again,
     /// forgotten if the token endpoint no longer knows it.
     pub(crate) kept: Option<String>,
+    /// Where this server's callback hands the answer on to, for a sign-in
+    /// whose redirect is that callback (`client_metadata`): the address
+    /// the desktop app or the browser started it from.
+    pub(crate) hand_on: Option<String>,
     pub(crate) at: Instant,
 }
 
@@ -187,11 +191,57 @@ impl SignIns {
         p.filter(|p| p.at.elapsed() < PENDING_FOR)
     }
 
+    /// Where the answer to the waiting sign-in `state` is handed on to, if
+    /// it came back to this server's callback. It stays waiting: the
+    /// person's own session finishes it there.
+    pub(crate) fn hand_on(&self, state: &str) -> Option<String> {
+        self.lock().get(state).filter(|p| p.at.elapsed() < PENDING_FOR).and_then(|p| p.hand_on.clone())
+    }
+
     /// Whether `state` is a Slack sign-in still waiting, started with the
     /// registered https redirect. It stays: the desktop finishes it.
     pub(crate) fn slack_open(&self, state: &str) -> bool {
         self.lock().get(state).is_some_and(|p| p.app == "slack" && p.redirect_uri == SLACK_OAUTH_CALLBACK && p.at.elapsed() < PENDING_FOR)
     }
+}
+
+/// A provider's answer to a sign-in, as its browser brought it back to
+/// this server, to be handed on to where the sign-in was started.
+pub(crate) struct Answer<'a> {
+    pub(crate) state: &'a str,
+    pub(crate) code: Option<&'a str>,
+    pub(crate) iss: Option<&'a str>,
+    pub(crate) error: Option<&'a str>,
+    pub(crate) error_description: Option<&'a str>,
+}
+
+impl Answer<'_> {
+    /// `base` with only this answer in its query. The code is not written
+    /// anywhere else.
+    pub(crate) fn at(&self, base: &str) -> String {
+        let mut q = url::form_urlencoded::Serializer::new(String::new());
+        let fields = [("code", self.code), ("state", Some(self.state)), ("iss", self.iss), ("error", self.error), ("error_description", self.error_description)];
+        for (k, v) in fields {
+            if let Some(v) = v.filter(|s| !s.is_empty()) {
+                q.append_pair(k, v);
+            }
+        }
+        format!("{base}?{}", q.finish())
+    }
+}
+
+/// The browser sent on to `location`, which carries a code: kept by no
+/// cache, and told to no page it loads.
+pub(crate) fn send_on(location: &str) -> axum::response::Response {
+    use axum::http::{header, HeaderValue, StatusCode};
+    use axum::response::IntoResponse;
+    let Ok(to) = HeaderValue::from_str(location) else { return StatusCode::NOT_FOUND.into_response() };
+    let mut r = axum::response::Response::new(axum::body::Body::empty());
+    *r.status_mut() = StatusCode::FOUND;
+    r.headers_mut().insert(header::LOCATION, to);
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    r
 }
 
 /// What a sign-in's address asks of the authorization server.
@@ -415,12 +465,22 @@ impl Kernel {
         // that lists this server's return address); its secret, when it has
         // one, is the one Alpha Vector provisioned to this server.
         let shown = c.title.clone().unwrap_or_else(|| c.name.clone());
-        let registered: Option<(String, Option<String>)> = match self.sign_in_registration(c, redirect_uri) {
-            Some(provider) => Some(crate::registrations::client(&self.vault, provider).map_err(|e| {
+        // A provider that takes a client ID metadata document: the client
+        // ID is this server's document, with no secret, and the provider
+        // sends the browser to this server's callback, which hands the
+        // answer on to `redirect_uri` (`client_metadata`).
+        let cimd = if c.cimd { Some(self.cimd_client(c, &asm, &shown)?) } else { None };
+        let registered: Option<(String, Option<String>)> = match (&cimd, self.sign_in_registration(c, redirect_uri)) {
+            (Some((id, _)), _) => Some((id.clone(), None)),
+            (None, Some(provider)) => Some(crate::registrations::client(&self.vault, provider).map_err(|e| {
                 tracing::warn!("{provider}'s client: {e:#}");
                 anyhow!("{} cannot be connected on this server yet: Alpha Vector has not finished setting it up here", shown)
             })?),
-            None => None,
+            (None, None) => None,
+        };
+        let (sent_redirect, hand_on) = match &cimd {
+            Some((_, back)) => (back.as_str(), Some(redirect_uri.to_string())),
+            None => (redirect_uri, None),
         };
         // A client Magnus registered itself is kept and used again for
         // every later sign-in at that server, by anyone on the server:
@@ -448,7 +508,8 @@ impl Kernel {
         let state = random();
         let wanted = self.wanted_scopes(c, person);
         let scopes = scopes_asked(&c.scopes, &scopes, &wanted);
-        let ask = Authorize { endpoint: &authorize, redirect_uri, state: &state, verifier: c.pkce.then_some(verifier.as_str()), resource: &resource, scopes: &scopes };
+        let ask =
+            Authorize { endpoint: &authorize, redirect_uri: sent_redirect, state: &state, verifier: c.pkce.then_some(verifier.as_str()), resource: &resource, scopes: &scopes };
         let address = |client_id: &str| authorize_url(&ask, client_id);
         let mut u = address(&client_id)?;
         if fresh {
@@ -470,12 +531,13 @@ impl Kernel {
                 app: c.name.clone(),
                 person: person.into(),
                 verifier,
-                redirect_uri: redirect_uri.into(),
+                redirect_uri: sent_redirect.into(),
                 client,
                 issuer,
                 iss_required,
                 pkce: c.pkce,
                 kept: kept.map(|(name, _)| name),
+                hand_on,
                 at: Instant::now(),
             },
         );

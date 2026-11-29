@@ -45,6 +45,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/connectors/{name}/connection", delete(disconnect))
         .route("/v1/registrations/{provider}", put(set_registration))
         .merge(relay::router())
+        .merge(super::client_metadata::router())
 }
 
 /// Alpha Vector provisions its client secret for a provider to this

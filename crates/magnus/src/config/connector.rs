@@ -51,6 +51,11 @@ pub struct Connector {
     /// owner) signs people in to it.
     #[serde(default)]
     pub registration: Option<String>,
+    /// Signs in with this server's client ID metadata document as its
+    /// client ID (`connectors::client_metadata`): no registration and no
+    /// secret, with PKCE. Ready only on a server with a public address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cimd: bool,
     /// Its name and one sentence on what Magnus can do with it, from its
     /// manifest.
     #[serde(default)]

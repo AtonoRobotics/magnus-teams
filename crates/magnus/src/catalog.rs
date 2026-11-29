@@ -67,8 +67,9 @@ pub struct Manifest {
     pub issuer: Option<String>,
     pub audience: String,
     pub label: String,
-    /// `dcr` (Magnus registers itself) or `preregistered` (Alpha Vector's
-    /// own client with `provider`).
+    /// `dcr` (Magnus registers itself), `preregistered` (Alpha Vector's
+    /// own client with `provider`) or `cimd` (this server's client ID
+    /// metadata document is the client ID, `connectors::client_metadata`).
     pub registration: String,
     #[serde(default)]
     pub provider: Option<String>,
@@ -208,6 +209,7 @@ pub fn connector(m: &Manifest) -> Connector {
         system_of_record: false,
         scopes: m.scopes.clone(),
         registration: m.provider.clone().filter(|_| m.registration == "preregistered"),
+        cimd: m.registration == "cimd",
         title: Some(m.name.clone()),
         summary: Some(m.summary.clone()),
         catalog: true,
@@ -250,9 +252,10 @@ pub fn kind_problem(m: &Manifest) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    /// Manifests written and checked, but not shipped: their provider signs
-    /// clients in only in a way Magnus does not have yet. Shopify: a client
-    /// ID metadata document (decisions/2026-11-10-asana-and-shopify.md).
+    /// Manifests written and checked, but not shipped: their provider does
+    /// not yet let Magnus sign in. Shopify takes only the client ID
+    /// metadata documents on its own list, and Magnus's is not on it
+    /// (decisions/2026-11-29-shopify-client-metadata.md).
     const HELD: &[&str] = &[include_str!("../../../catalog/shopify.toml")];
 
     /// Every manifest parses, names a known kind, registration, audience,
@@ -265,7 +268,7 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for m in ms {
             assert!(ids.insert(m.id.clone()), "{} twice", m.id);
-            well_formed(m, &["dcr", "preregistered"]);
+            well_formed(m, &["dcr", "preregistered", "cimd"]);
         }
         for p in ["google", "microsoft", "github", "vercel", "slack", "sentry"] {
             let c = super::client(p).unwrap_or_else(|| panic!("{p}"));
@@ -286,12 +289,26 @@ mod tests {
     }
 
     /// A held manifest is checked like a shipped one, and ships nowhere.
+    /// Shopify's signs in with the server's client ID metadata document,
+    /// and asks by default for every read its store context needs: the
+    /// shop, its products and collections (write_products, which Shopify
+    /// offers in place of read_products) and its sales (ShopifyQL, which
+    /// needs read_reports).
     #[test]
     fn every_held_manifest_is_well_formed_and_not_shipped() {
         for s in HELD {
             let m: super::Manifest = toml::from_str(s).unwrap();
             assert!(super::manifest(&m.id).is_none(), "{} is held and shipped", m.id);
             well_formed(&m, &["dcr", "preregistered", "cimd"]);
+        }
+        let shopify: super::Manifest = toml::from_str(HELD[0]).unwrap();
+        let c = super::connector(&shopify);
+        assert_eq!((shopify.id.as_str(), c.cimd, c.registration.as_deref(), c.pkce), ("shopify", true, None, true));
+        for scope in ["read_reports", "read_analytics", "write_products"] {
+            assert!(shopify.scopes.iter().any(|s| s == scope), "{scope}");
+        }
+        for tool in ["get-shop-info", "search_products", "search_collections", "get-collection", "run-analytics-query"] {
+            assert_eq!(shopify.tools.get(tool).map(String::as_str), Some("read"), "{tool}");
         }
     }
 
@@ -331,6 +348,11 @@ mod tests {
         assert_eq!(super::kind_problem(m), None);
         assert!(registrations.contains(&m.registration.as_str()), "{}", m.id);
         assert_eq!(m.registration == "preregistered", m.provider.is_some(), "{}", m.id);
+        // A client ID metadata document names the one redirect, this
+        // server's callback, and signs in with no secret, so with PKCE.
+        if m.registration == "cimd" {
+            assert!(m.redirect_uri.is_none() && m.handoff.is_none() && m.pkce, "{}: a document's sign-in names no redirect of its own", m.id);
+        }
         // Where the person removes Magnus when the app cannot end a sign-in itself.
         assert!(m.remove_access.as_deref().is_some_and(|u| u.starts_with("https://")), "{}: no page where the person removes Magnus", m.id);
         assert!(crate::tools::Audience::parse(&m.audience).is_some(), "{}", m.id);

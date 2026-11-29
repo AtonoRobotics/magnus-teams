@@ -81,7 +81,7 @@ one commit), 2026-11-02.
 - [x] `abilities`, plain lines for the page before connecting (`every_manifest_is_well_formed`, `connectors.mjs`)
 - [ ] `kind`: `remote`, `brokered` or `local` (`remote` and `brokered` are accepted, `catalog::kind_problem`; not `local`)
 - [ ] `endpoint`: remote the MCP URL (done); brokered the image digest (done: `a_brokered_manifest_names_its_image_and_hosts`, checked before each boot, `brokered.rs`); local the per-OS detection rules, add-on package and hash, enable method and local address
-- [ ] `auth.registration`: `preregistered`, `cimd`, `dcr`, or `none` for local (only `preregistered` and `dcr`)
+- [ ] `auth.registration`: `preregistered`, `cimd`, `dcr`, or `none` for local (`preregistered`, `dcr` and `cimd`, `catalog.rs`)
 - [ ] `auth.client`: public with PKCE, or confidential through the relay; the client ID from the relay for its environment (today `catalog/registrations.toml` `kind`, the secret on the server)
 - [x] `auth.scopes`: exactly the scopes requested, each with its plain line (`scopes` and `asks`, `every_manifest_is_well_formed`; the request, `google.rs`)
 - [ ] `auth.revoke`: the provider's revocation endpoint in the manifest (found from the authorization server's metadata instead)
@@ -100,11 +100,11 @@ one commit), 2026-11-02.
 
 - [x] Pre-registered: Alpha Vector's own client for the provider (Google: `google.rs`)
 - [ ] Pre-registered clients for Microsoft, Slack and the others under Provider registrations (Slack's manifest uses its client, `slack.rs`; GitHub's and Vercel's manifests use theirs; Microsoft's public client signs in Outlook, Outlook Calendar and OneDrive, brokered over Graph, through `organizations`, `catalog/microsoft-*.toml`, `issuers.rs`; Sentry's client ID is in `catalog/registrations.toml` and no manifest uses it; Sentry's catalog connector registers Magnus itself at `mcp.sentry.dev`, which does not take sentry.io's clients)
-- [ ] Client ID Metadata Document, used when the provider advertises it, one document at pyrallon.ai naming the relay callback
+- [ ] Client ID Metadata Document, used when the provider advertises it, one document at pyrallon.ai naming the relay callback (each server publishes its own at `<public_url>/v1/connections/client-metadata.json`, naming its own callback, for a manifest with `registration = "cimd"`: `connectors/client_metadata.rs`, decisions/2026-11-29-shopify-client-metadata.md; not yet chosen ahead of DCR where a provider offers both)
 - [x] Dynamic Client Registration as the fallback (`connectors.rs`, the fake app registers Magnus; against Sentry, Hugging Face, GitLab.com, Supabase and Cloudflare, `sentry.rs`, `huggingface.rs`, `gitlab.rs`, `supabase.rs`, `cloudflare.rs`)
 - [ ] The order the MCP authorization spec (2026-07-28) sets: pre-registered, then CIMD, then DCR
 - [x] Asking the user to type in client details is excluded (`add_connector` refuses a `client_id`; `admin_connectors.rs`)
-- [ ] A server supporting none of the three cannot be added, and the admin is told why (an added server must offer Dynamic Client Registration, else it is refused with the reason, `admin_connectors.rs`; one offering only CIMD is refused too until CIMD is built)
+- [ ] A server supporting none of the three cannot be added, and the admin is told why (an added server must offer Dynamic Client Registration, else it is refused with the reason, `admin_connectors.rs`; one offering only CIMD is refused too: an added server does not yet sign in with the document)
 
 ### Connect flow
 
@@ -360,7 +360,7 @@ one commit), 2026-11-02.
 - [ ] Shopify: setup.shopify.com signs clients in only by a client ID metadata document (not built) or a redirect on Shopify's allowlist; `catalog/shopify.toml` is held until then
 - [ ] Sentry (in the launch catalog; a client ID exists, "not yet published", confidential)
 - [ ] The public material at pyrallon.ai: homepage, privacy policy, terms, support contact, and Google's demo videos
-- [ ] Providers accepting Client ID Metadata Documents (Autodesk's cloud Fusion servers) need no registration (CIMD not built)
+- [ ] Providers accepting Client ID Metadata Documents (Autodesk's cloud Fusion servers) need no registration (CIMD built for catalog manifests, `registration = "cimd"`; none ships yet)
 
 ## Launch catalog
 
