@@ -6,8 +6,8 @@
 # zero. The exempt paths are the event readers a retired kind keeps, and
 # the connector manifests, whose apps (Linear, GitHub) have teams of their own.
 teams | (?<![-\w])(?<!://)(?<!Magnus )[Tt]eams?(?![a-z])|(?<=[a-z])Teams?(?![a-z]) | ^(catalog|brokered)/ | shared projects, then the personal chat with many people (2026-11-28-sharing-in-place)
-missions | (?<![A-Za-z])[Mm]issions?|(?<=[a-z])Missions? | - | retired from projects (2026-11-27-retire-missions-from-projects)
-lanes | (?<![A-Za-z])[Ll]anes?(?![a-z])|(?<=[a-z])Lanes?(?![a-z]) | - | went with missions (2026-11-27-retire-missions-from-projects)
+missions | (?<![A-Za-z])[Mm]issions?|(?<=[a-z])Missions? | ^crates/magnus/src/(events/mission|team/missions|team/copies|team/copies_tests)\.rs$ | retired from projects (2026-11-27-retire-missions-from-projects)
+lanes | (?<![A-Za-z])[Ll]anes?(?![a-z])|(?<=[a-z])Lanes?(?![a-z]) | ^crates/magnus/src/(events/mission|team/missions|team/copies|team/copies_tests)\.rs$ | went with missions (2026-11-27-retire-missions-from-projects)
 orchestrator | [Oo]rchestrat | - | went with missions (2026-11-27-retire-missions-from-projects)
 airlock | [Aa]irlock | - | went with missions (2026-11-27-retire-missions-from-projects)
 team_runs | TeamRun|team_run | - | each member's own Magnus answers (2026-11-22-retire-team-agent-runs)

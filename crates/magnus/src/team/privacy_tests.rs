@@ -32,11 +32,10 @@ fn general(s: &Server, ws: &str) -> String {
 }
 
 /// `who` asks in `channel` through the route the app uses: their task and
-/// personal run (no Mission created).
+/// personal run.
 async fn ask(s: &Server, who: &str, ws: &str, channel: &str, text: &str) -> (String, crate::state::Run) {
     let (st, v) = s.post(who, &format!("/v1/workspaces/{ws}/channels/{channel}/messages"), json!({ "text": text })).await;
     assert_eq!(st, 200, "{v}");
-    assert!(v.get("mission_id").is_none(), "shared ask must not start a mission: {v}");
     let task = v["task_id"].as_str().unwrap_or_else(|| panic!("the ask started no reply: {v}")).to_string();
     let run = s.k.read(|st| st.runs.get(&st.tasks[&task].run_id).cloned().unwrap());
     (task, run)
@@ -74,7 +73,6 @@ async fn a_projects_channel_messages_and_files_are_its_peoples_only() {
         assert_eq!(s.get(t, &format!("/v1/workspaces/{ws}/files/terms.txt")).await.0, 404, "{who} reads a project file");
         let (_, panel) = s.get(t, &format!("/v1/workspaces/{ws}/panel")).await;
         assert!(!panel["files"].to_string().contains("terms.txt"), "{who} sees the file on the panel: {panel}");
-        assert_eq!(s.get(t, &format!("/v1/workspaces/{ws}/rooms/{channel}/missions")).await.0, 404, "{who} lists a project channel's missions");
     }
     // A member who owns a project of their own cannot tie the channel to it,
     // which would make it theirs to read.

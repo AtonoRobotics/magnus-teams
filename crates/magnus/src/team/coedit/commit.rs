@@ -105,7 +105,7 @@ impl Kernel {
         let earlier: Vec<String> =
             self.read(|s| s.team.workspace(c.ws).map(|w| w.coedit.of_ask(ask).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());
         let id = new_id("edit");
-        let (mission, lane) = super::waits_with(Some(ask));
+        let (goes_with, ask_task) = super::waits_with(Some(ask));
         let p = Proposal {
             id: id.clone(),
             name: c.name.into(),
@@ -114,8 +114,8 @@ impl Kernel {
             at: Utc::now(),
             data_b64: B64.encode(c.mine),
             diff: merge::diff(format, &[], c.mine),
-            mission,
-            lane,
+            goes_with,
+            ask_task,
             conflicts: vec![],
         };
         let mut evs: Vec<(&str, Ev)> = earlier.into_iter().map(|id| (actor, coedit(c.ws, Step::Settled { id, version: None }))).collect();
@@ -219,7 +219,7 @@ impl Kernel {
             Merged::Clean(b) => b,
             Merged::Conflicts(conflicts) => {
                 let id = proposal.map_or_else(|| new_id("edit"), |p| p.id.clone());
-                let (mission, lane) = super::waits_with(proposal.and_then(|p| p.ask.as_deref()));
+                let (goes_with, ask_task) = super::waits_with(proposal.and_then(|p| p.ask.as_deref()));
                 let kept = Proposal {
                     id: id.clone(),
                     name: c.name.into(),
@@ -228,8 +228,8 @@ impl Kernel {
                     at: now,
                     data_b64: B64.encode(c.mine),
                     diff,
-                    mission,
-                    lane,
+                    goes_with,
+                    ask_task,
                     conflicts: conflicts.clone(),
                 };
                 self.emit(actor, coedit(c.ws, Step::Proposed(kept))).await?;
@@ -298,8 +298,8 @@ impl Kernel {
                     at: Utc::now(),
                     data_b64: B64.encode(c.mine),
                     diff: merge::diff(format, &base, c.mine),
-                    mission: None,
-                    lane: None,
+                    goes_with: None,
+                    ask_task: None,
                     conflicts: conflicts.clone(),
                 };
                 self.emit(actor, coedit(c.ws, Step::Proposed(kept))).await?;
@@ -309,7 +309,7 @@ impl Kernel {
         let earlier: Vec<String> =
             self.read(|s| s.team.workspace(c.ws).map(|w| w.coedit.of_ask(ask).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());
         let id = new_id("edit");
-        let (mission, lane) = super::waits_with(Some(ask));
+        let (goes_with, ask_task) = super::waits_with(Some(ask));
         let p = Proposal {
             id: id.clone(),
             name: c.name.into(),
@@ -318,8 +318,8 @@ impl Kernel {
             at: Utc::now(),
             data_b64: B64.encode(c.mine),
             diff: merge::diff(format, &base, c.mine),
-            mission,
-            lane,
+            goes_with,
+            ask_task,
             conflicts: vec![],
         };
         let mut evs: Vec<(&str, Ev)> = earlier.into_iter().map(|id| (actor, coedit(c.ws, Step::Settled { id, version: None }))).collect();

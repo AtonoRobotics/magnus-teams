@@ -10,7 +10,7 @@ use magnus_invariants::*;
 use magnus_scratch::*;
 use serde_json::json;
 
-const ITINERARY: &str = "# San Diego for two, under $1,000\n\n## Day 1: Balboa Park\n\n- 9:00 Drive from Burbank, about 3 hours ($34 fuel)\n- 13:00 Check in at Mission View Inn, 641 Camino del Rio S ($67 a night)\n- 15:00 San Diego Natural History Museum ($45 for two)\n\n## Day 2: The harbor\n\n- 10:00 Embarcadero walk (free)\n- 12:30 Lunch at Tacos El Gordo ($28)\n\n## Day 3: La Jolla Cove\n\n- 8:30 Sea lions at La Jolla Cove (free)\n- 14:00 Drive home ($34 fuel)\n\n| Category | Cost |\n|---|---|\n| Transport | $174 |\n| Lodging | $155 |\n| Total | $914 |\n";
+const ITINERARY: &str = "# San Diego for two, under $1,000\n\n## Day 1: Balboa Park\n\n- 9:00 Drive from Burbank, about 3 hours ($34 fuel)\n- 13:00 Check in at Harbor View Inn, 641 Camino del Rio S ($67 a night)\n- 15:00 San Diego Natural History Museum ($45 for two)\n\n## Day 2: The harbor\n\n- 10:00 Embarcadero walk (free)\n- 12:30 Lunch at Tacos El Gordo ($28)\n\n## Day 3: La Jolla Cove\n\n- 8:30 Sea lions at La Jolla Cove (free)\n- 14:00 Drive home ($34 fuel)\n\n| Category | Cost |\n|---|---|\n| Transport | $174 |\n| Lodging | $155 |\n| Total | $914 |\n";
 const COSTS: &str = "category,cost\ntransport,174\nlodging,155\nfood,240\n";
 
 fn trip() -> Vec<Reply> {

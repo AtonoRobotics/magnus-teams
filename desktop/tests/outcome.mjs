@@ -44,7 +44,7 @@ await step("the itinerary is on the page in full", async () => {
   await page.goto(`${base}/#/task/${task}`);
   await page.locator("#detail .detail-head .chip", { hasText: "Done" }).waitFor({ timeout: T });
   const frame = page.frameLocator("#detail iframe.composed");
-  for (const s of ["Day 1: Balboa Park", "Day 2: The harbor", "Day 3: La Jolla Cove", "13:00 Check in at Mission View Inn, 641 Camino del Rio S ($67 a night)", "12:30 Lunch at Tacos El Gordo ($28)", "8:30 Sea lions at La Jolla Cove (free)", "$914"]) {
+  for (const s of ["Day 1: Balboa Park", "Day 2: The harbor", "Day 3: La Jolla Cove", "13:00 Check in at Harbor View Inn, 641 Camino del Rio S ($67 a night)", "12:30 Lunch at Tacos El Gordo ($28)", "8:30 Sea lions at La Jolla Cove (free)", "$914"]) {
     await frame.getByText(s, { exact: false }).first().waitFor({ timeout: T });
   }
   // Its cost table is a table; the CSV it delivered but did not place is

@@ -41,9 +41,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// What a shared chat ask's edits are recorded under, in the two fields of
-/// a proposal that retired mission lanes wrote: `mission` is this, and
-/// `lane` the ask's task. They land with its answer.
+/// What a shared chat ask's edits are recorded under (`Proposal::goes_with`,
+/// with the ask's task in `ask_task`). They land with its answer.
 const ASK: &str = "ask";
 /// Who an erased member's versions name instead (owner, 2026-11-23).
 pub const FORMER_MEMBER: &str = "a former member";
@@ -89,11 +88,13 @@ pub struct Proposal {
     pub data_b64: String,
     #[serde(default)]
     pub diff: Vec<Edit>,
-    /// What it goes with (`ASK`, `waits_with`); an old lane's otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mission: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lane: Option<String>,
+    /// What it goes with (`ASK`, `waits_with`), and that ask's task. They are
+    /// stored under the names a retired feature gave them first, as every
+    /// event's fields keep theirs.
+    #[serde(default, rename = "mission", skip_serializing_if = "Option::is_none")]
+    pub goes_with: Option<String>,
+    #[serde(default, rename = "lane", skip_serializing_if = "Option::is_none")]
+    pub ask_task: Option<String>,
     /// What conflicted when it was last tried: both versions of each part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Conflict>,
@@ -287,7 +288,7 @@ pub(super) fn apply(w: &mut Workspace, step: &Step, seq: i64) {
                 base: p.base,
                 author: p.author.clone(),
                 at: p.at,
-                ask: p.lane.clone().filter(|_| p.mission.as_deref() == Some(ASK)),
+                ask: p.ask_task.clone().filter(|_| p.goes_with.as_deref() == Some(ASK)),
                 conflicts: p.conflicts.clone(),
                 diff: p.diff.clone(),
                 seq,
