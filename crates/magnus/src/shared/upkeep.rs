@@ -66,7 +66,7 @@ fn unpack(root: &std::path::Path, backup: &Value) -> Result<()> {
         let rel = std::path::Path::new(f["path"].as_str().unwrap_or_default());
         anyhow::ensure!(
             !rel.as_os_str().is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_))),
-            "a team file in the backup has a bad path: {}",
+            "a shared project's file in the backup has a bad path: {}",
             rel.display()
         );
         let target = root.join(rel);
@@ -102,7 +102,7 @@ async fn set_ceiling(State(k): K, Member { person: p, .. }: Member<at::Admin>, P
 /// what in the workspace.
 async fn audit(State(k): K, _: Member<at::Admin>, Path(ws): Path<String>) -> ApiResult {
     let runs: Vec<Value> = k.read(|s| {
-        s.team
+        s.shared
             .runs_of(&ws)
             .into_iter()
             .map(|r| {
@@ -145,7 +145,7 @@ impl Kernel {
         self.emit(actor, Ev::Removed { item, seqs: seqs.clone() }).await?;
         self.log.delete_content(&seqs).await?;
         if let Err(e) = self.scrub_backups().await {
-            tracing::error!("taking removed team content out of the backups: {e:#}");
+            tracing::error!("taking removed shared content out of the backups: {e:#}");
         }
         Ok(())
     }
@@ -155,7 +155,7 @@ impl Kernel {
     /// and the notes leave the ledger.
     pub(crate) async fn expire_notes(&self) {
         let ended: Vec<String> =
-            self.read(|s| s.team.noted_tasks().filter(|t| s.tasks.get(*t).and_then(|x| s.runs.get(&x.run_id)).is_none_or(|r| r.status.terminal())).cloned().collect());
+            self.read(|s| s.shared.noted_tasks().filter(|t| s.tasks.get(*t).and_then(|x| s.runs.get(&x.run_id)).is_none_or(|r| r.status.terminal())).cloned().collect());
         for task in ended {
             if let Err(e) = self.erase_notes(&task).await {
                 tracing::warn!("expiring the working notes of {task}: {e:#}");
@@ -189,7 +189,7 @@ impl Kernel {
     pub(crate) async fn delete_workspace(&self, actor: &str, ws: &str) -> Result<()> {
         let actor = actor.to_string();
         // Its shared chats' asks (`reply_in_room`).
-        let tasks: Vec<String> = self.read(|s| s.team.whispers_of(ws).into_iter().map(|w| w.task.clone()).collect());
+        let tasks: Vec<String> = self.read(|s| s.shared.whispers_of(ws).into_iter().map(|w| w.task.clone()).collect());
         self.end_team_tasks(&actor, &tasks).await;
         // What was held for a member is theirs, not the workspace's.
         self.keep_all_held(&actor, ws).await;

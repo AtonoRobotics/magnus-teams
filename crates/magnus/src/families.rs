@@ -19,7 +19,7 @@ pub enum Family {
     Local,
     /// Programs on the person's desktop, through the bridge (`desktop.rs`).
     Desktop,
-    /// A team workspace (`shared/agent.rs`).
+    /// A shared project (`shared/agent.rs`).
     Team,
     /// Pictures from the image provider (`tools_ui.rs`).
     Images,

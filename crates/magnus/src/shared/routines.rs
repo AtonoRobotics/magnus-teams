@@ -175,13 +175,13 @@ async fn add(State(k): K, Member { person: p, .. }: Member<at::Member>, Path(ws)
     let routine = Routine { channel: b.channel, text: b.text, every_hours: b.every_hours, by: p.id.clone(), ..Default::default() };
     send(&k, &p, Change::Routine { workspace: ws, id: id.clone(), routine }).await?;
     if let Err(e) = k.run_due_routines().await {
-        tracing::warn!("team routines: {e:#}");
+        tracing::warn!("shared routines: {e:#}");
     }
     Ok(Json(json!({ "id": id })).into_response())
 }
 
 async fn update(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path((ws, id)): Path<(String, String)>, Json(b): Json<UpdateRoutine>) -> ApiResult {
-    let Some(existing) = k.read(|s| s.team.workspace(&ws).and_then(|w| w.routines.get(&id).cloned())) else {
+    let Some(existing) = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.routines.get(&id).cloned())) else {
         return refuse(StatusCode::NOT_FOUND, "no such routine");
     };
     if existing.by != p.id && role < super::Role::Admin {
@@ -202,13 +202,13 @@ async fn update(State(k): K, Member { person: p, role, .. }: Member<at::Member>,
     let routine = Routine { channel, text, every_hours, by: p.id.clone(), last_at: existing.last_at, ..Default::default() };
     send(&k, &p, Change::Routine { workspace: ws, id, routine }).await?;
     if let Err(e) = k.run_due_routines().await {
-        tracing::warn!("team routines: {e:#}");
+        tracing::warn!("shared routines: {e:#}");
     }
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
 async fn remove(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path((ws, id)): Path<(String, String)>) -> ApiResult {
-    let existing = k.read(|s| s.team.workspace(&ws).and_then(|w| w.routines.get(&id).cloned()));
+    let existing = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.routines.get(&id).cloned()));
     if let Some(r) = existing {
         if r.by != p.id && role < super::Role::Admin {
             return refuse(StatusCode::FORBIDDEN, "only who created this routine may remove it");
@@ -255,7 +255,7 @@ impl Kernel {
                     match self.reply_in_room_as("poll", &workspace, &r.channel, &r.by, text, None, quarantine, pick, false, Some((id.clone(), now))).await {
                         Ok((_, _)) => {}
                         Err(e) => {
-                            tracing::error!("team routine {id}: {e:#}");
+                            tracing::error!("shared routine {id}: {e:#}");
                             let error = format!("{e:#}");
                             let notice = self.notice_to(
                                 None,
@@ -283,10 +283,10 @@ pub fn schedule(k: Arc<Kernel>) {
         loop {
             t.tick().await;
             if let Err(e) = k.run_due_routines().await {
-                tracing::warn!("team routines: {e:#}");
+                tracing::warn!("shared routines: {e:#}");
             }
             if let Err(e) = k.follow_up_quiet_threads().await {
-                tracing::warn!("team follow-ups: {e:#}");
+                tracing::warn!("shared follow-ups: {e:#}");
             }
         }
     });

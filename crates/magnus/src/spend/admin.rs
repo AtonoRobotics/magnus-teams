@@ -42,7 +42,7 @@ impl Kernel {
         }
         let (spent, l, workspaces) = self.read(|s| {
             let workspaces: Vec<Value> = s
-                .team
+                .shared
                 .all()
                 .map(|w| {
                     // A workspace's total and its limit, never its channels' or
@@ -123,7 +123,7 @@ impl Kernel {
         if usd.is_some_and(|u| !valid_usd(u)) {
             return Err((StatusCode::BAD_REQUEST, format!("a limit is an amount of dollars from 0 to {}", super::MAX_LIMIT_USD)));
         }
-        if self.read(|s| s.team.workspace(workspace).is_none()) {
+        if self.read(|s| s.shared.workspace(workspace).is_none()) {
             return Err((StatusCode::NOT_FOUND, "no such workspace".into()));
         }
         let chat = crate::shared::chat::Chat::SpendLimit { channel: None, usd };

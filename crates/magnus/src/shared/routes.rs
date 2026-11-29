@@ -72,7 +72,7 @@ pub(super) async fn send(k: &Kernel, p: &Person, c: Change) -> Result<(), Box<Re
 /// The caller and their role here, or a 404 that does not say the workspace exists.
 pub(super) async fn member(k: &Kernel, h: &HeaderMap, ws: &str, at_least: Role) -> Result<(Person, Role), Box<Reply>> {
     let p = who(k, h).await?;
-    let Some(role) = k.read(|s| s.team.role(ws, &p.id)) else { return Err(Box::new(err(StatusCode::NOT_FOUND, "no such workspace"))) };
+    let Some(role) = k.read(|s| s.shared.role(ws, &p.id)) else { return Err(Box::new(err(StatusCode::NOT_FOUND, "no such workspace"))) };
     if role < at_least {
         return Err(Box::new(err(StatusCode::FORBIDDEN, format!("that takes the {at_least:?} role here"))));
     }
@@ -95,7 +95,7 @@ async fn list(State(k): K, h: HeaderMap) -> ApiResult {
         return Ok(r);
     }
     let v: Vec<Value> = k.read(|s| {
-        s.team
+        s.shared
             .of(&p.id)
             .into_iter()
             .map(|w| json!({ "id": w.id, "name": w.name, "role": w.members.get(&p.id), "chat": w.chat_of.as_ref().and_then(|_| w.shared_chats.keys().next()) }))
@@ -201,7 +201,7 @@ async fn set_member(State(k): K, Member { person: p, role, .. }: Member<at::Memb
 /// An owner or admin removes a member; anyone leaves on their own.
 async fn remove_member(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Path((ws, person)): Path<(String, String)>) -> ApiResult {
     allow(role, &p.id, Act::Remove { person: &person })?;
-    if k.read(|s| s.team.role(&ws, &person)).is_none() {
+    if k.read(|s| s.shared.role(&ws, &person)).is_none() {
         return refuse(StatusCode::NOT_FOUND, "they are not in this workspace");
     }
     membership(&k, &p, role, &ws, &person, None).await?;
@@ -210,7 +210,7 @@ async fn remove_member(State(k): K, Member { person: p, role, .. }: Member<at::G
 
 /// A role given or a member taken out, once the rules of who may allow it.
 pub(super) async fn membership(k: &Kernel, p: &Person, mine: Role, ws: &str, person: &str, to: Option<Role>) -> Result<(), Box<Reply>> {
-    let why = k.read(|s| s.team.workspace(ws).and_then(|w| super::membership::refuse(w, &p.id, mine, person, to)));
+    let why = k.read(|s| s.shared.workspace(ws).and_then(|w| super::membership::refuse(w, &p.id, mine, person, to)));
     if let Some(why) = why {
         return Err(Box::new(err(StatusCode::FORBIDDEN, why)));
     }
@@ -311,7 +311,7 @@ pub(super) async fn post_and_ask(
     if no_agent {
         return Json(json!({ "id": id })).into_response();
     }
-    let why = if asked { Some(Why::Asked) } else { k.read(|s| s.team.workspace(ws).and_then(|w| w.agent_answers(channel, role, &text))) };
+    let why = if asked { Some(Why::Asked) } else { k.read(|s| s.shared.workspace(ws).and_then(|w| w.agent_answers(channel, role, &text))) };
     let Some(why) = why else { return Json(json!({ "id": id })).into_response() };
     let objective: String = text.trim().chars().take(super::reply::MAX_REPLY_OBJECTIVE_CHARS).collect();
     if let Some(reason) = crate::compartment::query_gate::scrub_check(&objective) {
@@ -347,7 +347,7 @@ async fn grant_connector(State(k): K, Member { person: p, .. }: Member<at::Admin
 }
 
 async fn read_file(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, name)): Path<(String, String)>) -> ApiResult {
-    let known = k.read(|s| s.team.workspace(&ws).is_some_and(|w| w.sees_file(&name, &p.id)));
+    let known = k.read(|s| s.shared.workspace(&ws).is_some_and(|w| w.sees_file(&name, &p.id)));
     if !known || !fit_name(&name) {
         return refuse(StatusCode::NOT_FOUND, "no such file");
     }
@@ -372,7 +372,7 @@ async fn write_file(
     if let Some(r) = super::coedit::routes::write(&k, &p, &ws, &name, &q, &body).await? {
         return Ok(r);
     }
-    if k.read(|s| s.team.workspace(&ws).is_some_and(|w| super::keep::someone_elses(w, &name, &p.id))) {
+    if k.read(|s| s.shared.workspace(&ws).is_some_and(|w| super::keep::someone_elses(w, &name, &p.id))) {
         return refuse(StatusCode::CONFLICT, super::keep::SOMEONE_ELSES);
     }
     let dir = volume_dir(&k, &ws);
@@ -384,7 +384,7 @@ async fn write_file(
     {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("{e}"));
     }
-    let project = q.get("project").filter(|id| k.read(|s| s.team.workspace(&ws).is_some_and(|w| w.projects.get(*id).is_some_and(|d| d.may_read(&p.id))))).cloned();
+    let project = q.get("project").filter(|id| k.read(|s| s.shared.workspace(&ws).is_some_and(|w| w.projects.get(*id).is_some_and(|d| d.may_read(&p.id))))).cloned();
     let file = File { name: name.clone(), size: body.len() as u64, by: p.id.clone(), coedit: false };
     send(&k, &p, Change::File { workspace: ws.clone(), file }).await?;
     if project.is_some() {
@@ -395,7 +395,7 @@ async fn write_file(
 
 /// Whoever put it there, or an owner or admin, may delete a file.
 async fn delete_file(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path((ws, name)): Path<(String, String)>) -> ApiResult {
-    let by = k.read(|s| s.team.workspace(&ws).filter(|w| w.sees_file(&name, &p.id)).and_then(|w| w.files.get(&name).map(|f| f.by.clone())));
+    let by = k.read(|s| s.shared.workspace(&ws).filter(|w| w.sees_file(&name, &p.id)).and_then(|w| w.files.get(&name).map(|f| f.by.clone())));
     let Some(by) = by else { return refuse(StatusCode::NOT_FOUND, "no such file") };
     allow(role, &p.id, Act::DeleteFile { by: &by })?;
     if fit_name(&name) {
@@ -407,14 +407,14 @@ async fn delete_file(State(k): K, Member { person: p, role, .. }: Member<at::Mem
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
-/// The requester's own choice to put a held file on the team volume. The
+/// The requester's own choice to put a held file on the shared volume. The
 /// team gets a copy; theirs goes to their own library, so an admin deleting
-/// the team's copy, or the workspace, leaves it with them. `share=coedit`
-/// makes the team's copy the project's, to co-edit (`coedit`).
+/// the shared project's copy, or the workspace, leaves it with them. `share=coedit`
+/// makes the shared project's copy the project's, to co-edit (`coedit`).
 async fn share_held(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((ws, name)): Path<(String, String)>, q: Query<HashMap<String, String>>) -> ApiResult {
-    let held = k.read(|s| s.team.workspace(&ws).and_then(|w| w.held.get(&p.id).and_then(|f| f.get(&name).cloned())));
+    let held = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.held.get(&p.id).and_then(|f| f.get(&name).cloned())));
     let Some(file) = held else { return refuse(StatusCode::NOT_FOUND, "you hold no such file") };
-    if k.read(|s| s.team.workspace(&ws).is_some_and(|w| super::keep::someone_elses(w, &name, &p.id))) {
+    if k.read(|s| s.shared.workspace(&ws).is_some_and(|w| super::keep::someone_elses(w, &name, &p.id))) {
         return refuse(StatusCode::CONFLICT, super::keep::SOMEONE_ELSES);
     }
     let from = held_dir(&k, &ws, &p.id).join(&name);
@@ -425,7 +425,7 @@ async fn share_held(State(k): K, Member { person: p, .. }: Member<at::Member>, P
     let to_coedit = q.get("share").map(String::as_str) == Some(super::coedit::routes::CO_EDIT);
     // A share to co-edit finds the name free and records the share in one step.
     let held = if to_coedit { Some(super::coedit::share_lock().await) } else { None };
-    if held.is_some() && k.read(|s| s.team.workspace(&ws).is_some_and(|w| w.coedit.files.contains_key(&name) || super::keep::someone_elses(w, &name, &p.id))) {
+    if held.is_some() && k.read(|s| s.shared.workspace(&ws).is_some_and(|w| w.coedit.files.contains_key(&name) || super::keep::someone_elses(w, &name, &p.id))) {
         return refuse(StatusCode::CONFLICT, super::keep::SOMEONE_ELSES);
     }
     let shared = match q.get("share").map(String::as_str) {

@@ -1,5 +1,5 @@
 //! When a recurring thing is next due: the arithmetic a person's schedules
-//! and a team's routines share, and nothing else. What firing means, whose
+//! and a shared project's routines share, and nothing else. What firing means, whose
 //! authority and budget it spends, and what it records stay with each
 //! (`state::Schedule`, `shared::routines`). Pure: the clock and the time zone
 //! are passed in.

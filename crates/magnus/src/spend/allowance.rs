@@ -141,7 +141,7 @@ fn month_left(s: &State, person: &str, now: DateTime<Utc>, held_person: f64, hel
 
 /// A workspace's month, less what is held against it.
 fn workspace_left(s: &State, ws: Option<&str>, now: DateTime<Utc>, held_ws: f64, left: Left) -> Left {
-    let Some(w) = ws.and_then(|ws| s.team.workspace(ws)) else { return left };
+    let Some(w) = ws.and_then(|ws| s.shared.workspace(ws)) else { return left };
     let spent = crate::shared::spend::spent_this_month(s, &w.id, now);
     left.under(w.chat.limit_usd.map(|l| l - spent - held_ws), "workspace")
 }
@@ -221,7 +221,7 @@ pub fn owner_allowance(s: &State, owner: &Owner, now: DateTime<Utc>, held: &[Hol
         Owner::Workspace(w) => Some(w.as_str()),
         _ => None,
     };
-    if let Some(w) = ws.and_then(|w| s.team.workspace(w)) {
+    if let Some(w) = ws.and_then(|w| s.shared.workspace(w)) {
         if let Some(why) = crate::shared::spend::refusal(w, crate::shared::spend::spent_this_month(s, &w.id, now)) {
             return Err(stop(why, json!({ "which": "workspace", "workspace": w.id, "can_ask": false, "pending": false })));
         }

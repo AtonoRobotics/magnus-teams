@@ -7,7 +7,7 @@
 //!   (`Kernel::erase_person`): a personal project holds what is theirs alone,
 //!   so it is never handed to someone else.
 //! - What they hold for a team is transferred to the person the admin names,
-//!   or deleted: the team projects they own and the team agent's routines
+//!   or deleted: the shared projects they own and the team agent's routines
 //!   they set up. A workspace they own always passes to that person, because
 //!   a workspace with members is never left without an owner; deleting asks
 //!   for someone to pass it to when there is such a workspace.
@@ -143,7 +143,7 @@ pub(super) async fn remove(State(k): State<Arc<Kernel>>, Extension(a): Extension
             return refuse(StatusCode::BAD_REQUEST, "invalid", "Transfer to someone else who is here and turned on.");
         }
     }
-    let h = k.read(|s| held(&s.team, &id));
+    let h = k.read(|s| held(&s.shared, &id));
     if transfer && to.is_none() {
         return refuse(StatusCode::BAD_REQUEST, "invalid", "Name who receives their projects and agents.");
     }

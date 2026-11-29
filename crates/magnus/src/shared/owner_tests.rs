@@ -1,4 +1,4 @@
-//! Whose team content is: the Rust rule (`shared::owner`, applied as each
+//! Whose shared content is: the Rust rule (`shared::owner`, applied as each
 //! event is written) and the SQL rule (`log::CONTENT_OWNERS`, applied to
 //! rows that do not say, at `migrate` and after a restore) give the same
 //! person for every event, so an erasure finds the same rows either way.

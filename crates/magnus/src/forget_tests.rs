@@ -157,7 +157,7 @@ fn parts(s: &State) -> Vec<(&'static str, String)> {
         ("sub_agents", format!("{:?}", s.sub_agents)),
         ("outcomes", format!("{:?}", s.outcomes)),
         ("local", format!("{:?}", s.local)),
-        ("team", format!("{:?}", s.team)),
+        ("team", format!("{:?}", s.shared)),
         ("legal", format!("{:?}", s.legal)),
         ("push", format!("{:?}", s.push)),
         ("halts", format!("{:?}", s.halts)),

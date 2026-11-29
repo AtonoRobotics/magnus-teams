@@ -124,7 +124,7 @@ impl Kernel {
             Target::Person(p) if p == actor => {}
             Target::Person(_) => return Err(refusal(StatusCode::FORBIDDEN, "an outside agent is admitted for a person by that person alone")),
             Target::Project(w) => {
-                if !self.read(|s| s.team.role(w, actor)).is_some_and(|r| r >= Role::Admin) {
+                if !self.read(|s| s.shared.role(w, actor)).is_some_and(|r| r >= Role::Admin) {
                     return Err(refusal(StatusCode::FORBIDDEN, "only a Team Admin of that shared project adds an outside agent to it as a guest"));
                 }
             }

@@ -1,4 +1,4 @@
-//! Team workspaces: channels, roles, a team volume and one team agent. The
+//! Shared projects: channels, roles, a shared volume and one team agent. The
 //! agent acts for whoever asked and never for the channel, so its authority
 //! is the workspace's grants cut down to what that member's role allows.
 macro_rules! ok_or_return {
@@ -437,7 +437,7 @@ impl Ledger {
         self.workspaces.get(workspace).and_then(|w| w.members.get(person)).copied()
     }
 
-    /// The team request a task carries out, if it is one.
+    /// The shared request a task carries out, if it is one.
     pub fn run_of(&self, task: &str) -> Option<&RecordedRun> {
         self.runs.get(task)
     }

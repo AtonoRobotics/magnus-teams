@@ -56,7 +56,7 @@ async fn share(State(k): K, h: HeaderMap, Path(id): Path<String>, Json(b): Json<
     let ws = match (k.read(|s| s.shared_as(&id)), b.into) {
         (Some(ws), _) => ws,
         (None, Some(ws)) => {
-            if k.read(|s| s.team.workspace(&ws).and_then(|w| w.members.get(&p.id)).copied()) != Some(Role::Owner) {
+            if k.read(|s| s.shared.workspace(&ws).and_then(|w| w.members.get(&p.id)).copied()) != Some(Role::Owner) {
                 return refuse(StatusCode::NOT_FOUND, "no such shared project of yours");
             }
             ws
@@ -68,14 +68,14 @@ async fn share(State(k): K, h: HeaderMap, Path(id): Path<String>, Json(b): Json<
             ws
         }
     };
-    let had = k.read(|s| s.team.workspace(&ws).and_then(|w| w.instructions.clone())).filter(|t| !t.trim().is_empty());
+    let had = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.instructions.clone())).filter(|t| !t.trim().is_empty());
     if let (None, Some(text)) = (had, project.instructions.clone().filter(|t| !t.trim().is_empty())) {
         send(&k, &p, Change::Instructions { workspace: ws.clone(), text: Some(text), by: p.id.clone() }).await?;
     }
     move_files(&k, &p, &id, &ws).await?;
-    let mine = k.read(|s| s.team.workspace(&ws).and_then(|w| w.members.get(&p.id)).copied()).unwrap_or(Role::Owner);
+    let mine = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.members.get(&p.id)).copied()).unwrap_or(Role::Owner);
     for person in b.people.iter().filter(|who| **who != p.id) {
-        if k.read(|s| s.team.workspace(&ws).is_some_and(|w| !w.members.contains_key(person.as_str()))) {
+        if k.read(|s| s.shared.workspace(&ws).is_some_and(|w| !w.members.contains_key(person.as_str()))) {
             membership(&k, &p, mine, &ws, person, Some(Role::Member)).await?;
         }
     }
@@ -94,7 +94,7 @@ async fn move_files(k: &Kernel, p: &crate::config::Person, id: &str, ws: &str) -
     let dir = volume_dir(k, ws);
     let actor = format!("person:{}", p.id);
     for f in files {
-        if fit_name(&f.name) && !k.read(|s| s.team.workspace(ws).is_some_and(|w| w.files.contains_key(&f.name))) {
+        if fit_name(&f.name) && !k.read(|s| s.shared.workspace(ws).is_some_and(|w| w.files.contains_key(&f.name))) {
             if let Some(bytes) = k.file_bytes(&f).await? {
                 tokio::fs::create_dir_all(&dir).await?;
                 tokio::fs::write(dir.join(&f.name), &bytes).await?;

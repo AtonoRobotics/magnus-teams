@@ -1,4 +1,4 @@
-//! What each person keeps of the team chat: deleting a message they sent
+//! What each person keeps of the shared chat: deleting a message they sent
 //! (gone for everyone, its text out of the log and the backups), and putting
 //! a conversation away or deleting it from their own list, which leaves
 //! everyone else's as it was.
@@ -65,7 +65,7 @@ impl Kernel {
         let copies = self.copies_of_message(ws, channel, m).await?;
         let gone = Chat::Unsent { channel: channel.to_string(), id: m.id.clone(), sender: m.sender.clone(), thread: m.thread.clone(), at: m.at };
         self.emit(actor, Ev::Team(Change::Chat { workspace: ws.to_string(), chat: gone })).await?;
-        let mut seqs = self.read(|s| s.team.message_seqs(&m.id).to_vec());
+        let mut seqs = self.read(|s| s.shared.message_seqs(&m.id).to_vec());
         seqs.extend(copies);
         if seqs.is_empty() {
             return Ok(());
@@ -127,7 +127,7 @@ async fn clear(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((w
     if !has_channel(&k, &ws, &channel, &p.id) {
         return refuse(StatusCode::NOT_FOUND, "no such channel");
     }
-    if !k.read(|s| s.team.workspace(&ws).is_some_and(|w| w.chat.direct.contains_key(&channel))) {
+    if !k.read(|s| s.shared.workspace(&ws).is_some_and(|w| w.chat.direct.contains_key(&channel))) {
         return refuse(StatusCode::BAD_REQUEST, "only a direct conversation is deleted for one person; put a channel away instead");
     }
     let chat = Chat::Cleared { channel, person: p.id.clone(), at: chrono::Utc::now() };

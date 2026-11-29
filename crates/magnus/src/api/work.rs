@@ -289,7 +289,7 @@ pub(super) async fn chat_post(State(k): K, Caller(p): Caller, Body(b): Body<Valu
     if text.is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "the message has no text");
     }
-    if let Some((ws, channel)) = b["thread"].as_str().and_then(|t| k.read(|s| s.team.shared_chat(&p.id, t))) {
+    if let Some((ws, channel)) = b["thread"].as_str().and_then(|t| k.read(|s| s.shared.shared_chat(&p.id, t))) {
         return Ok(
             (StatusCode::CONFLICT, Json(json!({ "error": "this chat is shared now: carry it on where it was shared", "workspace": ws, "channel": channel }))).into_response()
         );
@@ -328,7 +328,7 @@ pub(super) async fn chat_thread(State(k): K, Caller(p): Caller, Path(thread): Pa
         Ok(Some(entries)) => {
             let mut v = crate::conversation::personal::view(&thread, k.read(|s| crate::reactions::marked(s, &p.id, &thread, entries)));
             // A chat shared on from here says where it lives now.
-            if let Some((ws, channel)) = k.read(|s| s.team.shared_chat(&p.id, &thread)) {
+            if let Some((ws, channel)) = k.read(|s| s.shared.shared_chat(&p.id, &thread)) {
                 v["shared_to"] = json!({ "workspace": ws, "channel": channel });
             }
             Json(v).into_response()

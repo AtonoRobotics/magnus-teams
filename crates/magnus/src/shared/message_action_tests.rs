@@ -1,4 +1,4 @@
-//! A team message's Share, Save to Files and Retry, kept on the server: a
+//! A shared message's Share, Save to Files and Retry, kept on the server: a
 //! message one does not see is not there, and what the workspace's rules
 //! refuse is refused whatever the app shows. sam owns the workspace, mo is a
 //! member, ana a guest.
@@ -25,7 +25,7 @@ async fn workspace(s: &Server) -> (String, String, String, String) {
 }
 
 fn general(s: &Server, ws: &str) -> String {
-    s.k.read(|st| st.team.workspace(ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap())
+    s.k.read(|st| st.shared.workspace(ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap())
 }
 
 async fn say(s: &Server, t: &str, ws: &str, channel: &str, text: &str) -> String {
@@ -108,7 +108,7 @@ async fn a_private_answer_is_neither_shared_nor_saved() {
     for t in [&sam, &mo] {
         assert_eq!(s.post(t, &at(&ws, &c, &id, "share"), json!({ "person": "ana" })).await.0, 403, "a private answer was shared");
     }
-    let files = s.k.read(|st| st.team.workspace(&ws).unwrap().files.len());
+    let files = s.k.read(|st| st.shared.workspace(&ws).unwrap().files.len());
     assert_eq!(files, 0, "a private answer reached the team's files");
     s.done().await;
 }
@@ -151,7 +151,7 @@ async fn retry_is_for_who_asked() {
     let asked = s.k.read(|st| st.tasks.get(again).and_then(|t| st.runs.get(&t.run_id)).map(|r| r.person.clone()));
     assert_eq!(asked.as_deref(), Some("mo"));
     let ask = s.k.read(|st| {
-        let w = st.team.workspace(&ws).unwrap();
+        let w = st.shared.workspace(&ws).unwrap();
         w.chat.asked.get(again).and_then(|m| w.channels[&c].messages.iter().find(|x| &x.id == m)).map(|m| m.text.clone())
     });
     assert_eq!(ask.as_deref(), Some(ASK), "retry did not ask the same words");

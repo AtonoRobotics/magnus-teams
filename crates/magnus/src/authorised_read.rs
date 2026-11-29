@@ -180,7 +180,7 @@ impl Kernel {
         let Some(rf) = rf else { return Err(Refused::Unknown) };
         let Some(c) = rf.connector.clone() else { return Err(Refused::Unknown) };
         let run_id = run.map_or("", |r| r.id.as_str());
-        // Whose sign-in it reads through: in a team thread, the workspace's (team/sign_in.rs).
+        // Whose sign-in it reads through: in a shared thread, the workspace's (shared/sign_in.rs).
         let owner = run.map_or_else(|| r.person.id.clone(), |w| self.app_owner(w, &c));
         self.check_pin(&c, &rf, &owner, run_id).await.map_err(|(why, _)| Refused::Pin(why))?;
         let judged = judge(&self.read(|s| s.org.policies().clone()), r.person, &rf, run)?;

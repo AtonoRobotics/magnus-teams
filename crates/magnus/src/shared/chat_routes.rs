@@ -1,4 +1,4 @@
-//! The workspace as a team chat over HTTP: the left rail, a channel as it
+//! The workspace as a shared chat over HTTP: the left rail, a channel as it
 //! reads now, editing, reactions, pins, per-channel settings, direct
 //! conversations, read markers, typing and the activity view.
 use super::caller::{at, Member};
@@ -51,7 +51,7 @@ pub(super) fn name_of(k: &Kernel, id: &str) -> String {
 }
 
 fn workspace(k: &Kernel, ws: &str) -> Option<Workspace> {
-    k.read(|s| s.team.workspace(ws).cloned())
+    k.read(|s| s.shared.workspace(ws).cloned())
 }
 
 /// Everything the left rail needs, for this person.
@@ -100,7 +100,7 @@ pub(super) fn when(item: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>
     item["at"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
 }
 
-/// One message as a Markdown file, as this person sees it: the team chat
+/// One message as a Markdown file, as this person sees it: the shared chat
 /// has the personal chat's message controls, Export among them (owner,
 /// 2026-11-13).
 async fn export(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, channel, id)): Path<(String, String, String)>) -> ApiResult {
@@ -207,7 +207,7 @@ async fn read(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws
         return refuse(StatusCode::NOT_FOUND, "no such channel");
     }
     let (newest, mark) = k.read(|s| {
-        let w = s.team.workspace(&ws);
+        let w = s.shared.workspace(&ws);
         let newest = w.and_then(|w| w.channels.get(&channel)?.messages.iter().map(|m| m.at).max());
         (newest, w.and_then(|w| w.chat.read.get(&p.id)?.get(&channel).copied()))
     });

@@ -84,7 +84,7 @@ async fn start(State(k): K, Member { person: p, .. }: Member<at::Member>, Path(w
 }
 
 fn workspace(k: &Kernel, ws: &str) -> Option<Workspace> {
-    k.read(|s| s.team.workspace(ws).cloned())
+    k.read(|s| s.shared.workspace(ws).cloned())
 }
 
 #[derive(Deserialize)]
@@ -160,7 +160,7 @@ async fn change_task(State(k): K, Member { person: p, .. }: Member<at::Member>, 
 }
 
 async fn remove_task(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((ws, id)): Path<(String, String)>) -> ApiResult {
-    let known = k.read(|s| s.team.workspace(&ws).is_some_and(|w| w.chat.tasks.get(&id).is_some_and(|t| w.may_read(t.project.as_deref(), &p.id))));
+    let known = k.read(|s| s.shared.workspace(&ws).is_some_and(|w| w.chat.tasks.get(&id).is_some_and(|t| w.may_read(t.project.as_deref(), &p.id))));
     if !known {
         return refuse(StatusCode::NOT_FOUND, "no such task");
     }

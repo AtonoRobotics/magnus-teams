@@ -131,7 +131,7 @@ impl MissionLedger {
 impl State {
     /// The missions a message asked for: the lanes started on it.
     fn asked_by(&self, workspace: &str, id: &str) -> BTreeSet<&str> {
-        let Some(w) = self.team.workspace(workspace) else { return BTreeSet::new() };
+        let Some(w) = self.shared.workspace(workspace) else { return BTreeSet::new() };
         let tasks: BTreeSet<&String> = w.chat.asked.iter().filter(|(_, m)| *m == id).map(|(t, _)| t).collect();
         let started = |m: &&super::missions::Mission| m.workspace == workspace && m.lanes.values().any(|l| l.child_task.as_ref().is_some_and(|t| tasks.contains(&t)));
         self.missions.missions.values().filter(started).map(|m| m.id.as_str()).collect()
@@ -175,8 +175,8 @@ impl State {
     /// replay, a row whose record kept the words included.
     pub(crate) fn drop_copies(&mut self, seqs: &[i64]) {
         for seq in seqs {
-            if let Some((_, _, task)) = self.team.copies.quoted.remove(seq) {
-                if let Some(r) = self.team.runs.get_mut(&task) {
+            if let Some((_, _, task)) = self.shared.copies.quoted.remove(seq) {
+                if let Some(r) = self.shared.runs.get_mut(&task) {
                     r.history.clear();
                 }
             }
@@ -218,12 +218,12 @@ impl Kernel {
         let (mut seqs, asked, quoting, own) = self.read(|s| {
             let asked = s.asked_by(workspace, &m.id);
             let mut rows = s.missions.rows_of(&asked, None);
-            if let Some(w) = s.team.workspace(workspace) {
+            if let Some(w) = s.shared.workspace(workspace) {
                 rows.extend(w.chat.asked.iter().filter(|(_, msg)| *msg == &m.id).filter_map(|(t, _)| s.tasks.get(t).map(|t| t.seq)));
             }
-            let quoting: Vec<i64> = s.team.copies.quoted.iter().filter(|(_, (w, c, _))| w == workspace && c == channel).map(|(seq, _)| *seq).collect();
+            let quoting: Vec<i64> = s.shared.copies.quoted.iter().filter(|(_, (w, c, _))| w == workspace && c == channel).map(|(seq, _)| *seq).collect();
             let asked: BTreeSet<String> = asked.into_iter().map(String::from).collect();
-            (rows, asked, quoting, s.team.message_seqs(&m.id).to_vec())
+            (rows, asked, quoting, s.shared.message_seqs(&m.id).to_vec())
         });
         seqs.extend(self.lane_copies(&asked).await?);
         if quoting.is_empty() || m.id.is_empty() {

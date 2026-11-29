@@ -356,7 +356,7 @@ impl Kernel {
 
     /// The one rule for whether a run nobody watches reads untrusted output
     /// under quarantine, and under which schema: a personal schedule's
-    /// firing and a team routine's alike. It is quarantined when its answer
+    /// firing and a shared routine's alike. It is quarantined when its answer
     /// goes to others unasked (a routine's, posted to its room), or when
     /// what it asks names a writable destination someone other than its
     /// person; its own schema, or the typed-only default. Decided before the

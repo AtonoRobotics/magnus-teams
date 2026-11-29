@@ -52,8 +52,8 @@ impl Kernel {
     /// (2026-11-28-projects-without-hoops).
     fn room_app_workspace(&self, run: &Run, c: &Connector) -> Option<String> {
         let ws = self.read(|s| {
-            let ws = s.lineage(&run.id).iter().find_map(|t| s.team.whisper_of(t).map(|w| w.workspace.clone()))?;
-            let w = s.team.workspace(&ws)?;
+            let ws = s.lineage(&run.id).iter().find_map(|t| s.shared.whisper_of(t).map(|w| w.workspace.clone()))?;
+            let w = s.shared.workspace(&ws)?;
             let role = w.members.get(&run.person)?;
             (*role != super::Role::Guest && w.connectors.get(&c.name).is_some_and(|roles| roles.contains(role))).then_some(ws)
         })?;
@@ -99,14 +99,14 @@ pub(super) fn router() -> Router<Arc<Kernel>> {
 /// The app, when it is one people sign in to and the workspace was granted it.
 fn granted(k: &Kernel, ws: &str, name: &str) -> Result<Connector, &'static str> {
     let c = k.connector(name).filter(|c| c.auth.as_deref() == Some(OAUTH)).ok_or("no app by that name signs in")?;
-    if !k.read(|s| s.team.workspace(ws).is_some_and(|w| w.connectors.contains_key(name))) {
+    if !k.read(|s| s.shared.workspace(ws).is_some_and(|w| w.connectors.contains_key(name))) {
         return Err("this app is not granted to the workspace; grant it first");
     }
     Ok(c)
 }
 
 /// A Team Admin starts the workspace's sign-in. They sign in with the
-/// account the team shares, not their own: what it can reach, every member
+/// account the shared project shares, not their own: what it can reach, every member
 /// with a role it is open to can have the agent use.
 async fn sign_in(State(k): State<Arc<Kernel>>, _admin: Member<at::Admin>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignIn>) -> ApiResult {
     let c = match granted(&k, &ws, &name) {

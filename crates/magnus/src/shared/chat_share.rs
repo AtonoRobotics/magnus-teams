@@ -96,7 +96,7 @@ fn excerpt(text: &str) -> String {
 fn project_of(k: &Kernel, thread: &str) -> Option<(String, String)> {
     k.read(|s| {
         let ws = crate::library::project_ref(s, thread)["shared_as"].as_str().map(String::from)?;
-        s.team.workspace(&ws).map(|w| (ws, w.name.clone()))
+        s.shared.workspace(&ws).map(|w| (ws, w.name.clone()))
     })
 }
 
@@ -104,7 +104,7 @@ fn project_of(k: &Kernel, thread: &str) -> Option<(String, String)> {
 /// person's private data, each with the apps it came from.
 async fn preview(State(k): K, h: HeaderMap, Path(thread): Path<String>) -> ApiResult {
     let p = who(&k, &h).await?;
-    if let Some((ws, channel)) = k.read(|s| s.team.shared_chat(&p.id, &thread)) {
+    if let Some((ws, channel)) = k.read(|s| s.shared.shared_chat(&p.id, &thread)) {
         return Ok(Json(json!({ "shared_to": { "workspace": ws, "channel": channel } })).into_response());
     }
     let Some(said) = said(&k, &p.id, &thread).await? else { return refuse(StatusCode::NOT_FOUND, "no such chat") };
@@ -132,7 +132,7 @@ struct Share {
 
 async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): Json<Share>) -> ApiResult {
     let p = who(&k, &h).await?;
-    if let Some((ws, channel)) = k.read(|s| s.team.shared_chat(&p.id, &thread)) {
+    if let Some((ws, channel)) = k.read(|s| s.shared.shared_chat(&p.id, &thread)) {
         return Ok((StatusCode::CONFLICT, Json(json!({ "error": "this chat is shared already", "workspace": ws, "channel": channel }))).into_response());
     }
     if k.read(|s| s.tasks.values().any(|t| t.person == p.id && t.chat.as_ref().is_some_and(|c| c.thread == thread) && !s.runs.get(&t.run_id).is_some_and(|r| r.status.terminal())))
@@ -164,7 +164,7 @@ async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): J
     let readers: Vec<Person> = if made {
         b.people.iter().filter(|x| **x != p.id).filter_map(|x| k.person(x)).collect()
     } else {
-        k.read(|s| s.team.workspace(&ws).map(|w| w.members.keys().filter(|x| **x != p.id).cloned().collect::<Vec<_>>()))
+        k.read(|s| s.shared.workspace(&ws).map(|w| w.members.keys().filter(|x| **x != p.id).cloned().collect::<Vec<_>>()))
             .unwrap_or_default()
             .iter()
             .filter_map(|x| k.person(x))
@@ -220,7 +220,7 @@ fn barred(k: &Kernel, readers: &[Person], going: &[&Said]) -> Option<String> {
 /// person asks the owner instead, in their Approvals: the answer it gives
 /// when it did.
 pub(super) async fn ask_owner(k: &Kernel, p: &Person, ws: &str, person: &str) -> ApiResult<Option<axum::response::Response>> {
-    let Some((owner, chat, member)) = k.read(|s| s.team.workspace(ws).and_then(|w| w.chat_of.clone().map(|o| (o, w.name.clone(), w.members.contains_key(person))))) else {
+    let Some((owner, chat, member)) = k.read(|s| s.shared.workspace(ws).and_then(|w| w.chat_of.clone().map(|o| (o, w.name.clone(), w.members.contains_key(person))))) else {
         return Ok(None);
     };
     if owner == p.id || member {
@@ -248,7 +248,7 @@ pub const RESHARE: &str = "reshare_request";
 /// person joins it, while the chat is still its owner's and its asker in it.
 pub(crate) fn approved(s: &crate::state::State, owner: &str, details: &Value) -> Result<Ev, &'static str> {
     let (ws, person, by) = (details["workspace"].as_str().unwrap_or_default(), details["person"].as_str().unwrap_or_default(), details["by"].as_str().unwrap_or_default());
-    let Some(w) = s.team.workspace(ws) else { return Err("the chat is no longer shared") };
+    let Some(w) = s.shared.workspace(ws) else { return Err("the chat is no longer shared") };
     if w.chat_of.as_deref() != Some(owner) {
         return Err("the chat is no longer yours to share");
     }

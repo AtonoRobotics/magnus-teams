@@ -13,7 +13,7 @@
 //! other person's work, #191); the organisation's own config, policies,
 //! apps and knowledge. Their computer and its volume are deleted by the
 //! erasure itself, before this runs (`person_admin::erase_person`), and
-//! their team messages deleted for everyone (`shared/forget.rs`).
+//! their shared messages deleted for everyone (`shared/forget.rs`).
 
 use crate::state::State;
 use std::collections::HashSet;
@@ -98,7 +98,7 @@ impl State {
             memory_archived,
             outcomes,
             local,
-            team,
+            shared,
             outside_agents,
             account_links,
             legal,
@@ -149,7 +149,7 @@ impl State {
             security,
             outcomes,
             local,
-            team,
+            shared,
             outside_agents,
             missions,
             account_links,

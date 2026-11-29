@@ -10,7 +10,7 @@
 //! from the `[legal]` config.
 //!
 //! The model (owner, 2026-11-11): outside a team each person is a private
-//! party; anything put in a team workspace is the team's to see, its Team
+//! party; anything put in a shared project is the shared project's to see, its Team
 //! Admin owns and moderates it, and teams are isolated from each other; the
 //! Magnus admin supports accounts and runs the server and does not see
 //! anyone's data.

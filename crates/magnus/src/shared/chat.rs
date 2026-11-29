@@ -1,4 +1,4 @@
-//! What makes a workspace a team chat: edits, reactions, pins, direct
+//! What makes a workspace a shared chat: edits, reactions, pins, direct
 //! messages, read markers, per-channel settings, the task board, project
 //! files and invites. All of it travels as one team event shape, `chat`,
 //! so it is content and leaves with the workspace.
@@ -134,7 +134,7 @@ pub enum Chat {
     TaskRemoved {
         id: String,
     },
-    /// A team file filed under a project, or none.
+    /// A shared file filed under a project, or none.
     FileIn {
         name: String,
         project: Option<String>,

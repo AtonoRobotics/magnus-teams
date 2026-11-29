@@ -115,7 +115,7 @@ fn a_retired_record_still_reads_as_one() {
     }
 }
 
-/// A card and a team thread's work say what a call does in the same words.
+/// A card and a shared thread's work say what a call does in the same words.
 #[test]
 fn doing_words_come_from_the_declaration() {
     assert_eq!(doing_words("task_complete"), "Finishing up");

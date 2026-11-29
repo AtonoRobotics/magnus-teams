@@ -62,9 +62,9 @@ fn answer(landed: Landed) -> Response {
 /// file shared to co-edit, or a version of a co-edited one, made on the
 /// `base` it names. `None` leaves it to a shared copy's write.
 pub(in crate::shared) async fn write(k: &Kernel, p: &Person, ws: &str, name: &str, q: &HashMap<String, String>, body: &Bytes) -> ApiResult<Option<Response>> {
-    let co_edited = k.read(|s| s.team.workspace(ws).is_some_and(|w| w.coedit.files.contains_key(name)));
+    let co_edited = k.read(|s| s.shared.workspace(ws).is_some_and(|w| w.coedit.files.contains_key(name)));
     if co_edited {
-        if !k.read(|s| s.team.workspace(ws).is_some_and(|w| w.sees_file(name, &p.id))) {
+        if !k.read(|s| s.shared.workspace(ws).is_some_and(|w| w.sees_file(name, &p.id))) {
             return refuse(StatusCode::NOT_FOUND, "no such file");
         }
         let Some(base) = q.get("base").and_then(|b| b.parse::<u32>().ok()) else {
@@ -74,7 +74,7 @@ pub(in crate::shared) async fn write(k: &Kernel, p: &Person, ws: &str, name: &st
         let landed = k.coedit_write(&actor(p), Draft { ws, name, base, mine: body, author: &author }).await?;
         return Ok(Some(answer(landed)));
     }
-    let taken = |k: &Kernel| k.read(|s| s.team.workspace(ws).is_some_and(|w| w.files.contains_key(name)));
+    let taken = |k: &Kernel| k.read(|s| s.shared.workspace(ws).is_some_and(|w| w.files.contains_key(name)));
     if q.get("share").map(String::as_str) != Some(CO_EDIT) || taken(k) {
         return Ok(None);
     }
@@ -101,7 +101,7 @@ pub(in crate::shared) async fn write(k: &Kernel, p: &Person, ws: &str, name: &st
     drop(held);
     // The sharer keeps their own copy, as it was when shared.
     k.keep_in_library(&a, &p.id, name, body).await?;
-    let project = q.get("project").filter(|id| k.read(|s| s.team.workspace(ws).is_some_and(|w| w.projects.get(*id).is_some_and(|d| d.may_read(&p.id))))).cloned();
+    let project = q.get("project").filter(|id| k.read(|s| s.shared.workspace(ws).is_some_and(|w| w.projects.get(*id).is_some_and(|d| d.may_read(&p.id))))).cloned();
     if project.is_some() {
         send(k, p, crate::shared::Change::Chat { workspace: ws.into(), chat: Chat::FileIn { name: name.into(), project } }).await?;
     }
@@ -110,7 +110,7 @@ pub(in crate::shared) async fn write(k: &Kernel, p: &Person, ws: &str, name: &st
 
 /// A co-edited file this person may read, or a 404.
 fn readable(k: &Kernel, ws: &str, name: &str, person: &str) -> ApiResult<super::Coedited> {
-    let f = k.read(|s| s.team.workspace(ws).filter(|w| fit_name(name) && w.sees_file(name, person)).and_then(|w| w.coedit.files.get(name).cloned()));
+    let f = k.read(|s| s.shared.workspace(ws).filter(|w| fit_name(name) && w.sees_file(name, person)).and_then(|w| w.coedit.files.get(name).cloned()));
     f.map_or_else(|| refuse(StatusCode::NOT_FOUND, "no such co-edited file"), Ok)
 }
 
@@ -173,7 +173,7 @@ async fn revert(State(k): K, Member { person: p, .. }: Member<at::Member>, Path(
 /// answer.
 async fn changes(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws): Path<String>) -> ApiResult {
     let open: Vec<Value> = k.read(|s| {
-        let Some(w) = s.team.workspace(&ws) else { return vec![] };
+        let Some(w) = s.shared.workspace(&ws) else { return vec![] };
         w.coedit.of_person(&p.id).filter(|o| w.sees_file(&o.name, &p.id)).map(|o| json!(o)).collect()
     });
     Ok(Json(json!({ "changes": open })).into_response())

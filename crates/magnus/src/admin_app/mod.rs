@@ -1,5 +1,5 @@
 //! Administration in the app (spec rev 141, Administration): an owner or
-//! admin administers Magnus from an Admin section in the same app the team
+//! admin administers Magnus from an Admin section in the same app the shared project
 //! uses, on desktop and in the browser. This module is that section's
 //! server side; the retired VPN-only console (`crate::admin`) is replaced by
 //! it, section by section.

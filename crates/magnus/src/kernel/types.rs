@@ -32,7 +32,7 @@ impl std::fmt::Display for KillSwitchOn {
 impl std::error::Error for KillSwitchOn {}
 
 /// A run `admit_new` let start: its ids, and the events that record it
-/// (its `TaskCreated`, and its team thread with it), each as `actor`.
+/// (its `TaskCreated`, and its shared threads with it), each as `actor`.
 pub(crate) struct Admitted {
     pub task: String,
     pub run: String,

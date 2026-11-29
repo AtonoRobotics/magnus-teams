@@ -58,7 +58,7 @@ impl Kernel {
     fn sight_of(&self, lens: &Lens, owner: &Owner) -> Sight {
         match owner {
             Owner::Person(p) => lens.sight(p),
-            Owner::Workspace(w) => self.read(|s| s.team.workspace(w).map_or(Sight::Hidden, |w| lens.sight_of_all(w.members.keys()))),
+            Owner::Workspace(w) => self.read(|s| s.shared.workspace(w).map_or(Sight::Hidden, |w| lens.sight_of_all(w.members.keys()))),
         }
     }
 

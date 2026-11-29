@@ -61,7 +61,7 @@ impl Kernel {
         let Some(email) = self.accounts.local_person(person).and_then(|l| l.email) else { return Ok(vec![]) };
         let now = chrono::Utc::now();
         let found: Vec<(String, Invite, bool)> = self.read(|s| {
-            s.team
+            s.shared
                 .all()
                 .flat_map(|w| {
                     w.chat
@@ -108,7 +108,7 @@ pub(super) async fn new_account(k: &Arc<Kernel>, actor: &str, email: &str, name:
 /// the role it admits them with (`admits`).
 pub(super) fn live(k: &Kernel, code: &str) -> Option<(String, String, Invite, Role)> {
     let now = chrono::Utc::now();
-    let (ws, name, inv) = k.read(|s| s.team.all().find_map(|w| w.invite(code, now).map(|i| (w.id.clone(), w.name.clone(), i.clone()))))?;
+    let (ws, name, inv) = k.read(|s| s.shared.all().find_map(|w| w.invite(code, now).map(|i| (w.id.clone(), w.name.clone(), i.clone()))))?;
     let role = admits(k, &ws, &inv)?;
     Some((ws, name, inv, role))
 }
@@ -120,7 +120,7 @@ pub(super) fn live(k: &Kernel, code: &str) -> Option<(String, String, Invite, Ro
 /// the signed-in join, the link's page and an account invitation accepted.
 pub(super) fn admits(k: &Kernel, ws: &str, inv: &Invite) -> Option<Role> {
     let issuer = k.person(&inv.by)?;
-    let theirs = k.read(|s| s.team.role(ws, &inv.by))?;
+    let theirs = k.read(|s| s.shared.role(ws, &inv.by))?;
     if crate::people::rights(&issuer).held_to_guest_limits() {
         return Some(Role::Guest);
     }
@@ -143,7 +143,7 @@ struct NewInvite {
 async fn invite(State(k): K, Member { person: p, role: mine, .. }: Member<at::Member>, Path(ws): Path<String>, Json(b): Json<NewInvite>) -> ApiResult {
     let role = b.role.unwrap_or(Role::Member);
     // A chat shared on its own is opened to more people by its owner only.
-    if k.read(|s| s.team.workspace(&ws).and_then(|w| w.chat_of.clone())).is_some_and(|o| o != p.id) {
+    if k.read(|s| s.shared.workspace(&ws).and_then(|w| w.chat_of.clone())).is_some_and(|o| o != p.id) {
         return refuse(StatusCode::FORBIDDEN, "this chat is shared by its owner: ask them to add someone, from Add people");
     }
     if role > mine {
@@ -154,7 +154,7 @@ async fn invite(State(k): K, Member { person: p, role: mine, .. }: Member<at::Me
         return refuse(StatusCode::BAD_REQUEST, "that is not an email address");
     }
     if let Some(person) = holder(&k, &email) {
-        let already = k.read(|s| s.team.role(&ws, &person)).is_some();
+        let already = k.read(|s| s.shared.role(&ws, &person)).is_some();
         if !already {
             send(&k, &p, Change::Member { workspace: ws.clone(), person: person.clone(), role }).await?;
         }
@@ -172,7 +172,7 @@ async fn invite(State(k): K, Member { person: p, role: mine, .. }: Member<at::Me
 async fn mail_invitation(k: &Arc<Kernel>, p: &Person, ws: &str, email: &str, person: &str, token: &str) -> (Option<String>, Delivery) {
     let link = invite_link(&k.cfg, token);
     let inviter = if p.name.is_empty() { p.id.clone() } else { p.name.clone() };
-    let workspace = k.read(|s| s.team.workspace(ws).map(|w| w.name.clone())).unwrap_or_default();
+    let workspace = k.read(|s| s.shared.workspace(ws).map(|w| w.name.clone())).unwrap_or_default();
     let sent = match (&link, k.cfg.mail.is_some()) {
         (Some(l), _) => crate::invitations::email(k, &inviter, email, person, &format!("the {workspace} workspace in Magnus"), l).await,
         (None, true) => Delivery { emailed: false, error: Some("the server has no address to put in the link: set [server] public_url".into()) },
@@ -245,7 +245,7 @@ async fn join(State(k): K, h: HeaderMap, Path(code): Path<String>) -> Reply {
     if inv.email.as_deref().is_some_and(|e| mine.as_deref().is_none_or(|m| !m.eq_ignore_ascii_case(e))) {
         return err(StatusCode::NOT_FOUND, "that invite has ended");
     }
-    if k.read(|s| s.team.role(&ws, &p.id)).is_none() {
+    if k.read(|s| s.shared.role(&ws, &p.id)).is_none() {
         ok_or_return!(send(&k, &p, Change::Member { workspace: ws.clone(), person: p.id.clone(), role }).await);
         // A newcomer's own computer is there from the start too.
         k.computer_soon(crate::computer::Owner::Person(p.id.clone()));

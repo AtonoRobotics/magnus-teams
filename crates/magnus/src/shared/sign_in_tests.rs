@@ -49,7 +49,7 @@ async fn the_workspaces_apps_say_whether_it_is_signed_in() {
     let s = server_with(APPS, |_| Router::new()).await;
     let (ws, _, _) = workspace(&s).await;
     signed_in(&s, "crm", &owner_key(&ws));
-    let w = s.k.read(|st| st.team.workspace(&ws).cloned().unwrap());
+    let w = s.k.read(|st| st.shared.workspace(&ws).cloned().unwrap());
     let list = s.k.workspace_app_list(&w);
     let crm = list.as_array().unwrap().iter().find(|a| a["name"] == "crm").unwrap();
     assert_eq!((crm["signs_in"].as_bool(), crm["signed_in"].as_bool()), (Some(true), Some(true)), "{crm}");

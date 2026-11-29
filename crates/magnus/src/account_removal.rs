@@ -13,7 +13,7 @@ use crate::kernel::Kernel;
 use crate::people::{After, Refusal};
 use serde_json::{json, Value};
 
-/// What becomes of the team work of someone removed: the projects and
+/// What becomes of the shared project work of someone removed: the projects and
 /// routines they hold for workspaces, and the workspaces they own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TeamWork {
@@ -61,7 +61,7 @@ impl Kernel {
     /// Delete the workspaces `id` alone is in, then pass on or delete what
     /// they hold for the rest, and take them out of every workspace.
     async fn pass_on_team_work(&self, actor: &str, id: &str, team: &TeamWork) -> Result<(), Refusal> {
-        let sole = self.read(|s| crate::admin_app::remove::sole_workspaces(&s.team, id));
+        let sole = self.read(|s| crate::admin_app::remove::sole_workspaces(&s.shared, id));
         for ws in &sole {
             self.delete_workspace(actor, ws).await.map_err(store_refusal)?;
         }
@@ -70,8 +70,8 @@ impl Kernel {
             _ => None,
         };
         let evs = self.read(|s| {
-            let h = crate::admin_app::remove::held(&s.team, id);
-            crate::admin_app::remove::changes(&s.team, id, &h, given)
+            let h = crate::admin_app::remove::held(&s.shared, id);
+            crate::admin_app::remove::changes(&s.shared, id, &h, given)
         });
         let evs: Vec<(&str, Ev)> = evs.into_iter().map(|c| (actor, Ev::Team(c))).collect();
         if !evs.is_empty() {

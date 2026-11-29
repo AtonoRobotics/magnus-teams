@@ -206,8 +206,8 @@ pub struct MemberView<'a, R: Runs> {
 impl<'a> MemberView<'a, crate::state::State> {
     /// The workspace as this person sees it, if they are in it.
     pub fn of(s: &'a crate::state::State, ws: &str, person: &'a str) -> Option<Self> {
-        let w = s.team.workspace(ws).filter(|w| w.members.contains_key(person))?;
-        Some(MemberView::new(&s.team, w, person, s))
+        let w = s.shared.workspace(ws).filter(|w| w.members.contains_key(person))?;
+        Some(MemberView::new(&s.shared, w, person, s))
     }
 }
 

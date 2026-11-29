@@ -162,7 +162,7 @@ fn an_agent_whose_admitting_admin_left_is_refused_with_nothing_run() {
         let s = server().await;
         let f = fake::agent("", WORKING, WORKING).await;
         let (key, ws, channel, _, task) = project_request(&s, &f).await;
-        let posts = |s: &crate::admin_app::tests::Server| s.k.read(|st| st.team.workspace(&ws).map(|w| w.channels[&channel].messages.len()));
+        let posts = |s: &crate::admin_app::tests::Server| s.k.read(|st| st.shared.workspace(&ws).map(|w| w.channels[&channel].messages.len()));
         let before = posts(&s);
         s.k.emit("kernel", Ev::Team(crate::shared::Change::Member { workspace: ws.clone(), person: "mo".into(), role: Role::Member })).await.unwrap();
         let (st, v) = ask(&s, &key, "SendMessage", request("m-2", "And again on Friday.", json!({ "project": ws }))).await;

@@ -33,7 +33,7 @@ impl Kernel {
         let run = self.read(|s| s.runs.get(&a.run).cloned()).context("no such run")?;
         let (ws, name) = (a.input["workspace"].as_str().unwrap_or_default(), a.input["name"].as_str().unwrap_or_default());
         let seen = self.read(|s| {
-            let w = s.team.workspace(ws).filter(|w| w.sees_file(name, &run.person))?;
+            let w = s.shared.workspace(ws).filter(|w| w.sees_file(name, &run.person))?;
             let co = w.coedit.files.get(name).map(|f| (f.format, f.head().map_or(0, |h| h.number), f.writers().map(String::from).collect::<Vec<_>>()));
             Some((w.files.get(name).map(|f| f.by.clone()).unwrap_or_default(), co))
         });
@@ -73,7 +73,7 @@ impl Kernel {
             return Ok(("base (the version you read) and content (the whole new file) are required".into(), true, None));
         };
         let Some(ask) = self.ask_of(&run, ws) else { return Ok((NOT_IN_AN_ASK.into(), true, None)) };
-        if !self.read(|s| s.team.workspace(ws).is_some_and(|w| w.sees_file(name, &run.person))) {
+        if !self.read(|s| s.shared.workspace(ws).is_some_and(|w| w.sees_file(name, &run.person))) {
             return Ok(("there is no such file open to you".into(), true, None));
         }
         let author = Author { person: run.person.clone(), run: Some(run.id.clone()) };
@@ -123,7 +123,7 @@ impl Kernel {
         self.read(|s| {
             let top = s.sub_agents.top(&run.id).unwrap_or_else(|| run.id.clone());
             let task = s.runs.get(&top)?.task.clone();
-            s.team.whisper_of(&task).is_some_and(|w| w.workspace == ws && w.owner == run.person && !w.shared).then_some(task)
+            s.shared.whisper_of(&task).is_some_and(|w| w.workspace == ws && w.owner == run.person && !w.shared).then_some(task)
         })
     }
 }

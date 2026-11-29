@@ -1,7 +1,7 @@
-//! A team channel, or one of its threads, as one member sees it: what they
+//! A shared conversation, or one of its threads, as one member sees it: what they
 //! have of it is what their member view gives (`shared::member_view`), and
-//! what they may do with an entry is the team's one rule (`shared::may`).
-//! Its actions' own meanings are the team's routes: delete for everyone,
+//! what they may do with an entry is the shared project's one rule (`shared::may`).
+//! Its actions' own meanings are the shared project's routes: delete for everyone,
 //! edit in place, share quoted to a member, save to the workspace's files,
 //! public emoji, and branch in the app, quoted and unsent.
 use super::{At, Caps, Conversation};
@@ -23,7 +23,7 @@ pub type Names = BTreeMap<String, String>;
 /// (one who left among them), and the agent's.
 pub fn names(k: &Kernel, ws: &str) -> Names {
     let ids: BTreeSet<String> = k.read(|s| {
-        let Some(w) = s.team.workspace(ws) else { return BTreeSet::new() };
+        let Some(w) = s.shared.workspace(ws) else { return BTreeSet::new() };
         let senders = w.channels.values().flat_map(|c| c.messages.iter()).map(|m| author(&m.sender).0.to_string());
         w.members.keys().cloned().chain(senders).collect()
     });

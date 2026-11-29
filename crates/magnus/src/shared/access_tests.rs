@@ -49,8 +49,8 @@ async fn a_project_deleted_with_its_owner_opens_to_no_one() {
 
     // What `DELETE /v1/admin/people/mo` with `projects: "delete"` writes.
     let removal = s.k.read(|st| {
-        let held = crate::admin_app::remove::held(&st.team, "mo");
-        crate::admin_app::remove::changes(&st.team, "mo", &held, None)
+        let held = crate::admin_app::remove::held(&st.shared, "mo");
+        crate::admin_app::remove::changes(&st.shared, "mo", &held, None)
     });
     assert!(removal.iter().any(|c| matches!(c, Change::ProjectRemoved { .. })), "the removal deletes no project: {removal:?}");
     for c in removal {
@@ -87,7 +87,7 @@ async fn someone_taken_off_a_project_no_longer_posts_in_its_conversation() {
     assert_eq!(s.call(&sam, reqwest::Method::PUT, &format!("/v1/workspaces/{ws}/projects/{project}"), Some(json!({ "members": [] }))).await.0, 200);
     let (st, v) = s.post(&mo, &format!("/v1/workspaces/{ws}/whispers/{task}/share"), json!({})).await;
     assert_eq!(st, 403, "a whisper was shared by someone off the project: {v}");
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&channel].messages.is_empty()), "someone off the project posted in its conversation");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&channel].messages.is_empty()), "someone off the project posted in its conversation");
     s.done().await;
 }
 
@@ -114,7 +114,7 @@ async fn a_workspace_project_can_be_deleted_by_its_owner_and_not_by_another_memb
 async fn no_agent_and_bare_magnus_never_start_a_task() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, sam, _) = workspace(&s).await;
-    let room = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let room = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let runs = s.k.read(|st| st.runs.len());
     let (st, v) = s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{room}/messages"), json!({ "text": "Notes from Magnus about Q4" })).await;
     assert_eq!(st, 200, "posting failed: {v}");

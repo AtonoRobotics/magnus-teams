@@ -133,6 +133,6 @@ async fn a_chat_in_a_shared_project_goes_into_it() {
     let words = said(&s, &mo, &ws, v["channel"].as_str().unwrap()).await;
     assert!(words.contains("Here is the launch plan.") && words.contains("was left out"), "{words}");
     assert_eq!(s.get(&mo, &format!("/v1/workspaces/{ws}")).await.1["channels"].as_array().map(Vec::len), before.map(|n| n + 1));
-    assert_eq!(s.k.read(|st| st.team.workspace(&ws).and_then(|w| w.chat_of.clone())), None, "a shared project became one chat's");
+    assert_eq!(s.k.read(|st| st.shared.workspace(&ws).and_then(|w| w.chat_of.clone())), None, "a shared project became one chat's");
     s.done().await;
 }

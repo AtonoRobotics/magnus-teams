@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 impl Kernel {
     /// `person`'s request in `channel`, recorded as an older release's team
-    /// run: its task and its team thread in one write, as those releases did.
+    /// run: its task and its shared threads in one write, as those releases did.
     pub(super) async fn recorded_run(self: &Arc<Self>, workspace: &str, channel: &str, person: &str, text: &str) -> Result<(String, String)> {
         let actor = format!("person:{person}");
         let Admitted { task, run, mut evs, .. } = self.admit_new(&actor, person, text.to_string(), vec![], NewRun::default()).await?;

@@ -31,7 +31,7 @@ fn the_content_list_names_real_kinds_and_fields() {
     }
 }
 
-/// The team's events are one kind with many shapes: every use of a content
+/// The shared project's events are one kind with many shapes: every use of a content
 /// field in any of them has a default.
 #[test]
 fn the_teams_content_fields_all_read_once_deleted() {

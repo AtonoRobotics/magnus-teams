@@ -52,7 +52,7 @@ impl Kernel {
     pub(crate) async fn set_workspace_role(&self, actor: &str, ws: &str, person: &str, to: Option<Role>) -> Result<()> {
         let Some(role) = to else {
             // A shared-chat ask runs as a plain run with a whisper (`reply_in_room`).
-            let running: Vec<String> = self.read(|s| s.team.whispers_owned_by(ws, person).into_iter().map(|w| w.task.clone()).collect());
+            let running: Vec<String> = self.read(|s| s.shared.whispers_owned_by(ws, person).into_iter().map(|w| w.task.clone()).collect());
             self.keep_held(actor, ws, person).await;
             self.emit(actor, Ev::Team(Change::Removed { workspace: ws.to_string(), person: person.to_string() })).await?;
             self.end_team_tasks(actor, &running).await;
@@ -72,7 +72,7 @@ impl Kernel {
 /// The people on this server who are not in the shared project yet, for any
 /// collaborator to add: names only, never their addresses.
 async fn candidates(State(k): K, _: Member<at::Member>, Path(ws): Path<String>) -> ApiResult {
-    let inside: BTreeSet<String> = k.read(|s| s.team.workspace(&ws).map(|w| w.members.keys().cloned().collect()).unwrap_or_default());
+    let inside: BTreeSet<String> = k.read(|s| s.shared.workspace(&ws).map(|w| w.members.keys().cloned().collect()).unwrap_or_default());
     let out: Vec<Value> = k
         .named_people()
         .into_iter()

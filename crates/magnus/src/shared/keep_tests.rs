@@ -1,4 +1,4 @@
-//! What a member shares stays theirs: the team gets a copy that its admins
+//! What a member shares stays theirs: the shared project gets a copy that its admins
 //! may delete, and the member's own is never touched (owner, 2026-11-11).
 //! sam owns the workspace, mo is a member.
 
@@ -85,7 +85,7 @@ async fn an_admin_deletes_the_shared_copy_only() {
 async fn an_admin_moderates_a_channel_and_not_a_direct_conversation() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, sam, mo) = workspace(&s).await;
-    let general = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap());
+    let general = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap());
     let say = |t: String, c: String, text: &'static str| {
         let (ws, s) = (ws.clone(), &s);
         async move { s.post(&t, &format!("/v1/workspaces/{ws}/channels/{c}/messages"), json!({ "text": text })).await.1["id"].as_str().unwrap().to_string() }
@@ -114,7 +114,7 @@ async fn nobody_writes_over_someone_elses_file() {
     assert_eq!(put(mo.clone(), "mo's notes").await, 200);
     assert_eq!(put(sam.clone(), "sam's words").await, 409, "the workspace's owner wrote over mo's file");
     assert_eq!(std::fs::read_to_string(volume_dir(&s.k, &ws).join("notes.txt")).unwrap(), "mo's notes");
-    assert_eq!(s.k.read(|st| st.team.workspace(&ws).unwrap().files["notes.txt"].by.clone()), "mo");
+    assert_eq!(s.k.read(|st| st.shared.workspace(&ws).unwrap().files["notes.txt"].by.clone()), "mo");
     assert_eq!(put(mo.clone(), "mo's notes, again").await, 200, "mo could not update their own file");
     s.done().await;
 }

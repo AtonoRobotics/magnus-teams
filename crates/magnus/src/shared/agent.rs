@@ -82,7 +82,7 @@ fn knowledge_text(w: &Workspace, bases: &[(&str, Option<&str>)], shown: impl Fn(
 /// works there and the person who asked may read it; projects are read only
 /// by their people.
 pub(super) fn ask_project(s: &State, workspace: &str, room: &str, person: &str, requester: &str) -> Option<String> {
-    let w = s.team.workspace(workspace)?;
+    let w = s.shared.workspace(workspace)?;
     let p = w.channels.get(room)?.project.clone()?;
     (w.may_read(Some(&p), person) && w.may_read(Some(&p), requester)).then_some(p)
 }
@@ -96,7 +96,7 @@ impl State {
     pub(crate) fn in_project_channel(&self, run: &str) -> bool {
         let top = self.sub_agents.top(run).unwrap_or_else(|| run.to_string());
         let Some(task) = self.runs.get(&top).map(|r| r.task.as_str()) else { return false };
-        self.team.whisper_of(task).and_then(|w| self.team.workspace(&w.workspace)?.channels.get(&w.channel)).is_some_and(|c| c.project.is_some())
+        self.shared.whisper_of(task).and_then(|w| self.shared.workspace(&w.workspace)?.channels.get(&w.channel)).is_some_and(|c| c.project.is_some())
     }
 }
 
@@ -104,14 +104,14 @@ impl State {
 /// written by anyone but `person`: their agent then reads others' words.
 pub(super) fn ask_base_from_others(s: &State, workspace: &str, room: &str, person: &str, requester: &str) -> bool {
     let Some(p) = ask_project(s, workspace, room, person, requester) else { return false };
-    s.team.workspace(workspace).is_some_and(|w| w.entries(Some(&p)).iter().any(|e| e.weight != Weight::Outside && super::owner::from_others(person, e.writers())))
+    s.shared.workspace(workspace).is_some_and(|w| w.entries(Some(&p)).iter().any(|e| e.weight != Weight::Outside && super::owner::from_others(person, e.writers())))
 }
 
 /// Why this run may not use a workspace tool, if so: a base is read only by
 /// someone in a workspace. The one rule both for what a run is offered and
 /// what its call may do (`run::admission`).
 pub(crate) fn refusal(s: &State, run: &Run, tool: &str) -> Option<String> {
-    (open_to_personal(tool) && s.team.of(&run.person).is_empty()).then(|| format!("{tool} reads a workspace's knowledge, and {} is in no workspace", run.person))
+    (open_to_personal(tool) && s.shared.of(&run.person).is_empty()).then(|| format!("{tool} reads a workspace's knowledge, and {} is in no workspace", run.person))
 }
 
 impl Kernel {
@@ -129,8 +129,8 @@ impl Kernel {
     /// untrusted, are left to `team_read_knowledge`, which marks it.
     fn ask_knowledge(&self, run: &Run) -> Option<String> {
         self.read(|s| {
-            let (workspace, room, requester) = s.team.whisper_of(&run.task).map(|w| (w.workspace.as_str(), w.channel.as_str(), w.owner.as_str()))?;
-            let w = s.team.workspace(workspace)?;
+            let (workspace, room, requester) = s.shared.whisper_of(&run.task).map(|w| (w.workspace.as_str(), w.channel.as_str(), w.owner.as_str()))?;
+            let w = s.shared.workspace(workspace)?;
             // The shared project's own base always, and a sub-project's when
             // the channel is tied to one (2026-11-28-projects-without-hoops).
             let p = ask_project(s, workspace, room, &run.person, requester);
@@ -182,7 +182,7 @@ impl Kernel {
         let run = self.read(|s| s.runs.get(&a.run).cloned()).context("no such run")?;
         let ws = a.input["workspace"].as_str().context("workspace is required")?.to_string();
         let project = a.input["project"].as_str();
-        let w = self.read(|s| s.team.workspace(&ws).cloned());
+        let w = self.read(|s| s.shared.workspace(&ws).cloned());
         let Some(w) = w.filter(|w| w.may_read(project, &run.person)) else { return Ok(("there is no such knowledge base open to you".to_string(), true, None)) };
         let entries = w.entries(project);
         if entries.is_empty() {

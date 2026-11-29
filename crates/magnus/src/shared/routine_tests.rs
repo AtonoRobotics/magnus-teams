@@ -24,7 +24,7 @@ async fn room(s: &Server, ws: &str, owner: &str) {
 
 /// The run of `task`: its member's own, in the background, and no team run.
 fn own_background_run(s: &Server, task: &str, person: &str) -> crate::state::Run {
-    assert!(s.k.read(|st| st.team.run_of(task).is_none()), "a team-agent run was started");
+    assert!(s.k.read(|st| st.shared.run_of(task).is_none()), "a team-agent run was started");
     let run = s.k.read(|st| st.runs.get(&st.tasks[task].run_id).cloned()).unwrap();
     assert_eq!(run.person, person, "the work did not run as its member's own agent");
     assert!(s.k.run_kind(&run.id).is_background(), "the work could ask its member mid-run");
@@ -44,7 +44,7 @@ async fn a_routine_that_cannot_start_is_told_and_the_rest_still_start() {
     let none = crate::spend::Change::ModelsAllowed { role: None, person: Some("ana".into()), models: Some(vec![]) };
     s.k.emit("test", Ev::Spend(none)).await.unwrap();
     s.k.run_due_routines().await.unwrap();
-    let fired = |ws: &str| s.k.read(|st| st.team.workspace(ws).unwrap().routines[&format!("r_{ws}")].fired.clone());
+    let fired = |ws: &str| s.k.read(|st| st.shared.workspace(ws).unwrap().routines[&format!("r_{ws}")].fired.clone());
     assert_eq!(fired("w1"), vec![Firing::Failed], "the failed firing was not recorded");
     assert!(matches!(fired("w2").as_slice(), [Firing::Started(_)]), "a routine after a failing one did not start: {:?}", fired("w2"));
     let told = s.k.read(|st| st.inbox.items().values().filter(|i| i.person == "ana" && i.details["reason"] == "routine_failed").count());
@@ -64,7 +64,7 @@ async fn a_routines_run_is_quarantined() {
     room(&s, "w", "mo").await;
     s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
     s.k.run_due_routines().await.unwrap();
-    let fired = s.k.read(|st| st.team.workspace("w").unwrap().routines["r"].fired.clone());
+    let fired = s.k.read(|st| st.shared.workspace("w").unwrap().routines["r"].fired.clone());
     let [Firing::Started(task)] = fired.as_slice() else { panic!("the routine did not fire: {fired:?}") };
     let run = own_background_run(&s, task, "mo");
     assert!(run.config.quarantine.is_some(), "the routine's run was created unquarantined");
@@ -79,10 +79,10 @@ async fn a_routine_fires_as_its_authors_own_agent() {
     room(&s, "w", "mo").await;
     s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
     s.k.run_due_routines().await.unwrap();
-    let fired = s.k.read(|st| st.team.workspace("w").unwrap().routines["r"].fired.clone());
+    let fired = s.k.read(|st| st.shared.workspace("w").unwrap().routines["r"].fired.clone());
     let [Firing::Started(task)] = fired.as_slice() else { panic!("the routine did not fire: {fired:?}") };
     own_background_run(&s, task, "mo");
-    let whisper = s.k.read(|st| st.team.whisper_of(task).cloned()).expect("routine did not link its reply to the channel");
+    let whisper = s.k.read(|st| st.shared.whisper_of(task).cloned()).expect("routine did not link its reply to the channel");
     assert_eq!((whisper.workspace.as_str(), whisper.channel.as_str(), whisper.owner.as_str()), ("w", "c", "mo"));
     s.done().await;
 }
@@ -99,12 +99,12 @@ async fn a_quiet_question_is_followed_up_by_its_askers_own_agent() {
     let message = Message { id: "q".into(), sender: "mo".into(), text: "Who has the launch deck?".into(), thread: None, at };
     s.k.emit("person:mo", Ev::Team(Change::Message { workspace: "w".into(), channel: "c".into(), message })).await.unwrap();
     s.k.follow_up_quiet_threads().await.unwrap();
-    let whispers = s.k.read(|st| st.team.whispers_by("w", "c", "mo").into_iter().cloned().collect::<Vec<_>>());
+    let whispers = s.k.read(|st| st.shared.whispers_by("w", "c", "mo").into_iter().cloned().collect::<Vec<_>>());
     assert_eq!(whispers.len(), 1, "expected one follow-up reply: {whispers:?}");
     own_background_run(&s, &whispers[0].task, "mo");
     assert!(!whispers[0].shared, "a follow-up nobody asked for would post unshared");
     s.k.follow_up_quiet_threads().await.unwrap();
-    assert_eq!(s.k.read(|st| st.team.whispers_by("w", "c", "mo").len()), 1, "a quiet thread was followed up twice");
+    assert_eq!(s.k.read(|st| st.shared.whispers_by("w", "c", "mo").len()), 1, "a quiet thread was followed up twice");
     s.done().await;
 }
 
@@ -122,7 +122,7 @@ async fn a_routine_waits_out_its_authors_pause() {
     for _ in 0..=s.k.cfg.schedules.pause_after_failures {
         s.k.run_due_routines().await.unwrap();
     }
-    let routine_now = || s.k.read(|st| st.team.workspace("w").unwrap().routines["r"].clone());
+    let routine_now = || s.k.read(|st| st.shared.workspace("w").unwrap().routines["r"].clone());
     assert!(routine_now().fired.is_empty(), "a routine fired into its author's pause: {:?}", routine_now().fired);
     assert!(routine_now().stopped.is_none(), "a pause stopped the routine for good");
     s.k.emit("admin:ana", Ev::Halt(crate::halts::Change::Unpaused { agent })).await.unwrap();

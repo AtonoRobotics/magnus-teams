@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 async fn launch(s: &Server, sam: &str) -> (String, String, String) {
     let (_, v) = s.post(sam, "/v1/workspaces", json!({ "name": "Launch" })).await;
     let ws = v["id"].as_str().unwrap().to_string();
-    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let path = format!("/v1/workspaces/{ws}/channels/{channel}/messages");
     (ws, channel, path)
 }
@@ -57,7 +57,7 @@ async fn a_whisper_takes_its_files_and_reasoning_to_ones_own_magnus() {
     assert_eq!(run.config.reasoning.as_deref(), Some("low"), "the whisper dropped the reasoning picked");
     let task = v["task_id"].as_str().unwrap();
     assert_eq!(s.k.read(|st| st.tasks.get(task).map(|t| t.files.clone())), Some(vec![file.clone()]), "the whisper dropped its file");
-    assert!(!s.k.read(|st| st.team.workspace(&ws).unwrap().files.contains_key("payslip.txt")), "a whisper's file reached the shared Files");
+    assert!(!s.k.read(|st| st.shared.workspace(&ws).unwrap().files.contains_key("payslip.txt")), "a whisper's file reached the shared Files");
     s.done().await;
 }
 
@@ -77,6 +77,6 @@ async fn only_a_whisper_takes_files_and_only_ones_own() {
     let mine = f["id"].as_str().unwrap().to_string();
     let (st, v) = s.post(&sam, &path, json!({ "text": "read this", "agent": true, "files": [mine] })).await;
     assert_eq!(st, 400, "a message to the channel took files of one's own: {v}");
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&channel].messages.is_empty()), "the refused message was posted");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&channel].messages.is_empty()), "the refused message was posted");
     s.done().await;
 }

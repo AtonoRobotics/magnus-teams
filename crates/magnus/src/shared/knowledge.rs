@@ -37,7 +37,7 @@ pub struct Retired {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Entry {
     pub id: String,
-    /// `None` is the workspace's own base, facts about the team itself.
+    /// `None` is the workspace's own base, facts about the shared project itself.
     #[serde(default)]
     pub project: Option<String>,
     pub kind: String,

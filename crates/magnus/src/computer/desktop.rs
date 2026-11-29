@@ -44,7 +44,7 @@ async fn run(socket: &Path, id: &str, command: String) -> Result<()> {
 }
 
 impl Kernel {
-    /// A person's app theme, for their own computer's desktop. A team's
+    /// A person's app theme, for their own computer's desktop. A shared project's
     /// computer keeps the default look: it has many people and no one theme.
     pub async fn set_desktop_theme(&self, who: &Person, id: &str, theme: Theme) -> Result<Value, Refused> {
         let c =

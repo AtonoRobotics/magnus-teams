@@ -1,4 +1,4 @@
-//! Team workspace log change variants and payload types.
+//! Shared project log change variants and payload types.
 
 use super::knowledge::{Entry, Project};
 use super::routines::Routine;

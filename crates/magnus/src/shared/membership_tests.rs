@@ -60,7 +60,7 @@ async fn owners_and_admins_add_and_remove_and_anyone_leaves() {
     assert_eq!(st, 200, "a collaborator could not list server people: {ana_people}");
     assert!(ana_people.to_string().find('@').is_none(), "an address reached the list: {ana_people}");
     assert_eq!(s.post(&ana, &format!("{base}/members"), json!({ "person": "lee" })).await.0, 200, "a collaborator could not add a peer");
-    assert_eq!(s.k.read(|st| st.team.role(&ws, "lee")), Some(Role::Member));
+    assert_eq!(s.k.read(|st| st.shared.role(&ws, "lee")), Some(Role::Member));
     assert_eq!(s.post(&ana, &format!("{base}/members"), json!({ "person": "lee", "role": "owner" })).await.0, 403, "a collaborator promoted someone to owner");
     assert_eq!(s.call(&ana, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 403, "a member removed someone");
     assert_eq!(s.call(&mo, Method::DELETE, &format!("{base}/members/sam"), None).await.0, 403, "an admin removed the owner");
@@ -78,12 +78,12 @@ async fn owners_and_admins_add_and_remove_and_anyone_leaves() {
     // Ownership handed on, the old owner may go.
     assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "owner" })).await.0, 200);
     assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/sam"), None).await.0, 200);
-    assert_eq!(s.k.read(|st| st.team.role(&ws, "mo")), Some(Role::Owner));
+    assert_eq!(s.k.read(|st| st.shared.role(&ws, "mo")), Some(Role::Owner));
     s.done().await;
 }
 
 /// "Removing a member revokes their grants, ends their running tasks and
-/// leaves team files in place" (spec, Team shared workspace › Membership
+/// leaves shared files in place" (spec, Team shared workspace › Membership
 /// changes): their own agent's work in the workspace stops at once, what
 /// they put in the workspace stays, and they can ask in it no more.
 #[tokio::test(flavor = "multi_thread")]
@@ -95,7 +95,7 @@ async fn removing_a_member_ends_their_running_tasks_and_leaves_team_files() {
     assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
     let put = reqwest::Client::new().put(format!("{}{base}/files/plan.txt", s.base)).bearer_auth(&mo).body("the plan").send().await.unwrap();
     assert_eq!(put.status().as_u16(), 200, "mo could not add a team file");
-    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let (st, asked) = s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus draft the launch note" })).await;
     assert_eq!(st, 200, "{asked}");
     let task = asked["task_id"].as_str().unwrap_or_else(|| panic!("the ask started no run: {asked}")).to_string();
@@ -103,7 +103,7 @@ async fn removing_a_member_ends_their_running_tasks_and_leaves_team_files() {
 
     assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 200);
     assert_eq!(run_of(), Some(true), "mo's ask still runs after mo was removed");
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().files.contains_key("plan.txt")), "mo's team file left with mo");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().files.contains_key("plan.txt")), "mo's team file left with mo");
     assert_eq!(s.get(&sam, &format!("{base}/files/plan.txt")).await.0, 200, "the team cannot read the file mo left");
     assert_eq!(s.get(&mo, &format!("{base}/files/plan.txt")).await.0, 404, "a removed member still reads a team file");
     assert_eq!(s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus one more thing" })).await.0, 404, "a removed member still asks the team agent");
@@ -120,7 +120,7 @@ async fn deleting_a_shared_project_ends_the_asks_running_in_it() {
     let ws = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await.1["id"].as_str().unwrap().to_string();
     let base = format!("/v1/workspaces/{ws}");
     assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
-    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let (st, asked) = s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus draft the launch note" })).await;
     assert_eq!(st, 200, "{asked}");
     let task = asked["task_id"].as_str().unwrap_or_else(|| panic!("the ask started no run: {asked}")).to_string();

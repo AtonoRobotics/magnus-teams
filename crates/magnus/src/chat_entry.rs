@@ -1,8 +1,8 @@
 //! One entry of a conversation as it travels to the app's one chat view
 //! (desktop/ui/chat-view.js): a person's message, Magnus's answer, an
-//! opener, the tasks a message started, and in a team channel the agent's
+//! opener, the tasks a message started, and in a shared conversation the agent's
 //! work and a deleted message's place. The personal chat (`chat.rs`) and the
-//! team chat (`shared::items`) both build this one type, so both chats send
+//! shared chat (`shared::items`) both build this one type, so both chats send
 //! the same shape (decisions/2026-11-13-one-chat-entry.md). What a kind lacks
 //! is left out. The kinds the personal chat alone has (cards, results,
 //! sub-agents, a turn's progress) are typed in `chat_thread::entry`.
@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type At = chrono::DateTime<chrono::Utc>;
 
 /// A file an entry carries. A personal chat file is the person's stored
-/// file; a team file is the workspace's, named by its name.
+/// file; a shared file is the workspace's, named by its name.
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub struct EntryFile {
     pub id: String,
@@ -34,7 +34,7 @@ impl EntryFile {
 }
 
 /// One task as the chat view lists it under the request that started it:
-/// the personal chat's `tasks` entry rows, and a team request's work.
+/// the personal chat's `tasks` entry rows, and a shared request's work.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct TaskRow {
     pub task_id: String,
@@ -47,7 +47,7 @@ pub struct TaskRow {
     pub waiting_item: Option<String>,
     /// What it is doing now, in a line.
     pub status_line: Option<String>,
-    // A team request's own: whom it is for, how far it is, and where its
+    // A shared request's own: whom it is for, how far it is, and where its
     // work and answer show.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requester: Option<String>,
@@ -101,7 +101,7 @@ impl May {
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub struct ChatEntry {
     pub id: String,
-    /// `message`, `answer`, `opener`, `tasks`; in a team channel also
+    /// `message`, `answer`, `opener`, `tasks`; in a shared conversation also
     /// `work` (the agent's work with no words yet) and `deleted`.
     pub kind: &'static str,
     pub text: String,
@@ -134,7 +134,7 @@ pub struct ChatEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<TaskRow>>,
 
-    // A team channel's: who said it and for whom, its thread, and what the
+    // A shared conversation's: who said it and for whom, its thread, and what the
     // members did to it.
     /// A person, or the agent.
     #[serde(skip_serializing_if = "Option::is_none")]

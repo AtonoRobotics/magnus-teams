@@ -1,4 +1,4 @@
-//! What erasing a person means for the team ledger.
+//! What erasing a person means for the shared project ledger.
 use super::chat::Chat;
 use super::owner::person_of;
 use super::{Change, Ledger};
@@ -81,8 +81,8 @@ impl Kernel {
     /// named them go with the rest.
     pub(crate) async fn unsend_all_of(&self, actor: &str, person: &str) -> anyhow::Result<Vec<i64>> {
         let (theirs, mut seqs) = self.read(|s| {
-            let theirs = s.team.messages_of(person);
-            let seqs: Vec<i64> = theirs.iter().flat_map(|(_, _, m)| s.team.message_seqs(&m.id).to_vec()).collect();
+            let theirs = s.shared.messages_of(person);
+            let seqs: Vec<i64> = theirs.iter().flat_map(|(_, _, m)| s.shared.message_seqs(&m.id).to_vec()).collect();
             (theirs, seqs)
         });
         seqs.extend(self.copies_of_person(person).await?);

@@ -5,8 +5,8 @@ use crate::admin_app::tests::server_with;
 use axum::Router;
 use serde_json::json;
 
-/// Everything in the workspace is seen by the team (owner, 2026-11-13), and
-/// a read of it reaches only the team. A member's private work goes to
+/// Everything in the workspace is seen by the shared project (owner, 2026-11-13), and
+/// a read of it reaches only the shared project. A member's private work goes to
 /// their own agent.
 #[tokio::test(flavor = "multi_thread")]
 async fn posting_in_the_team_workspace_asks_no_one() {
@@ -26,11 +26,11 @@ async fn an_ask_runs_on_the_model_its_member_picked() {
     let sam = s.token("sam").await;
     let (_, v) = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await;
     let ws = v["id"].as_str().unwrap().to_string();
-    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let path = format!("/v1/workspaces/{ws}/channels/{channel}/messages");
     let (st, v) = s.post(&sam, &path, json!({ "text": "plan it", "agent": true, "model": { "adapter": "nowhere", "model": "none" } })).await;
     assert_eq!(st, 400, "a model no adapter offers was taken: {v}");
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&channel].messages.is_empty()), "the refused message was posted");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&channel].messages.is_empty()), "the refused message was posted");
     let (adapter, model) = s.k.default_model();
     let (st, v) = s.post(&sam, &path, json!({ "text": "plan it", "agent": true, "model": { "adapter": adapter, "model": model } })).await;
     assert_eq!(st, 200, "{v}");
@@ -54,15 +54,15 @@ async fn a_stopped_ask_posts_nothing() {
     let sam = s.token("sam").await;
     let (_, v) = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await;
     let ws = v["id"].as_str().unwrap().to_string();
-    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let (task, run) = s.k.reply_in_room(&ws, &channel, "sam", "plan it", None, Default::default(), false).await.unwrap();
     s.k.emit("person:sam", crate::events::Ev::Cancelled { run: run.clone(), source: Some("button".into()), turn: None }).await.unwrap();
     for _ in 0..200 {
-        let w = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
+        let w = s.k.read(|st| st.shared.whisper_of(&task).cloned()).unwrap();
         assert!(!w.shared, "a stopped ask was posted into the conversation");
         if let Some(why) = w.held {
             assert!(why.contains("stopped before it finished"), "{why}");
-            assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&channel].messages.iter().all(|m| m.sender == "sam")));
+            assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&channel].messages.iter().all(|m| m.sender == "sam")));
             return s.done().await;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;

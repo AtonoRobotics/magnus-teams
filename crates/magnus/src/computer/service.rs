@@ -37,7 +37,7 @@ const ZERO_FREE_WAIT_SECS: Duration = Duration::from_secs(30 * 60);
 pub(super) fn may_control(s: &State, who: &Person, owner: &Owner) -> bool {
     match owner {
         Owner::Person(p) => who.id == *p,
-        Owner::Workspace(w) => s.team.role(w, &who.id).is_some_and(|r| r >= WorkspaceRole::Admin),
+        Owner::Workspace(w) => s.shared.role(w, &who.id).is_some_and(|r| r >= WorkspaceRole::Admin),
     }
 }
 

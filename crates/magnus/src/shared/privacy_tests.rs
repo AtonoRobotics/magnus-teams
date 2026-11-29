@@ -28,7 +28,7 @@ async fn workspace(s: &Server) -> (String, String, String, String) {
 }
 
 fn general(s: &Server, ws: &str) -> String {
-    s.k.read(|st| st.team.workspace(ws).unwrap().channels.keys().next().unwrap().clone())
+    s.k.read(|st| st.shared.workspace(ws).unwrap().channels.keys().next().unwrap().clone())
 }
 
 /// `who` asks in `channel` through the route the app uses: their task and
@@ -95,11 +95,11 @@ async fn working_notes_are_the_threads_and_expire_with_the_task() {
     s.k.emit("kernel", Ev::Team(run)).await.unwrap();
     let note = Note { id: "n1".into(), text: "the client may walk at 4m".into(), by: "agent:sam".into(), at: chrono::Utc::now() };
     s.k.emit("run:r", Ev::Team(Change::Note { workspace: ws.clone(), task: "t1".into(), note })).await.unwrap();
-    assert_eq!(s.k.read(|st| st.team.notes("t1").len()), 1);
+    assert_eq!(s.k.read(|st| st.shared.notes("t1").len()), 1);
 
     // The task is not running (it has no run at all here): its notes expire.
     s.k.expire_notes().await;
-    assert!(s.k.read(|st| st.team.notes("t1").is_empty()), "an ended task kept its notes");
+    assert!(s.k.read(|st| st.shared.notes("t1").is_empty()), "an ended task kept its notes");
     let rows = s.k.log.of_kinds(&["team"], 100).await.unwrap();
     let seqs: Vec<i64> = rows.iter().filter(|(_, _, _, b)| b["change"] == "note").map(|(seq, _, _, _)| *seq).collect();
     assert_eq!(seqs.len(), 1);
@@ -126,15 +126,15 @@ async fn a_private_answer_reaches_only_its_requester_until_shared() {
     let (task, run) = ask(&s, &mo, &ws, &channel, "Can someone catch me up on what my inbox said?").await;
     assert_eq!(run.person, "mo", "the ask did not run as its asker's own agent");
     assert!(run.private, "the asker's reply is not private, so what it reads could reach the room");
-    assert!(s.k.read(|st| st.team.run_of(&task).is_none()), "an ask started a team-agent run");
-    let whisper = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
+    assert!(s.k.read(|st| st.shared.run_of(&task).is_none()), "an ask started a team-agent run");
+    let whisper = s.k.read(|st| st.shared.whisper_of(&task).cloned()).unwrap();
     assert_eq!(whisper.owner, "mo");
     assert!(!whisper.shared, "an answer from the agent joining to help would post unasked");
     let share = format!("/v1/workspaces/{ws}/whispers/{task}/share");
     for (who, t) in [("sam", &sam), ("ana", &ana)] {
         assert_ne!(s.post(t, &share, json!({})).await.0, 200, "{who} shared mo's private answer");
     }
-    assert!(!s.k.read(|st| st.team.whisper_of(&task).is_some_and(|w| w.shared)), "someone else shared mo's answer");
+    assert!(!s.k.read(|st| st.shared.whisper_of(&task).is_some_and(|w| w.shared)), "someone else shared mo's answer");
     let secret = "your inbox says the deal closes Friday".to_string();
     assert_eq!(super::member_view::answer_as(true, secret.clone(), "mo", "mo"), (secret.clone(), true));
     for viewer in ["sam", "ana"] {
@@ -155,7 +155,7 @@ async fn an_ask_acts_through_its_askers_own_sign_in() {
     }
     let channel = general(&s, &ws);
     let (task, run) = ask(&s, &mo, &ws, &channel, "@Magnus update the crm").await;
-    assert!(s.k.read(|st| st.team.run_of(&task).is_none()), "an ask started a team-agent run");
+    assert!(s.k.read(|st| st.shared.run_of(&task).is_none()), "an ask started a team-agent run");
     for app in ["crm", "open"] {
         let c = s.k.connector(app).unwrap();
         assert_eq!(s.k.app_owner(&run, &c), "mo", "{app} would act through someone other than the asker");
@@ -163,7 +163,7 @@ async fn an_ask_acts_through_its_askers_own_sign_in() {
     s.done().await;
 }
 
-/// A team's words reach a member's own runs only as private: a whisper's
+/// A shared project's words reach a member's own runs only as private: a whisper's
 /// run carries its thread, and a reply's summary listed in the member's own
 /// conversation carries its room's words. Neither may be filed
 /// for, or shown to, anyone outside the person.
@@ -171,7 +171,7 @@ async fn an_ask_acts_through_its_askers_own_sign_in() {
 async fn a_teams_words_stay_private_in_a_members_own_runs() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, sam, _, _) = workspace(&s).await;
-    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{channel}/messages"), json!({ "text": "the price is 4m" })).await.0, 200);
     for mine in [false, true] {
         let who = if mine { "sam" } else { "mo" };

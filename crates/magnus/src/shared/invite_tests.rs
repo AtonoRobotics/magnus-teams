@@ -96,7 +96,7 @@ async fn page(s: &Server, path: &str) -> (u16, String) {
 }
 
 fn ws_role(s: &Server, ws: &str, person: &str) -> Option<Role> {
-    s.k.read(|st| st.team.role(ws, person))
+    s.k.read(|st| st.shared.role(ws, person))
 }
 
 async fn server_role(s: &Server, id: &str) -> &'static str {
@@ -136,7 +136,7 @@ async fn an_unknown_address_is_emailed_and_joins_on_choosing_a_password() {
     assert_eq!(server_role(&s, "newt").await, "member");
     let (st, _, _, _) = form(&s, "/invite", &[("token", &token), ("password", PW), ("confirm", PW)]).await;
     assert_eq!(st, 200, "a spent invitation took");
-    assert!(!s.k.read(|st| st.team.workspace(&ws).unwrap().chat.invites.values().any(|i| i.email.is_some())), "the bound invite did not end");
+    assert!(!s.k.read(|st| st.shared.workspace(&ws).unwrap().chat.invites.values().any(|i| i.email.is_some())), "the bound invite did not end");
 
     // Known now: joins at once, nothing emailed.
     let other = s.post(&s.token("sam").await, "/v1/workspaces", json!({ "name": "Other" })).await.1["id"].as_str().unwrap().to_string();
@@ -285,7 +285,7 @@ async fn a_guests_link_admits_only_guests() {
     assert_eq!(ws_role(&s, &ws, "ana"), Some(Role::Guest), "a guest's link admitted someone signed in as a member");
     let (_, v) = s.post(&mo, &invites, json!({})).await;
     let fresh = v["code"].as_str().unwrap().to_string();
-    let role = s.k.read(|st| st.team.workspace(&ws).unwrap().chat.invites[&fresh].role);
+    let role = s.k.read(|st| st.shared.workspace(&ws).unwrap().chat.invites[&fresh].role);
     assert_eq!(role, Some(Role::Guest), "a guest made a member's link");
     s.done().await;
 }

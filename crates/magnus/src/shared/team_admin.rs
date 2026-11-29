@@ -6,7 +6,7 @@
 //! invite and remove members, moderate and delete what is in it, and delete
 //! it. A Magnus admin grants the role and reads nothing of any workspace.
 //!
-//! The role is kept by the team ledger (`Change::TeamAdmin`) rather than
+//! The role is kept by the shared project ledger (`Change::TeamAdmin`) rather than
 //! beside the four server roles, so an identity provider that names a
 //! person's roles does not drop it; a provider may also name it
 //! (`team-admin`). When it came in, everyone who owned a workspace became
@@ -77,14 +77,14 @@ impl Ledger {
 impl Kernel {
     /// Whether `p` may start a workspace.
     pub fn is_team_admin(&self, p: &Person) -> bool {
-        crate::people::rights(p).holds_team_admin_role() || self.read(|s| s.team.admins.holds(&p.id))
+        crate::people::rights(p).holds_team_admin_role() || self.read(|s| s.shared.admins.holds(&p.id))
     }
 
     /// Once: whoever owns a workspace when Team Admin comes in becomes one,
     /// and so does the server's owner, who started workspaces until now and
     /// could grant it to themselves; a Magnus admin may take it back.
     pub async fn seed_team_admins(&self) -> anyhow::Result<()> {
-        let Some(mut people) = self.read(|s| (!s.team.admins.seeded).then(|| s.team.owners_now())) else { return Ok(()) };
+        let Some(mut people) = self.read(|s| (!s.shared.admins.seeded).then(|| s.shared.owners_now())) else { return Ok(()) };
         people.extend(self.active_owners().await);
         people.sort();
         people.dedup();

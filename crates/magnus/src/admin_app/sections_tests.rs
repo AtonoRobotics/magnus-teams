@@ -113,7 +113,7 @@ async fn no_admin_reads_a_persons_data() {
         assert!(listed[0].get(k).is_none(), "the owner's list carries mo's {k}: {}", listed[0]);
     }
     assert!(s.audited("person_data_read").is_empty());
-    // Spend names no project and no channel: those are a person's or a team's.
+    // Spend names no project and no channel: those are a person's or a shared project's.
     assert_eq!(s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await.0, 200);
     let (st, v) = s.get(&ana, "/v1/admin/spend").await;
     assert_eq!(st, 200, "{v}");

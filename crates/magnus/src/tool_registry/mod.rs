@@ -1,10 +1,10 @@
-//! Every built-in tool of a run, a chat turn and a team thread, declared once
+//! Every built-in tool of a run, a chat turn and a shared thread, declared once
 //! (decisions/2026-11-14-a-tool-is-declared-once.md): its name, what the
 //! boundary knows of it, what carries it out, when it is offered, its input
 //! schema, what a card says while it runs, and the facts the web reads, the
 //! boundary's labels and the team agent read of it. `tools::BUILTINS`, the
 //! specs, `tools_core::op`, the evidence wording, the web-read sources and
-//! the team's tool table all derive from here. Its description is the one
+//! the shared project's tool table all derive from here. Its description is the one
 //! under its name in `instructions/tools.json`, the versioned text (X11).
 //!
 //! A tool's place in its list is its place in the specs the model is sent,
@@ -160,7 +160,7 @@ pub(crate) fn decl(name: &str) -> Option<&'static Decl> {
 
 /// The core tools, with what the boundary knows of them.
 pub(crate) static CORE_BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| builtins(|e| matches!(e, Exec::Core(_))));
-/// The team workspace's tools.
+/// The shared project's tools.
 pub(crate) static TEAM_BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| builtins(|e| matches!(e, Exec::Team(_))));
 
 fn builtins(of: fn(Exec) -> bool) -> Vec<Builtin> {
@@ -218,7 +218,7 @@ pub(crate) fn specs(offered: impl Fn(Offer) -> bool) -> Vec<ToolSpec> {
 }
 
 /// What a tool call is doing, in a few plain words: a card's live line and
-/// a team thread's work row.
+/// a shared thread's work row.
 pub(crate) fn doing_words(tool: &str) -> String {
     if let Some(words) = decl(tool).and_then(|d| d.doing) {
         return words.to_string();

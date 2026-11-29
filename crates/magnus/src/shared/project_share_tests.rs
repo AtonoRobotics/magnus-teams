@@ -26,7 +26,7 @@ async fn a_project_is_shared_in_one_call_and_any_member_renames_it() {
     assert_eq!(home["members"]["mo"], "member");
     assert_eq!(home["members"]["sam"], "owner");
     assert_eq!(home["channels"].as_array().map(Vec::len), Some(1), "the shared project has no conversation to talk in: {home}");
-    let instructions = s.k.read(|st| st.team.workspace(&ws).and_then(|w| w.instructions.clone()));
+    let instructions = s.k.read(|st| st.shared.workspace(&ws).and_then(|w| w.instructions.clone()));
     assert_eq!(instructions.as_deref(), Some("Be brief."), "the instructions did not come along");
 
     let (st, v) = s.call(&mo, reqwest::Method::PATCH, &format!("/v1/workspaces/{ws}"), Some(json!({ "name": "Launch v2" }))).await;
@@ -53,7 +53,7 @@ async fn a_project_shared_in_place_is_the_shared_one() {
     let listed = s.get(&sam, "/v1/projects").await.1;
     assert!(listed["projects"].as_array().unwrap().iter().all(|p| p["id"] != project.as_str()), "a shared project is listed twice: {listed}");
     assert_eq!(s.get(&sam, &format!("/v1/projects/{project}")).await.1["shared_as"], ws.as_str());
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().files.contains_key("plan.md")), "its file did not move into the shared project");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().files.contains_key("plan.md")), "its file did not move into the shared project");
     assert_eq!(s.get(&sam, &format!("/v1/files?project={project}")).await.1["files"].as_array().map(Vec::len), Some(0), "its file is in both");
     assert!(s.get(&sam, "/v1/files").await.1["files"].as_array().unwrap().iter().any(|x| x["id"] == f["id"]), "its file left the person's Files");
 
@@ -70,7 +70,7 @@ async fn a_project_shared_in_place_is_the_shared_one() {
     let (st, v) = s.post(&sam, &format!("/v1/projects/{older}/share"), json!({ "into": ws })).await;
     assert_eq!((st, v["workspace"].as_str()), (200, Some(ws.as_str())), "{v}");
     assert_eq!(s.get(&sam, &format!("/v1/projects/{older}")).await.1["shared_as"], ws.as_str());
-    let workspaces = s.k.read(|st| st.team.of("sam").len());
+    let workspaces = s.k.read(|st| st.shared.of("sam").len());
     assert_eq!(workspaces, 1, "into made another shared project");
     s.done().await;
 }

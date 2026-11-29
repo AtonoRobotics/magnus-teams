@@ -33,7 +33,7 @@ pub struct Due {
 pub fn plan(s: &State, now: DateTime<Utc>, stop_after_failures: u32) -> Vec<Due> {
     let kept = u32::try_from(super::routines::MAX_FIRINGS_KEPT).unwrap_or(u32::MAX);
     let stop_after_failures = stop_after_failures.min(kept);
-    s.team
+    s.shared
         .all()
         .flat_map(|w| {
             // Its author's own agent runs it (`reply_in_room_as`), so
@@ -91,7 +91,7 @@ fn failures_in_a_row(s: &State, r: &Routine) -> u32 {
 
 /// A routine's name in a notice: its channel.
 pub fn title(s: &State, workspace: &str, r: &Routine) -> String {
-    let name = s.team.workspace(workspace).and_then(|w| w.channels.get(&r.channel)).map(|c| c.name.clone()).unwrap_or_default();
+    let name = s.shared.workspace(workspace).and_then(|w| w.channels.get(&r.channel)).map(|c| c.name.clone()).unwrap_or_default();
     format!("the routine in #{name}")
 }
 
@@ -179,7 +179,7 @@ mod tests {
         let Some(Step::Stop { why }) = steps(&s, now).pop() else { panic!("a failing routine kept firing") };
         ev(&mut s, Ev::Team(Change::RoutineStopped { workspace: "w".into(), id: "r".into(), reason: why, at: now }));
         assert!(steps(&s, now + chrono::Duration::hours(9)).is_empty(), "a stopped routine is still due");
-        let mut r = s.team.workspace("w").unwrap().routines["r"].clone();
+        let mut r = s.shared.workspace("w").unwrap().routines["r"].clone();
         r.text = "Sum up the week.".into();
         ev(&mut s, Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
         assert_eq!(steps(&s, now), vec![Step::Fire], "a changed routine stayed stopped");
@@ -193,7 +193,7 @@ mod tests {
         use super::super::routines::MAX_FIRINGS_KEPT;
         let now = Utc::now();
         let mut s = routine();
-        let kept = |s: &State| s.team.workspace("w").unwrap().routines["r"].fired.clone();
+        let kept = |s: &State| s.shared.workspace("w").unwrap().routines["r"].fired.clone();
         for n in 0..3 * MAX_FIRINGS_KEPT {
             let task = format!("t{n}");
             ran(&mut s, &task, now - chrono::Duration::hours(1));
@@ -208,7 +208,7 @@ mod tests {
         assert!(matches!(plan(&s, now, many).pop().map(|d| d.step), Some(Step::Stop { .. })), "a count above what is kept never stops it");
         assert!(matches!(plan(&s, now, STOP_AFTER).pop().map(|d| d.step), Some(Step::Stop { .. })), "it no longer stops at the configured count");
         ran(&mut s, "open", now - chrono::Duration::hours(1));
-        let mut r = s.team.workspace("w").unwrap().routines["r"].clone();
+        let mut r = s.shared.workspace("w").unwrap().routines["r"].clone();
         r.text = "Sum up the week.".into();
         ev(&mut s, Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
         assert_eq!(kept(&s), vec![Firing::Started("open".into()), Firing::Changed], "a change kept what no longer counts");

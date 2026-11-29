@@ -21,7 +21,7 @@ pub fn router() -> Router<Arc<Kernel>> {
 /// never credentials or data. An app its person hid in an older release
 /// (`AppVisibilitySet`) stays hidden, though nothing sets one now.
 async fn workspace_capabilities(State(k): K, Member { .. }: Member<at::Guest>, Path(ws): Path<String>) -> ApiResult {
-    let members: Vec<String> = k.read(|s| s.team.workspace(&ws).map(|w| w.members.keys().cloned().collect()).unwrap_or_default());
+    let members: Vec<String> = k.read(|s| s.shared.workspace(&ws).map(|w| w.members.keys().cloned().collect()).unwrap_or_default());
     let connectors = k.connectors();
     let out: Vec<Value> = members
         .into_iter()

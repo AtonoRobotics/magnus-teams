@@ -53,7 +53,7 @@ pub struct State {
     pub memory_archived: HashSet<String>,
     pub outcomes: crate::outcomes::Ledger,
     pub local: crate::local::Ledger,
-    pub team: crate::shared::Ledger,
+    pub shared: crate::shared::Ledger,
     pub outside_agents: crate::a2a::Ledger,
     pub account_links: crate::account_links::Ledger,
     pub legal: crate::legal::Ledger,
@@ -167,7 +167,7 @@ impl State {
                 if let crate::shared::Change::Deleted { workspace } = c {
                     self.missions.drop_workspace(workspace);
                 }
-                self.team.apply_at(c, e.seq)
+                self.shared.apply_at(c, e.seq)
             }
             Ev::AccountLink(c) => self.account_links.apply(c),
             Ev::Legal(c) => self.legal.apply(c),
@@ -278,7 +278,7 @@ impl State {
                     self.erasures.record(p, e.seq, self.identity.subject(p).map(str::to_string));
                 }
                 if let Some(task) = item.strip_prefix(crate::shared::upkeep::NOTES) {
-                    self.team.drop_notes(task);
+                    self.shared.drop_notes(task);
                 }
                 if let Some(thread) = self.trash.remove(item) {
                     self.thread_extras.hide(thread, item.clone());

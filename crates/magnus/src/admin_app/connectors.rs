@@ -51,7 +51,7 @@ async fn list(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>) -> R
     let vault = k.vault.names().unwrap_or_default();
     let (consents, grants) = k.read(|s| {
         let grants: Vec<(String, String, String, Vec<crate::shared::Role>)> = s
-            .team
+            .shared
             .all()
             .flat_map(|w| w.connectors.iter().filter(|(_, r)| !r.is_empty()).map(|(app, r)| (app.clone(), w.id.clone(), w.name.clone(), r.clone())).collect::<Vec<_>>())
             .collect();

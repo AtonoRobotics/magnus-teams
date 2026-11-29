@@ -91,7 +91,7 @@ impl Kernel {
         self.admit_run(person, pick.model.clone(), self.cfg.budget.clone()).await?;
 
         let (ws_name, room, ws_instructions, instructions_from_other, shared_docs) = self.read(|s| {
-            let Some(w) = s.team.workspace(workspace) else {
+            let Some(w) = s.shared.workspace(workspace) else {
                 return (workspace.to_string(), channel.to_string(), None, false, vec![]);
             };
             let from_other = w.instructions.is_some() && w.instructions_by.as_deref().is_some_and(|by| super::owner::from_others(person, [by]));
@@ -144,7 +144,7 @@ impl Kernel {
     /// nor been held: the server stopped while it was on its way.
     pub(crate) fn resume_answer_watchers(self: &Arc<Self>) {
         let waiting: Vec<(String, String, String, String, String, Option<String>)> = self.read(|s| {
-            s.team
+            s.shared
                 .awaiting_answers()
                 .into_iter()
                 .filter_map(|w| {
@@ -180,7 +180,7 @@ impl Kernel {
     ) -> Result<std::result::Result<String, String>> {
         let actor = format!("person:{person}");
         let made: std::collections::BTreeSet<String> =
-            self.read(|s| s.team.workspace(workspace).map(|w| w.coedit.of_ask(task).into_iter().map(|o| o.name.clone()).collect()).unwrap_or_default());
+            self.read(|s| s.shared.workspace(workspace).map(|w| w.coedit.of_ask(task).into_iter().map(|o| o.name.clone()).collect()).unwrap_or_default());
         match self.coedit_land_ask(&actor, workspace, task).await? {
             Ok(_) => {}
             Err(stuck) => {
@@ -208,7 +208,7 @@ impl Kernel {
                     return;
                 };
                 if r.status.terminal() {
-                    if k.read(|s| s.team.whisper_of(&task).is_none_or(|w| w.shared || w.held.is_some())) {
+                    if k.read(|s| s.shared.whisper_of(&task).is_none_or(|w| w.shared || w.held.is_some())) {
                         return;
                     }
                     if r.status != Status::Completed {
@@ -242,7 +242,7 @@ impl Kernel {
 
     async fn reply_release_checks(&self, workspace: &str, channel: &str, person: &str, task: &str, run: &crate::state::Run, summary: &str) -> Gate {
         let place = self.read(|s| {
-            let w = s.team.workspace(workspace)?;
+            let w = s.shared.workspace(workspace)?;
             let room = w.channels.get(channel)?;
             let readers: Vec<String> = w.members.keys().filter(|p| p.as_str() != person && w.sees(channel, p)).cloned().collect();
             Some((w.name.clone(), room.name.clone(), readers))
@@ -253,7 +253,7 @@ impl Kernel {
         // The files it made or changed in the project go out with it, and
         // are judged with it.
         let content: Vec<(String, String)> = self.read(|s| {
-            s.team.workspace(workspace).map(|w| w.coedit.of_ask(task).into_iter().map(|o| (o.name.clone(), super::coedit::shown(&o.diff))).collect()).unwrap_or_default()
+            s.shared.workspace(workspace).map(|w| w.coedit.of_ask(task).into_iter().map(|o| (o.name.clone(), super::coedit::shown(&o.diff))).collect()).unwrap_or_default()
         });
         if let Some((name, reason)) = content.iter().find_map(|(name, text)| scrub_check(text).map(|r| (name, r))) {
             return Gate::Hold { why: format!("the scrubber flagged what your Magnus wrote in {name}: {reason}"), scrub_flagged: true };

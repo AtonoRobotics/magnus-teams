@@ -1,15 +1,15 @@
-//! What a member does with a team message, on the server: share it with
+//! What a member does with a shared message, on the server: share it with
 //! another member, save it to the workspace's files, and ask the agent again.
 //! Each finds the message through what the member sees (`MemberView`), so
 //! one they do not see is not there (404), and keeps the workspace's rules
 //! itself rather than trusting the app to hide a button (403):
 //! - an answer holding data only its requester may see is neither shared
-//!   nor saved for the team (its requester posts it to the thread instead);
+//!   nor saved for the shared project (its requester posts it to the thread instead);
 //! - a guest saves nothing and has the agent do nothing;
 //! - only who asked asks again.
 //!
 //! Branch stays in the app: it opens a new private chat with the message
-//! quoted in the composer, unsent, so the team's words reach the person's
+//! quoted in the composer, unsent, so the shared project's words reach the person's
 //! own agent only when they send them (decisions/2026-11-13-team-message-actions-on-the-server.md).
 use super::agent::volume_dir;
 use super::caller::{at, Member};

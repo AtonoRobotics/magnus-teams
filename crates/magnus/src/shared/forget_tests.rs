@@ -1,4 +1,4 @@
-//! Erasing a person deletes their team messages for everyone, from the log
+//! Erasing a person deletes their shared messages for everyone, from the log
 //! as well as the channels, and leaves everyone else's words as they were.
 //! sam owns the workspace and mo, a member from the config, is erased.
 
@@ -24,7 +24,7 @@ async fn erasing_a_person_deletes_their_team_messages_and_leaves_everyone_elses(
     let ws = v["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
     let mo = s.token("mo").await;
-    let c = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap());
+    let c = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap());
     let theirs = say(&s, &mo, &ws, &c, "the door code is 4471", None).await;
     let path = format!("/v1/workspaces/{ws}/channels/{c}/messages/{theirs}");
     assert_eq!(s.call(&mo, Method::PUT, &path, Some(json!({ "text": "the door code is 4472" }))).await.0, 200);
@@ -33,7 +33,7 @@ async fn erasing_a_person_deletes_their_team_messages_and_leaves_everyone_elses(
 
     s.k.erase_person("person:sam", "mo").await.unwrap();
 
-    let w = s.k.read(|st| st.team.workspace(&ws).unwrap().clone());
+    let w = s.k.read(|st| st.shared.workspace(&ws).unwrap().clone());
     let messages = &w.channels[&c].messages;
     let gone = messages.iter().find(|m| m.id == theirs).expect("the deleted message lost its place, so its reply lost its thread");
     assert!(gone.text.is_empty() && gone.sender.is_empty() && w.chat.unsent.contains(&theirs), "mo's message is still in the channel: {gone:?}");

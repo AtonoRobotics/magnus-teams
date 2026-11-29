@@ -29,14 +29,14 @@ fn name(k: &Kernel, id: &str) -> String {
 /// A workspace as a Magnus admin sees it: its name, its Team Admins, and
 /// counts. No channel, member list or content.
 fn described(k: &Kernel, ws: &str) -> Option<Value> {
-    let w = k.read(|s| s.team.workspace(ws).map(|w| (w.name.clone(), w.members.clone(), w.channels.len())))?;
+    let w = k.read(|s| s.shared.workspace(ws).map(|w| (w.name.clone(), w.members.clone(), w.channels.len())))?;
     let admins: Vec<Value> =
         w.1.iter().filter(|(_, r)| matches!(r, Role::Owner | Role::Admin)).map(|(id, role)| json!({ "id": id, "name": name(k, id), "owner": *role == Role::Owner })).collect();
     Some(json!({ "id": ws, "name": w.0, "team_admins": admins, "members": w.1.len(), "channels": w.2 }))
 }
 
 async fn list(State(k): State<Arc<Kernel>>) -> Response {
-    let ids: Vec<String> = k.read(|s| s.team.all().map(|w| w.id.clone()).collect());
+    let ids: Vec<String> = k.read(|s| s.shared.all().map(|w| w.id.clone()).collect());
     let workspaces: Vec<Value> = ids.iter().filter_map(|ws| described(&k, ws)).collect();
     let people: Vec<Value> = k
         .named_people()

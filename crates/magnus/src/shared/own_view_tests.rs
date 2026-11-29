@@ -1,4 +1,4 @@
-//! What each person keeps of the team chat, and what they are told about.
+//! What each person keeps of the shared chat, and what they are told about.
 //! sam owns the workspace, mo is a member, ana a guest.
 
 use super::chat::Chat;
@@ -20,7 +20,7 @@ async fn workspace(s: &Server) -> (String, String, String, String) {
 }
 
 fn general(s: &Server, ws: &str) -> String {
-    s.k.read(|st| st.team.workspace(ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap())
+    s.k.read(|st| st.shared.workspace(ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap())
 }
 
 async fn say(s: &Server, t: &str, ws: &str, channel: &str, text: &str) -> String {
@@ -211,7 +211,7 @@ async fn notices_follow_each_channels_setting() {
     assert_eq!(kinds, [json!("mention")], "a conversation turned off was told");
     assert_eq!(s.post(&mo, &format!("/v1/workspaces/{ws}/channels/{c}/read"), json!({})).await.0, 200);
     assert!(look(mo.clone()).await["notices"].as_array().unwrap().is_empty(), "what mo already read was told");
-    assert!(s.k.read(|st| st.team.role(&ws, "mo")) == Some(Role::Member));
+    assert!(s.k.read(|st| st.shared.role(&ws, "mo")) == Some(Role::Member));
     s.done().await;
 }
 

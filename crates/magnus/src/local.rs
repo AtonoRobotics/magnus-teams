@@ -275,7 +275,7 @@ impl Kernel {
 
     /// The strictest mode the admin and the person's teams allow them.
     pub(crate) fn local_ceiling(&self, person: &str) -> Mode {
-        let workspaces = self.read(|s| s.team.local_ceiling(person)).unwrap_or(Mode::Allow);
+        let workspaces = self.read(|s| s.shared.local_ceiling(person)).unwrap_or(Mode::Allow);
         self.cfg.local.ceiling.min(workspaces)
     }
 

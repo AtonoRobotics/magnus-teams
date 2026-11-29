@@ -33,7 +33,7 @@ async fn project(s: &Server) -> (String, String) {
     for p in ["mo", "bob"] {
         assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": p, "role": "member" })).await.0, 200);
     }
-    let room = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let room = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     (ws, room)
 }
 
@@ -52,7 +52,7 @@ async fn write(s: &Server, who: &str, ws: &str, name: &str, base: u32, bytes: &[
 }
 
 async fn head(k: &Kernel, ws: &str, name: &str) -> (u32, String) {
-    let n = k.read(|s| s.team.workspace(ws).unwrap().coedit.files[name].head().unwrap().number);
+    let n = k.read(|s| s.shared.workspace(ws).unwrap().coedit.files[name].head().unwrap().number);
     (n, String::from_utf8(k.coedit_bytes(ws, name, n).await.unwrap().unwrap()).unwrap())
 }
 
@@ -84,7 +84,7 @@ async fn finish(k: &Arc<Kernel>, task: &str, run: &str) -> super::super::whisper
     k.resume_answer_watchers();
     k.emit("kernel", Ev::Completed { run: run.into(), summary: "Edited the statement of work.".into(), view: None, spoken: None }).await.unwrap();
     for _ in 0..WAIT_TICKS {
-        if let Some(w) = k.read(|s| s.team.whisper_of(task).filter(|w| w.shared || w.held.is_some()).cloned()) {
+        if let Some(w) = k.read(|s| s.shared.whisper_of(task).filter(|w| w.shared || w.held.is_some()).cloned()) {
             return w;
         }
         tokio::time::sleep(WAIT_TICK).await;
@@ -95,7 +95,7 @@ async fn finish(k: &Arc<Kernel>, task: &str, run: &str) -> super::super::whisper
 /// Waits for `name` to reach version `n`.
 async fn reaches(k: &Kernel, ws: &str, name: &str, n: u32) -> bool {
     for _ in 0..WAIT_TICKS {
-        if k.read(|s| s.team.workspace(ws).unwrap().coedit.files[name].head().unwrap().number) >= n {
+        if k.read(|s| s.shared.workspace(ws).unwrap().coedit.files[name].head().unwrap().number) >= n {
             return true;
         }
         tokio::time::sleep(WAIT_TICK).await;
@@ -124,7 +124,7 @@ async fn two_agents_and_a_person_edit_different_paragraphs_and_all_three_land() 
     assert!(reaches(&s.k, &ws, "sow.md", 4).await, "the agents' edits did not land");
     let (n, text) = head(&s.k, &ws, "sow.md").await;
     assert_eq!((n, text.as_str()), (4, "Scope: the east and west wings.\n\nPrice: 42,500.\n\nStart: April.\n"));
-    let authors: Vec<(u32, Author)> = s.k.read(|st| st.team.workspace(&ws).unwrap().coedit.files["sow.md"].versions.values().map(|m| (m.base, m.author.clone())).collect());
+    let authors: Vec<(u32, Author)> = s.k.read(|st| st.shared.workspace(&ws).unwrap().coedit.files["sow.md"].versions.values().map(|m| (m.base, m.author.clone())).collect());
     assert_eq!(authors[1], (1, Author { person: "bob".into(), run: None }), "a person's version names them");
     assert!(authors[2..].iter().all(|(base, au)| *base == 1 && au.run.is_some()), "an agent's version names its person and its run: {authors:?}");
     s.done().await;
@@ -144,7 +144,7 @@ async fn two_edit_the_same_paragraph_the_later_is_rejected_and_both_texts_surviv
     assert_eq!(write(&s, "sam", &ws, "sow.md", 1, SOW.replace("40,000", "39,000").as_bytes()).await.0, 200);
     let (said, failed) = propose(&s.k, &run, &ws, "sow.md", 1, &SOW.replace("40,000", "42,500")).await;
     assert!(failed && said.contains("version 2") && said.contains("42,500") && said.contains("39,000"), "the run was not told both versions: {said}");
-    let kept: Vec<super::Open> = s.k.read(|st| st.team.workspace(&ws).unwrap().coedit.of_person("mo").cloned().collect());
+    let kept: Vec<super::Open> = s.k.read(|st| st.shared.workspace(&ws).unwrap().coedit.of_person("mo").cloned().collect());
     assert_eq!(kept.len(), 1, "the rejected change was not kept");
     assert_eq!((kept[0].conflicts[0].mine.as_deref(), kept[0].conflicts[0].theirs.as_deref()), (Some("Price: 42,500."), Some("Price: 39,000.")));
     assert!(String::from_utf8(s.k.step_bytes(kept[0].seq).await.unwrap().unwrap()).unwrap().contains("42,500"), "the later text was lost");
@@ -277,7 +277,7 @@ async fn a_copy_stays_its_sharers_and_a_coedited_file_is_the_projects() {
     assert_eq!(put(&s, "sam", &format!("/v1/workspaces/{ws}/files/notes.md"), b"mine").await.0, 200);
     assert_eq!(put(&s, "mo", &format!("/v1/workspaces/{ws}/files/notes.md"), b"over it").await.0, 409, "a shared copy was written over");
     assert_eq!(share(&s, "sam", &ws, "plan.md", b"Plan.\n").await.0, 200);
-    let f = s.k.read(|st| st.team.workspace(&ws).unwrap().files["plan.md"].clone());
+    let f = s.k.read(|st| st.shared.workspace(&ws).unwrap().files["plan.md"].clone());
     assert!(f.coedit && f.by.is_empty(), "a co-edited file is not the project's: {f:?}");
     let kept = s.k.read(|st| st.library.files().values().filter(|f| f.person == "sam" && f.name == "plan.md").count());
     assert_eq!(kept, 1, "the sharer kept no copy of their own");
@@ -417,7 +417,7 @@ async fn erasing_a_member_keeps_their_versions_and_names_them_nowhere() {
     };
 
     s.k.erase_person("person:sam", "bob").await.unwrap();
-    let file = s.k.read(|st| st.team.workspace(&ws).unwrap().coedit.files["sow.md"].clone());
+    let file = s.k.read(|st| st.shared.workspace(&ws).unwrap().coedit.files["sow.md"].clone());
     assert_eq!(file.versions.len(), 4, "a version he wrote is gone");
     for (n, text) in &before {
         assert_eq!(&String::from_utf8(s.k.coedit_bytes(&ws, "sow.md", *n).await.unwrap().unwrap()).unwrap(), text, "version {n}'s content changed");
@@ -425,8 +425,8 @@ async fn erasing_a_member_keeps_their_versions_and_names_them_nowhere() {
     let names: Vec<&str> = file.versions.values().map(|m| m.author.person.as_str()).collect();
     assert_eq!(names, vec![FORMER_MEMBER, "sam", FORMER_MEMBER, FORMER_MEMBER]);
     assert!(file.versions.values().all(|m| m.author.run.is_none() || m.author.person == "sam"), "his run still names him");
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().coedit.of_person("bob").next().is_none()), "his open change is still there");
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().coedit.files["plan.dwg"].lease.is_none()), "his check-out still holds");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().coedit.of_person("bob").next().is_none()), "his open change is still there");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().coedit.files["plan.dwg"].lease.is_none()), "his check-out still holds");
 
     // No row of the file's history names him: not a version, a diff, a
     // proposal or a check-out, in its record or its content.
@@ -446,7 +446,7 @@ async fn erasing_a_member_keeps_their_versions_and_names_them_nowhere() {
     for e in s.k.log.load().await.unwrap() {
         replayed.apply(&e);
     }
-    let again = replayed.team.workspace(&ws).unwrap().coedit.files["sow.md"].clone();
+    let again = replayed.shared.workspace(&ws).unwrap().coedit.files["sow.md"].clone();
     assert_eq!(again.versions.values().map(|m| m.author.person.clone()).collect::<Vec<_>>(), names, "the replay names him again");
     s.done().await;
 }
@@ -482,7 +482,7 @@ async fn a_member_who_left_the_project_lands_nothing_and_reads_nothing_of_it() {
     assert_eq!(st, 200, "{made}");
     let p = made["id"].as_str().unwrap().to_string();
     assert_eq!(put(&s, "sam", &format!("/v1/workspaces/{ws}/files/sow.md?share=coedit&project={p}"), SOW.as_bytes()).await.0, 200);
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().sees_file("sow.md", "mo")));
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().sees_file("sow.md", "mo")));
     // mo's agent edits the price; then sam does; then mo, on the old version.
     let (task, run) = ask(&s.k, &ws, &room, "mo").await;
     assert!(!propose(&s.k, &run, &ws, "sow.md", 1, &SOW.replace("40,000", "45,000")).await.1);
@@ -493,18 +493,18 @@ async fn a_member_who_left_the_project_lands_nothing_and_reads_nothing_of_it() {
 
     // mo leaves the project, and the price changes again.
     assert_eq!(s.call(&sam, reqwest::Method::PUT, &format!("/v1/workspaces/{ws}/projects/{p}"), Some(json!({ "members": [] }))).await.0, 200);
-    assert!(!s.k.read(|st| st.team.workspace(&ws).unwrap().sees_file("sow.md", "mo")));
+    assert!(!s.k.read(|st| st.shared.workspace(&ws).unwrap().sees_file("sow.md", "mo")));
     let secret = SOW.replace("40,000", "38,500 (SECRET-7731)");
     assert_eq!(write(&s, "sam", &ws, "sow.md", 2, secret.as_bytes()).await.0, 200);
 
     let (st, v) = s.post(&mo, &format!("/v1/workspaces/{ws}/coedit-changes/{kept}/land"), json!({ "choices": { "paragraph 2": "mine" } })).await;
     assert!(st != 200 && !v.to_string().contains("SECRET"), "{st} {v}");
     finish(&s.k, &task, &run).await;
-    let said: Vec<String> = s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&room].messages.iter().map(|m| m.text.clone()).collect());
-    let held = s.k.read(|st| st.team.whisper_of(&task).and_then(|w| w.held.clone()));
+    let said: Vec<String> = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&room].messages.iter().map(|m| m.text.clone()).collect());
+    let held = s.k.read(|st| st.shared.whisper_of(&task).and_then(|w| w.held.clone()));
     assert!(!said.concat().contains("SECRET") && !held.unwrap_or_default().contains("SECRET"), "the answer showed the file as it is now: {said:?}");
     assert_eq!(head(&s.k, &ws, "sow.md").await, (3, secret), "a change of one who left landed");
-    assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().coedit.of_person("mo").next().is_none()), "their changes are still kept");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().coedit.of_person("mo").next().is_none()), "their changes are still kept");
     s.done().await;
 }
 
@@ -522,7 +522,7 @@ async fn shares_of_one_new_name_at_once_never_both_land() {
     let done = futures::future::join_all(tries).await;
     let won: Vec<usize> = done.iter().filter(|(_, st)| *st == 200).map(|(i, _)| *i).collect();
     assert_eq!(won.len(), 1, "{done:?}");
-    let f = s.k.read(|st| st.team.workspace(&ws).unwrap().coedit.files["plan.md"].clone());
+    let f = s.k.read(|st| st.shared.workspace(&ws).unwrap().coedit.files["plan.md"].clone());
     assert_eq!(f.versions.len(), 1, "a share's version was written over another's");
     assert_eq!(head(&s.k, &ws, "plan.md").await.1, format!("Plan {}.\n", won[0]));
     s.done().await;
@@ -537,7 +537,7 @@ async fn after_an_erasure_a_files_size_is_still_its_heads() {
     let longer = "A much longer statement of work than the first.\n";
     assert_eq!(write(&s, "sam", &ws, "sow.md", 1, longer.as_bytes()).await.0, 200);
     s.k.erase_person("person:sam", "bob").await.unwrap();
-    assert_eq!(s.k.read(|st| st.team.workspace(&ws).unwrap().files["sow.md"].size), longer.len() as u64);
+    assert_eq!(s.k.read(|st| st.shared.workspace(&ws).unwrap().files["sow.md"].size), longer.len() as u64);
     s.done().await;
 }
 
@@ -554,7 +554,7 @@ async fn in_a_shared_chat_magnus_makes_a_project_file_that_lands_with_its_answer
     let made = json!({ "workspace": ws, "name": "test.md", "content": "# Test\n\nEveryone can edit this.\n" });
     let (said, failed, _) = tool(&s.k, &run, "team_create_file", made.clone()).await;
     assert!(!failed, "{said}");
-    assert!(!s.k.read(|st| st.team.workspace(&ws).unwrap().files.contains_key("test.md")), "the file reached the project before the answer did");
+    assert!(!s.k.read(|st| st.shared.workspace(&ws).unwrap().files.contains_key("test.md")), "the file reached the project before the answer did");
     // Outside a request in the project, the agent makes nothing there.
     let (_, elsewhere) = s.k.create_run("person:mo", "mo", "x".into(), vec![], NewRun { label: Some(PRIVATE), ..Default::default() }).await.unwrap();
     assert!(tool(&s.k, &elsewhere, "team_create_file", made.clone()).await.1, "a run on no request in the project made a file there");
@@ -562,15 +562,15 @@ async fn in_a_shared_chat_magnus_makes_a_project_file_that_lands_with_its_answer
     s.k.resume_answer_watchers();
     s.k.emit("kernel", Ev::Completed { run: run.clone(), summary: "Made test.md for everyone.".into(), view: None, spoken: None }).await.unwrap();
     for _ in 0..WAIT_TICKS {
-        if s.k.read(|st| st.team.whisper_of(&task).is_some_and(|w| w.shared || w.held.is_some())) {
+        if s.k.read(|st| st.shared.whisper_of(&task).is_some_and(|w| w.shared || w.held.is_some())) {
             break;
         }
         tokio::time::sleep(WAIT_TICK).await;
     }
-    let w = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
+    let w = s.k.read(|st| st.shared.whisper_of(&task).cloned()).unwrap();
     assert!(w.shared, "the answer did not post: {:?}", w.held);
     assert_eq!(head(&s.k, &ws, "test.md").await, (1, "# Test\n\nEveryone can edit this.\n".to_string()));
-    let posted = s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&room].messages.iter().any(|m| m.sender == "agent:sam" && m.text.ends_with("for everyone.\n📎 test.md")));
+    let posted = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&room].messages.iter().any(|m| m.sender == "agent:sam" && m.text.ends_with("for everyone.\n📎 test.md")));
     assert!(posted, "the answer is not sam's Magnus's in the chat, with the file it made to open");
     // Every member edits it.
     let (st, v) = write(&s, "mo", &ws, "test.md", 1, b"# Test\n\nMo edited this.\n").await;
@@ -585,18 +585,18 @@ async fn a_held_answer_keeps_its_reason_and_is_not_watched_again() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, room) = project(&s).await;
     let (task, run) = ask(&s.k, &ws, &room, "sam").await;
-    assert_eq!(s.k.read(|st| st.team.awaiting_answers().len()), 1);
+    assert_eq!(s.k.read(|st| st.shared.awaiting_answers().len()), 1);
     s.k.resume_answer_watchers();
     s.k.emit("kernel", Ev::Failed { run, reason: "the model was down".into(), by: "kernel".into() }).await.unwrap();
     for _ in 0..WAIT_TICKS {
-        if s.k.read(|st| st.team.whisper_of(&task).is_some_and(|w| w.held.is_some())) {
+        if s.k.read(|st| st.shared.whisper_of(&task).is_some_and(|w| w.held.is_some())) {
             break;
         }
         tokio::time::sleep(WAIT_TICK).await;
     }
-    let w = s.k.read(|st| st.team.whisper_of(&task).cloned()).unwrap();
+    let w = s.k.read(|st| st.shared.whisper_of(&task).cloned()).unwrap();
     assert!(!w.shared && w.held.as_deref().is_some_and(|why| why.contains("could not finish")), "{w:?}");
-    assert!(s.k.read(|st| st.team.awaiting_answers().is_empty()), "a held answer would be watched again");
+    assert!(s.k.read(|st| st.shared.awaiting_answers().is_empty()), "a held answer would be watched again");
     let rows = s.k.log.of_kinds(&["team"], 1000).await.unwrap();
     let held: Vec<i64> = rows.iter().filter(|(_, _, _, b)| b["change"] == "answer_held" && b["task"] == task.as_str()).map(|(seq, _, _, _)| *seq).collect();
     assert_eq!(held.len(), 1, "why it was held is not in the record");

@@ -89,7 +89,7 @@ fn target(params: &Value) -> Option<Target> {
 pub(crate) fn still_admitted(s: &State, agent: &OutsideAgent, to: &Target) -> bool {
     match to {
         Target::Person(p) => *p == agent.person,
-        Target::Project(w) => s.team.role(w, &agent.person).is_some_and(|r| r >= crate::shared::Role::Admin),
+        Target::Project(w) => s.shared.role(w, &agent.person).is_some_and(|r| r >= crate::shared::Role::Admin),
     }
 }
 
@@ -105,7 +105,7 @@ pub(crate) fn task_view(s: &State, i: &Inbound) -> Value {
     // agent's post (`agent:..`) was released into the room,
     // not to the outside agent, so it is withheld.
     if let (Target::Project(w), Some((channel, msg))) = (&i.to, &i.message) {
-        let ws = s.team.workspace(w);
+        let ws = s.shared.workspace(w);
         let replies = ws
             .and_then(|w| w.channels.get(channel))
             .into_iter()
@@ -250,7 +250,7 @@ impl Kernel {
     /// members read, signed as the agent, which no agent answers for it.
     fn request_post(&self, agent: &OutsideAgent, workspace: &str, text: &str) -> Option<Landed> {
         let channel = self.read(|s| {
-            let w = s.team.workspace(workspace)?;
+            let w = s.shared.workspace(workspace)?;
             w.channels.iter().find(|(_, c)| c.name == PROJECT_CHANNEL).or_else(|| w.channels.iter().next()).map(|(id, _)| id.clone())
         })?;
         let msg = new_id("msg");

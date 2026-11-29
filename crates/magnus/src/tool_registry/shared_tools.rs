@@ -1,4 +1,4 @@
-//! A team workspace's own tools, in the order `shared::specs` offers them.
+//! A shared project's own tools, in the order `shared::specs` offers them.
 //! The team agent's own tools went with its runs
 //! (2026-11-22-retire-team-agent-runs); what is left is reading a base,
 //! which a person's own agent may do for a base its owner may read, and a

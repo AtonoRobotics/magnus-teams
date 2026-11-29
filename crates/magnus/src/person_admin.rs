@@ -11,7 +11,7 @@
 //!   a person grants yet, so there is no way in for anyone else.
 //! - A person's data deleted: their runs stopped and schedules ended, their
 //!   computer and its volume deleted, their sessions and their own sign-ins
-//!   to apps revoked, their team messages deleted for everyone, their
+//!   to apps revoked, their shared messages deleted for everyone, their
 //!   content out of the store and the backups, and their records out of
 //!   the server's state. What is left of them is the log's record that they existed.
 
@@ -267,7 +267,7 @@ impl Kernel {
         }
         // Their content: recorded as removed first (a removal cut short
         // finishes at the next start), then deleted, then out of the backups.
-        // Their team messages are deleted for everyone first, as a sender's
+        // Their shared messages are deleted for everyone first, as a sender's
         // own delete is, so the channels keep their places (owner, 2026-11-13).
         let said = self.unsend_all_of(actor, person).await.map_err(failed)?;
         let mut seqs = self.log.person_content_seqs(person).await.map_err(failed)?;

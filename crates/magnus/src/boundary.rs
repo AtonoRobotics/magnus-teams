@@ -369,7 +369,7 @@ impl Kernel {
         if let Some((_, why)) = self.halt_of(&a.run, Some(&a.tool)) {
             return self.deny(a, "credentials", &why, false, None).await;
         }
-        // The person's own sign-in, or in a team thread the workspace's, never anyone else's.
+        // The person's own sign-in, or in a shared thread the workspace's, never anyone else's.
         let person = f.connector.as_ref().map_or_else(|| run.person.clone(), |c| self.app_owner(&run, c));
         // Taken before the sign-in is: a brokered call that waits while its
         // microVM is stopped (Disconnect, deletion, the kill switch) sees it

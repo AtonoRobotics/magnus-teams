@@ -36,7 +36,7 @@ pub fn router() -> Router<Arc<Kernel>> {
 }
 
 fn workspace(k: &Kernel, ws: &str) -> Option<Workspace> {
-    k.read(|s| s.team.workspace(ws).cloned())
+    k.read(|s| s.shared.workspace(ws).cloned())
 }
 
 #[derive(Deserialize)]
@@ -67,7 +67,7 @@ async fn add_project(State(k): K, Member { person: p, .. }: Member<at::Member>, 
 }
 
 async fn project(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, id)): Path<(String, String)>) -> ApiResult {
-    let found = k.read(|s| s.team.workspace(&ws).and_then(|w| w.projects.get(&id).cloned()));
+    let found = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.projects.get(&id).cloned()));
     Ok(match found {
         Some(def) if def.may_read(&p.id) => Json(def).into_response(),
         _ => err(StatusCode::NOT_FOUND, "no such project"),

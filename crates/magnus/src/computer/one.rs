@@ -1,5 +1,5 @@
 //! One computer, always there (spec rev 142). Every person's agent has
-//! exactly one computer, and each workspace's team agent has one. Nobody
+//! exactly one computer, and each shared project has one. Nobody
 //! makes one: it is made with the account or the workspace, and on start for
 //! anyone who has none yet. Nobody picks one either: the agent's tools always
 //! use it, made and woken on first use if need be. Its reset replaces it,
@@ -138,7 +138,7 @@ impl Kernel {
         }
         let exists = match owner {
             Owner::Person(p) => self.person(p).is_some(),
-            Owner::Workspace(w) => self.read(|s| s.team.workspace(w).is_some()),
+            Owner::Workspace(w) => self.read(|s| s.shared.workspace(w).is_some()),
         };
         if !exists {
             return Err(Refused::NotFound("person or workspace"));
@@ -165,9 +165,9 @@ impl Kernel {
     pub async fn my_computer(&self, who: &crate::config::Person, workspace: Option<&str>) -> Result<Value, Refused> {
         let owner = match workspace {
             Some(w) => {
-                // Its Team Admins: a server admin outside the team pauses it
+                // Its Team Admins: a server admin outside the shared project pauses it
                 // from Admin, and is told nothing of it here.
-                let admin = self.read(|s| s.team.role(w, &who.id).is_some_and(|r| r >= WorkspaceRole::Admin));
+                let admin = self.read(|s| s.shared.role(w, &who.id).is_some_and(|r| r >= WorkspaceRole::Admin));
                 if !admin {
                     return Err(Refused::Denied("only the workspace's Team Admins look after its computer".into()));
                 }
@@ -199,14 +199,14 @@ impl Kernel {
                 tracing::warn!("could not keep one computer for {:?}: {e:?}", kept.owner);
             }
         }
-        let orphans: Vec<Computer> = self.read(|s| s.computers.all().filter(|c| matches!(&c.owner, Owner::Workspace(w) if s.team.workspace(w).is_none())).cloned().collect());
+        let orphans: Vec<Computer> = self.read(|s| s.computers.all().filter(|c| matches!(&c.owner, Owner::Workspace(w) if s.shared.workspace(w).is_none())).cloned().collect());
         for c in orphans.into_iter().chain(self.computers_of_people_gone().await) {
             if let Err(e) = self.delete_computer("kernel", &c).await {
                 tracing::warn!("could not delete computer {} of a deleted workspace or person: {e:?}", c.id);
             }
         }
         let mut owners: Vec<Owner> = self.people().ids().into_iter().map(Owner::Person).collect();
-        owners.extend(self.read(|s| s.team.all().map(|w| Owner::Workspace(w.id.clone())).collect::<Vec<_>>()));
+        owners.extend(self.read(|s| s.shared.all().map(|w| Owner::Workspace(w.id.clone())).collect::<Vec<_>>()));
         for owner in owners {
             if let Err(e) = self.computer_for(&owner).await {
                 tracing::warn!("could not make the computer of {owner:?} yet: {e:?}");
@@ -265,9 +265,9 @@ impl Kernel {
         let (people, words) = self.read(|s| match &kept.owner {
             Owner::Person(p) => (vec![p.clone()], "You have".to_string()),
             Owner::Workspace(w) => {
-                let ws = s.team.workspace(w);
+                let ws = s.shared.workspace(w);
                 let admins = ws.map(|ws| ws.members.iter().filter(|(_, r)| **r >= WorkspaceRole::Admin).map(|(p, _)| p.clone()).collect()).unwrap_or_default();
-                (admins, format!("The {} team agent has", ws.map_or("workspace's", |ws| ws.name.as_str())))
+                (admins, format!("{} has", ws.map_or("The shared project".to_string(), |ws| ws.name.clone())))
             }
         });
         let summary = told(&words, kept, rest.len());

@@ -62,7 +62,7 @@ pub(in crate::shared) struct Draft<'a> {
 impl Kernel {
     /// The bytes of version `n` of `name` in `ws`.
     pub(in crate::shared) async fn coedit_bytes(&self, ws: &str, name: &str, n: u32) -> Result<Option<Vec<u8>>> {
-        let seq = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.versions.get(&n)).map(|m| m.seq));
+        let seq = self.read(|s| s.shared.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.versions.get(&n)).map(|m| m.seq));
         let Some(seq) = seq else { return Ok(None) };
         self.step_bytes(seq).await
     }
@@ -96,14 +96,14 @@ impl Kernel {
         if let Some(why) = format.refusal(c.name, c.mine) {
             return Ok(Landed::Refused(why));
         }
-        if self.read(|s| s.team.workspace(c.ws).is_some_and(|w| w.files.contains_key(c.name))) {
+        if self.read(|s| s.shared.workspace(c.ws).is_some_and(|w| w.files.contains_key(c.name))) {
             return Ok(Landed::Refused(format!(
                 "{} is already in the project: read it with team_read_file and propose a change with team_propose_edit, or pick another name",
                 c.name
             )));
         }
         let earlier: Vec<String> =
-            self.read(|s| s.team.workspace(c.ws).map(|w| w.coedit.of_ask(ask).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());
+            self.read(|s| s.shared.workspace(c.ws).map(|w| w.coedit.of_ask(ask).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());
         let id = new_id("edit");
         let (goes_with, ask_task) = super::waits_with(Some(ask));
         let p = Proposal {
@@ -127,7 +127,7 @@ impl Kernel {
     /// A new file waiting with its result goes into the project as version 1,
     /// its author's agent's. `None` when the name was taken since.
     async fn land_new(&self, actor: &str, ws: &str, open: &Open) -> Result<Option<u32>> {
-        let member = self.read(|s| s.team.workspace(ws).map(|w| (w.members.contains_key(&open.author.person), w.files.contains_key(&open.name))));
+        let member = self.read(|s| s.shared.workspace(ws).map(|w| (w.members.contains_key(&open.author.person), w.files.contains_key(&open.name))));
         let Some((true, taken)) = member else {
             self.emit(actor, coedit(ws, Step::Settled { id: open.id.clone(), version: None })).await?;
             return Ok(Some(0));
@@ -191,7 +191,7 @@ impl Kernel {
         if !self.sees(c.ws, c.name, &c.author.person) {
             return Ok(Landed::Refused(NOT_OPEN.into()));
         }
-        let file = self.read(|s| s.team.workspace(c.ws).and_then(|w| w.coedit.files.get(c.name)).map(|f| (f.format, f.head().map_or(0, |h| h.number), f.held(now).cloned())));
+        let file = self.read(|s| s.shared.workspace(c.ws).and_then(|w| w.coedit.files.get(c.name)).map(|f| (f.format, f.head().map_or(0, |h| h.number), f.held(now).cloned())));
         let Some((format, head, lease)) = file else { return Ok(Landed::Refused(format!("{} is not a co-edited file here", c.name))) };
         if c.base == 0 || c.base > head {
             return Ok(Landed::Refused(format!("{} has no version {}; it is at version {head}", c.name, c.base)));
@@ -274,7 +274,7 @@ impl Kernel {
     /// way to it.
     pub(in crate::shared) async fn coedit_propose(&self, actor: &str, c: Draft<'_>, ask: &str) -> Result<Landed> {
         let _held = WRITES.lock().await;
-        let file = self.read(|s| s.team.workspace(c.ws).and_then(|w| w.coedit.files.get(c.name)).map(|f| (f.format, f.head().map_or(0, |h| h.number))));
+        let file = self.read(|s| s.shared.workspace(c.ws).and_then(|w| w.coedit.files.get(c.name)).map(|f| (f.format, f.head().map_or(0, |h| h.number))));
         let Some((format, head)) = file else { return Ok(Landed::Refused(format!("{} is not a co-edited file here", c.name))) };
         if !format.merges() {
             return Ok(Landed::Refused(format!("{} is a binary file, edited by one person at a time who checks it out in the app; an agent does not edit it", c.name)));
@@ -307,7 +307,7 @@ impl Kernel {
             }
         }
         let earlier: Vec<String> =
-            self.read(|s| s.team.workspace(c.ws).map(|w| w.coedit.of_ask(ask).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());
+            self.read(|s| s.shared.workspace(c.ws).map(|w| w.coedit.of_ask(ask).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());
         let id = new_id("edit");
         let (goes_with, ask_task) = super::waits_with(Some(ask));
         let p = Proposal {
@@ -337,13 +337,13 @@ impl Kernel {
     }
 
     fn sees(&self, ws: &str, name: &str, person: &str) -> bool {
-        self.read(|s| s.team.workspace(ws).is_some_and(|w| w.sees_file(name, person)))
+        self.read(|s| s.shared.workspace(ws).is_some_and(|w| w.sees_file(name, person)))
     }
 
     /// `person`'s open proposal `id`, while they still see its file. One
     /// whose file they no longer see is dropped: it can never land.
     async fn own_open(&self, actor: &str, ws: &str, person: &str, id: &str) -> Result<Option<Open>> {
-        let open = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.open.get(id)).filter(|o| o.author.person == person).cloned());
+        let open = self.read(|s| s.shared.workspace(ws).and_then(|w| w.coedit.open.get(id)).filter(|o| o.author.person == person).cloned());
         let Some(open) = open else { return Ok(None) };
         if !self.sees(ws, &open.name, person) {
             self.emit(actor, coedit(ws, Step::Settled { id: id.into(), version: None })).await?;
@@ -374,7 +374,7 @@ impl Kernel {
     /// both versions for its person to decide); the answer then waits.
     pub(in crate::shared) async fn coedit_land_ask(&self, actor: &str, ws: &str, ask: &str) -> Result<std::result::Result<Vec<u32>, Vec<(String, String, Vec<Conflict>)>>> {
         let _held = WRITES.lock().await;
-        let waiting: Vec<Open> = self.read(|s| s.team.workspace(ws).map(|w| w.coedit.of_ask(ask).into_iter().cloned().collect()).unwrap_or_default());
+        let waiting: Vec<Open> = self.read(|s| s.shared.workspace(ws).map(|w| w.coedit.of_ask(ask).into_iter().cloned().collect()).unwrap_or_default());
         let (mut landed, mut stuck) = (vec![], vec![]);
         for open in waiting {
             if open.base == 0 {
@@ -413,7 +413,7 @@ impl Kernel {
     pub(in crate::shared) async fn coedit_check_out(&self, actor: &str, ws: &str, name: &str, person: &str) -> Result<std::result::Result<chrono::DateTime<Utc>, String>> {
         let _held = WRITES.lock().await;
         let now = Utc::now();
-        let file = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).map(|f| (f.format, f.held(now).cloned())));
+        let file = self.read(|s| s.shared.workspace(ws).and_then(|w| w.coedit.files.get(name)).map(|f| (f.format, f.held(now).cloned())));
         let Some((format, lease)) = file else { return Ok(Err(format!("{name} is not a co-edited file here"))) };
         if format.merges() {
             return Ok(Err(format!("{name} merges by {}, so it is never checked out", if format == Format::Sheet { "cell" } else { "part" })));
@@ -430,7 +430,7 @@ impl Kernel {
     /// `person` checks a file in: others may write it again.
     pub(in crate::shared) async fn coedit_check_in(&self, actor: &str, ws: &str, name: &str, person: &str) -> Result<bool> {
         let _held = WRITES.lock().await;
-        let holds = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.lease.as_ref()).is_some_and(|l| l.person == person));
+        let holds = self.read(|s| s.shared.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.lease.as_ref()).is_some_and(|l| l.person == person));
         if holds {
             self.emit(actor, coedit(ws, Step::CheckedIn { name: name.into(), person: person.into() })).await?;
         }
@@ -440,7 +440,7 @@ impl Kernel {
     /// Version `to` again, as the newest version: a revert is one more version.
     pub(in crate::shared) async fn coedit_revert(&self, actor: &str, ws: &str, name: &str, to: u32, person: &str) -> Result<Landed> {
         let _held = WRITES.lock().await;
-        let head = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.head()).map(|h| h.number));
+        let head = self.read(|s| s.shared.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.head()).map(|h| h.number));
         let (Some(head), Some(bytes)) = (head, self.coedit_bytes(ws, name, to).await?) else { return Ok(Landed::Refused(format!("{name} has no version {to}"))) };
         let author = Author { person: person.into(), run: None };
         self.land(actor, &Draft { ws, name, base: head, mine: &bytes, author: &author }, &Choices::new(), None).await
@@ -454,7 +454,7 @@ impl Kernel {
     pub(in crate::shared) async fn coedit_reattribute(&self, actor: &str, person: &str) -> Result<Vec<i64>> {
         let _held = WRITES.lock().await;
         let theirs: Vec<(String, i64)> = self.read(|s| {
-            let ws = s.team.workspaces.values();
+            let ws = s.shared.workspaces.values();
             ws.flat_map(|w| w.coedit.files.values().flat_map(|f| f.versions.values()).filter(|m| m.author.person == person).map(|m| (w.id.clone(), m.seq))).collect()
         });
         if theirs.is_empty() {

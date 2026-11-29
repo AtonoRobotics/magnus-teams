@@ -1,5 +1,5 @@
 //! One message as a Markdown file, the same from a person's own chat and
-//! from a team channel: who said it and when, then what they said, under a
+//! from a shared conversation: who said it and when, then what they said, under a
 //! name made of its first words.
 
 /// How many of a message's first words name its file.

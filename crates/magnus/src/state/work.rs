@@ -633,7 +633,7 @@ impl State {
             // An org document is nobody's; a person's own is theirs.
             Ev::BundleWritten(crate::events::BundleWrittenPayload { owner_user, .. }) => return owner_user.clone(),
             Ev::ItemResolved { id, .. } | Ev::ItemOpened { id } => return self.inbox.items().get(id).map(|i| i.person.clone()),
-            Ev::Team(c) => return self.team.content_owner(c),
+            Ev::Team(c) => return self.shared.content_owner(c),
             Ev::TeamMission(m) => return self.missions.content_owner(m),
             Ev::ScheduleEnded(crate::events::ScheduleEndedPayload { id, .. }) => return self.arrangements.schedules().get(id).map(|s| s.person.clone()),
             _ => {}
@@ -649,7 +649,7 @@ impl State {
     /// Out of it, the project is theirs alone again, chats and all.
     pub fn shared_as(&self, project: &str) -> Option<String> {
         let p = self.library.projects().get(project)?;
-        p.shared_as.clone().filter(|ws| self.team.workspace(ws).is_some_and(|w| w.members.contains_key(&p.person)))
+        p.shared_as.clone().filter(|ws| self.shared.workspace(ws).is_some_and(|w| w.members.contains_key(&p.person)))
     }
 
     /// The project an item is in: where the person moved it, else where it

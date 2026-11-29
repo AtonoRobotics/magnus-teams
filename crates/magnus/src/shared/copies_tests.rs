@@ -21,7 +21,7 @@ async fn workspace(s: &Server) -> (String, String) {
     assert_eq!(st, 200, "{v}");
     let ws = v["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
-    let c = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap());
+    let c = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.iter().find(|(_, c)| c.name == "general").map(|(id, _)| id.clone()).unwrap());
     (ws, c)
 }
 
@@ -116,7 +116,7 @@ async fn an_erased_members_words_leave_others_whispers() {
     assert!(!context.contains("4471"), "sam's whisper still holds mo's words: {context}");
     assert!(context.contains("sam: sam's own plan"), "sam's whisper lost sam's own words: {context}");
     assert!(!logged(&s, &["team"], "4471").await, "a whisper's copy of mo's words is still in the log");
-    let (_, thread) = replayed(&s).await.team.whisper_thread(&task).unwrap();
+    let (_, thread) = replayed(&s).await.shared.whisper_thread(&task).unwrap();
     assert!(!thread.contains("4471") && thread.contains("sam's own plan"), "after a restart: {thread}");
     s.done().await;
 }

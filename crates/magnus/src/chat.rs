@@ -160,7 +160,7 @@ impl Kernel {
             }
         });
         // A chat shared on from here lives in its shared place now.
-        let mut v: Vec<_> = by.into_iter().filter(|(id, _)| !self.thread_gone(id) && self.read(|s| s.team.shared_chat(person, id)).is_none()).collect();
+        let mut v: Vec<_> = by.into_iter().filter(|(id, _)| !self.thread_gone(id) && self.read(|s| s.shared.shared_chat(person, id)).is_none()).collect();
         v.sort_by_key(|x| std::cmp::Reverse(x.1 .1));
         v.into_iter()
             .map(|(id, (started, updated, first))| {

@@ -25,3 +25,10 @@ Replaced means removed: shared projects replaced teams, so the code that
 serves them is named for them. A module path changes nothing stored or
 promised, so it moves now; what is stored, pinned by the owner's tests, or
 promised to people waits for its own reason.
+
+## Then: the state's ledger and the words
+`State.team` (the shared projects' ledger, never stored) is `State.shared`.
+What a person or the agent reads says shared project: an ask names "the
+shared project", a shared project's computer is "<name>'s computer", a file
+clash says "in this shared project", a whisper is "in a shared thread". The
+kernel's comments and log lines say the same. Count 1053 -> 720.

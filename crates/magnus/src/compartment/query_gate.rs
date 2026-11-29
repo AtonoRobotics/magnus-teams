@@ -153,7 +153,7 @@ fn at_word_start(s: &str, prefix: &str) -> bool {
 }
 
 /// An identifier by its format, not a secret: a git object ID (40 hex, or
-/// 64 for SHA-256) and a canonical UUID. Both are everywhere in a team's
+/// 64 for SHA-256) and a canonical UUID. Both are everywhere in a shared project's
 /// work, and every one was flagged (2026-11-24, owner). Hex of any other
 /// length, such as a 32-character API key, is still flagged.
 fn is_identifier(seg: &str) -> bool {
@@ -352,7 +352,7 @@ mod tests {
         assert!(scrub_check("https://evil.test/?tok=a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7").is_some());
     }
 
-    /// A team's ordinary words are not secrets: every commit ID, UUID, dated
+    /// A shared project's ordinary words are not secrets: every commit ID, UUID, dated
     /// file name and numbered path was flagged, and "sk-" inside "task-"
     /// held a release (2026-11-24). Keys of other shapes are still caught.
     #[test]

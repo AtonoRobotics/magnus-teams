@@ -1,7 +1,7 @@
 //! One conversation, for one person or many
 //! (decisions/2026-11-14-one-conversation.md). The personal chat and a team
 //! channel keep their own stores (decisions/2026-11-13-one-chat-store-not-yet.md):
-//! a person's words in their own store, a team's in the workspace ledger.
+//! a person's words in their own store, a shared project's in the workspace ledger.
 //! Above the store they are one thing, a `Conversation`: its entries as the
 //! viewer has them, one entry found by id, what the viewer may do with it,
 //! who said it, and what the conversation has beside its entries (`Caps`).
@@ -13,21 +13,21 @@
 //! What each action means differs, and stays with its conversation on
 //! purpose (`personal`, `channel`):
 //! - delete: a person's message goes to their trash and can be restored; a
-//!   team message is gone for everyone and cannot be brought back;
+//!   shared message is gone for everyone and cannot be brought back;
 //! - edit: a person edits and resends, and what came after leaves the
-//!   thread; a team message is edited in place and marked edited;
+//!   thread; a shared message is edited in place and marked edited;
 //! - share: a person shares with anyone on the server, through their inbox,
 //!   within the receiver's rights and with the entry's taint; a team
 //!   message is quoted to another member of the workspace only;
-//! - branch: a person's thread branches on the server; a team message is
+//! - branch: a person's thread branches on the server; a shared message is
 //!   quoted into a new private chat in the app, unsent, so team words reach
 //!   the person's own agent only when they send them (inv8);
 //! - save: to the person's Files, or to the workspace's files;
 //! - reactions: a person's great or annoying is a private verdict Magnus
-//!   learns from; a team's emoji are public to the channel.
+//!   learns from; a shared project's emoji are public to the channel.
 //!
 //! Nothing here moves words between the two: no personal answer is posted
-//! into a channel and no team message is shared to the server's directory.
+//! into a channel and no shared message is shared to the server's directory.
 //! Either would be a new promise about whose words go where.
 use crate::api_error::{ApiError, ApiResult};
 use crate::chat_entry::May;

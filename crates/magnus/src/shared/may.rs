@@ -1,12 +1,12 @@
 //! What a member may do with a channel's entry, decided once from what they
 //! see (`MemberView`) and their role: the app draws its message controls from
-//! it (`may` on each entry), and each team message route refuses what it
+//! it (`may` on each entry), and each shared message route refuses what it
 //! does not allow. The personal chat's entries carry the same `May`
 //! (decisions/2026-11-13-one-message-actions.md).
 //!
-//! The team's own rules, kept here because a team needs them:
+//! The shared project's own rules, kept here because a team needs them:
 //! - an answer holding data only its requester may see is neither shared nor
-//!   saved for the team;
+//!   saved for the shared project;
 //! - a guest saves nothing, makes no task, pins nothing and has the agent
 //!   do nothing;
 //! - only who asked asks again, or gives feedback on the answer;

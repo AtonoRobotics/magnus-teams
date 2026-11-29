@@ -76,7 +76,7 @@ async fn project(s: &Server) -> (String, String) {
     assert_eq!(st, 200, "{v}");
     let ws = v["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
-    let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     (ws, channel)
 }
 
@@ -117,7 +117,7 @@ async fn finished_answer(k: &Arc<Kernel>, ws: &str, room: &str, read: Option<Rea
     k.resume_answer_watchers();
     k.emit("kernel", Ev::Completed { run, summary: summary.into(), view: None, spoken: None }).await.unwrap();
     for _ in 0..WAIT_TICKS {
-        if k.read(|st| st.team.whisper_of(&task).is_some_and(|w| w.shared || w.held.is_some())) {
+        if k.read(|st| st.shared.whisper_of(&task).is_some_and(|w| w.shared || w.held.is_some())) {
             return task;
         }
         tokio::time::sleep(WAIT_TICK).await;
@@ -127,11 +127,11 @@ async fn finished_answer(k: &Arc<Kernel>, ws: &str, room: &str, read: Option<Rea
 
 /// Why the answer of `task` was held, if it was.
 fn held(k: &Kernel, task: &str) -> Option<String> {
-    k.read(|st| st.team.whisper_of(task).and_then(|w| w.held.clone()))
+    k.read(|st| st.shared.whisper_of(task).and_then(|w| w.held.clone()))
 }
 
 fn room_texts(k: &Kernel, ws: &str, room: &str) -> Vec<String> {
-    k.read(|st| st.team.workspace(ws).unwrap().channels[room].messages.iter().map(|m| m.text.clone()).collect())
+    k.read(|st| st.shared.workspace(ws).unwrap().channels[room].messages.iter().map(|m| m.text.clone()).collect())
 }
 
 /// The report: an injected email read while answering, and a salary in the
@@ -216,7 +216,7 @@ async fn a_clean_answer_posts() {
     let summary = "The launch moved to the 4th.";
     let task = finished_answer(&s.k, &ws, &room, None, summary).await;
     assert_eq!(held(&s.k, &task), None);
-    let posted = s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&room].messages.iter().any(|m| m.sender == crate::agent_id::of("sam") && m.text == summary));
+    let posted = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&room].messages.iter().any(|m| m.sender == crate::agent_id::of("sam") && m.text == summary));
     assert!(posted, "a clean answer was not posted as sam's Magnus");
     s.done().await;
 }

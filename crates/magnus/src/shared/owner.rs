@@ -3,7 +3,7 @@
 //! `log::CONTENT_OWNERS` says the same in SQL, for rows the log does not
 //! yet say of; `owner_tests` holds the two to each other.
 //!
-//! - A message and each edit of it are its sender's. A message the team
+//! - A message and each edit of it are its sender's. A message the shared project
 //!   agent posted on someone's request (`agent:<them>`) is that request's
 //!   work, so it is theirs, as the request's answer already is.
 //! - A reaction, a read mark, a notification setting, an archive or a

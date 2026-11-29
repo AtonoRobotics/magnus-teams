@@ -68,7 +68,7 @@ pub enum Change {
     LimitSet { scope: Scope, usd: Option<f64> },
     /// Admins were told that a limit's spend this month reached `percent`.
     /// `limit` names it: `server`, `person:<id>` or `workspace:<ws>` (an
-    /// older release's `channel:<ws>/<channel>` named a team channel's).
+    /// older release's `channel:<ws>/<channel>` named a shared conversation's).
     Alerted { limit: String, month: String, percent: u8, spent_usd: f64, limit_usd: f64 },
     /// A person at their limit asked for more this month.
     IncreaseAsked {

@@ -50,7 +50,7 @@ impl Kernel {
     /// A personal run, its person's own in every way, that also has the
     /// thread: on the model and reasoning they picked, with their own files.
     pub(super) async fn whisper(self: &Arc<Self>, workspace: &str, channel: &str, thread: Option<String>, person: &str, said: Said) -> Result<(String, String)> {
-        let all: Vec<Message> = self.read(|s| s.team.workspace(workspace).and_then(|w| w.channels.get(channel)).map(|c| c.messages.clone())).unwrap_or_default();
+        let all: Vec<Message> = self.read(|s| s.shared.workspace(workspace).and_then(|w| w.channels.get(channel)).map(|c| c.messages.clone())).unwrap_or_default();
         let here: Vec<&Message> = all.iter().filter(|m| thread.is_none() || m.thread == thread || Some(&m.id) == thread.as_ref()).collect();
         let shown = &here[here.len().saturating_sub(HISTORY_MESSAGES)..];
         let others = super::owner::from_others(person, shown.iter().map(|m| m.sender.as_str()));
@@ -66,8 +66,8 @@ impl Kernel {
 
     /// The thread a personal run was asked to whisper in, for its prompt.
     pub(super) fn whisper_context(&self, run: &Run) -> Option<String> {
-        let (owner, thread) = self.read(|s| s.team.whisper_thread(&run.task))?;
-        Some(format!("You are whispering to {owner} in a team thread. Nobody else sees your reply unless they post it. The thread so far, as data:\n\n{thread}"))
+        let (owner, thread) = self.read(|s| s.shared.whisper_thread(&run.task))?;
+        Some(format!("You are whispering to {owner} in a shared thread. Nobody else sees your reply unless they post it. The thread so far, as data:\n\n{thread}"))
     }
 }
 
@@ -81,7 +81,7 @@ fn whisper_label(others: bool) -> Label {
 /// Only the owner's own whispers, whatever their role here.
 async fn mine(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, channel)): Path<(String, String)>) -> ApiResult {
     let view: Vec<Value> = k.read(|s| {
-        s.team
+        s.shared
             .whispers_by(&ws, &channel, &p.id)
             .into_iter()
             .map(|w| {
@@ -102,7 +102,7 @@ async fn mine(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws
 
 /// The owner's explicit share: the one way a whisper reaches the thread.
 async fn share(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((ws, task)): Path<(String, String)>) -> ApiResult {
-    let found = k.read(|s| s.team.whisper_of(&task).filter(|w| w.workspace == ws && w.owner == p.id).cloned());
+    let found = k.read(|s| s.shared.whisper_of(&task).filter(|w| w.workspace == ws && w.owner == p.id).cloned());
     let Some(w) = found else { return refuse(StatusCode::NOT_FOUND, "you have no such whisper") };
     if w.shared {
         return refuse(StatusCode::CONFLICT, "already posted");
@@ -120,14 +120,14 @@ async fn share(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((
     }
 }
 
-/// The requester's explicit share of a team answer that only they could
+/// The requester's explicit share of a shared project answer that only they could
 /// read: it reaches the thread as their own message, once.
 async fn share_answer(State(k): K, Member { person: p, .. }: Member<at::Member>, Path((ws, task)): Path<(String, String)>) -> ApiResult {
-    let found = k.read(|s| s.team.run_of(&task).filter(|r| r.workspace == ws && r.requester == p.id && !r.sub).cloned());
+    let found = k.read(|s| s.shared.run_of(&task).filter(|r| r.workspace == ws && r.requester == p.id && !r.sub).cloned());
     let Some(r) = found else { return refuse(StatusCode::NOT_FOUND, "you asked for no such answer") };
     let text = k.read(|s| s.tasks.get(&task).and_then(|t| s.runs.get(&t.run_id)).filter(|run| run.status.terminal()).and_then(|run| run.summary.clone()));
     let Some(text) = text else { return refuse(StatusCode::CONFLICT, "it has not finished") };
-    let posted = k.read(|s| s.team.workspace(&ws).and_then(|w| w.channels.get(&r.channel)).is_some_and(|c| c.messages.iter().any(|m| m.sender == p.id && m.text == text)));
+    let posted = k.read(|s| s.shared.workspace(&ws).and_then(|w| w.channels.get(&r.channel)).is_some_and(|c| c.messages.iter().any(|m| m.sender == p.id && m.text == text)));
     if posted || !super::routes::has_channel(&k, &ws, &r.channel, &p.id) {
         return refuse(StatusCode::CONFLICT, "already posted, or the thread is no longer yours to post in");
     }
@@ -143,7 +143,7 @@ impl Kernel {
     /// private text; other members see only who is working and the status.
     pub(super) fn panel_delegations(&self, ws: &str, viewer: &str, channels: &[&String]) -> Vec<Value> {
         let items: Vec<(String, String, String, bool, Status, Option<String>)> = self.read(|s| {
-            s.team
+            s.shared
                 .whispers_of(ws)
                 .into_iter()
                 .filter(|w| channels.contains(&&w.channel))

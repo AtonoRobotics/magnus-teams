@@ -305,7 +305,7 @@ fn a_guest_agent_posts_into_a_shared_project_and_reads_the_replies() {
         assert_eq!(st, 200, "{got}");
         let task = got["result"]["task"]["id"].as_str().unwrap().to_string();
         let (channel, msg) = s.k.read(|st| st.outside_agents.inbound(&task).and_then(|i| i.message.clone())).unwrap();
-        let posted = s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&channel].messages.iter().find(|m| m.id == msg).cloned()).unwrap();
+        let posted = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels[&channel].messages.iter().find(|m| m.id == msg).cloned()).unwrap();
         assert!(posted.sender.starts_with(super::inbound::SENDER_PREFIX) && posted.text.contains("Our prices change"), "{posted:?}");
         let (st, _) = s.post(&mo, &format!("/v1/workspaces/{ws}/channels/{channel}/messages"), json!({ "text": "Thanks, noted.", "thread": msg })).await;
         assert_eq!(st, 200);

@@ -21,7 +21,7 @@ async fn workspace(s: &Server, ws: &str, owner: &str) {
 }
 
 fn owner_of(s: &Server, ws: &str) -> Option<String> {
-    s.k.read(|st| st.team.workspace(ws).and_then(|w| w.members.iter().find(|(_, r)| **r == Role::Owner).map(|(p, _)| p.clone())))
+    s.k.read(|st| st.shared.workspace(ws).and_then(|w| w.members.iter().find(|(_, r)| **r == Role::Owner).map(|(p, _)| p.clone())))
 }
 
 /// The last-admin guard counted the directory alone: with a config owner
@@ -44,7 +44,7 @@ async fn an_owner_turns_off_demotes_and_removes_the_directorys_only_admin() {
 }
 
 /// A removal deleted the person's workspaces and moved their projects, and
-/// only then was refused as the last admin's: the team work was gone and
+/// only then was refused as the last admin's: the shared project work was gone and
 /// the person stayed. Everything that refuses is asked first now.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_removal_changes_nothing() {

@@ -38,7 +38,7 @@ async fn an_ask_in_a_projects_channel_has_its_knowledge_only_while_its_people_ma
     let ws = v["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
     let mo = s.token("mo").await;
-    let general = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let general = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let project = s.post(&sam, &format!("/v1/workspaces/{ws}/projects"), json!({ "name": "Apollo" })).await.1["id"].as_str().unwrap().to_string();
     let deal = s.post(&sam, &format!("/v1/workspaces/{ws}/channels"), json!({ "name": "deal" })).await.1["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{deal}/project"), json!({ "project": project })).await.0, 200);
@@ -87,7 +87,7 @@ async fn a_persons_agent_in_a_projects_channel_files_nothing_into_their_memory()
     let s = server_with("", |_| Router::new()).await;
     let sam = s.token("sam").await;
     let ws = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await.1["id"].as_str().unwrap().to_string();
-    let general = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
+    let general = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let project = s.post(&sam, &format!("/v1/workspaces/{ws}/projects"), json!({ "name": "Apollo" })).await.1["id"].as_str().unwrap().to_string();
     let deal = s.post(&sam, &format!("/v1/workspaces/{ws}/channels"), json!({ "name": "deal" })).await.1["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{deal}/project"), json!({ "project": project })).await.0, 200);

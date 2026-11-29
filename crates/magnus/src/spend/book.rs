@@ -6,10 +6,10 @@
 //! for good, or erasing a person takes their words, not their money. So a
 //! person at their monthly limit cannot spend again by trashing what they
 //! did, and a replay folds the same events to the same totals. The month's
-//! totals (`month`), the team's (`shared::spend`) and every limit read here.
+//! totals (`month`), the shared project's (`shared::spend`) and every limit read here.
 //!
 //! An erased person's lines stay under [`ERASED`] with no project, which
-//! may be theirs: the server's and the team's totals still count them, and
+//! may be theirs: the server's and the shared project's totals still count them, and
 //! nothing in the ledger names the person (`forget_tests.rs`).
 
 use super::Change;
@@ -96,7 +96,7 @@ fn project_of(s: &State, run: &str) -> String {
     if let Some(p) = &task.project {
         return p.id.clone();
     }
-    s.team.run_of(&task.task_id).and_then(|t| s.team.workspace(&t.workspace)?.channels.get(&t.channel)?.project.clone()).unwrap_or_default()
+    s.shared.run_of(&task.task_id).and_then(|t| s.shared.workspace(&t.workspace)?.channels.get(&t.channel)?.project.clone()).unwrap_or_default()
 }
 
 /// The line a run's cost goes on at `at`: its person, its agent (a
@@ -109,7 +109,7 @@ pub fn line_for_run(s: &State, run: &str, model: Option<&str>, at: DateTime<Utc>
         (None, Some(r)) => format!("{}/{}", r.model().0, r.model().1),
         (None, None) => String::new(),
     };
-    let team = s.authority(run).and_then(|t| s.team.run_of(&t.task_id));
+    let team = s.authority(run).and_then(|t| s.shared.run_of(&t.task_id));
     Line {
         month: super::month::key(at),
         person: r.map(|r| r.person.clone()).unwrap_or_default(),

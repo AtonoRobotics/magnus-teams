@@ -242,7 +242,7 @@ fn place(app: &str, title: Option<&str>) -> String {
     match (app, title) {
         (_, Some(t)) if !t.trim().is_empty() => t.trim().to_string(),
         ("local", _) => "your computer".into(),
-        ("team", _) => "the team workspace".into(),
+        ("team", _) => "the shared project".into(),
         ("web", _) => "the web".into(),
         ("payments", _) => "your payment method".into(),
         ("connector", _) => "Magnus".into(),

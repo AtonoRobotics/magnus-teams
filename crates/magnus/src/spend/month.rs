@@ -24,7 +24,7 @@ pub fn bounds(month: &str) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
 /// Who or what did the work: a person's own agent, or the team agent of a
 /// workspace. A sub-agent's work is its parent's agent's.
 pub fn agent_of(s: &State, run: &str) -> String {
-    match s.authority(run).and_then(|t| s.team.run_of(&t.task_id)) {
+    match s.authority(run).and_then(|t| s.shared.run_of(&t.task_id)) {
         Some(t) => format!("team:{}", t.workspace),
         None => "personal".to_string(),
     }
@@ -46,7 +46,7 @@ fn project_name(s: &State, id: &str) -> String {
     if let Some(p) = s.library.projects().get(id) {
         return p.name.clone();
     }
-    s.team.all().find_map(|w| w.projects.get(id).map(|p| p.name.clone())).unwrap_or_default()
+    s.shared.all().find_map(|w| w.projects.get(id).map(|p| p.name.clone())).unwrap_or_default()
 }
 
 /// Everything spent in the month, from the ledger (`book`). Spend that is

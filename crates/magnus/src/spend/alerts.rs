@@ -38,7 +38,7 @@ fn limits(s: &State, now: DateTime<Utc>) -> Vec<(String, String, f64, f64)> {
             out.push((format!("person:{p}"), format!("{p}'s monthly limit"), spent.by_person.get(p).copied().unwrap_or_default(), l));
         }
     }
-    for w in s.team.all() {
+    for w in s.shared.all() {
         if let Some(l) = w.chat.limit_usd {
             out.push((format!("workspace:{}", w.id), format!("The shared project {}'s limit", w.name), crate::shared::spend::spent_this_month(s, &w.id, now), l));
         }

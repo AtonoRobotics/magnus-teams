@@ -113,13 +113,13 @@ fn asked_by(s: &State, r: &Run) -> (String, bool) {
     (r.person.clone(), s.sub_agents.get(&r.id).is_some())
 }
 
-/// What the computer is called where a person reads it: theirs, or their team's.
+/// What the computer is called where a person reads it: theirs, or their shared project's.
 pub(super) fn computer_name(s: &State, c: &Computer) -> String {
     match &c.owner {
         Owner::Person(_) => "Your computer".to_string(),
-        Owner::Workspace(w) => match s.team.workspace(w) {
-            Some(ws) => format!("{} team computer", ws.name),
-            None => "Team computer".to_string(),
+        Owner::Workspace(w) => match s.shared.workspace(w) {
+            Some(ws) => format!("{}'s computer", ws.name),
+            None => "A shared project's computer".to_string(),
         },
     }
 }

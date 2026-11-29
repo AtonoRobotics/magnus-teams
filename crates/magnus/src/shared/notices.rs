@@ -72,8 +72,8 @@ fn preview(text: &str) -> String {
 /// first, at most the newest [`MAX_NOTICES`].
 pub fn collect(s: &Shared, person: &str, name: &str, after: At) -> Vec<Notice> {
     let mut out = vec![];
-    for w in s.team.of(person) {
-        out.extend(of_workspace(&MemberView::new(&s.team, w, person, s), name, after, chrono::Utc::now()));
+    for w in s.shared.of(person) {
+        out.extend(of_workspace(&MemberView::new(&s.shared, w, person, s), name, after, chrono::Utc::now()));
     }
     out.sort_by_key(|n| n.at);
     let extra = out.len().saturating_sub(MAX_NOTICES);

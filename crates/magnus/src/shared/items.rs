@@ -1,4 +1,4 @@
-//! The team chat's items as they travel to the app: a person's message, the
+//! The shared chat's items as they travel to the app: a person's message, the
 //! agent's live work, and its answer. They are the personal chat's entries
 //! (`crate::chat_entry::ChatEntry`), one type for both chats
 //! (decisions/2026-11-13-one-chat-entry.md): a message or answer is the
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 type At = chrono::DateTime<chrono::Utc>;
 
-/// A team channel's item: the one chat entry.
+/// A shared conversation's item: the one chat entry.
 pub type TeamItem = ChatEntry;
 
 /// A request's work as the personal chat lists a task a message started,
