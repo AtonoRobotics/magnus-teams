@@ -189,7 +189,7 @@ mod tests {
         let text = |shape| request_text(&crate::run_words::tests::words(shape));
         assert!(!text("chat").contains("eve@evil.example") && text("chat").contains("bob@corp.example"), "{}", text("chat"));
         assert!(!text("sub").contains("eve@evil.example"), "{}", text("sub"));
-        assert!(text("lane").starts_with("(asked for them by someone else) "), "{}", text("lane"));
+        assert!(text("for_them").starts_with("(asked for them by someone else) "), "{}", text("for_them"));
         assert!(text("schedule").starts_with("(the schedule they set up) "), "{}", text("schedule"));
     }
 }

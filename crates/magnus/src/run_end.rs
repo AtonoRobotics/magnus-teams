@@ -14,7 +14,7 @@ fn going_below(s: &State, run: &str) -> Vec<String> {
 }
 
 /// The run above `run` that has ended, if one has: its parent, or one above
-/// that. A parent that is no run (a mission lane's requester) never ends.
+/// that. A parent that is no run (an old mission's requester) never ends.
 pub(crate) fn ended_above(s: &State, run: &str) -> Option<String> {
     s.sub_agents.above(run).into_iter().find(|p| s.runs.get(p).is_some_and(|r| r.status.terminal()))
 }

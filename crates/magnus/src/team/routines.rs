@@ -1,5 +1,5 @@
 //! A member's routine in a shared project: on its interval, their own
-//! personal Magnus does the work in a mission lane and its scrubbed answer
+//! personal Magnus does the work and its scrubbed answer
 //! reports to the routine's channel (2026-11-22-retire-team-agent-runs).
 //! It runs in the background and asks no one, so anything it cannot do
 //! without asking does not happen.
@@ -25,7 +25,7 @@ use std::time::Duration;
 const ROUTINE_TICK_SECS: Duration = Duration::from_secs(60);
 const MIN_ROUTINE_HOURS: i64 = 1;
 const MAX_ROUTINE_HOURS: i64 = 24 * 30;
-/// A routine's instructions are its lane's objective, so they fit one.
+/// A routine's instructions are its run's objective, so they fit an ask's.
 const MAX_ROUTINE_CHARS: usize = super::conversation::MAX_ASK_CHARS;
 /// How many of a routine's latest firings are kept. The stop rule reads
 /// back from the latest to the first that did not fail, so it counts at
@@ -136,7 +136,7 @@ pub fn router() -> Router<Arc<Kernel>> {
     Router::new().route("/v1/workspaces/{ws}/routines", post(add)).route("/v1/workspaces/{ws}/routines/{id}", patch(update).delete(remove))
 }
 
-/// Why a routine's instructions cannot be its lane's objective, if so.
+/// Why a routine's instructions cannot be its run's objective, if so.
 fn unfit(text: &str) -> Option<String> {
     if text.trim().is_empty() || text.chars().count() > MAX_ROUTINE_CHARS {
         return Some("a routine needs instructions, and not too many".to_string());

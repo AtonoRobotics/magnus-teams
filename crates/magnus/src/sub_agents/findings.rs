@@ -1,12 +1,12 @@
 //! Rendering composed deliverables and full sub-agent findings so parent
-//! agents, chat transcripts, lane watchers, and task inspection see concrete
+//! agents, chat transcripts and task inspection see concrete
 //! results instead of bare meta-summaries.
 use crate::kernel::Kernel;
 use crate::state::Run;
 use serde_json::Value;
 
 /// Renders a composed `outcome_view` (deliverable JSON array) into readable
-/// plain text / markdown so parent agents, transcripts, lane watchers, and
+/// plain text / markdown so parent agents, transcripts and
 /// search see the full substantive findings rather than a thin meta-summary.
 pub(crate) fn render_deliverable(view: &Value) -> String {
     let Some(items) = view.as_array() else { return String::new() };

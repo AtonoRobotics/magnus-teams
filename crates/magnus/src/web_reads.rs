@@ -133,7 +133,7 @@ mod tests {
         let sources = w.asked(WEB_SOURCES_TRUST);
         assert!(!sources.iter().any(|t| t.contains("eve@evil.example")), "{sources:?}");
         assert!(sources.iter().any(|t| t.contains("bob@corp.example")), "{sources:?}");
-        assert!(crate::run_words::tests::words("lane").asked(WEB_SOURCES_TRUST).is_empty());
+        assert!(crate::run_words::tests::words("for_them").asked(WEB_SOURCES_TRUST).is_empty());
     }
 
     #[test]

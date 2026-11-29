@@ -156,7 +156,7 @@ impl Kernel {
 }
 
 /// What a follow-up asks the person's own agent: their question, cut to
-/// what one lane's objective holds.
+/// what one ask's objective holds.
 fn follow_up_objective(question: &str) -> String {
     const ASK: &str = "A question you asked in a shared conversation went a day without an answer. Answer it if you can, or say who could:\n\n";
     let room = MAX_ASK_CHARS.saturating_sub(ASK.chars().count());

@@ -133,7 +133,7 @@ impl Kernel {
 
     /// What the person said and what came of it, for the pass to read.
     /// Only their own words are "what the person said": not a chat task's
-    /// goal (the model's), a schedule's text, a teammate's lane nor the
+    /// goal (the model's), a schedule's text, a teammate's ask nor the
     /// server's instruction, which would be filed as facts about them.
     pub(crate) async fn exchange(&self, run: &Run) -> anyhow::Result<Option<String>> {
         let words = self.run_words(run).await?;

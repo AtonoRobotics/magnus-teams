@@ -11,11 +11,10 @@ use serde_json::json;
 async fn ask(s: &Server, who: &str, ws: &str, channel: &str, text: &str) -> String {
     let (st, v) = s.post(who, &format!("/v1/workspaces/{ws}/channels/{channel}/messages"), json!({ "text": text, "agent": true })).await;
     assert_eq!(st, 200, "{v}");
-    assert!(v.get("mission_id").is_none(), "the ask must not start a mission: {v}");
     v["task_id"].as_str().unwrap_or_else(|| panic!("the ask started no reply: {v}")).to_string()
 }
 
-/// The lane's run as it stands now.
+/// The ask's run as it stands now.
 fn run_of(s: &Server, task: &str) -> Run {
     s.k.read(|st| st.runs.get(&st.tasks[task].run_id).cloned().unwrap())
 }
@@ -31,7 +30,7 @@ async fn entry(s: &Server, who: &str, ws: &str, project: &str, statement: &str) 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lane_in_a_projects_channel_has_its_knowledge_only_while_its_people_may_read_it() {
+async fn an_ask_in_a_projects_channel_has_its_knowledge_only_while_its_people_may_read_it() {
     let s = server_with("", |_| Router::new()).await;
     let sam = s.token("sam").await;
     let (st, v) = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await;
@@ -98,10 +97,10 @@ async fn a_persons_agent_in_a_projects_channel_files_nothing_into_their_memory()
     };
 
     let here = ask(&s, &sam, &ws, &deal, "What did we decide?").await;
-    assert!(in_project(&here), "a lane in a project's channel would file into its person's memory");
+    assert!(in_project(&here), "an ask in a project's channel would file into its person's memory");
     let (st, v) = s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{deal}/messages"), json!({ "text": "Just between us?", "whisper": true })).await;
     assert_eq!(st, 200, "{v}");
     assert!(in_project(v["task_id"].as_str().unwrap()), "a whisper in a project's channel would file into its person's memory");
     let elsewhere = ask(&s, &sam, &ws, &general, "What did we decide?").await;
-    assert!(!in_project(&elsewhere), "a lane outside any project lost its memory pass");
+    assert!(!in_project(&elsewhere), "an ask outside any project lost its memory pass");
 }

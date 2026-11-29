@@ -25,9 +25,9 @@ pub(crate) enum TeamOp {
     ReadKnowledge,
     /// Reading a shared file (`coedit::tool`).
     ReadFile,
-    /// Proposing an edit to a co-edited file, with a lane's result.
+    /// Proposing an edit to a co-edited file, with an ask's result.
     ProposeEdit,
-    /// Making a new file for the project, with a lane's result or an answer.
+    /// Making a new file for the project, with an ask's result or an answer.
     CreateFile,
 }
 
@@ -81,7 +81,7 @@ fn knowledge_text(w: &Workspace, bases: &[(&str, Option<&str>)], shown: impl Fn(
 /// The project whose channel `room` is, when both the person whose agent
 /// works there and the person who asked may read it; projects are read only
 /// by their people.
-pub(super) fn lane_project(s: &State, workspace: &str, room: &str, person: &str, requester: &str) -> Option<String> {
+pub(super) fn ask_project(s: &State, workspace: &str, room: &str, person: &str, requester: &str) -> Option<String> {
     let w = s.team.workspace(workspace)?;
     let p = w.channels.get(room)?.project.clone()?;
     (w.may_read(Some(&p), person) && w.may_read(Some(&p), requester)).then_some(p)
@@ -89,7 +89,7 @@ pub(super) fn lane_project(s: &State, workspace: &str, room: &str, person: &str,
 
 impl State {
     /// Whether `run`, or the run it is a sub-agent of, is a person's own
-    /// agent at work in a project's channel: a member's lane asked there, or
+    /// agent at work in a project's channel: a member's ask there, or
     /// a whisper there. What it learns is the project's, which only its
     /// people read, so none of it is filed into the person's own memory
     /// (2026-11-23-project-lanes-file-no-memory).
@@ -100,10 +100,10 @@ impl State {
     }
 }
 
-/// Whether the base of the project a lane in `room` is shown holds words
+/// Whether the base of the project an ask in `room` is shown holds words
 /// written by anyone but `person`: their agent then reads others' words.
-pub(super) fn lane_base_from_others(s: &State, workspace: &str, room: &str, person: &str, requester: &str) -> bool {
-    let Some(p) = lane_project(s, workspace, room, person, requester) else { return false };
+pub(super) fn ask_base_from_others(s: &State, workspace: &str, room: &str, person: &str, requester: &str) -> bool {
+    let Some(p) = ask_project(s, workspace, room, person, requester) else { return false };
     s.team.workspace(workspace).is_some_and(|w| w.entries(Some(&p)).iter().any(|e| e.weight != Weight::Outside && super::owner::from_others(person, e.writers())))
 }
 
@@ -118,7 +118,7 @@ impl Kernel {
     /// What a run is told about its apps, and in a shared project's chat
     /// about the project.
     pub(crate) fn index_for(&self, run: &Run) -> Option<String> {
-        let parts = [self.person(&run.person).and_then(|p| self.app_index(&p)), self.lane_knowledge(run), self.whisper_context(run)];
+        let parts = [self.person(&run.person).and_then(|p| self.app_index(&p)), self.ask_knowledge(run), self.whisper_context(run)];
         let text = parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         (!text.is_empty()).then_some(text)
     }
@@ -127,13 +127,13 @@ impl Kernel {
     /// base, cited, as the team agent there had (2026-11-23-lane-project-knowledge).
     /// Words from outside, and others' words in a run not already marked
     /// untrusted, are left to `team_read_knowledge`, which marks it.
-    fn lane_knowledge(&self, run: &Run) -> Option<String> {
+    fn ask_knowledge(&self, run: &Run) -> Option<String> {
         self.read(|s| {
             let (workspace, room, requester) = s.team.whisper_of(&run.task).map(|w| (w.workspace.as_str(), w.channel.as_str(), w.owner.as_str()))?;
             let w = s.team.workspace(workspace)?;
             // The shared project's own base always, and a sub-project's when
             // the channel is tied to one (2026-11-28-projects-without-hoops).
-            let p = lane_project(s, workspace, room, &run.person, requester);
+            let p = ask_project(s, workspace, room, &run.person, requester);
             let mut bases = vec![("This shared project's knowledge base", None)];
             if let Some(p) = p.as_deref() {
                 bases.push(("This sub-project's knowledge base", Some(p)));

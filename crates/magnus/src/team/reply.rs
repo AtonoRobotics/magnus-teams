@@ -108,7 +108,7 @@ impl Kernel {
             prompt.push_str(&format!("\n\nShared project documents: {}", shared_docs.join(", ")));
         }
         prompt.push_str("\n\nReturn a concise, scrubbed reply containing only what was requested—never raw credentials, private emails, or unrelated personal records.");
-        let others_base = self.read(|s| super::agent::lane_base_from_others(s, workspace, channel, person, person));
+        let others_base = self.read(|s| super::agent::ask_base_from_others(s, workspace, channel, person, person));
         let label = Label { untrusted: others_base || instructions_from_other, private: true };
         let (task, run) =
             self.create_run(actor, person, prompt, vec![], NewRun { label: Some(label), model: pick.model, reasoning: pick.reasoning, quarantine, ..Default::default() }).await?;

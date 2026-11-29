@@ -273,8 +273,8 @@ pub struct Task {
     pub verdict: Option<Verdict>,
     /// The grant it runs under (#235).
     pub grant: Option<String>,
-    /// Someone else made it for this person (a teammate's mission lane, the
-    /// team agent's delegation): its words are theirs, never what this
+    /// Someone else made it for this person (a teammate's ask, a
+    /// delegation): its words are theirs, never what this
     /// person asked or the addresses this person named.
     pub by_other: bool,
 }

@@ -102,7 +102,7 @@ pub(crate) fn task_view(s: &State, i: &Inbound) -> Value {
         artifacts.push(json!({ "artifactId": "reply", "name": "Reply", "parts": [{ "text": reply }] }));
     }
     // In a project, only what a person wrote: a member's own post. An
-    // agent's or a lane's post (`agent:..`) was released into the room,
+    // agent's post (`agent:..`) was released into the room,
     // not to the outside agent, so it is withheld.
     if let (Target::Project(w), Some((channel, msg))) = (&i.to, &i.message) {
         let ws = s.team.workspace(w);

@@ -28,7 +28,7 @@ async fn memories(api: &Api) -> Vec<Value> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lane_in_a_projects_channel_files_nothing_into_personal_memory() {
+async fn an_ask_in_a_projects_channel_files_nothing_into_personal_memory() {
     let m = FakeModel::start(model()).await;
     let app = Appliance::start(Spec::default(), &m).await;
     let (alice, bob) = (app.api("alice"), app.api("bob"));
@@ -53,5 +53,5 @@ async fn a_lane_in_a_projects_channel_files_nothing_into_personal_memory() {
     assert_eq!(alice.put(&format!("/v1/workspaces/{ws}/projects/{project}"), json!({ "members": [] })).await.0, 200);
     let kept = memories(&bob).await;
     assert!(!kept.iter().any(|f| f.to_string().contains(FACT)), "a project's knowledge was filed into a member's personal memory: {kept:?}");
-    assert!(!m.requests().iter().any(|r| r.body["system"].to_string().contains(PASS)), "a lane in a project's channel ran the memory pass");
+    assert!(!m.requests().iter().any(|r| r.body["system"].to_string().contains(PASS)), "an ask in a project's channel ran the memory pass");
 }

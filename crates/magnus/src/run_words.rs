@@ -11,7 +11,7 @@
 //! once, not a live request, when they set it up themselves; one a run set
 //! (`create_schedule`) is the model's words (2026-11-23, who wrote a
 //! schedule). A task someone else made for the person (a
-//! teammate's lane, the team agent's delegation) holds no words of theirs.
+//! teammate's ask, a delegation) holds no words of theirs.
 //! An opener's, an outcome's and a review's text is the server's
 //! instruction.
 
@@ -32,7 +32,7 @@ pub enum Source {
     /// A schedule's text the person set up themselves (in the app, or by
     /// accepting a card): set up once, not a live request.
     Schedule,
-    /// Someone else, for the person: a teammate's lane, the team agent's delegation.
+    /// Someone else, for the person: a teammate's ask, a delegation.
     Other,
     /// The server's own instruction: an opener's, an outcome's or a review's.
     Server,

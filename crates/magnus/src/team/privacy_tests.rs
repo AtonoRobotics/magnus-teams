@@ -112,7 +112,7 @@ async fn working_notes_are_the_threads_and_expire_with_the_task() {
     s.done().await;
 }
 
-/// An ask is its asker's own agent at work, private to them: the lane runs
+/// An ask is its asker's own agent at work, private to them: it runs
 /// as them, labelled private, in no team-agent run. When the agent joins
 /// to help, its answer waits for them, and no one else may release it.
 #[tokio::test(flavor = "multi_thread")]
@@ -122,7 +122,7 @@ async fn a_private_answer_reaches_only_its_requester_until_shared() {
     let channel = general(&s, &ws);
     let (status, quiet) = s.post(&mo, &format!("/v1/workspaces/{ws}/channels/{channel}/messages"), json!({ "text": "Magnus, what did my inbox say" })).await;
     assert_eq!(status, 200, "{quiet}");
-    assert!(quiet.get("task_id").is_none(), "a bare name started a lane: {quiet}");
+    assert!(quiet.get("task_id").is_none(), "a bare name started an ask: {quiet}");
     let (status, mode) = s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{channel}/agent"), json!({ "mode": "when_helpful" })).await;
     assert_eq!(status, 200, "{mode}");
     let (task, run) = ask(&s, &mo, &ws, &channel, "Can someone catch me up on what my inbox said?").await;

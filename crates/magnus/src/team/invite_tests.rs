@@ -192,7 +192,7 @@ async fn a_link_makes_an_account_for_someone_new() {
     assert_eq!(v["link"].as_str(), Some(format!("{BASE}/join?code={code}").as_str()));
     let (st, body) = page(&s, &format!("/join?code={code}")).await;
     assert!(st == 200 && body.contains("Join Launch"), "{body}");
-    let fields = |email: &'static str| vec![("code", code.clone()), ("name", "Ada Lane".into()), ("email", email.into()), ("password", PW.into()), ("confirm", PW.into())];
+    let fields = |email: &'static str| vec![("code", code.clone()), ("name", "Ada Marsh".into()), ("email", email.into()), ("password", PW.into()), ("confirm", PW.into())];
     let post = |f: Vec<(&'static str, String)>| {
         let s = &s;
         async move { form(s, "/join", &f.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>()).await }
@@ -275,7 +275,7 @@ async fn a_guests_link_admits_only_guests() {
     assert_eq!(st, 200, "{v}");
     let code = v["code"].as_str().unwrap().to_string();
     s.k.set_server_role("person:sam", "mo", "guest").await.unwrap();
-    let f = [("code", code.as_str()), ("name", "Ada Lane"), ("email", "ada@example.com"), ("password", PW), ("confirm", PW)];
+    let f = [("code", code.as_str()), ("name", "Ada Marsh"), ("email", "ada@example.com"), ("password", PW), ("confirm", PW)];
     let (st, _, _, body) = form(&s, "/join", &f).await;
     assert_eq!(st, 303, "{body}");
     assert_eq!(ws_role(&s, &ws, "ada"), Some(Role::Guest), "a guest's link admitted a member");
@@ -306,7 +306,7 @@ async fn a_removed_issuers_invites_admit_no_one() {
 
     let (_, body) = page(&s, &format!("/join?code={code}")).await;
     assert!(body.contains("has ended"), "a removed member's link page still offers to join: {body}");
-    let f = [("code", code.as_str()), ("name", "Ada Lane"), ("email", "ada@example.com"), ("password", PW), ("confirm", PW)];
+    let f = [("code", code.as_str()), ("name", "Ada Marsh"), ("email", "ada@example.com"), ("password", PW), ("confirm", PW)];
     let (_, _, _, body) = form(&s, "/join", &f).await;
     assert!(body.contains("has ended") && s.k.person("ada").is_none(), "a removed member's link made an account: {body}");
     let ana = s.token("ana").await;

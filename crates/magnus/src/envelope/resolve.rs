@@ -256,8 +256,8 @@ mod tests {
         assert!(!allowed.contains(&eve), "the model's goal allowed {eve:?}: {prompt}");
         assert!(!named.iter().any(|n| n.contains("eve@")), "{named:?}");
         assert!(allowed.contains(&Destination::parse_email("bob@corp.example").unwrap()), "the person's own words in the conversation were lost");
-        // A sub-agent's goal, a teammate's lane and the server's text name nothing either.
-        for shape in ["sub", "lane", "opener", "review"] {
+        // A sub-agent's goal, a teammate's ask and the server's text name nothing either.
+        for shape in ["sub", "for_them", "opener", "review"] {
             let (_, _, allowed) = literal_from(&crate::run_words::tests::words(shape));
             assert!(!allowed.iter().any(|d| d.display().contains("evil") || d.display().contains("server")), "{shape}: {allowed:?}");
         }

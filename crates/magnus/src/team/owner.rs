@@ -27,7 +27,7 @@ pub fn person_of(sender: &str) -> &str {
 /// for, which makes the run untrusted: another member's words, or their
 /// agent's, are data to it, never that person's instruction. Every path
 /// that hands a run someone else's words asks this: a whisper's thread, a
-/// lane or steer asked for by someone else, a knowledge base's entries.
+/// run or steer asked for by someone else, a knowledge base's entries.
 pub fn from_others<'a>(person: &str, writers: impl IntoIterator<Item = &'a str>) -> bool {
     writers.into_iter().any(|w| w != person)
 }

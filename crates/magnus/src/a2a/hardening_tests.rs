@@ -144,7 +144,7 @@ fn an_agents_post_in_the_thread_is_not_in_get_tasks_answer() {
         let s = server().await;
         let f = fake::agent("", WORKING, WORKING).await;
         let (key, ws, channel, msg, task) = project_request(&s, &f).await;
-        s.k.emit("kernel", post_in_thread(&ws, &channel, &msg, "agent:r_lane", "Our margin on part 7 is 62%, from the private pricing sheet.")).await.unwrap();
+        s.k.emit("kernel", post_in_thread(&ws, &channel, &msg, "agent:r_ask", "Our margin on part 7 is 62%, from the private pricing sheet.")).await.unwrap();
         s.k.emit("person:mo", post_in_thread(&ws, &channel, &msg, "mo", "Thanks, noted.")).await.unwrap();
         let (_, v) = ask(&s, &key, "GetTask", json!({ "id": task })).await;
         let said: Vec<Value> = v["result"]["artifacts"].as_array().unwrap().iter().map(|a| a["parts"][0]["text"].clone()).collect();

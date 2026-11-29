@@ -15,6 +15,8 @@ mod access_tests;
 #[cfg(test)]
 mod admission_tests;
 mod agent;
+#[cfg(test)]
+mod ask_knowledge_tests;
 mod caller;
 mod change;
 pub mod chat;
@@ -40,8 +42,6 @@ mod keep;
 #[cfg(test)]
 mod keep_tests;
 pub(crate) mod knowledge;
-#[cfg(test)]
-mod lane_knowledge_tests;
 pub mod may;
 pub mod member_view;
 #[cfg(test)]
