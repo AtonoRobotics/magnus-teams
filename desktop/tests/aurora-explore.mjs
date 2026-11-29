@@ -85,7 +85,7 @@ try {
 
   // Another style: equal cards.
   const o = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await o.setContent(page("full", "obsidian"));
+  await o.setContent(page("full", "classic"));
   await o.waitForSelector(".explore-grid > .explore-card");
   const plain = await o.evaluate(shape);
   check("another style keeps its grid of equal cards", () => assert.ok(!plain[0].full && plain[0].top === plain[1].top));

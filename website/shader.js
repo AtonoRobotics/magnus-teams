@@ -1,6 +1,6 @@
 "use strict";
 
-/* Obsidian 2 Living Titanium-Glass Presence Orb & Sparse 3D Depth Particle Canvas
+/* Living Titanium-Glass Presence Orb & Sparse 3D Depth Particle Canvas
    Smoothly interpolates velocity, amplitude, and monochrome/indigo temperature across:
    - idle: calm breathing sine-wave in brushed titanium-silver & cool slate
    - listening: audio-reactive ripple pulses in luminous emerald & silver

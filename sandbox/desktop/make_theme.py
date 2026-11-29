@@ -35,7 +35,7 @@ PALETTES = {
     },
 }
 
-# Magnus Obsidian (dark) and Light wallpaper palettes, using desktop/ui/theme.js tokens.
+# Magnus dark and light wallpaper palettes, using desktop/ui/theme.js tokens.
 WALLPAPER = {
     "dark": {
         "bg": "#000000",

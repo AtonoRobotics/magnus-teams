@@ -72,8 +72,8 @@ try {
   check("the avatar is a button named with the state in words", () => assert.equal(a[0].name, "Magnus is ready. Show what Magnus is doing"));
   const hidden = await p.evaluate(() => document.querySelector("nav.side .brand .logo")?.getAttribute("aria-hidden"));
   check("the navigation's slot is no longer aria-hidden", () => assert.equal(hidden, null));
-  const names = await p.evaluate(() => [Theme.avatar("aurora"), Theme.avatar("obsidian-aurora"), Theme.avatar("obsidian")]);
-  check("Aurora and Obsidian 2 Aurora name the orb; others none", () => assert.deepEqual(names, ["orb", "orb", null]));
+  const names = await p.evaluate(() => [Theme.avatar("nova", "orb"), Theme.avatar("classic", "orb")]);
+  check("Nova shows the chosen companion; Classic none", () => assert.deepEqual(names, ["orb", null]));
 
   // States.
   const states = [];

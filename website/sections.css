@@ -1,7 +1,7 @@
-/* Magnus — Obsidian 2 Framed Pure-Black Bento Stage, Artifact Canvas & Visual Showcase */
+/* Magnus — Framed Pure-Black Bento Stage, Artifact Canvas & Visual Showcase */
 
-/* ---------- Framed Pure-Black Obsidian 2 Workspace Shell ---------- */
-.obsidian-frame {
+/* ---------- Framed Pure-Black Workspace Shell ---------- */
+.workspace-frame {
   width: 100%;
   padding: 12px;
   border-radius: var(--r-xl);
@@ -302,7 +302,7 @@
   flex-wrap: wrap;
 }
 
-/* ---------- Visual Showcase Sections (Obsidian 2 Editorial Photography) ---------- */
+/* ---------- Visual Showcase Sections (Editorial Photography) ---------- */
 .section {
   padding: 92px 0;
 }
@@ -449,7 +449,7 @@
   border-color: #42424e;
 }
 
-/* ---------- Finale Obsidian Horizon Banner & Footer ---------- */
+/* ---------- Finale Horizon Banner & Footer ---------- */
 .finale-wrap { padding: 16px 0 84px; }
 
 .finale-banner {
@@ -567,6 +567,6 @@ dialog.download-modal::backdrop {
 @media (max-width: 720px) {
   .nav-links { display: none; }
   .bento-col { grid-template-columns: 1fr; }
-  .obsidian-frame { padding: 8px; }
+  .workspace-frame { padding: 8px; }
   .section { padding: 68px 0; }
 }

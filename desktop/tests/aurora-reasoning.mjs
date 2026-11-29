@@ -31,7 +31,7 @@ if (!exe) { console.error("MAGNUS_CHROMIUM is not set"); process.exit(2); }
 // What the page gives the pill: the theme's stage test, and the task as the
 // server says it now (TASK, changed by the test).
 const stubs = `
-var Theme = { stage: s => ["aurora", "obsidian-aurora"].includes(s) };
+var Theme = { stage: s => ["aurora", "nova"].includes(s) };
 var TASK = { task_id: "t4", status: "running", created_at: new Date(Date.now() - 12000).toISOString(), status_line: null, plan: null };
 var Server = { tasks: { get: async () => JSON.parse(JSON.stringify(TASK)) } };`;
 

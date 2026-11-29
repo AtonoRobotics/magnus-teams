@@ -43,7 +43,7 @@ const stubs = fresh => `
 var DAY_MS = 864e5;
 var FX = { pending: [], opened: [] };
 var ENDED = ["completed", "failed", "stopped", "cancelled"];
-var Theme = { stage: s => ["aurora", "obsidian-aurora"].includes(s) };
+var Theme = { stage: s => ["aurora", "nova"].includes(s) };
 var UI = { computer: '<rect x="3" y="4" width="18" height="12"/>' };
 var App = { me: { id: "p1" }, thread: "c1", tasks: [], schedules: [{ id: "s1", title: "AI digest", next: new Date(Date.now() + 7 * DAY_MS).toISOString() }],
   connectors: [{ name: "gmail", title: "Gmail", state: "connected" }], computers: [{ id: "vm1", owner: { person: "p1" }, status: "running" }] };

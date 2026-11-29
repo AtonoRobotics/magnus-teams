@@ -581,7 +581,7 @@ button.hello-chip:hover {
   color: var(--fg2);
   background: transparent;
 }
-/* Obsidian vertical-rail step timeline, code blocks & inspector pane */
+/* The vertical-rail step timeline, code blocks and the inspector pane */
 .reqgroup.chatcard {
   border: 0;
   border-left: 2px solid var(--line);

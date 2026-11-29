@@ -24,7 +24,7 @@ const shoot = (page, name) => shots ? page.screenshot({ path: join(shots, name) 
 
 const browser = await chromium.launch({ executablePath: env("MAGNUS_CHROMIUM"), args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const failures = [];
-// The Antigravity Alabaster and Obsidian values
+// The Antigravity light and dark values
 // (decisions/2026-11-15-antigravity-default-ui-and-custom-accent.md), copied
 // here apart from theme.js so a drift in either shows. Every surface is solid.
 const LIGHT = { side: "#F1F3F6", main: "#FFFFFF", text: "#111318" };
