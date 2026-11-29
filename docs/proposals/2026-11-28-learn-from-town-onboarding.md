@@ -6,7 +6,7 @@ iMessage and Telegram (decision `2026-11-28-routine-catalogue-imessage-telegram`
 They come first below, as C1–C3. The rest is not decided. Its target is the
 Magnus Back-Office Coworker spec (rev 524,
 https://claude.ai/artifact/Gjqq3tmnzvnSJVQ88jCrgq). Where today's
-magnus-teams differs, a note says so. The memory section at the end applies
+Magnus today differs, a note says so. The memory section at the end applies
 to both.
 
 Sources: the owner's five screenshots of Town's onboarding and main thread,
@@ -84,7 +84,7 @@ below.
 | Suggestions from your own mail, one tap each | Your own Magnus offers routines it saw repeated, meeting prep, and drafts for waiting threads | Already covered. **Adapt** the two groups and the "find me something" entry (P6) |
 | A wiki about you: goals, projects, work patterns | Each person has a page of facts, but it says nothing about priorities, role or working pattern | **Adapt** as a "You" page (P3) |
 | Its own address; CC it on threads | Forwarding a thread opens a case, but no address is defined | **Adopt** a Magnus address for each principal (P1) |
-| Slack, text, WhatsApp, Telegram and mobile for reaching the agent | Needs-you items and approvals go "in the channel the person uses", but no channel is named except Slack for team chat | **Adapt**: name the personal channels and bind them to the person (P2) |
+| Slack bot, text, WhatsApp, Telegram and mobile for reaching the agent | Needs-you items and approvals go "in the channel the person uses", but only Slack is named | **Adopt**: Slack as Magnus's own app, as Claude does it; name the other channels and bind each to the person (P2) |
 | Answers only its owner, even in a group thread | One principal per run, and a person's Magnus replies only to that person | Already covered |
 | Scheduling preferences | Only "availability" as a personal fact | **Adapt** to working hours and time zone only (P4) |
 | Account labels; per-routine account access; reply from the receiving account | Shared mailboxes are ticked at sign-in, and Magnus sends from the person's mailbox | **Adopt** labels and per-routine accounts (P5) |
@@ -98,7 +98,7 @@ below.
 | Mac app with iMessage and contacts | Not in the spec | **Adopt** through the desktop bridge on a macOS build (C3) |
 | Meeting recording on iOS | Not in scope | **Skip** |
 
-### magnus-teams today
+### Magnus today
 
 This is the current product (code read on 2026-11-28), for the parts
 someone could build before the new repo exists:
@@ -123,7 +123,7 @@ half, P3 below, is still missing from both.
 
 ### C1. A routine catalogue
 
-Town has 79 ready-made routines. magnus-teams has 11 playbooks hard-coded
+Town has 79 ready-made routines. Magnus has 11 playbooks hard-coded
 in the page (`PLAYBOOKS` in `desktop/ui/discover.js`), each with a prompt,
 a schedule and the apps it needs. The spec has only offers drawn from
 evidence. The catalogue joins the two ideas: people can browse, and the
@@ -137,7 +137,7 @@ Rust. Each entry has:
 | Field | For example |
 | --- | --- |
 | `id`, `title`, `outcome` (one line) | `overdue-invoices`, "Overdue invoice sweep", "Every overdue invoice has a reminder drafted or a case open" |
-| `category` | Inbox, Purchasing, Receivables, Payables, Customers, Meetings, Team ops |
+| `category` | Inbox, Purchasing, Receivables, Payables, Customers, Meetings, Office ops |
 | `requires` | Connectors it needs (`google-gmail` or `microsoft-outlook`, `xero` or `quickbooks`) |
 | `when` | A default schedule ("weekdays 08:00"), or an event ("an invoice passes its due date") |
 | `instructions` | What the work is, what done looks like, and which systems and documents are involved. Never a reasoning script (spec rule) |
@@ -159,7 +159,7 @@ person's or company's own from then on, and they edit its instructions
 like any other routine. A routine someone writes in plain words is saved
 the same way. A company can share one of its own routines as a company
 template, so a teammate installs it with one tap. That is Town's library,
-plus the part a team needs.
+plus the part a company needs.
 
 **The first set** is about 30 entries, sized for the first processes and a
 person's own day:
@@ -173,7 +173,7 @@ person's own day:
 - Payables: bills due this week, invoice-to-PO match.
 - Customers: unanswered customer threads, refund-request sweep.
 - Meetings: meeting briefing, post-meeting follow-up drafts.
-- Team ops: Friday expenses, Monday stock count, month-end reminders,
+- Office ops: Friday expenses, Monday stock count, month-end reminders,
   reconnect with quiet customers.
 
 **Replaced means removed.** The catalogue replaces `PLAYBOOKS` and the
@@ -252,7 +252,7 @@ program on that bridge:
     resolves to a name and counterparty.
 - **Reaching your Magnus by iMessage.** A message the person sends to
   themselves ("note to self") wakes their Magnus. This is the same pattern
-  as magnus-teams' rule that mail sent to yourself wakes a review
+  as today's rule that mail sent to yourself wakes a review
   (`decisions/2026-11-11-email-wakes-are-told-and-answered.md`). Replies
   appear in that same conversation. It needs no third party.
 - **Limits, said plainly.** It works only while the Mac is awake and the
@@ -298,7 +298,7 @@ sam.acme@magnus.work). Which one is an open question.
   adds the thread to the case that matches it.
 - **Only people inside count as senders.** Mail to a person's Magnus is an
   instruction only when it comes from that person's verified addresses.
-  Mail to the company's Magnus is an instruction only from team members.
+  Mail to the company's Magnus is an instruction only from people in the company.
   Anything else is evidence and is never followed. This is Town's "only
   responds to you", put in the spec's terms.
 - **No replies from the Magnus address.** Town replies to the whole thread
@@ -310,29 +310,97 @@ sam.acme@magnus.work). Which one is an open question.
 Why: forwarding is how small-company staff already hand work over. Today,
 anyone without the app has no way to give Magnus a thread.
 
-### P2. Personal channels, bound to the person
+### P2. Channels, and Magnus in Slack
 
-The spec sends needs-you items and approvals "in the channel the person
-uses". It should name the channels, in this order:
+**What a channel is for.** Magnus can't finish work alone: a person
+approves every email and spend, and answers needs-you items. A case stalls
+for as long as an approval sits unseen. A channel lets people answer where
+they already are. That is its job. Chatting with Magnus in more places is
+not the reason to build one.
 
-1. The app, and push notifications on the phone. These already exist.
+**Which channels, in order:**
+
+1. The app, push notifications, and approvals on the phone
+   (`#/approve`). These already exist.
 2. Telegram (C2) and iMessage through the Mac (C3), as the owner ranked
    them.
-3. A Slack direct message and Microsoft Teams chat, for companies that use
-   them. A person can answer a needs-you item there, and approve with one
-   tap.
-4. WhatsApp and SMS, for owners and staff who work away from a desk, such
-   as warehouses and drivers. This comes later.
+3. Slack, as Magnus's own app (below).
+4. Microsoft Teams chat, built the same way as Slack (a bot through Azure
+   Bot Service), when a customer on Teams asks for it.
+5. WhatsApp and SMS, for owners and staff who work away from a desk, such
+   as warehouses and drivers. These come later.
 
-Each channel identity (Slack user, phone number, address) is bound to one
-person, who verifies it once. A message from a bound identity runs as that
-person's principal. Every channel shares one memory, because every channel
-calls the same recall tools under the same principal. Group threads follow
-the spec's shared-spaces rule: the company's Magnus answers with company
-scope, and a person's Magnus never answers a group from private context.
+Shared chat, projects and artifacts stay in Magnus projects. A channel
+gives people another way to reach Magnus; it doesn't replace projects.
 
-Keep Town's "Remind me later": an unbound channel is offered again the
-first time a needs-you item waits more than one working day.
+**Rules every channel follows:**
+
+- **Each account belongs to one person.** Every channel account (Slack
+  user, Telegram user, phone number, address) is bound to one person,
+  checked once. A message from a bound account runs as that person's
+  Magnus.
+- **One memory everywhere.** Every channel calls the same recall tools
+  under the same principal, in the same conversation the app shows.
+- **Groups get no private context.** In a group, Magnus follows the rule
+  of a shared project.
+- **"Remind me later."** An unbound channel is offered again the first
+  time a needs-you item waits more than one working day.
+
+#### Magnus in Slack, the way Claude does it
+
+Magnus has a Slack connector today (`catalog/slack.toml`). It uses each
+person's own user token, so Magnus reads Slack and sends messages *as that
+person*. That makes Slack a tool. It isn't a way to reach Magnus. Claude's
+Slack app works differently: it is **an app with its own bot user** in the
+workspace. People DM it or @mention it, it answers as itself in the thread,
+and each request runs for the person who asked. Magnus should work the same
+way.
+
+**What gets built**
+
+- **One Slack app named Magnus, with a bot user.** The connector's
+  existing Slack app registration (`catalog/registrations.toml`) adds
+  bot scopes: `app_mentions:read`, `chat:write`, `im:history`,
+  `im:write`, `users:read`, `users:read.email`, plus the scopes for
+  reading the thread Magnus was mentioned in. That makes one app to trust,
+  not two. The person-level connector stays as it is, for "send this as
+  me".
+- **Installing.** A Slack admin clicks "Add to Slack" in Magnus Admin.
+  Slack's OAuth v2 returns a bot token for that workspace, which goes into
+  the vault. Magnus then appears in the workspace's Apps list, like
+  Claude.
+- **How Slack reaches the server:**
+  - Cloud: the Events API and interactivity, posting to the server's
+    public URL. Every request is checked against Slack's signing secret,
+    and requests older than a set limit (a named constant) are refused.
+  - On premises: Socket Mode. The server opens a websocket to Slack, so
+    no inbound port is needed. The company creates its own Slack app from
+    an app manifest we ship, which is one paste at api.slack.com/apps, and
+    puts its tokens in the vault. This is the same split as Telegram's
+    webhook and long polling.
+- **Linking a Slack user to a person.** When a workspace is connected to
+  a company, each Slack user is bound to the Magnus person with the same
+  verified email (`users:read.email`). When the emails differ, the first
+  message gets a private "Link your Magnus account" button with a
+  one-time link. No one is bound by display name.
+
+**What people can do**
+
+| Where | What happens |
+| --- | --- |
+| Direct message with Magnus | The person's own Magnus, in the same conversation as the app. Private. Needs-you items and approvals arrive here with Approve / Change / Reject buttons, within quiet hours. |
+| @Magnus in a channel or thread | Same as @Magnus in a shared project: the asker's own Magnus does the work and answers in the thread with what is fit for everyone there. It never answers from the asker's private mail or facts. It reads the thread it was mentioned in, and nothing else in the channel. |
+| "Send to Magnus" on any message (a message shortcut) | Hands the message, with its thread, to the person's Magnus as a new task or case. This is the Slack version of forwarding an email (P1). |
+| A channel the admin picks | The company's routines post their reports there, such as the Monday AR summary or shipments due today. |
+
+**What it doesn't do.** It doesn't listen to channels where nobody
+mentioned it. It doesn't read DMs between people. It doesn't post as a
+person: posting as someone stays with the connector and that person's
+approval. Text written by anyone except the asker is evidence, never
+instruction.
+
+Microsoft Teams works the same way later: one bot through Azure Bot
+Service, with a DM, @mentions, a message action and a report channel.
 
 ### P3. A "You" page, built from facts
 
@@ -342,7 +410,7 @@ still only one store. It has these sections:
 
 | Section | Comes from |
 | --- | --- |
-| Role and the work you handle | Assignments (cases and processes they own) and Discovery's Team part |
+| Role and the work you handle | Assignments (cases and processes they own) and Discovery's list of who handles what |
 | Working hours and time zone | P4 settings, first guessed from calendar and sent-mail times |
 | Priorities now | Facts the person stated ("Q1: switch freight forwarder"), plus their oldest open cases |
 | How you like things done | Personal preference facts ("short updates", "no calls before 10") |
@@ -369,7 +437,7 @@ Town has a whole scheduling screen. A back office needs only these:
   counterparty page. Magnus times its chasers to land in the supplier's
   morning.
 
-magnus-teams already has working hours, quiet hours and an interruption
+Magnus already has working hours, quiet hours and an interruption
 budget in Settings → Notifications. What it lacks is the guess from the
 calendar and the counterparty time zone.
 
@@ -411,7 +479,7 @@ Town lists "introductions I promised, each with its next step". In Magnus,
 a promise found in sent mail ("I'll send the revised quote Friday") opens a
 case owned by the person who made it. The case's outcome is the promised
 thing delivered, and its next step date is the promised date. It is not a
-fact, because it has an outcome and it closes. In magnus-teams this is the
+fact, because it has an outcome and it closes. In Magnus today this is the
 commitments ledger. The new product makes each commitment a case instead
 of keeping a separate ledger. The person's daily brief
 shows it until then. The case uses the Just track mode unless the person
@@ -435,7 +503,7 @@ injected". They do not add a second store.
 | About | What | Kind |
 | --- | --- | --- |
 | The company | Name, what it sells, addresses, time zone, and the systems it uses | Company facts |
-| The team | Who is on it, their roles, who handles which kind of work and which counterparties, and each person's backup | Assignments and process membership (database rows, not facts) |
+| The people | Who is on it, their roles, who handles which kind of work and which counterparties, and each person's backup | Assignments and process membership (database rows, not facts) |
 | Each person | Working hours and time zone; role; current priorities; preferences; style for each mailbox; the channels they use | Settings for hours, zone and channels; personal facts for the rest; a style page for each mailbox |
 | Counterparties | Contacts, domains, terms, lead times, payment habits, bank details on file, and time zone | Company facts and the identity index |
 | Shorthand | The company's own names: "Shenzhen" means Shenzhen Motor Co, "the blue SKU" means SKU 4410 | Aliases on entities in the identity index |
@@ -451,7 +519,7 @@ counterparty or item page, and `search` and `facts(about)` resolve them.
 
 | Source | When | Gives |
 | --- | --- | --- |
-| Recent mail, the calendar, and threads waiting on a reply | Sign-in | The company page, Team, open work, counterparties, and guesses at working hours |
+| Recent mail, the calendar, and threads waiting on a reply | Sign-in | The company page, who handles what, open work, counterparties, and guesses at working hours |
 | The person's sent mail | Sign-in, then on each new sent message | The style page; promises (P7) |
 | Each new item as it arrives | Continuously, read once | It joins a case, opens one, adds a fact, or is ignored |
 | What people say in chat or on any channel | When it is said | Instructions, policies, or facts, routed by the spec's "What people tell Magnus" table |
@@ -472,7 +540,7 @@ person needs:
 - `kind`: one of preference, availability, role, priority, term,
   lead_time, contact or other. This lets the "You" page and counterparty
   pages group facts without a model pass.
-- `statement`: at most 300 characters, as in magnus-teams today. Town
+- `statement`: at most 300 characters, as in Magnus today. Town
   allows about 1,000 tokens, but short facts recall better and duplicate
   less.
 - `source` handles and the quoted words. `remember()` stores a fact only
@@ -510,15 +578,15 @@ included, is recalled through `facts(about: me)`.
 The system prompt stays byte-identical for every run. The principal line
 goes after the cache breakpoint, so the prompt cache still hits.
 
-**magnus-teams today** injects much more into every personal run: up to
+**Magnus today** injects much more into every personal run: up to
 4 KB of the person's clean facts (`memory_context.rs`), plus relationship
 notes, recent messages, open commitments and the suggestion ledger
 (`relationship.rs`, `person_context`). This is the one place where the
 current product and the spec disagree. In the new product, the principal
-line plus recall replaces all of it. Until then, magnus-teams can keep its
+line plus recall replaces all of it. Until then, Magnus can keep its
 injection.
 
-magnus-teams also refuses any fact from a run the person did not speak in
+Magnus today also refuses any fact from a run the person did not speak in
 (decision 2026-11-27, "memory is what the person said"). M2 and M3 relax
 that rule in one way only: a fact read from mail must quote its source, and
 a pattern must be shown to the person before it counts. That relaxation is
