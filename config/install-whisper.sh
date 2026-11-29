@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install local speech to text for voice input: whisper.cpp's whisper-cli and
-# a model, so voice never leaves the appliance. Run as the appliance's user:
+# a model, so voice never leaves the server. Run as the server's user:
 #
 #     bash config/install-whisper.sh [model]
 #
@@ -11,7 +11,7 @@
 # magnus.toml.
 set -euo pipefail
 model="${1:-base}"
-dest="${MAGNUS_WHISPER_DIR:-$HOME/.magnus-appliance/whisper}"
+dest="${MAGNUS_WHISPER_DIR:-$HOME/.magnus-teams/whisper}"
 mkdir -p "$dest"
 tag=$(git ls-remote --tags --sort=-v:refname https://github.com/ggml-org/whisper.cpp 'v*' | grep -v '\^{}' | head -1 | sed 's|.*refs/tags/||')
 echo "whisper.cpp $tag, model $model, into $dest"
@@ -30,7 +30,7 @@ echo "$tag" > "$dest/VERSION"
 
 cat <<EOF
 
-Installed. Add to magnus.toml, then restart the appliance:
+Installed. Add to magnus.toml, then restart the server:
 
 [speech]
 whisper = "$dest/whisper-cli"

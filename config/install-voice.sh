@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Install the appliance's read-aloud voice: Kokoro, run on the appliance, so
+# Install the server's read-aloud voice: Kokoro, run on the server, so
 # every app and browser hears the same voice and the text never leaves it.
-# Run as the appliance's user:
+# Run as the server's user:
 #
 #     bash config/install-voice.sh [voice]
 #
@@ -13,7 +13,7 @@
 set -euo pipefail
 voice="${1:-af_heart}"
 here="$(cd "$(dirname "$0")" && pwd)"
-dest="${MAGNUS_VOICE_DIR:-$HOME/.magnus-appliance/voice}"
+dest="${MAGNUS_VOICE_DIR:-$HOME/.magnus-teams/voice}"
 mkdir -p "$dest"
 repo=thewh1teagle/kokoro-onnx
 tag=$(git ls-remote --tags --sort=-v:refname "https://github.com/$repo" 'model-files-v*' | grep -v '\^{}' | head -1 | sed 's|.*refs/tags/||')
@@ -44,7 +44,7 @@ rm "$dest/test.mp3"
 
 cat <<EOF
 
-Installed. Add to magnus.toml, then restart the appliance:
+Installed. Add to magnus.toml, then restart the server:
 
 [read_aloud]
 speak = "$dest/speak"

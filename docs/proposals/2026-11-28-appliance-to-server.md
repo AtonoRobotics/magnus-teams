@@ -29,27 +29,25 @@ reader is kept only where old data on disk needs one.
    A config that has both is refused at startup.
 2. **The release channel on disk.** The running server's updater looks for
    releases in `<updates>/appliance/` (with `test/` and `development/` under
-   it), for packages named `magnus-appliance-<version>.tar.gz`. `computerd`
-   builds the same name (`self_update.rs`), and `install-computerd.sh` is
-   given the folder. The running server and the running `computerd` are the
-   ones that must find the next release. So both names are published for
-   one release:
-   - **Release A** (the transition) is published under `appliance/` as
-     today. Its updater and `computerd` read `server/` first, then
-     `appliance/`, and either package name.
-   - **Release B** onward is published under `server/` only, with
-     `magnus-server-<version>.tar.gz`.
-   - Once production runs A or later, the fallback to `appliance/` and the
-     old package name are deleted (step 4).
+   it), and `computerd` reads the same folder, which `install-computerd.sh`
+   resolved and wrote into `/etc/magnus/computerd-update.toml` (changing it
+   there is a sudo reinstall, the owner's). Every reader takes the package's
+   name from the manifest's `file`, so `magnus-appliance-<v>.tar.gz` becoming
+   `magnus-server-<v>.tar.gz` needs no reader. The folder needs no reader
+   either: the first `publish.sh` that writes `server/` (step 2) first moves
+   `appliance/` to `server/` and leaves `appliance` as a link to it, so the
+   server running the release before and `computerd` still find every new
+   release through the old path. The link stays until `computerd` is
+   reinstalled with the new folder.
 3. **The desktop app's own store.** `store.rs` keeps the address under
    `appliance` in the app's config file on each person's computer. It
    becomes `server` with `#[serde(alias = "appliance")]`, kept as a reader
    for good, like an event reader, because those files are never migrated
    for the person.
 4. **What the desktop shell hands its page.** `{ person, appliance }` from
-   `lib.rs` and `bridge.js`. The page reads `server`, falling back to
-   `appliance` for apps older than release A. The fallback goes when
-   `MIN_APP` (now 0.5.0) passes release A.
+   `lib.rs` and `bridge.js`. Not crossed: the app's page is bundled with its
+   shell (`frontendDist` is `../ui`), and in a browser the page and
+   `bridge.js` come from the same server. Renamed directly in step 2.
 5. **The `x-magnus-appliance` header.** Only the server writes it and only a
    scratch test reads it, so it is renamed `x-magnus-server` in one step.
 6. **Install-script defaults.** `install-voice.sh` and `install-whisper.sh`
@@ -64,21 +62,21 @@ reader is kept only where old data on disk needs one.
 
 ## Steps
 
-1. **Transition release A** (one commit, its own release).
-   - The config `server` section with its `appliance` alias, and the refusal
-     of both.
-   - The updater and `computerd` read `server/` then `appliance/`, with either
-     package name.
-   - The store alias, the page's fallback, the header rename, and the
-     install-script defaults.
-   - Tests: a config with `[appliance]` still loads, one with both is
-     refused, and a release found under either folder and name installs.
-   - Released and followed to production as usual.
+1. **Release A** (one commit, released 2026-11-28).
+   - The config section is read as `[server]` or `[appliance]`; a config with
+     both is refused as a duplicate. From then on the owner can rename
+     production's section whenever convenient.
+   - The install-script defaults move to `$HOME/.magnus-teams/`.
+   - Nothing else had to go first: no older program reads anything step 2
+     writes except the release folder, which the link covers.
 2. **The rename** (one commit, after A runs on production).
    - Every identifier, test name, comment and file name in `crates`,
      `desktop`, `release`, `.github`, `brokered`, `eval`, `sandbox` and
      `config`.
-   - `publish.sh` writes `server/` and `magnus-server-*`.
+   - `publish.sh` writes `server/` and `magnus-server-*`, moving `appliance/`
+     there first and leaving the `appliance` link.
+   - The store field becomes `server` with its `appliance` alias, and the
+     shell hands the page `server`.
    - `release/to-appliance.sh` becomes `to-server.sh`, `appliance-programs`
      becomes `server-programs`, and `admin-on-appliance` becomes
      `admin-on-server`, with the workflow's references and
@@ -94,18 +92,19 @@ reader is kept only where old data on disk needs one.
    173 words. I will write it as a `git apply` patch, and the owner applies
    it before step 2's commit, since `.claude/settings.json` denies me those
    files.
-4. **Remove the transition readers** once production runs A or later.
-   - The `appliance/` folder fallback and the old package name go.
-   - The page's `appliance` fallback goes once `MIN_APP` is past A.
+4. **Remove what is left of the old name.**
    - The config alias goes after the owner renames the section in
-     production's `magnus.toml`. That is a host change, so it is the owner's
-     (a one-line edit, `[appliance]` to `[server]`).
-   - The store alias stays.
-   - The `appliance` entry of `ci/retired.txt` then counts only the readers
-     left.
+     production's `magnus.toml` (a one-line host edit, `[appliance]` to
+     `[server]`).
+   - The `appliance` link goes after the owner reinstalls `computerd` with
+     the `server/` folder.
+   - The store alias stays, like an event reader.
+   - The `appliance` entry of `ci/retired.txt` then counts only that alias.
 
 ## What the owner is asked for
 
 - Apply the harness patch (step 3) when it is ready.
-- Rename `[appliance]` to `[server]` in production's `magnus.toml` after
+- Rename `[appliance]` to `[server]` in production's `magnus.toml` once
   release A is on production. Until then the alias reads it.
+- After step 2, reinstall `computerd` with the `server/` folder, so the
+  `appliance` link can go.
