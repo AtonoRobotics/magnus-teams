@@ -36,7 +36,7 @@ fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<()> 
     Ok(())
 }
 
-/// Team volumes and held files, for the backup. A deleted workspace's leave
+/// Shared volumes and held files, for the backup. A deleted workspace's leave
 /// the backups as those backups age out, within the purge window.
 pub fn pack_files(cfg: &crate::config::Config) -> Result<Vec<Value>> {
     pack(&shared_root(cfg))
@@ -81,7 +81,7 @@ fn unpack(root: &std::path::Path, backup: &Value) -> Result<()> {
 /// What a removal of a task's working notes is called: this, then the task.
 pub const NOTES: &str = "notes:";
 
-/// How far back the audit of one workspace looks in the log of team events.
+/// How far back the audit of one workspace looks in the log of shared events.
 const AUDIT_CHANGES: i64 = 5000;
 
 pub fn router() -> Router<Arc<Kernel>> {
@@ -108,7 +108,7 @@ async fn audit(State(k): K, _: Member<at::Admin>, Path(ws): Path<String>) -> Api
             .map(|r| {
                 let run = s.tasks.get(&r.task).and_then(|t| s.runs.get(&t.run_id));
                 let actions: Vec<Value> = run.into_iter().flat_map(|run| run.replies.iter().flat_map(|reply| reply.calls().into_iter().map(|(_, name, _)| json!(name)))).collect();
-                json!({ "workspace": ws, "agent": if r.sub { "team sub-agent" } else { "team" }, "requester": r.requester, "task": r.task, "channel": r.channel, "actions": actions })
+                json!({ "workspace": ws, "agent": if r.sub { "shared project sub-agent" } else { "shared project agent" }, "requester": r.requester, "task": r.task, "channel": r.channel, "actions": actions })
             })
             .collect()
     });
@@ -166,7 +166,7 @@ impl Kernel {
     async fn erase_notes(&self, task: &str) -> Result<()> {
         let holding = Holding { matches: vec![("team", "task", task.to_string())], ..Default::default() };
         let found = self.log.content_seqs(&holding).await?;
-        // The task's other team events (its run, a whisper) keep theirs.
+        // The task's other shared events (its run, a whisper) keep theirs.
         let seqs: Vec<i64> = self.log.contents(&found).await?.into_iter().filter(|(_, b)| b["change"] == "note").map(|(seq, _)| seq).collect();
         self.emit("kernel", Ev::Removed { item: format!("{NOTES}{task}"), seqs: seqs.clone() }).await?;
         if !seqs.is_empty() {

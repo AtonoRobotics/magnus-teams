@@ -32,7 +32,7 @@ impl Kernel {
 
     /// Admin → Spend: the limits, the month's spend broken down by person,
     /// agent and model (not by project: a project's name is its person's or
-    /// its team's), the shared projects' limits, the requests and the
+    /// its members'), the shared projects' limits, the requests and the
     /// alerts. `month` is `YYYY-MM`, this month when absent.
     pub fn spend_overview(&self, month: Option<&str>) -> Result<Value, Refusal> {
         let now = Utc::now();
@@ -46,7 +46,7 @@ impl Kernel {
                 .all()
                 .map(|w| {
                     // A workspace's total and its limit, never its channels' or
-                    // projects' names: those are its team's (the owner,
+                    // projects' names: those are its members' (the owner,
                     // 2026-11-11).
                     let spent = crate::shared::spend::spent_this_month(s, &w.id, now);
                     json!({ "id": w.id, "name": w.name, "limit_usd": w.chat.limit_usd, "spent_usd": spent, "channels": w.channels.len() })
@@ -79,7 +79,7 @@ impl Kernel {
         let ws_name = |id: &str| workspaces.iter().find(|w| w["id"] == id).and_then(|w| w["name"].as_str()).unwrap_or(id).to_string();
         let by_agent = rows(&spent.by_agent, |k, usd| {
             let name = match k.strip_prefix("team:") {
-                Some(w) => format!("Team agent · {}", ws_name(w)),
+                Some(w) => format!("Shared project agent · {}", ws_name(w)),
                 None if k == super::book::SERVER_AGENT => "The server's own checks".into(),
                 None => "Personal agents".into(),
             };

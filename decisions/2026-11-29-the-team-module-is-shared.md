@@ -40,3 +40,13 @@ types `TeamItem`, `TeamWork`, `TeamOp`, `TeamCopies` and the
 `team_tools` module and functions say shared; the tools they declare keep
 their names. The mission reader's payload is `MissionEvent`; its variant
 stays `TeamMission`, whose name is its kind. Count 720 -> 539.
+
+## Then: the methods behind the shared tools, and the retired agent's labels
+The kernel methods that carry out `team_read_file`, `team_create_file`,
+`team_propose_edit` and `team_read_knowledge` are `read_shared_file`,
+`create_shared_file`, `propose_shared_edit` and `read_shared_knowledge`.
+The tools keep their names: the model is told them, runs record them, and
+inv8 pins the family. Spend shows a retired team agent's past spend as
+"Shared project agent · <name>", and a shared project's audit names its runs
+"shared project agent" and "shared project sub-agent". Comments that name
+the retired team agent as history keep its name. Count 488 -> 470.

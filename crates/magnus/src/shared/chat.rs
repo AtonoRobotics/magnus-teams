@@ -1,6 +1,6 @@
 //! What makes a workspace a shared chat: edits, reactions, pins, direct
 //! messages, read markers, per-channel settings, the task board, project
-//! files and invites. All of it travels as one team event shape, `chat`,
+//! files and invites. All of it travels as one shared event shape, `chat`,
 //! so it is content and leaves with the workspace.
 use super::{Role, Workspace};
 use serde::{Deserialize, Serialize};
@@ -352,7 +352,7 @@ impl Workspace {
         self.chat.direct.get(channel).is_none_or(|d| d.people.iter().any(|p| p == person)) && self.may_read(c.project.as_deref(), person)
     }
 
-    /// Whether this person may read a team-volume file: it is there, and
+    /// Whether this person may read a shared-volume file: it is there, and
     /// they may read the project it is filed under (`may_read`).
     pub fn sees_file(&self, name: &str, person: &str) -> bool {
         self.files.contains_key(name) && self.may_read(self.chat.file_projects.get(name).map(String::as_str), person)

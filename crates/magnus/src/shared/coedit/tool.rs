@@ -29,7 +29,7 @@ const READ_KEY: &str = "coedit";
 
 impl Kernel {
     /// `team_read_file`: a shared file of a workspace the person is in.
-    pub(crate) async fn team_read_file(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
+    pub(crate) async fn read_shared_file(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
         let run = self.read(|s| s.runs.get(&a.run).cloned()).context("no such run")?;
         let (ws, name) = (a.input["workspace"].as_str().unwrap_or_default(), a.input["name"].as_str().unwrap_or_default());
         let seen = self.read(|s| {
@@ -66,7 +66,7 @@ impl Kernel {
     }
 
     /// `team_propose_edit`: the whole new file, made on version `base`.
-    pub(crate) async fn team_propose_edit(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
+    pub(crate) async fn propose_shared_edit(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
         let run = self.read(|s| s.runs.get(&a.run).cloned()).context("no such run")?;
         let (ws, name) = (a.input["workspace"].as_str().unwrap_or_default(), a.input["name"].as_str().unwrap_or_default());
         let (Some(base), Some(content)) = (a.input["base"].as_u64().and_then(|b| u32::try_from(b).ok()), a.input["content"].as_str()) else {
@@ -96,7 +96,7 @@ impl Kernel {
 
     /// `team_create_file`: a new file for the project, every member's to
     /// open and edit once it goes out with the result.
-    pub(crate) async fn team_create_file(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
+    pub(crate) async fn create_shared_file(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
         let run = self.read(|s| s.runs.get(&a.run).cloned()).context("no such run")?;
         let (ws, name) = (a.input["workspace"].as_str().unwrap_or_default(), a.input["name"].as_str().unwrap_or_default());
         let Some(content) = a.input["content"].as_str() else { return Ok(("content (the whole file) is required".into(), true, None)) };

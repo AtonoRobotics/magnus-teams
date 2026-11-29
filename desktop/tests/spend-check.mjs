@@ -79,7 +79,7 @@ function harness(answers = {}) {
   const overview = {
     month: "2026-11", limits: { server_usd: 500, default_usd: 20 }, total_usd: 120, server_left_usd: 380,
     by_person: [{ id: "ada", name: "Ada", usd: 20, override_usd: null, limit_usd: 20, extra_usd: null, left_usd: 0 }],
-    by_agent: [{ id: "personal", name: "Personal agents", usd: 100 }, { id: "team:w", name: "Team agent · Ops", usd: 20 }],
+    by_agent: [{ id: "personal", name: "Personal agents", usd: 100 }, { id: "team:w", name: "Shared project agent · Ops", usd: 20 }],
     by_model: [{ id: "a/costly", name: "a/costly", usd: 120 }],
     workspaces: [{ id: "w", name: "Ops", limit_usd: 50, spent_usd: 20, channels: 1 }],
     requests: [{ id: "q1", person: "ada", name: "Ada", month: "2026-11", usd: 15, reason: "the <report>", at: "2026-11-10T00:00:00Z", decided: null }],
@@ -92,7 +92,7 @@ function harness(answers = {}) {
   assert.match(el.html, /data-limit='\{&#34;scope&#34;:&#34;server&#34;\}'.*value="500"/s, "the server's limit is shown to change");
   assert.match(el.html, /Ada<\/strong> asks for \$15\.00 more in 2026-11\. “the &#60;report&#62;”/, "a request shows, its words escaped");
   assert.match(el.html, /data-decide="approve">Approve<\/button><button data-decide="decline">Decline/);
-  for (const t of ["By person", "By agent", "By model", "Team agent · Ops", "Whole workspace", "person:ada reached 90%"]) assert.ok(el.html.includes(t), `Spend lacks ${t}`);
+  for (const t of ["By person", "By agent", "By model", "Shared project agent · Ops", "Whole workspace", "person:ada reached 90%"]) assert.ok(el.html.includes(t), `Spend lacks ${t}`);
   // A project's and a channel's names are their person's or their shared project's (the owner, 2026-11-11).
   for (const t of ["By project", "#general"]) assert.ok(!el.html.includes(t), `Spend shows ${t}`);
   await h.adminSpend(el, "2026-10");
