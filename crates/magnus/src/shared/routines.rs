@@ -232,7 +232,7 @@ impl Kernel {
             let title = self.read(|s| super::routine_sweep::title(s, &workspace, &r));
             match d.step {
                 Step::Skip { task, why } => {
-                    self.emit("poll", Ev::Team(Change::RoutineSkipped { workspace, id, task, reason: why, at: now })).await?;
+                    self.emit("poll", Ev::Shared(Change::RoutineSkipped { workspace, id, task, reason: why, at: now })).await?;
                 }
                 Step::Stop { why } => {
                     let notice = self.notice_to(
@@ -242,7 +242,7 @@ impl Kernel {
                         format!("A routine stopped: {title}"),
                         json!({ "reason": "routine_stopped", "evidence": { "workspace": workspace, "routine": id, "why": why } }),
                     );
-                    self.emit_all(vec![("poll", Ev::Team(Change::RoutineStopped { workspace, id, reason: why, at: now })), ("poll", notice)]).await?;
+                    self.emit_all(vec![("poll", Ev::Shared(Change::RoutineStopped { workspace, id, reason: why, at: now })), ("poll", notice)]).await?;
                 }
                 Step::Fire => {
                     // Its author's own agent does it, in the background,
@@ -264,7 +264,7 @@ impl Kernel {
                                 format!("A routine could not start: {title}"),
                                 json!({ "reason": "routine_failed", "evidence": { "workspace": workspace, "routine": id, "error": error } }),
                             );
-                            self.emit_all(vec![("poll", Ev::Team(Change::RoutineFailed { workspace, id, error, at: now })), ("poll", notice)]).await?;
+                            self.emit_all(vec![("poll", Ev::Shared(Change::RoutineFailed { workspace, id, error, at: now })), ("poll", notice)]).await?;
                         }
                     }
                 }

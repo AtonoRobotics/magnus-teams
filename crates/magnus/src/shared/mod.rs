@@ -91,9 +91,9 @@ pub(crate) mod upkeep;
 mod whisper;
 
 pub(crate) use agent::refusal;
+pub(crate) use agent::shared_specs as specs;
 pub(crate) use agent::signs_in_per_person;
-pub(crate) use agent::team_specs as specs;
-pub(crate) use agent::{TeamOp, BUILTINS};
+pub(crate) use agent::{SharedOp, BUILTINS};
 pub use change::{Change, File, Message, Note, RecordedRun};
 pub use routes::router;
 pub use routines::schedule;
@@ -166,7 +166,7 @@ pub struct Ledger {
     /// A message, then the events that hold its text: its own and its edits.
     seqs: BTreeMap<String, Vec<i64>>,
     /// Where messages are read again, or were copied (`copies`).
-    copies: copies::TeamCopies,
+    copies: copies::SharedCopies,
     pub(crate) admins: team_admin::Admins,
 }
 

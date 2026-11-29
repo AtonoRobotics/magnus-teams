@@ -258,5 +258,5 @@ pub(crate) fn approved(s: &crate::state::State, owner: &str, details: &Value) ->
     if w.members.contains_key(person) {
         return Err("they are in the chat already");
     }
-    Ok(Ev::Team(Change::Member { workspace: ws.into(), person: person.into(), role: Role::Member }))
+    Ok(Ev::Shared(Change::Member { workspace: ws.into(), person: person.into(), role: Role::Member }))
 }

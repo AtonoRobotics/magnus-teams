@@ -33,7 +33,7 @@ pub enum ProfileAvatar {
 /// Append-only event payloads for Team Missions and user collaboration settings.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "change", rename_all = "snake_case")]
-pub enum TeamMissionEvent {
+pub enum MissionEvent {
     Started {
         workspace: String,
         room: String,
@@ -158,7 +158,7 @@ mod tests {
     /// one; one written in the old form, under its lane's kind, is too.
     #[test]
     fn a_dispatched_lane_is_a_mission_event() {
-        let ev = Ev::TeamMission(TeamMissionEvent::LaneDispatched {
+        let ev = Ev::TeamMission(MissionEvent::LaneDispatched {
             workspace: "w".into(),
             mission: "m".into(),
             lane: "l".into(),
@@ -174,10 +174,10 @@ mod tests {
         });
         let body = serde_json::to_value(&ev).unwrap();
         assert_eq!((body["kind"].as_str(), body["lane_kind"].as_str()), (Some("team_mission"), Some("open_web")), "the lane's kind took the event's: {body}");
-        assert!(matches!(crate::log::parse_event(&body), Ok(Some(Ev::TeamMission(TeamMissionEvent::LaneDispatched { kind: LaneKind::OpenWeb, .. })))));
+        assert!(matches!(crate::log::parse_event(&body), Ok(Some(Ev::TeamMission(MissionEvent::LaneDispatched { kind: LaneKind::OpenWeb, .. })))));
         let old = json!({ "kind": "member_agent", "change": "lane_dispatched", "workspace": "w", "mission": "m", "lane": "l", "target_member": "bob", "objective": "o", "child_run": "r" });
         let read = crate::log::parse_event(&old).unwrap();
-        assert!(matches!(read, Some(Ev::TeamMission(TeamMissionEvent::LaneDispatched { kind: LaneKind::MemberAgent, .. }))), "an old dispatched lane was skipped: {read:?}");
+        assert!(matches!(read, Some(Ev::TeamMission(MissionEvent::LaneDispatched { kind: LaneKind::MemberAgent, .. }))), "an old dispatched lane was skipped: {read:?}");
         assert!(current_lane_dispatched(&json!({ "kind": "member_agent", "change": "other" })).is_none());
     }
 }

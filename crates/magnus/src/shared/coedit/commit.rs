@@ -47,7 +47,7 @@ pub(in crate::shared) async fn share_lock() -> tokio::sync::MutexGuard<'static, 
 }
 
 fn coedit(workspace: &str, step: Step) -> Ev {
-    Ev::Team(Change::Coedit { workspace: workspace.into(), coedit: step })
+    Ev::Shared(Change::Coedit { workspace: workspace.into(), coedit: step })
 }
 
 /// A change to land: its bytes, the version it was made on and its author.
@@ -171,7 +171,7 @@ fn first_version(ws: &str, author: &Author, name: &str, bytes: &[u8]) -> std::re
         sha256: hex::encode(Sha256::digest(bytes)),
         size: bytes.len() as u64,
     };
-    Ok(vec![Ev::Team(Change::File { workspace: ws.into(), file }), coedit(ws, Step::Version(first))])
+    Ok(vec![Ev::Shared(Change::File { workspace: ws.into(), file }), coedit(ws, Step::Version(first))])
 }
 
 impl Kernel {

@@ -4,7 +4,7 @@
 //! which asks the account rule itself; a route only reads the request.
 
 use super::actor;
-use crate::account_removal::TeamWork;
+use crate::account_removal::SharedWork;
 use crate::accounts::{Role, Status};
 use crate::extract::Body;
 use crate::kernel::Kernel;
@@ -105,9 +105,9 @@ pub(super) async fn enable(State(k): State<Arc<Kernel>>, Path(id): Path<String>,
 pub(super) async fn delete(State(k): State<Arc<Kernel>>, Path(id): Path<String>, Body(b): Body<Value>) -> Response {
     let Some(actor) = actor(&b) else { return (StatusCode::BAD_REQUEST, Json(json!({ "error": "name who deletes them" }))).into_response() };
     let team = match (b["projects"].as_str(), b["to"].as_str().map(id_of).filter(|t| !t.is_empty())) {
-        (None, _) => TeamWork::Untouched,
-        (Some("transfer"), Some(to)) => TeamWork::Transfer(to),
-        (Some("delete"), _) => TeamWork::Delete,
+        (None, _) => SharedWork::Untouched,
+        (Some("transfer"), Some(to)) => SharedWork::Transfer(to),
+        (Some("delete"), _) => SharedWork::Delete,
         _ => return invalid("Say whether their projects and agents are transferred, and to whom, or deleted."),
     };
     match k.remove_account(&actor, &id_of(&id), team).await {

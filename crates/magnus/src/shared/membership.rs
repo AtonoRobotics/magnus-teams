@@ -54,12 +54,12 @@ impl Kernel {
             // A shared-chat ask runs as a plain run with a whisper (`reply_in_room`).
             let running: Vec<String> = self.read(|s| s.shared.whispers_owned_by(ws, person).into_iter().map(|w| w.task.clone()).collect());
             self.keep_held(actor, ws, person).await;
-            self.emit(actor, Ev::Team(Change::Removed { workspace: ws.to_string(), person: person.to_string() })).await?;
+            self.emit(actor, Ev::Shared(Change::Removed { workspace: ws.to_string(), person: person.to_string() })).await?;
             self.end_team_tasks(actor, &running).await;
             self.remove_held(ws, person).await;
             return Ok(());
         };
-        self.emit(actor, Ev::Team(Change::Member { workspace: ws.to_string(), person: person.to_string(), role })).await?;
+        self.emit(actor, Ev::Shared(Change::Member { workspace: ws.to_string(), person: person.to_string(), role })).await?;
         Ok(())
     }
 

@@ -63,7 +63,8 @@ pub enum Ev {
     Staged(crate::staging::Change),
     LocalComputer(crate::local::Computer),
     LocalFile(crate::local_files::Change),
-    Team(crate::shared::Change),
+    #[serde(rename = "team")]
+    Shared(crate::shared::Change),
     OutsideAgent(crate::a2a::Change), // an outside agent over A2A (a2a.rs)
     AccountLink(crate::account_links::Change),
     Legal(crate::legal::Change),
@@ -739,7 +740,7 @@ pub enum Ev {
     },
     QueryGateRecorded(QueryGatePayload),
     SafetyBlocked(SafetyBlockedPayload),
-    TeamMission(TeamMissionEvent),
+    TeamMission(MissionEvent),
     MemorySuperseded(MemorySupersededPayload),
     MemoryArchived(MemoryArchivedPayload),
     PrefetchRecorded(PrefetchRecordedPayload),

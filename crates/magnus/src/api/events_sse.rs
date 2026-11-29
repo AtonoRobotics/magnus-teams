@@ -55,7 +55,7 @@ pub(crate) fn invalidation_domains(ev: &Ev) -> &'static [&'static str] {
         Ev::ConnectorSettings(_) | Ev::ToolPinned(_) | Ev::ToolChanged(_) | Ev::Catalog(_) | Ev::AccountLink(_) => &["connectors"],
         Ev::ProjectSet(_) | Ev::Moved { .. } | Ev::ProjectShared { .. } => &["projects"],
         Ev::Computer(_) | Ev::LocalComputer(_) => &["computers"],
-        Ev::Team(_) | Ev::TeamMission(_) => &["workspaces"],
+        Ev::Shared(_) | Ev::TeamMission(_) => &["workspaces"],
         Ev::Staged(_) => &["staged"],
         Ev::WelcomeOpened(_) => &["onboarding", "chat"],
         Ev::FactNoticed(_) | Ev::NoticedKept(_) | Ev::NoticedWrong(_) => &["onboarding"],

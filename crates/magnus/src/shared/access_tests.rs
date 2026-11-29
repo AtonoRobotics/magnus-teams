@@ -54,7 +54,7 @@ async fn a_project_deleted_with_its_owner_opens_to_no_one() {
     });
     assert!(removal.iter().any(|c| matches!(c, Change::ProjectRemoved { .. })), "the removal deletes no project: {removal:?}");
     for c in removal {
-        s.k.emit("person:ana", Ev::Team(c)).await.unwrap();
+        s.k.emit("person:ana", Ev::Shared(c)).await.unwrap();
     }
 
     let (_, v) = s.get(&sam, &format!("/v1/workspaces/{ws}")).await;
@@ -82,7 +82,7 @@ async fn someone_taken_off_a_project_no_longer_posts_in_its_conversation() {
     let (task, run) = s.k.create_run("person:mo", "mo", "what does it say".into(), vec![], NewRun::default()).await.unwrap();
     s.k.emit("kernel", Ev::Completed { run, summary: "It says the price is 4m.".into(), view: None, spoken: None }).await.unwrap();
     let whisper = Change::Whisper { workspace: ws.clone(), channel: channel.clone(), thread: None, task: task.clone(), owner: "mo".into(), history: String::new() };
-    s.k.emit("person:mo", Ev::Team(whisper)).await.unwrap();
+    s.k.emit("person:mo", Ev::Shared(whisper)).await.unwrap();
 
     assert_eq!(s.call(&sam, reqwest::Method::PUT, &format!("/v1/workspaces/{ws}/projects/{project}"), Some(json!({ "members": [] }))).await.0, 200);
     let (st, v) = s.post(&mo, &format!("/v1/workspaces/{ws}/whispers/{task}/share"), json!({})).await;

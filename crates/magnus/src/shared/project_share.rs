@@ -99,7 +99,7 @@ async fn move_files(k: &Kernel, p: &crate::config::Person, id: &str, ws: &str) -
                 tokio::fs::create_dir_all(&dir).await?;
                 tokio::fs::write(dir.join(&f.name), &bytes).await?;
                 let file = File { name: f.name.clone(), size: bytes.len() as u64, by: p.id.clone(), coedit: false };
-                k.emit(&actor, Ev::Team(Change::File { workspace: ws.into(), file })).await?;
+                k.emit(&actor, Ev::Shared(Change::File { workspace: ws.into(), file })).await?;
             }
         }
         k.emit(&actor, Ev::Moved { item: f.id.clone(), project: None }).await?;

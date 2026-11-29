@@ -127,7 +127,7 @@ impl Kernel {
             return Err((StatusCode::NOT_FOUND, "no such workspace".into()));
         }
         let chat = crate::shared::chat::Chat::SpendLimit { channel: None, usd };
-        self.emit(actor, Ev::Team(crate::shared::Change::Chat { workspace: workspace.into(), chat })).await.map_err(failed)?;
+        self.emit(actor, Ev::Shared(crate::shared::Change::Chat { workspace: workspace.into(), chat })).await.map_err(failed)?;
         Ok(json!({ "workspace": workspace, "usd": usd }))
     }
 

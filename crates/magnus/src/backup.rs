@@ -182,11 +182,11 @@ impl Kernel {
         let accounts = crate::person_stores::take_accounts(&self.cfg).await?;
         let devices = crate::person_stores::take_devices(&self.cfg)?;
         let cfg = self.cfg.clone();
-        let team_files = tokio::task::spawn_blocking(move || crate::shared::pack_files(&cfg)).await??;
+        let shared_files = tokio::task::spawn_blocking(move || crate::shared::pack_files(&cfg)).await??;
         let doc = json!({
             "format": FORMAT, "made_at": made, "through_seq": through, "scrubbed_through": scrubbed, "events": rows,
             "vault": { "key": B64.encode(vault_key), "secrets": secrets },
-            "databases": databases, "accounts": accounts, "devices": devices, "team_files": team_files,
+            "databases": databases, "accounts": accounts, "devices": devices, "team_files": shared_files,
         });
         let plain = serde_json::to_vec(&doc)?;
         let cipher = key(&self.cfg, true)?;

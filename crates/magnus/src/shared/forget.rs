@@ -95,7 +95,7 @@ impl Kernel {
             .map(|(workspace, channel, m)| {
                 // Its place names no one: the erasure forgets who sent it.
                 let gone = Chat::Unsent { channel, id: m.id, sender: String::new(), thread: m.thread, at: m.at };
-                (actor, Ev::Team(Change::Chat { workspace, chat: gone }))
+                (actor, Ev::Shared(Change::Chat { workspace, chat: gone }))
             })
             .collect();
         if !evs.is_empty() {

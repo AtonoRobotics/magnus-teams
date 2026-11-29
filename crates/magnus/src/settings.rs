@@ -271,7 +271,7 @@ async fn delete_own_account(State(k): K, Caller(p): Caller, Json(b): Json<Value>
     // server without an enabled owner or admin, else everything goes,
     // their account with it (decision `2026-11-23-one-reader-for-server-roles.md`).
     let actor = format!("person:{}", p.id);
-    match k.remove_account(&actor, &p.id, crate::account_removal::TeamWork::Delete).await {
+    match k.remove_account(&actor, &p.id, crate::account_removal::SharedWork::Delete).await {
         Ok(v) => {
             let mut summary = v["erased"].clone();
             summary["deleted"] = json!(true);

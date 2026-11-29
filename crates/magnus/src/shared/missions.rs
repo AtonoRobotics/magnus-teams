@@ -6,7 +6,7 @@
 //! choices recorded under this kind, a person's avatar and the apps they
 //! hid (neither written now).
 
-use crate::events::{ProfileAvatar, TeamMissionEvent};
+use crate::events::{MissionEvent, ProfileAvatar};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Who an open-web lane's release was credited to before 2026-11-22: no
@@ -85,28 +85,28 @@ impl crate::forget::Forget for MissionLedger {
 }
 
 impl MissionLedger {
-    pub fn apply(&mut self, ev: &TeamMissionEvent) {
+    pub fn apply(&mut self, ev: &MissionEvent) {
         match ev {
-            TeamMissionEvent::Started { workspace, mission, requester, .. } => {
+            MissionEvent::Started { workspace, mission, requester, .. } => {
                 let m = Mission { id: mission.clone(), workspace: workspace.clone(), requester: requester.clone(), lanes: BTreeMap::new() };
                 self.missions.insert(mission.clone(), m);
             }
-            TeamMissionEvent::LaneDispatched { mission, lane, target_member, objective, child_task, .. } => {
+            MissionEvent::LaneDispatched { mission, lane, target_member, objective, child_task, .. } => {
                 if let Some(m) = self.missions.get_mut(mission) {
                     let l = Lane { id: lane.clone(), owner: target_member.clone(), objective: objective.clone(), child_task: child_task.clone(), released_by: None };
                     m.lanes.insert(lane.clone(), l);
                 }
             }
-            TeamMissionEvent::LaneReleased { mission, lane, released_by, .. } => {
+            MissionEvent::LaneReleased { mission, lane, released_by, .. } => {
                 // A lane was released once: a second release (two at once) changed nothing.
                 if let Some(l) = self.missions.get_mut(mission).and_then(|m| m.lanes.get_mut(lane)).filter(|l| l.released_by.is_none()) {
                     l.released_by = Some(released_by.clone());
                 }
             }
-            TeamMissionEvent::AvatarSet { person, avatar } => {
+            MissionEvent::AvatarSet { person, avatar } => {
                 self.avatars.insert(person.clone(), avatar.clone());
             }
-            TeamMissionEvent::AppVisibilitySet { person, app, hidden } => {
+            MissionEvent::AppVisibilitySet { person, app, hidden } => {
                 let set = self.hidden_apps.entry(person.clone()).or_default();
                 if *hidden {
                     set.insert(app.clone());
@@ -114,10 +114,7 @@ impl MissionLedger {
                     set.remove(app);
                 }
             }
-            TeamMissionEvent::LaneDraftReady { .. }
-            | TeamMissionEvent::LaneFailed { .. }
-            | TeamMissionEvent::DeliverableUpdated { .. }
-            | TeamMissionEvent::StandingReleaseSet { .. } => {}
+            MissionEvent::LaneDraftReady { .. } | MissionEvent::LaneFailed { .. } | MissionEvent::DeliverableUpdated { .. } | MissionEvent::StandingReleaseSet { .. } => {}
         }
     }
 
@@ -128,16 +125,16 @@ impl MissionLedger {
     /// Whose a mission event's words are: the goal, the objectives and the
     /// deliverable the requester's; a draft its lane's owner's; a
     /// contribution its releaser's. Erasing that person deletes them.
-    pub fn content_owner(&self, ev: &TeamMissionEvent) -> Option<String> {
+    pub fn content_owner(&self, ev: &MissionEvent) -> Option<String> {
         let requester = |m: &str| self.missions.get(m).map(|m| m.requester.clone());
         match ev {
-            TeamMissionEvent::Started { requester, .. } => Some(requester.clone()),
-            TeamMissionEvent::LaneDispatched { mission, .. } | TeamMissionEvent::DeliverableUpdated { mission, .. } => requester(mission),
-            TeamMissionEvent::LaneDraftReady { owner, .. } => Some(owner.clone()),
+            MissionEvent::Started { requester, .. } => Some(requester.clone()),
+            MissionEvent::LaneDispatched { mission, .. } | MissionEvent::DeliverableUpdated { mission, .. } => requester(mission),
+            MissionEvent::LaneDraftReady { owner, .. } => Some(owner.clone()),
             // Before 2026-11-22 an open-web lane's release was credited to
             // `open_web`, no one: it is its requester's.
-            TeamMissionEvent::LaneReleased { mission, released_by, .. } if released_by == OPEN_WEB_CREDIT => requester(mission),
-            TeamMissionEvent::LaneReleased { released_by, .. } => Some(released_by.clone()),
+            MissionEvent::LaneReleased { mission, released_by, .. } if released_by == OPEN_WEB_CREDIT => requester(mission),
+            MissionEvent::LaneReleased { released_by, .. } => Some(released_by.clone()),
             _ => None,
         }
     }
@@ -163,12 +160,12 @@ mod tests {
     use super::*;
     use crate::events::LaneKind;
 
-    fn started() -> TeamMissionEvent {
-        TeamMissionEvent::Started { workspace: "ws1".into(), room: "q3".into(), mission: "m1".into(), goal: "g".into(), requester: "alice".into(), leader_run: None }
+    fn started() -> MissionEvent {
+        MissionEvent::Started { workspace: "ws1".into(), room: "q3".into(), mission: "m1".into(), goal: "g".into(), requester: "alice".into(), leader_run: None }
     }
 
-    fn dispatched(owner: Option<&str>) -> TeamMissionEvent {
-        TeamMissionEvent::LaneDispatched {
+    fn dispatched(owner: Option<&str>) -> MissionEvent {
+        MissionEvent::LaneDispatched {
             workspace: "ws1".into(),
             mission: "m1".into(),
             lane: "l".into(),
@@ -184,8 +181,8 @@ mod tests {
         }
     }
 
-    fn released(by: &str) -> TeamMissionEvent {
-        TeamMissionEvent::LaneReleased { workspace: "ws1".into(), mission: "m1".into(), lane: "l".into(), contribution: "c".into(), released_by: by.into() }
+    fn released(by: &str) -> MissionEvent {
+        MissionEvent::LaneReleased { workspace: "ws1".into(), mission: "m1".into(), lane: "l".into(), contribution: "c".into(), released_by: by.into() }
     }
 
     /// Each old mission event's words are someone's, so erasing them reaches
@@ -197,7 +194,7 @@ mod tests {
         ledger.apply(&started());
         assert_eq!(ledger.content_owner(&dispatched(Some("bob"))).as_deref(), Some("alice"), "the objective is the requester's words");
         ledger.apply(&dispatched(Some("bob")));
-        let draft = TeamMissionEvent::LaneDraftReady {
+        let draft = MissionEvent::LaneDraftReady {
             workspace: "ws1".into(),
             mission: "m1".into(),
             lane: "l".into(),
@@ -232,10 +229,10 @@ mod tests {
     #[test]
     fn profile_choices_roundtrip() {
         let mut ledger = MissionLedger::default();
-        ledger.apply(&TeamMissionEvent::AvatarSet { person: "bob".into(), avatar: ProfileAvatar::Preset { id: "emerald".into() } });
+        ledger.apply(&MissionEvent::AvatarSet { person: "bob".into(), avatar: ProfileAvatar::Preset { id: "emerald".into() } });
         assert_eq!(ledger.avatar_of("bob"), ProfileAvatar::Preset { id: "emerald".into() });
         assert_eq!(ledger.avatar_of("alice"), ProfileAvatar::Default);
-        ledger.apply(&TeamMissionEvent::AppVisibilitySet { person: "bob".into(), app: "google-gmail".into(), hidden: true });
+        ledger.apply(&MissionEvent::AppVisibilitySet { person: "bob".into(), app: "google-gmail".into(), hidden: true });
         assert!(ledger.is_app_hidden("bob", "google-gmail"));
         assert!(!ledger.is_app_hidden("bob", "github"));
     }

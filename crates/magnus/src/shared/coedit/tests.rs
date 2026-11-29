@@ -63,14 +63,14 @@ async fn ask(k: &Arc<Kernel>, ws: &str, room: &str, owner: &str) -> (String, Str
     let (task, run) =
         k.create_run(&actor, owner, "make a test document all members can open and edit".into(), vec![], NewRun { label: Some(PRIVATE), ..Default::default() }).await.unwrap();
     let whisper = Change::Whisper { workspace: ws.into(), channel: room.into(), thread: None, task: task.clone(), owner: owner.into(), history: String::new() };
-    k.emit(&actor, Ev::Team(whisper)).await.unwrap();
-    k.emit(&actor, Ev::Team(Change::AnswerAwaited { workspace: ws.into(), task: task.clone() })).await.unwrap();
+    k.emit(&actor, Ev::Shared(whisper)).await.unwrap();
+    k.emit(&actor, Ev::Shared(Change::AnswerAwaited { workspace: ws.into(), task: task.clone() })).await.unwrap();
     (task, run)
 }
 
 async fn tool(k: &Kernel, run: &str, name: &str, input: Value) -> (String, bool, Option<Value>) {
     let a = Action { run: run.into(), call_id: crate::kernel::new_id("call"), step_id: String::new(), tool: name.into(), input, issuer: Issuer::Model };
-    k.team_tool(&a).await.unwrap()
+    k.shared_tool(&a).await.unwrap()
 }
 
 async fn propose(k: &Kernel, run: &str, ws: &str, name: &str, base: u32, content: &str) -> (String, bool) {
@@ -263,7 +263,7 @@ async fn a_drawing_checked_out_refuses_anothers_write_until_checked_in_or_the_le
     assert_eq!(write(&s, "mo", &ws, "bracket.dwg", 2, &[7]).await.0, 409);
     // A lease that ran out holds nothing.
     let lapsed = Step::CheckedOut { name: "bracket.dwg".into(), person: "bob".into(), until: chrono::Utc::now() - chrono::Duration::seconds(1) };
-    s.k.emit("person:bob", Ev::Team(Change::Coedit { workspace: ws.clone(), coedit: lapsed })).await.unwrap();
+    s.k.emit("person:bob", Ev::Shared(Change::Coedit { workspace: ws.clone(), coedit: lapsed })).await.unwrap();
     assert_eq!(write(&s, "sam", &ws, "bracket.dwg", 3, &[5]).await.0, 200, "an expired lease still held the file");
     s.done().await;
 }
@@ -288,7 +288,7 @@ async fn a_copy_stays_its_sharers_and_a_coedited_file_is_the_projects() {
     assert_eq!(share(&s, "sam", &ws, "q.json", b"{not json").await.0, 400);
     // A held file shared to co-edit.
     let held = crate::shared::File { name: "costs.csv".into(), size: 4, by: "mo".into(), coedit: false };
-    s.k.emit("kernel", Ev::Team(Change::Held { workspace: ws.clone(), person: "mo".into(), file: held })).await.unwrap();
+    s.k.emit("kernel", Ev::Shared(Change::Held { workspace: ws.clone(), person: "mo".into(), file: held })).await.unwrap();
     let dir = crate::shared::agent::held_dir(&s.k, &ws, "mo");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("costs.csv"), "a,1\n").unwrap();
@@ -463,7 +463,7 @@ fn a_versions_author_and_bytes_are_content() {
         data_b64: "U2NvcGU=".into(),
         ..Default::default()
     };
-    let ev = Ev::Team(Change::Coedit { workspace: "ws".into(), coedit: Step::Version(v) });
+    let ev = Ev::Shared(Change::Coedit { workspace: "ws".into(), coedit: Step::Version(v) });
     let (record, content) = crate::log::split(serde_json::to_value(&ev).unwrap());
     assert!(!record.to_string().contains("bob") && !record.to_string().contains("U2NvcGU="), "{record}");
     assert_eq!(content.unwrap().body["coedit"]["author"]["person"], "bob");

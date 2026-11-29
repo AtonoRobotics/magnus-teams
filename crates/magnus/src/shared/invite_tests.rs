@@ -210,7 +210,7 @@ async fn a_link_makes_an_account_for_someone_new() {
     // Expired: refused, and counted until the address is held off.
     let past = chrono::Utc::now() - chrono::Duration::minutes(1);
     let old = Invite { code: "old".into(), role: Some(Role::Member), email: None, by: "mo".into(), expires: Some(past) };
-    s.k.emit("person:mo", crate::events::Ev::Team(Change::Chat { workspace: ws.clone(), chat: Chat::Invite { invite: old } })).await.unwrap();
+    s.k.emit("person:mo", crate::events::Ev::Shared(Change::Chat { workspace: ws.clone(), chat: Chat::Invite { invite: old } })).await.unwrap();
     let mut old_fields = fields("cy@example.com");
     old_fields[0].1 = "old".into();
     let (st, _, _, body) = post(old_fields.clone()).await;

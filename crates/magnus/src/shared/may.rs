@@ -14,7 +14,7 @@
 //!   deletes it, and so do the workspace's owners and admins outside a direct
 //!   conversation ("The teams admin can moderate and delete it only from
 //!   teams", the owner, 2026-11-11).
-use super::items::{self, TeamItem};
+use super::items::{self, SharedItem};
 use super::member_view::{MemberView, Runs, Said};
 use super::Role;
 use crate::api_error::ApiResult;
@@ -26,7 +26,7 @@ type At = chrono::DateTime<chrono::Utc>;
 
 /// What this member may do with this entry; nothing for a deleted message's
 /// place or for the agent's work.
-pub fn may<R: Runs>(v: &MemberView<R>, channel: &str, e: &TeamItem) -> Option<May> {
+pub fn may<R: Runs>(v: &MemberView<R>, channel: &str, e: &SharedItem) -> Option<May> {
     if !matches!(e.kind, "message" | "answer") {
         return None;
     }
@@ -55,13 +55,13 @@ pub fn may<R: Runs>(v: &MemberView<R>, channel: &str, e: &TeamItem) -> Option<Ma
 /// The entry `id` if this member sees it and `allowed` lets them act on it:
 /// a 404 that does not say whether it exists, or a 403 saying `why`. The
 /// channel as a conversation decides both (`crate::conversation`).
-pub(super) fn check(k: &Kernel, ws: &str, channel: &str, id: &str, person: &str, allowed: impl Fn(&May) -> bool, why: &str) -> ApiResult<TeamItem> {
+pub(super) fn check(k: &Kernel, ws: &str, channel: &str, id: &str, person: &str, allowed: impl Fn(&May) -> bool, why: &str) -> ApiResult<SharedItem> {
     use crate::conversation::{channel as conv, Conversation};
     conv::read(k, ws, person, channel, &conv::Names::new(), |c| c.act(id, allowed, why))
 }
 
 /// One entry as this member sees it, with what they may do with it.
-pub fn entry<R: Runs>(v: &MemberView<R>, channel: &str, id: &str, now: At) -> Option<TeamItem> {
+pub fn entry<R: Runs>(v: &MemberView<R>, channel: &str, id: &str, now: At) -> Option<SharedItem> {
     let mut e = match v.message(channel, id, now)? {
         Said::Message(m) => items::message(v.workspace(), m),
         Said::Answer(a) => items::answer(&a),

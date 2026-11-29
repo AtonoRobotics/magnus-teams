@@ -57,7 +57,7 @@ impl Kernel {
             bail!("it needs a short name");
         }
         let channel = new_id();
-        let emit = |c: Change| self.emit(actor, Ev::Team(c));
+        let emit = |c: Change| self.emit(actor, Ev::Shared(c));
         emit(Change::Channel { workspace: ws.into(), channel: channel.clone(), name: slug }).await?;
         if kind == Kind::Channel {
             return Ok(json!({ "channel": channel }));
@@ -239,7 +239,7 @@ async fn panel(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws
     let apps = k.workspace_app_list(&w);
     Ok(Json(json!({
         "project": def, "channels": channels, "files": files, "tasks": tasks, "members": people,
-        "knowledge": knowledge, "progress": progress.map(|(d, t)| json!({ "done": d, "total": t })), "computer": k.team_computer(&ws),
+        "knowledge": knowledge, "progress": progress.map(|(d, t)| json!({ "done": d, "total": t })), "computer": k.shared_computer(&ws),
         "routines": routines, "delegations": delegations, "apps": apps,
     }))
     .into_response())

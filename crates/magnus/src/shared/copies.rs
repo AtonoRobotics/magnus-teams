@@ -37,7 +37,7 @@
 use super::missions::MissionLedger;
 use super::whisper::HISTORY_MESSAGES;
 use super::{Change, Ledger, Message};
-use crate::events::TeamMissionEvent;
+use crate::events::MissionEvent;
 use crate::kernel::Kernel;
 use crate::state::State;
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,7 +59,7 @@ pub(crate) enum Words {
 /// The team ledger's part: when each whisper was asked, and the rows that
 /// copied a thread.
 #[derive(Default, Clone, Debug)]
-pub(crate) struct TeamCopies {
+pub(crate) struct SharedCopies {
     /// A whisper's task, then its event: its thread is what was written before.
     whispers: BTreeMap<String, i64>,
     /// An event that copied its thread into `history`, then its workspace,
@@ -67,7 +67,7 @@ pub(crate) struct TeamCopies {
     quoted: BTreeMap<i64, (String, String, String)>,
 }
 
-impl TeamCopies {
+impl SharedCopies {
     /// Only what is noted of these tasks stays: the rest were forgotten.
     pub(super) fn keep(&mut self, kept: impl Fn(&str) -> bool) {
         self.whispers.retain(|t, _| kept(t));
@@ -108,11 +108,11 @@ impl Ledger {
 
 impl MissionLedger {
     /// `apply`, noting which events hold a mission's words.
-    pub fn apply_at(&mut self, ev: &TeamMissionEvent, seq: i64) {
+    pub fn apply_at(&mut self, ev: &MissionEvent, seq: i64) {
         let words = match ev {
-            TeamMissionEvent::Started { mission, .. } => Some((mission, Words::Goal)),
-            TeamMissionEvent::LaneDispatched { mission, lane, .. } => Some((mission, Words::Objective(lane.clone()))),
-            TeamMissionEvent::DeliverableUpdated { mission, .. } => Some((mission, Words::Deliverable)),
+            MissionEvent::Started { mission, .. } => Some((mission, Words::Goal)),
+            MissionEvent::LaneDispatched { mission, lane, .. } => Some((mission, Words::Objective(lane.clone()))),
+            MissionEvent::DeliverableUpdated { mission, .. } => Some((mission, Words::Deliverable)),
             _ => None,
         };
         self.apply(ev);

@@ -86,7 +86,7 @@ fn ids<'a>(m: impl IntoIterator<Item = &'a Message>) -> Vec<String> {
     m.into_iter().map(|m| m.id.clone()).collect()
 }
 
-fn texts(items: &[super::items::TeamItem]) -> Vec<String> {
+fn texts(items: &[super::items::SharedItem]) -> Vec<String> {
     items.iter().map(|i| i.text.clone()).collect()
 }
 

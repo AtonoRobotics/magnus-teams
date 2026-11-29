@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 type At = chrono::DateTime<chrono::Utc>;
 
 /// A shared conversation's item: the one chat entry.
-pub type TeamItem = ChatEntry;
+pub type SharedItem = ChatEntry;
 
 /// A request's work as the personal chat lists a task a message started,
 /// with whom it is for, how far it is and where it shows.
@@ -43,13 +43,13 @@ pub fn attached(text: &str) -> Vec<String> {
     text.lines().filter_map(|l| l.strip_prefix("📎 ")).map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect()
 }
 
-fn bare(kind: &'static str, id: String, sender: String, requester: Option<String>, text: String, thread: Option<String>, at: At) -> TeamItem {
+fn bare(kind: &'static str, id: String, sender: String, requester: Option<String>, text: String, thread: Option<String>, at: At) -> SharedItem {
     let files: Vec<EntryFile> = attached(&text).iter().map(|n| EntryFile::named(n)).collect();
     ChatEntry { id, kind, files: (!files.is_empty()).then_some(files), sender: Some(sender), requester, text, thread, at: Some(at), ..Default::default() }
 }
 
 /// A message, with its edits, pin, reactions and whether it was deleted.
-pub fn message(w: &Workspace, m: &Message) -> TeamItem {
+pub fn message(w: &Workspace, m: &Message) -> SharedItem {
     let (sender, requester) = author(&m.sender);
     let deleted = w.chat.unsent.contains(&m.id);
     let kind = if deleted {
@@ -70,7 +70,7 @@ pub fn message(w: &Workspace, m: &Message) -> TeamItem {
 
 /// A request's work that no message carries, one the agent began itself:
 /// the personal chat's `tasks` entry, with its one row.
-pub fn work(w: &Work) -> TeamItem {
+pub fn work(w: &Work) -> SharedItem {
     ChatEntry {
         from_run: Some(w.task.clone()),
         tasks: Some(vec![task_row(w)]),
@@ -79,7 +79,7 @@ pub fn work(w: &Work) -> TeamItem {
 }
 
 /// The agent's answer, as the viewer may read it.
-pub fn answer(a: &Answer) -> TeamItem {
+pub fn answer(a: &Answer) -> SharedItem {
     ChatEntry {
         task: Some(a.task.clone()),
         task_id: Some(a.task.clone()),
@@ -92,14 +92,14 @@ pub fn answer(a: &Answer) -> TeamItem {
 /// agent's work cards on the ones that asked, work no message carries, and
 /// the agent's answers; each with how many replies hang from it. A deleted
 /// message is left only where replies still hang from it.
-pub fn timeline<R: Runs>(v: &MemberView<R>, channel: &str, now: At) -> Vec<TeamItem> {
+pub fn timeline<R: Runs>(v: &MemberView<R>, channel: &str, now: At) -> Vec<SharedItem> {
     let w = v.workspace();
     // As a personal chat turn gives way to its answer, a short request's
     // card goes once it has answered; long work keeps its row, as a task a
     // personal message started keeps its card.
     let mut work = v.work(channel, now);
     work.retain(|x| x.long || !matches!(x.status, Status::Completed | Status::Failed));
-    let mut items: Vec<TeamItem> =
+    let mut items: Vec<SharedItem> =
         v.places(channel).into_iter().map(|m| ChatEntry { work: work.iter().find(|x| x.asked.as_deref() == Some(m.id.as_str())).map(task_row), ..message(w, m) }).collect();
     items.extend(work.iter().filter(|x| x.asked.is_none()).map(self::work));
     items.extend(v.answers(channel, now).iter().map(answer));
@@ -132,7 +132,7 @@ pub fn words(text: &str) -> String {
 /// Items as they leave for the app: the words without the files' lines, and
 /// whom the agent's answer or work is for by name (`for`). The app drew both
 /// itself before; an older one finds the same fields it read then.
-pub fn for_the_app(items: Vec<TeamItem>, names: &BTreeMap<String, String>) -> Vec<TeamItem> {
+pub fn for_the_app(items: Vec<SharedItem>, names: &BTreeMap<String, String>) -> Vec<SharedItem> {
     items
         .into_iter()
         .map(|i| {
@@ -144,9 +144,9 @@ pub fn for_the_app(items: Vec<TeamItem>, names: &BTreeMap<String, String>) -> Ve
 
 /// What was said in a channel, for this person: its messages and the
 /// agent's answers, in order, nothing deleted.
-pub fn said<R: Runs>(v: &MemberView<R>, channel: &str, now: At) -> Vec<TeamItem> {
+pub fn said<R: Runs>(v: &MemberView<R>, channel: &str, now: At) -> Vec<SharedItem> {
     let w = v.workspace();
-    let mut items: Vec<TeamItem> = v.messages(channel).into_iter().map(|m| message(w, m)).collect();
+    let mut items: Vec<SharedItem> = v.messages(channel).into_iter().map(|m| message(w, m)).collect();
     items.extend(v.answers(channel, now).iter().map(answer));
     items.sort_by_key(|i| i.at);
     items

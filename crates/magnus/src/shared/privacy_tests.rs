@@ -92,9 +92,9 @@ async fn working_notes_are_the_threads_and_expire_with_the_task() {
     let dm = d["id"].as_str().unwrap_or_else(|| panic!("{d}")).to_string();
     let run =
         Change::Run { workspace: ws.clone(), channel: dm.clone(), thread: None, task: "t1".into(), requester: "sam".into(), history: String::new(), sub: false, outside: false };
-    s.k.emit("kernel", Ev::Team(run)).await.unwrap();
+    s.k.emit("kernel", Ev::Shared(run)).await.unwrap();
     let note = Note { id: "n1".into(), text: "the client may walk at 4m".into(), by: "agent:sam".into(), at: chrono::Utc::now() };
-    s.k.emit("run:r", Ev::Team(Change::Note { workspace: ws.clone(), task: "t1".into(), note })).await.unwrap();
+    s.k.emit("run:r", Ev::Shared(Change::Note { workspace: ws.clone(), task: "t1".into(), note })).await.unwrap();
     assert_eq!(s.k.read(|st| st.shared.notes("t1").len()), 1);
 
     // The task is not running (it has no run at all here): its notes expire.

@@ -59,7 +59,7 @@ impl Kernel {
         let (task, run) = self.create_run(&actor, person, said.text, vec![], o).await?;
         // The thread is read from the channel when it is needed, never copied (`copies`).
         let change = Change::Whisper { workspace: workspace.into(), channel: channel.into(), thread, task: task.clone(), owner: person.into(), history: String::new() };
-        self.emit(&actor, Ev::Team(change)).await?;
+        self.emit(&actor, Ev::Shared(change)).await?;
         self.wake(&run);
         Ok((task, run))
     }

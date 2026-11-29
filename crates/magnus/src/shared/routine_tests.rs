@@ -18,8 +18,8 @@ fn routine(by: &str) -> super::routines::Routine {
 
 /// A workspace of `owner`'s with the channel "c".
 async fn room(s: &Server, ws: &str, owner: &str) {
-    s.k.emit("test", Ev::Team(Change::Created { workspace: ws.into(), name: ws.into(), owner: owner.into() })).await.unwrap();
-    s.k.emit("test", Ev::Team(Change::Channel { workspace: ws.into(), channel: "c".into(), name: "general".into() })).await.unwrap();
+    s.k.emit("test", Ev::Shared(Change::Created { workspace: ws.into(), name: ws.into(), owner: owner.into() })).await.unwrap();
+    s.k.emit("test", Ev::Shared(Change::Channel { workspace: ws.into(), channel: "c".into(), name: "general".into() })).await.unwrap();
 }
 
 /// The run of `task`: its member's own, in the background, and no team run.
@@ -39,7 +39,7 @@ async fn a_routine_that_cannot_start_is_told_and_the_rest_still_start() {
     let s = server_with("", |_| Router::new()).await;
     for (ws, by) in [("w1", "ana"), ("w2", "mo")] {
         room(&s, ws, by).await;
-        s.k.emit("test", Ev::Team(Change::Routine { workspace: ws.into(), id: format!("r_{ws}"), routine: routine(by) })).await.unwrap();
+        s.k.emit("test", Ev::Shared(Change::Routine { workspace: ws.into(), id: format!("r_{ws}"), routine: routine(by) })).await.unwrap();
     }
     let none = crate::spend::Change::ModelsAllowed { role: None, person: Some("ana".into()), models: Some(vec![]) };
     s.k.emit("test", Ev::Spend(none)).await.unwrap();
@@ -62,7 +62,7 @@ async fn a_routine_that_cannot_start_is_told_and_the_rest_still_start() {
 async fn a_routines_run_is_quarantined() {
     let s = server_with("", |_| Router::new()).await;
     room(&s, "w", "mo").await;
-    s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
+    s.k.emit("test", Ev::Shared(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
     s.k.run_due_routines().await.unwrap();
     let fired = s.k.read(|st| st.shared.workspace("w").unwrap().routines["r"].fired.clone());
     let [Firing::Started(task)] = fired.as_slice() else { panic!("the routine did not fire: {fired:?}") };
@@ -77,7 +77,7 @@ async fn a_routines_run_is_quarantined() {
 async fn a_routine_fires_as_its_authors_own_agent() {
     let s = server_with("", |_| Router::new()).await;
     room(&s, "w", "mo").await;
-    s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
+    s.k.emit("test", Ev::Shared(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
     s.k.run_due_routines().await.unwrap();
     let fired = s.k.read(|st| st.shared.workspace("w").unwrap().routines["r"].fired.clone());
     let [Firing::Started(task)] = fired.as_slice() else { panic!("the routine did not fire: {fired:?}") };
@@ -94,10 +94,10 @@ async fn a_routine_fires_as_its_authors_own_agent() {
 async fn a_quiet_question_is_followed_up_by_its_askers_own_agent() {
     let s = server_with("", |_| Router::new()).await;
     room(&s, "w", "mo").await;
-    s.k.emit("test", Ev::Team(Change::Chat { workspace: "w".into(), chat: Chat::AgentMode { channel: "c".into(), mode: AgentMode::WhenHelpful } })).await.unwrap();
+    s.k.emit("test", Ev::Shared(Change::Chat { workspace: "w".into(), chat: Chat::AgentMode { channel: "c".into(), mode: AgentMode::WhenHelpful } })).await.unwrap();
     let at = chrono::Utc::now() - chrono::Duration::hours(30);
     let message = Message { id: "q".into(), sender: "mo".into(), text: "Who has the launch deck?".into(), thread: None, at };
-    s.k.emit("person:mo", Ev::Team(Change::Message { workspace: "w".into(), channel: "c".into(), message })).await.unwrap();
+    s.k.emit("person:mo", Ev::Shared(Change::Message { workspace: "w".into(), channel: "c".into(), message })).await.unwrap();
     s.k.follow_up_quiet_threads().await.unwrap();
     let whispers = s.k.read(|st| st.shared.whispers_by("w", "c", "mo").into_iter().cloned().collect::<Vec<_>>());
     assert_eq!(whispers.len(), 1, "expected one follow-up reply: {whispers:?}");
@@ -116,7 +116,7 @@ async fn a_quiet_question_is_followed_up_by_its_askers_own_agent() {
 async fn a_routine_waits_out_its_authors_pause() {
     let s = server_with("", |_| Router::new()).await;
     room(&s, "w", "mo").await;
-    s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
+    s.k.emit("test", Ev::Shared(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
     let agent = crate::halts::agent_of_person("mo");
     s.k.emit("admin:ana", Ev::Halt(crate::halts::Change::Paused { agent: agent.clone(), name: "Ana".into() })).await.unwrap();
     for _ in 0..=s.k.cfg.schedules.pause_after_failures {

@@ -26,7 +26,7 @@ async fn hold(s: &Server, ws: &str, name: &str, text: &str) {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(name), text).unwrap();
     let file = File { name: name.into(), size: text.len() as u64, by: "mo".into(), coedit: false };
-    s.k.emit("run:r", Ev::Team(Change::Held { workspace: ws.into(), person: "mo".into(), file })).await.unwrap();
+    s.k.emit("run:r", Ev::Shared(Change::Held { workspace: ws.into(), person: "mo".into(), file })).await.unwrap();
 }
 
 /// The text of each file in mo's own library called `name`.

@@ -115,7 +115,7 @@ impl Kernel {
 
         self.emit(
             actor,
-            Ev::Team(Change::Whisper {
+            Ev::Shared(Change::Whisper {
                 workspace: workspace.to_string(),
                 channel: channel.to_string(),
                 thread: thread.clone(),
@@ -127,11 +127,11 @@ impl Kernel {
         .await?;
 
         if let Some((routine_id, at)) = routine {
-            self.emit(actor, Ev::Team(Change::RoutineRan { workspace: workspace.to_string(), id: routine_id, task: task.clone(), at })).await?;
+            self.emit(actor, Ev::Shared(Change::RoutineRan { workspace: workspace.to_string(), id: routine_id, task: task.clone(), at })).await?;
         }
 
         if !hold {
-            self.emit(actor, Ev::Team(Change::AnswerAwaited { workspace: workspace.to_string(), task: task.clone() })).await?;
+            self.emit(actor, Ev::Shared(Change::AnswerAwaited { workspace: workspace.to_string(), task: task.clone() })).await?;
         }
         self.wake(&run);
         if !hold {
@@ -161,7 +161,7 @@ impl Kernel {
     /// Record why `task`'s answer stayed with its asker.
     async fn hold_answer(&self, workspace: &str, person: &str, task: &str, why: String) {
         tracing::info!("shared chat reply {task} held for {person}: {why}");
-        if let Err(e) = self.emit(&format!("person:{person}"), Ev::Team(Change::AnswerHeld { workspace: workspace.into(), task: task.into(), why })).await {
+        if let Err(e) = self.emit(&format!("person:{person}"), Ev::Shared(Change::AnswerHeld { workspace: workspace.into(), task: task.into(), why })).await {
             tracing::warn!("shared chat reply {task}: recording why it was held: {e:#}");
         }
     }
@@ -194,8 +194,8 @@ impl Kernel {
         let text = format!("{}{clips}", text.trim_end());
         let message = Message { id: new_id(), sender: crate::agent_id::of(person), text, thread, at: chrono::Utc::now() };
         let id = message.id.clone();
-        self.emit(&actor, Ev::Team(Change::Message { workspace: workspace.into(), channel: channel.into(), message })).await?;
-        self.emit(&actor, Ev::Team(Change::WhisperShared { workspace: workspace.into(), task: task.into() })).await?;
+        self.emit(&actor, Ev::Shared(Change::Message { workspace: workspace.into(), channel: channel.into(), message })).await?;
+        self.emit(&actor, Ev::Shared(Change::WhisperShared { workspace: workspace.into(), task: task.into() })).await?;
         Ok(Ok(id))
     }
 

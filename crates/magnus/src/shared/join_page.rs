@@ -121,7 +121,7 @@ async fn create(
         Ok(Some(_)) => {}
         Ok(None) | Err(_) => return again("Something went wrong. Try again in a minute."),
     }
-    if let Err(e) = k.emit(&format!("person:{id}"), Ev::Team(Change::Member { workspace: ws.clone(), person: id.clone(), role })).await {
+    if let Err(e) = k.emit(&format!("person:{id}"), Ev::Shared(Change::Member { workspace: ws.clone(), person: id.clone(), role })).await {
         tracing::error!("{id} joining {ws} by link: {e:#}");
         return again("Something went wrong. Try again in a minute.");
     }

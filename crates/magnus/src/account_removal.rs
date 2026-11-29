@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 /// What becomes of the shared project work of someone removed: the projects and
 /// routines they hold for workspaces, and the workspaces they own.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TeamWork {
+pub enum SharedWork {
     /// Left as it is: the console's removal, which never said.
     Untouched,
     /// Passed to this person.
@@ -29,14 +29,14 @@ impl Kernel {
     /// Remove `id`, as `actor`: refused, with nothing changed, when the
     /// account rule refuses or it would leave no enabled owner or admin.
     /// What the erasure did, and whether a local account was removed.
-    pub async fn remove_account(&self, actor: &str, id: &str, team: TeamWork) -> Result<Value, Refusal> {
+    pub async fn remove_account(&self, actor: &str, id: &str, team: SharedWork) -> Result<Value, Refusal> {
         if self.person(id).is_none() {
             return Err(not_found());
         }
         let _one = self.account_changes.lock().await;
         self.would_strand(id, After::Gone).await?;
         self.may_change_account(actor, id).await?;
-        if team != TeamWork::Untouched {
+        if team != SharedWork::Untouched {
             self.pass_on_team_work(actor, id, &team).await?;
         }
         // Turned off first, so a failed erasure leaves a listed, disabled
@@ -60,20 +60,20 @@ impl Kernel {
 
     /// Delete the workspaces `id` alone is in, then pass on or delete what
     /// they hold for the rest, and take them out of every workspace.
-    async fn pass_on_team_work(&self, actor: &str, id: &str, team: &TeamWork) -> Result<(), Refusal> {
+    async fn pass_on_team_work(&self, actor: &str, id: &str, team: &SharedWork) -> Result<(), Refusal> {
         let sole = self.read(|s| crate::admin_app::remove::sole_workspaces(&s.shared, id));
         for ws in &sole {
             self.delete_workspace(actor, ws).await.map_err(store_refusal)?;
         }
         let given = match team {
-            TeamWork::Transfer(to) => Some(to.as_str()),
+            SharedWork::Transfer(to) => Some(to.as_str()),
             _ => None,
         };
         let evs = self.read(|s| {
             let h = crate::admin_app::remove::held(&s.shared, id);
             crate::admin_app::remove::changes(&s.shared, id, &h, given)
         });
-        let evs: Vec<(&str, Ev)> = evs.into_iter().map(|c| (actor, Ev::Team(c))).collect();
+        let evs: Vec<(&str, Ev)> = evs.into_iter().map(|c| (actor, Ev::Shared(c))).collect();
         if !evs.is_empty() {
             self.emit_all(evs).await.map_err(store_refusal)?;
         }

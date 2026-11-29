@@ -116,7 +116,7 @@ impl Kernel {
             Family::Core => self.core_tool(crate::tools_core::op(&a.tool).ok_or_else(no_executor)?, a, key).await,
             Family::Local => self.local_tool(a).await,
             Family::Desktop => self.desktop_tool(a).await,
-            Family::Team => self.team_tool(a).await,
+            Family::Team => self.shared_tool(a).await,
             Family::Images => self.image_tool(a).await,
             Family::Connector => self.connector_tool(a).await,
             Family::Payments => self.purchase_tool(a).await,

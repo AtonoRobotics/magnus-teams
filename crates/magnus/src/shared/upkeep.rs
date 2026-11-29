@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-fn team_root(cfg: &crate::config::Config) -> std::path::PathBuf {
+fn shared_root(cfg: &crate::config::Config) -> std::path::PathBuf {
     cfg.server.state_dir.join("team")
 }
 
@@ -39,7 +39,7 @@ fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<()> 
 /// Team volumes and held files, for the backup. A deleted workspace's leave
 /// the backups as those backups age out, within the purge window.
 pub fn pack_files(cfg: &crate::config::Config) -> Result<Vec<Value>> {
-    pack(&team_root(cfg))
+    pack(&shared_root(cfg))
 }
 
 fn pack(root: &std::path::Path) -> Result<Vec<Value>> {
@@ -58,7 +58,7 @@ fn pack(root: &std::path::Path) -> Result<Vec<Value>> {
 
 /// Each path was written by `pack_files`; one that climbs out is refused anyway.
 pub fn unpack_files(cfg: &crate::config::Config, backup: &Value) -> Result<()> {
-    unpack(&team_root(cfg), backup)
+    unpack(&shared_root(cfg), backup)
 }
 
 fn unpack(root: &std::path::Path, backup: &Value) -> Result<()> {
@@ -210,7 +210,7 @@ impl Kernel {
         let runs: Vec<String> = self.read(|s| tasks.iter().filter_map(|t| s.tasks.get(t).map(|t| t.run_id.clone())).collect());
         let dir = volume_dir(self, ws);
         let holding = Holding { runs, kinds: vec!["team", "team_mission"], field: "workspace", id: ws.to_string(), ..Default::default() };
-        self.emit(&actor, Ev::Team(Change::Deleted { workspace: ws.to_string() })).await?;
+        self.emit(&actor, Ev::Shared(Change::Deleted { workspace: ws.to_string() })).await?;
         drop(one);
         if let Some(root) = dir.parent() {
             if let Err(e) = tokio::fs::remove_dir_all(root).await {

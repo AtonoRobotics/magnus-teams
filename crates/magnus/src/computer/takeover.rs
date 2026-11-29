@@ -150,7 +150,7 @@ impl Kernel {
     }
 
     /// The workspace's one computer: awake, or asleep and woken by its use.
-    pub(crate) fn team_computer(&self, workspace: &str) -> Option<String> {
+    pub(crate) fn shared_computer(&self, workspace: &str) -> Option<String> {
         let owner = Owner::Workspace(workspace.to_string());
         self.read(|s| s.computers.one_of(&owner).map(|c| c.id.clone()))
     }

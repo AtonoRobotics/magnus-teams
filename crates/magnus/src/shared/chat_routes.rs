@@ -89,7 +89,7 @@ async fn home(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Pa
         // The viewer's own agent, and what they type to ask it.
         "agent": { "id": crate::agent_id::of(&p.id), "name": crate::agent_id::name(&me), "mention": crate::agent_id::MENTION },
         "members": members, "channels": channels, "projects": projects,
-        "computer": k.team_computer(&ws), "spend": super::spend::summary(&w, spent),
+        "computer": k.shared_computer(&ws), "spend": super::spend::summary(&w, spent),
         "apps": k.workspace_app_list(&w),
     }))
     .into_response())

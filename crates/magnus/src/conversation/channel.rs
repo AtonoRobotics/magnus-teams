@@ -8,7 +8,7 @@ use super::{At, Caps, Conversation};
 use crate::api_error::{ApiError, ApiResult};
 use crate::chat_entry::May;
 use crate::kernel::Kernel;
-use crate::shared::items::{self, TeamItem};
+use crate::shared::items::{self, SharedItem};
 use crate::shared::member_view::{author, MemberView, Runs};
 use crate::shared::Role;
 use crate::state::State;
@@ -71,10 +71,10 @@ impl<'a, R: Runs> Channel<'a, R> {
 }
 
 impl<R: Runs> Conversation for Channel<'_, R> {
-    type Entry = TeamItem;
+    type Entry = SharedItem;
 
     /// The channel's timeline; in a thread, its first message and replies.
-    fn entries(&self) -> Vec<TeamItem> {
+    fn entries(&self) -> Vec<SharedItem> {
         let all = items::timeline(&self.view, self.channel, self.now);
         match self.thread {
             None => all,
@@ -83,25 +83,25 @@ impl<R: Runs> Conversation for Channel<'_, R> {
     }
 
     /// A message or answer the member has, not deleted, with what they may do.
-    fn find(&self, id: &str) -> Option<TeamItem> {
+    fn find(&self, id: &str) -> Option<SharedItem> {
         crate::shared::may::entry(&self.view, self.channel, id, self.now)
     }
 
-    fn may(&self, e: &TeamItem) -> Option<May> {
+    fn may(&self, e: &SharedItem) -> Option<May> {
         crate::shared::may::may(&self.view, self.channel, e)
     }
 
-    fn speaker_name(&self, e: &TeamItem) -> String {
+    fn speaker_name(&self, e: &SharedItem) -> String {
         let id = e.sender.as_deref().unwrap_or_default();
         self.names.get(id).cloned().unwrap_or_else(|| id.to_string())
     }
 
     /// Its words as they were written, its files' lines among them.
-    fn text(&self, e: &TeamItem) -> String {
+    fn text(&self, e: &SharedItem) -> String {
         e.text.clone()
     }
 
-    fn said_at(&self, e: &TeamItem) -> Option<At> {
+    fn said_at(&self, e: &SharedItem) -> Option<At> {
         e.at
     }
 

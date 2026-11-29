@@ -32,3 +32,11 @@ What a person or the agent reads says shared project: an ask names "the
 shared project", a shared project's computer is "<name>'s computer", a file
 clash says "in this shared project", a whisper is "in a shared thread". The
 kernel's comments and log lines say the same. Count 1053 -> 720.
+
+## Then: the event variant and the types
+`Ev::Team` is `Ev::Shared`, serialized as `team` as before
+(`#[serde(rename = "team")]`), so every stored event reads the same. The
+types `TeamItem`, `TeamWork`, `TeamOp`, `TeamCopies` and the
+`team_tools` module and functions say shared; the tools they declare keep
+their names. The mission reader's payload is `MissionEvent`; its variant
+stays `TeamMission`, whose name is its kind. Count 720 -> 539.

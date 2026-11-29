@@ -20,7 +20,7 @@ const CITE: &str = "When you rely on an entry, cite its id in square brackets.";
 /// team-agent-only tools went with its runs; what is left is the one a
 /// person's own agent has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TeamOp {
+pub(crate) enum SharedOp {
     /// Reading a base its owner may.
     ReadKnowledge,
     /// Reading a shared file (`coedit::tool`).
@@ -32,12 +32,12 @@ pub(crate) enum TeamOp {
 }
 
 /// The workspace's tools, as `tool_registry` declares them.
-pub(crate) use crate::tool_registry::TEAM_BUILTINS as BUILTINS;
+pub(crate) use crate::tool_registry::SHARED_BUILTINS as BUILTINS;
 
 /// Whether this is a workspace tool a person's own agent has too: every
 /// one left is.
 fn open_to_personal(tool: &str) -> bool {
-    crate::tool_registry::team_op(tool).is_some()
+    crate::tool_registry::shared_op(tool).is_some()
 }
 
 /// Whether an app acts through each person's own sign-in, rather than having
@@ -168,12 +168,12 @@ impl Kernel {
         })
     }
 
-    pub(crate) async fn team_tool(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
-        match crate::tool_registry::team_op(&a.tool).with_context(|| format!("no executor for {}", a.tool))? {
-            TeamOp::ReadKnowledge => self.team_read_knowledge(a),
-            TeamOp::ReadFile => self.team_read_file(a).await,
-            TeamOp::ProposeEdit => self.team_propose_edit(a).await,
-            TeamOp::CreateFile => self.team_create_file(a).await,
+    pub(crate) async fn shared_tool(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
+        match crate::tool_registry::shared_op(&a.tool).with_context(|| format!("no executor for {}", a.tool))? {
+            SharedOp::ReadKnowledge => self.team_read_knowledge(a),
+            SharedOp::ReadFile => self.team_read_file(a).await,
+            SharedOp::ProposeEdit => self.team_propose_edit(a).await,
+            SharedOp::CreateFile => self.team_create_file(a).await,
         }
     }
 
@@ -208,6 +208,6 @@ impl Kernel {
 }
 
 /// The workspace's tools, as the registry declares them.
-pub(crate) fn team_specs() -> Vec<ToolSpec> {
+pub(crate) fn shared_specs() -> Vec<ToolSpec> {
     crate::tool_registry::specs(|o| o == crate::tool_registry::Offer::Team)
 }

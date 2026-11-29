@@ -56,7 +56,7 @@ fn a_record_has_no_class_and_a_tool_has_one() {
     for t in all() {
         assert_eq!(t.class.is_none(), t.exec == Exec::Record, "{}", t.name);
         assert!(!(t.exec == Exec::Record && t.offer == Offer::Team), "{} is a record of a team thread", t.name);
-        if let Exec::Team(_) = t.exec {
+        if let Exec::Shared(_) = t.exec {
             assert_eq!(t.offer, Offer::Team, "{} is the workspace's but offered elsewhere", t.name);
         }
     }

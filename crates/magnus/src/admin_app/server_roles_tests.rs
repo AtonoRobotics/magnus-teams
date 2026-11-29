@@ -6,7 +6,7 @@
 
 use super::spec_tests::stepped;
 use super::tests::{server, Server};
-use crate::account_removal::TeamWork;
+use crate::account_removal::SharedWork;
 use crate::accounts::Status;
 use crate::events::Ev;
 use crate::people::Authority;
@@ -16,8 +16,8 @@ use serde_json::json;
 
 /// A workspace `owner` owns, with mo in it.
 async fn workspace(s: &Server, ws: &str, owner: &str) {
-    s.k.emit(&format!("person:{owner}"), Ev::Team(Change::Created { workspace: ws.into(), name: ws.into(), owner: owner.into() })).await.unwrap();
-    s.k.emit(&format!("person:{owner}"), Ev::Team(Change::Member { workspace: ws.into(), person: "mo".into(), role: Role::Member })).await.unwrap();
+    s.k.emit(&format!("person:{owner}"), Ev::Shared(Change::Created { workspace: ws.into(), name: ws.into(), owner: owner.into() })).await.unwrap();
+    s.k.emit(&format!("person:{owner}"), Ev::Shared(Change::Member { workspace: ws.into(), person: "mo".into(), role: Role::Member })).await.unwrap();
 }
 
 fn owner_of(s: &Server, ws: &str) -> Option<String> {
@@ -51,16 +51,16 @@ async fn a_refused_removal_changes_nothing() {
     let s = server(|_| Router::new()).await;
     workspace(&s, "sams", "sam").await;
     workspace(&s, "lees", "lee").await;
-    let e = s.k.remove_account("console", "sam", TeamWork::Delete).await.unwrap_err();
+    let e = s.k.remove_account("console", "sam", SharedWork::Delete).await.unwrap_err();
     assert_eq!(e.1, "last_owner", "the last owner was removed");
     assert_eq!(owner_of(&s, "sams").as_deref(), Some("sam"), "a refused removal passed on the workspace");
     assert!(s.k.person("sam").is_some() && s.k.accounts.has_password("sam").await && s.k.accounts.status("sam").await == Status::Active, "a refused removal changed sam");
     // ana may not remove an owner: refused, with lee's workspace untouched
     // until a removal that is allowed passes it on.
     s.k.set_server_role("admin:sam", "lee", "owner").await.unwrap();
-    assert_eq!(s.k.remove_account("admin:ana", "lee", TeamWork::Transfer("mo".into())).await.unwrap_err().1, "owner_only");
+    assert_eq!(s.k.remove_account("admin:ana", "lee", SharedWork::Transfer("mo".into())).await.unwrap_err().1, "owner_only");
     assert_eq!(owner_of(&s, "lees").as_deref(), Some("lee"), "a refused removal passed on the workspace");
-    s.k.remove_account("admin:sam", "lee", TeamWork::Transfer("mo".into())).await.unwrap();
+    s.k.remove_account("admin:sam", "lee", SharedWork::Transfer("mo".into())).await.unwrap();
     assert_eq!(owner_of(&s, "lees").as_deref(), Some("mo"));
     s.done().await;
 }

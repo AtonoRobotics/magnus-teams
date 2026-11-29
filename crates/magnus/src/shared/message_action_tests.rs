@@ -40,7 +40,7 @@ async fn answered(s: &Server, ws: &str, channel: &str, mo: &str, private: bool) 
     let asked = say(s, mo, ws, channel, ASK).await;
     let (task, _) = s.k.recorded_run(ws, channel, "mo", ASK).await.unwrap();
     let chat = Chat::Asked { channel: channel.into(), message: asked, task: task.clone() };
-    s.k.emit("person:mo", Ev::Team(Change::Chat { workspace: ws.into(), chat })).await.unwrap();
+    s.k.emit("person:mo", Ev::Shared(Change::Chat { workspace: ws.into(), chat })).await.unwrap();
     let run = s.k.read(|st| st.tasks[&task].run_id.clone());
     if private {
         let label = crate::tools::Label { untrusted: false, private: true };

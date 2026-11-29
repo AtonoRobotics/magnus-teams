@@ -66,7 +66,7 @@ pub(super) fn new_id() -> String {
 }
 
 pub(super) async fn send(k: &Kernel, p: &Person, c: Change) -> Result<(), Box<Reply>> {
-    k.emit(&format!("person:{}", p.id), Ev::Team(c)).await.map(|_| ()).map_err(|e| Box::new(err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))))
+    k.emit(&format!("person:{}", p.id), Ev::Shared(c)).await.map(|_| ()).map_err(|e| Box::new(err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))))
 }
 
 /// The caller and their role here, or a 404 that does not say the workspace exists.
@@ -433,7 +433,7 @@ async fn share_held(State(k): K, Member { person: p, .. }: Member<at::Member>, P
             Ok(evs) => evs,
             Err(why) => return refuse(StatusCode::BAD_REQUEST, format!("{why}; share a copy instead, or fix the file")),
         },
-        _ => vec![Ev::Team(Change::File { workspace: ws.clone(), file })],
+        _ => vec![Ev::Shared(Change::File { workspace: ws.clone(), file })],
     };
     if let Err(e) = k.keep_in_library(&format!("person:{}", p.id), &p.id, &name, &bytes).await {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"));

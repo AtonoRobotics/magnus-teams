@@ -144,7 +144,7 @@ impl Kernel {
         let quiet: Vec<(String, String, String, String, String)> =
             self.read(|s| s.shared.all().flat_map(|w| w.quiet_threads(now).into_iter().map(|(c, t, p, q)| (w.id.clone(), c, t, p, q))).collect());
         for (workspace, channel, thread, person, question) in quiet {
-            self.emit("poll", Ev::Team(Change::Chat { workspace: workspace.clone(), chat: Chat::FollowedUp { channel: channel.clone(), thread: thread.clone() } })).await?;
+            self.emit("poll", Ev::Shared(Change::Chat { workspace: workspace.clone(), chat: Chat::FollowedUp { channel: channel.clone(), thread: thread.clone() } })).await?;
             let objective = follow_up_objective(&question);
             let pick = crate::say::Pick { model: None, reasoning: None };
             if let Err(e) = self.reply_in_room_as("poll", &workspace, &channel, &person, &objective, Some(thread), None, pick, true, None).await {

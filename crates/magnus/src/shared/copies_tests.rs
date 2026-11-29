@@ -5,7 +5,7 @@
 
 use super::Change;
 use crate::admin_app::tests::{server_with, Server};
-use crate::events::{Ev, LaneKind, TeamMissionEvent};
+use crate::events::{Ev, LaneKind, MissionEvent};
 use crate::state::State;
 use axum::Router;
 use reqwest::Method;
@@ -47,20 +47,20 @@ async fn logged(s: &Server, kinds: &[&str], text: &str) -> bool {
     s.k.log.contents(&seqs).await.unwrap().values().any(|b| b.to_string().contains(text))
 }
 
-async fn mission(s: &Server, ev: TeamMissionEvent) -> i64 {
+async fn mission(s: &Server, ev: MissionEvent) -> i64 {
     s.k.emit("kernel", Ev::TeamMission(ev)).await.unwrap().seq
 }
 
-fn started(ws: &str, room: &str, requester: &str, goal: &str) -> TeamMissionEvent {
-    TeamMissionEvent::Started { workspace: ws.into(), room: room.into(), mission: "m1".into(), goal: goal.into(), requester: requester.into(), leader_run: None }
+fn started(ws: &str, room: &str, requester: &str, goal: &str) -> MissionEvent {
+    MissionEvent::Started { workspace: ws.into(), room: room.into(), mission: "m1".into(), goal: goal.into(), requester: requester.into(), leader_run: None }
 }
 
-fn lane(ws: &str, lane: &str, owner: &str, objective: &str) -> TeamMissionEvent {
+fn lane(ws: &str, lane: &str, owner: &str, objective: &str) -> MissionEvent {
     lane_of_task(ws, lane, owner, objective, None)
 }
 
-fn lane_of_task(ws: &str, lane: &str, owner: &str, objective: &str, task: Option<String>) -> TeamMissionEvent {
-    TeamMissionEvent::LaneDispatched {
+fn lane_of_task(ws: &str, lane: &str, owner: &str, objective: &str, task: Option<String>) -> MissionEvent {
+    MissionEvent::LaneDispatched {
         workspace: ws.into(),
         mission: "m1".into(),
         lane: lane.into(),
@@ -108,7 +108,7 @@ async fn an_erased_members_words_leave_others_whispers() {
         owner: "sam".into(),
         history: "mo: the door code is 4471\nsam: sam's own plan".into(),
     };
-    s.k.emit("person:sam", Ev::Team(old)).await.unwrap();
+    s.k.emit("person:sam", Ev::Shared(old)).await.unwrap();
 
     s.k.erase_person("person:sam", "mo").await.unwrap();
 
@@ -130,11 +130,11 @@ async fn an_erased_contributors_words_leave_the_deliverable() {
     mission(&s, started(&ws, &c, "sam", "Board numbers")).await;
     mission(&s, lane(&ws, "l_mo", "mo", "your quarter figures")).await;
     let released =
-        TeamMissionEvent::LaneReleased { workspace: ws.clone(), mission: "m1".into(), lane: "l_mo".into(), contribution: "mo's figures: 9931".into(), released_by: "mo".into() };
+        MissionEvent::LaneReleased { workspace: ws.clone(), mission: "m1".into(), lane: "l_mo".into(), contribution: "mo's figures: 9931".into(), released_by: "mo".into() };
     mission(&s, released).await;
     // A deliverable as an older release wrote it, the contribution copied in.
     let old =
-        TeamMissionEvent::DeliverableUpdated { workspace: ws.clone(), mission: "m1".into(), markdown: "### your quarter figures (mo)\nmo's figures: 9931".into(), complete: true };
+        MissionEvent::DeliverableUpdated { workspace: ws.clone(), mission: "m1".into(), markdown: "### your quarter figures (mo)\nmo's figures: 9931".into(), complete: true };
     mission(&s, old).await;
     assert!(logged(&s, &["team_mission"], "9931").await);
 

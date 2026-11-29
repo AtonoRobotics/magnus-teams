@@ -117,16 +117,16 @@ mod tests {
     /// A workspace `w` owned by ann with routine `r`, every hour.
     fn routine() -> State {
         let mut s = State::default();
-        ev(&mut s, Ev::Team(Change::Created { workspace: "w".into(), name: "Launch".into(), owner: "ann".into() }));
+        ev(&mut s, Ev::Shared(Change::Created { workspace: "w".into(), name: "Launch".into(), owner: "ann".into() }));
         let r = Routine { channel: "c".into(), text: "Sum up the day.".into(), every_hours: 1, by: "ann".into(), ..Default::default() };
-        ev(&mut s, Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
+        ev(&mut s, Ev::Shared(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
         s
     }
 
     fn ran(s: &mut State, task: &str, at: DateTime<Utc>) {
         let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 1, "max_actions": 1, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "", "modules": {} });
         json_ev(s, json!({ "kind": "task_created", "task": task, "run": format!("run_{task}"), "person": "ann", "text": "x", "config": config }));
-        ev(s, Ev::Team(Change::RoutineRan { workspace: "w".into(), id: "r".into(), task: task.into(), at }));
+        ev(s, Ev::Shared(Change::RoutineRan { workspace: "w".into(), id: "r".into(), task: task.into(), at }));
     }
 
     fn failed(s: &mut State, task: &str) {
@@ -134,7 +134,7 @@ mod tests {
     }
 
     fn could_not_start(s: &mut State, at: DateTime<Utc>) {
-        ev(s, Ev::Team(Change::RoutineFailed { workspace: "w".into(), id: "r".into(), error: "no model".into(), at }));
+        ev(s, Ev::Shared(Change::RoutineFailed { workspace: "w".into(), id: "r".into(), error: "no model".into(), at }));
     }
 
     fn steps(s: &State, now: DateTime<Utc>) -> Vec<Step> {
@@ -152,7 +152,7 @@ mod tests {
         ran(&mut s, "t1", now - chrono::Duration::hours(2));
         let Some(Step::Skip { task, .. }) = steps(&s, now).pop() else { panic!("a routine fired beside its open run: {:?}", steps(&s, now)) };
         assert_eq!(task, "t1");
-        ev(&mut s, Ev::Team(Change::RoutineSkipped { workspace: "w".into(), id: "r".into(), task, reason: "open".into(), at: now }));
+        ev(&mut s, Ev::Shared(Change::RoutineSkipped { workspace: "w".into(), id: "r".into(), task, reason: "open".into(), at: now }));
         assert!(steps(&s, now).is_empty(), "a skipped firing is due again at once");
         json_ev(&mut s, json!({ "kind": "completed", "run": "run_t1", "summary": "ok" }));
         assert_eq!(steps(&s, now + chrono::Duration::hours(1)), vec![Step::Fire]);
@@ -177,11 +177,11 @@ mod tests {
         ran(&mut s, "t3", now - chrono::Duration::hours(1));
         failed(&mut s, "t3");
         let Some(Step::Stop { why }) = steps(&s, now).pop() else { panic!("a failing routine kept firing") };
-        ev(&mut s, Ev::Team(Change::RoutineStopped { workspace: "w".into(), id: "r".into(), reason: why, at: now }));
+        ev(&mut s, Ev::Shared(Change::RoutineStopped { workspace: "w".into(), id: "r".into(), reason: why, at: now }));
         assert!(steps(&s, now + chrono::Duration::hours(9)).is_empty(), "a stopped routine is still due");
         let mut r = s.shared.workspace("w").unwrap().routines["r"].clone();
         r.text = "Sum up the week.".into();
-        ev(&mut s, Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
+        ev(&mut s, Ev::Shared(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
         assert_eq!(steps(&s, now), vec![Step::Fire], "a changed routine stayed stopped");
     }
 
@@ -210,7 +210,7 @@ mod tests {
         ran(&mut s, "open", now - chrono::Duration::hours(1));
         let mut r = s.shared.workspace("w").unwrap().routines["r"].clone();
         r.text = "Sum up the week.".into();
-        ev(&mut s, Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
+        ev(&mut s, Ev::Shared(Change::Routine { workspace: "w".into(), id: "r".into(), routine: r }));
         assert_eq!(kept(&s), vec![Firing::Started("open".into()), Firing::Changed], "a change kept what no longer counts");
         assert!(matches!(steps(&s, now).pop(), Some(Step::Skip { task, .. }) if task == "open"), "a change forgot its open run");
     }

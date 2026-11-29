@@ -88,14 +88,14 @@ impl Kernel {
         people.extend(self.active_owners().await);
         people.sort();
         people.dedup();
-        self.emit("kernel", Ev::Team(Change::TeamAdminsSeeded { people })).await?;
+        self.emit("kernel", Ev::Shared(Change::TeamAdminsSeeded { people })).await?;
         Ok(())
     }
 
     /// Make `person` a Team Admin or take it back, as `actor`. The
     /// workspaces they own stay theirs either way.
     pub async fn set_team_admin(&self, actor: &str, person: &str, on: bool) -> anyhow::Result<()> {
-        self.emit(actor, Ev::Team(Change::TeamAdmin { person: person.to_string(), on })).await?;
+        self.emit(actor, Ev::Shared(Change::TeamAdmin { person: person.to_string(), on })).await?;
         Ok(())
     }
 }

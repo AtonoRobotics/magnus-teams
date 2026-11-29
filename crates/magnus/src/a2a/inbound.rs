@@ -261,7 +261,7 @@ impl Kernel {
             thread: None,
             at: chrono::Utc::now(),
         };
-        let ev = Ev::Team(crate::shared::Change::Message { workspace: workspace.into(), channel: channel.clone(), message });
+        let ev = Ev::Shared(crate::shared::Change::Message { workspace: workspace.into(), channel: channel.clone(), message });
         Some((None, Some((channel, msg)), vec![ev]))
     }
 

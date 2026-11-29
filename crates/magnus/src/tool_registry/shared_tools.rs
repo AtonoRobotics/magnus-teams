@@ -7,7 +7,7 @@
 //! draft until its shared chat ask's answer goes out
 //! (`shared::coedit`), so it changes nothing anyone sees before then.
 use super::{Class, Decl, Exec, Offer, Taint};
-use crate::shared::TeamOp;
+use crate::shared::SharedOp;
 use crate::tools::{obj, Audience, Label, Risk};
 use serde_json::json;
 
@@ -15,21 +15,25 @@ pub(super) static DECLS: &[Decl] = &[
     Decl::tool(
         "team_read_knowledge",
         Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
-        Exec::Team(TeamOp::ReadKnowledge),
+        Exec::Shared(SharedOp::ReadKnowledge),
         Offer::Team,
         |_| obj(json!({ "workspace": { "type": "string" }, "project": { "type": "string" } }), &[]),
     )
     .taint(Taint::Returned)
     .doing("Reading the knowledge base"),
-    Decl::tool("team_read_file", Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal), Exec::Team(TeamOp::ReadFile), Offer::Team, |_| {
-        obj(json!({ "workspace": { "type": "string" }, "name": { "type": "string" } }), &["workspace", "name"])
-    })
+    Decl::tool(
+        "team_read_file",
+        Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
+        Exec::Shared(SharedOp::ReadFile),
+        Offer::Team,
+        |_| obj(json!({ "workspace": { "type": "string" }, "name": { "type": "string" } }), &["workspace", "name"]),
+    )
     .taint(Taint::Returned)
     .doing("Reading a shared file"),
     Decl::tool(
         "team_propose_edit",
         Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
-        Exec::Team(TeamOp::ProposeEdit),
+        Exec::Shared(SharedOp::ProposeEdit),
         Offer::Team,
         |_| {
             obj(
@@ -43,7 +47,7 @@ pub(super) static DECLS: &[Decl] = &[
     Decl::tool(
         "team_create_file",
         Class::new("team", Risk::Read, Label { untrusted: true, private: true }, Audience::Internal),
-        Exec::Team(TeamOp::CreateFile),
+        Exec::Shared(SharedOp::CreateFile),
         Offer::Team,
         |_| obj(json!({ "workspace": { "type": "string" }, "name": { "type": "string" }, "content": { "type": "string" } }), &["workspace", "name", "content"]),
     )

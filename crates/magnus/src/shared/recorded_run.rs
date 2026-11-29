@@ -23,7 +23,7 @@ impl Kernel {
             sub: false,
             outside: false,
         };
-        evs.push(Ev::Team(team.into()));
+        evs.push(Ev::Shared(team.into()));
         self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
         self.wake(&run);
         Ok((task, run))

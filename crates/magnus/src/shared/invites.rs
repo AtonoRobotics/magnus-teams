@@ -78,9 +78,9 @@ impl Kernel {
         let mut joined = vec![];
         for (ws, inv, already, role) in bound.collect::<Vec<_>>() {
             if !already {
-                self.emit(&actor, Ev::Team(Change::Member { workspace: ws.clone(), person: person.into(), role })).await?;
+                self.emit(&actor, Ev::Shared(Change::Member { workspace: ws.clone(), person: person.into(), role })).await?;
             }
-            self.emit(&actor, Ev::Team(Change::Chat { workspace: ws.clone(), chat: Chat::InviteEnded { code: inv.code } })).await?;
+            self.emit(&actor, Ev::Shared(Change::Chat { workspace: ws.clone(), chat: Chat::InviteEnded { code: inv.code } })).await?;
             joined.push(ws);
         }
         Ok(joined)

@@ -9,7 +9,7 @@
 //!
 //! A tool's place in its list is its place in the specs the model is sent,
 //! which `tool_specs_pin` holds byte for byte.
-use crate::shared::TeamOp;
+use crate::shared::SharedOp;
 use crate::tools::{Audience, Builtin, Label, Risk};
 use crate::tools_core::Op;
 use magnus_adapter_proto::ToolSpec;
@@ -18,7 +18,7 @@ use std::sync::LazyLock;
 
 mod chat_tools;
 mod run_tools;
-mod team_tools;
+mod shared_tools;
 #[cfg(test)]
 mod tests;
 
@@ -54,7 +54,7 @@ pub(crate) enum Exec {
     /// A run record the loop writes to the log itself (K21).
     Record,
     Core(Op),
-    Team(TeamOp),
+    Shared(SharedOp),
 }
 
 /// What a web or browser read sends and returns
@@ -150,7 +150,7 @@ impl Decl {
 
 /// Every declared tool, in the order its list offers it.
 pub(crate) fn all() -> impl Iterator<Item = &'static Decl> {
-    run_tools::DECLS.iter().chain(chat_tools::DECLS).chain(team_tools::DECLS)
+    run_tools::DECLS.iter().chain(chat_tools::DECLS).chain(shared_tools::DECLS)
 }
 
 /// The tool declared under this name.
@@ -161,7 +161,7 @@ pub(crate) fn decl(name: &str) -> Option<&'static Decl> {
 /// The core tools, with what the boundary knows of them.
 pub(crate) static CORE_BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| builtins(|e| matches!(e, Exec::Core(_))));
 /// The shared project's tools.
-pub(crate) static TEAM_BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| builtins(|e| matches!(e, Exec::Team(_))));
+pub(crate) static SHARED_BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| builtins(|e| matches!(e, Exec::Shared(_))));
 
 fn builtins(of: fn(Exec) -> bool) -> Vec<Builtin> {
     all().filter(|d| of(d.exec)).filter_map(|d| d.class.map(|c| Builtin { name: d.name, app: c.app, risk: c.risk, label: c.label, audience: c.audience })).collect()
@@ -181,9 +181,9 @@ pub(crate) fn op(name: &str) -> Option<Op> {
 }
 
 /// The op that carries out a workspace's tool.
-pub(crate) fn team_op(name: &str) -> Option<TeamOp> {
+pub(crate) fn shared_op(name: &str) -> Option<SharedOp> {
     match decl(name)?.exec {
-        Exec::Team(op) => Some(op),
+        Exec::Shared(op) => Some(op),
         _ => None,
     }
 }

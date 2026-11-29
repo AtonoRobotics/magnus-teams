@@ -163,7 +163,7 @@ impl State {
             Ev::LocalFile(c) => self.local.files.apply(c),
             Ev::Desktop(c) => self.local.desktop.apply(c),
             Ev::OutsideAgent(c) => self.outside_agents.apply(e.at, c),
-            Ev::Team(c) => {
+            Ev::Shared(c) => {
                 if let crate::shared::Change::Deleted { workspace } = c {
                     self.missions.drop_workspace(workspace);
                 }
