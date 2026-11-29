@@ -206,40 +206,82 @@ fn recovery_mail(base: &str, person: &str, token: &str) -> (&'static str, String
     ("Recover your Magnus password", text)
 }
 
-/// Ask for a password recovery email: whoever holds the address gets a
-/// one-hour link. The answer never says whether anyone did (#533), and
-/// never waits for the mail server: delivery runs behind the response,
-/// so active addresses answer no slower than unknown ones (#541).
+/// The email for an account an admin added that has no password yet: its
+/// subject and text, linking to the invitation page, where they choose
+/// their first password (and no sign-up form).
+fn first_password_mail(base: &str, person: &str, token: &str) -> (&'static str, String) {
+    let link = format!("{base}{}", crate::invitations::invite_path(token));
+    let text = format!("Your Magnus account is ready and waiting for its password. Choose it within {} days:\n\n{link}\n\nThen sign in with this email address or your username, {person}.\n\nIf you did not ask for this, ignore this email.", crate::accounts::INVITE_DAYS);
+    ("Choose your Magnus password", text)
+}
+
+/// A link minted for the holder of an address.
+enum Minted {
+    /// An active account's one-hour recovery token.
+    Recovery { person: String, token: String },
+    /// A fresh invitation for an account still waiting for its first password.
+    First { person: String, token: String },
+}
+
+/// The link the holder of `email` needs to choose a password, minted:
+/// recovery for an active account, a fresh invitation for one an admin
+/// added that has none yet. Nothing for anyone else, or for a repeat
+/// within `RESET_RESEND_SECONDS`.
+async fn mint(k: &Kernel, email: &str) -> anyhow::Result<Option<Minted>> {
+    if let Some(r) = k.accounts.request_reset(email).await? {
+        return Ok(r.send.then_some(Minted::Recovery { person: r.person, token: r.token }));
+    }
+    let Some(person) = crate::invitations::holder(k, email) else { return Ok(None) };
+    if k.accounts.status(&person).await != crate::accounts::Status::Invited {
+        return Ok(None);
+    }
+    Ok(k.accounts.invite_again(&person, email).await?.map(|token| Minted::First { person, token }))
+}
+
+/// Email whoever holds `email` a link to choose their password: "Forgot
+/// password?" asks this, and so does a sign-up form given an address that
+/// already has an account. Never waits for the mail server: delivery runs
+/// behind, so held addresses answer no slower than unknown ones (#541).
+pub async fn email_password_link(k: &Arc<Kernel>, email: &str) -> anyhow::Result<()> {
+    let email = email.trim().to_lowercase();
+    let Some(minted) = mint(k, &email).await? else { return Ok(()) };
+    let (Minted::Recovery { person, .. } | Minted::First { person, .. }) = &minted;
+    let person = person.clone();
+    let Some(base) = link_base(&k.cfg) else {
+        tracing::warn!("password link for {person}: no trusted link base, nothing sent; set [appliance] public_url");
+        return Ok(());
+    };
+    let (subject, text) = match &minted {
+        Minted::Recovery { token, .. } => recovery_mail(&base, &person, token),
+        Minted::First { token, .. } => first_password_mail(&base, &person, token),
+    };
+    let delivery = k.clone();
+    tokio::spawn(async move {
+        match crate::mailer::send(&delivery, &email, subject, text).await {
+            Ok(true) => {}
+            Ok(false) => tracing::warn!("password link for {person}: no [mail] is set, nothing sent"),
+            Err(e) => tracing::error!("password link email to {email} failed: {e:#}"),
+        }
+    });
+    Ok(())
+}
+
+/// Ask for a password email: whoever holds the address gets a link to
+/// choose one (`email_password_link`). The answer never says whether
+/// anyone did (#533).
 async fn password_reset_request(State(k): K, Extension(t): Extension<Transport>, ConnectInfo(peer): ConnectInfo<SocketAddr>, Json(b): Json<Value>) -> Response {
     if let Err(r) = over_tls(&k, t, peer) {
         return *r;
     }
-    let email = b["email"].as_str().unwrap_or_default().trim().to_string();
-    let req = match k.accounts.request_reset(&email).await {
-        Ok(r) => r,
-        Err(e) => return internal(e),
-    };
-    if let Some(r) = req.filter(|r| r.send) {
-        let Some(base) = link_base(&k.cfg) else {
-            tracing::warn!("password reset for {}: no trusted link base, nothing sent; set [appliance] public_url", r.person);
-            return Json(json!({ "ok": true })).into_response();
-        };
-        let (subject, text) = recovery_mail(&base, &r.person, &r.token);
-        let (delivery, to) = (k.clone(), email.clone());
-        tokio::spawn(async move {
-            match crate::mailer::send(&delivery, &to, subject, text).await {
-                Ok(true) => {}
-                Ok(false) => tracing::warn!("password reset for {}: no [mail] is set, nothing sent", r.person),
-                Err(e) => tracing::error!("password reset email to {to} failed: {e:#}"),
-            }
-        });
+    match email_password_link(&k, b["email"].as_str().unwrap_or_default()).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => internal(e),
     }
-    Json(json!({ "ok": true })).into_response()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{link_base, recovery_mail};
+    use super::{first_password_mail, link_base, recovery_mail};
     use crate::legal::TEST_CONFIG as LEGAL;
 
     /// A config with `appliance` lines added to `[appliance]` and `rest`
@@ -267,6 +309,16 @@ mod tests {
         let both = load("public_url = \"https://teams.pyrallon.ai\"", &format!("{MAIL}link_base = \"https://recovery.example/\"\n")).unwrap();
         assert_eq!(link_base(&both).as_deref(), Some("https://recovery.example"));
         assert_eq!(link_base(&load("", MAIL).unwrap()), None);
+    }
+
+    /// An added account with no password gets the invitation page, where
+    /// they only choose a password: never a sign-up form.
+    #[test]
+    fn a_first_password_link_is_the_invitation_page() {
+        let (_, text) = first_password_mail("https://teams.pyrallon.ai", "dave", "abc123");
+        assert!(text.contains("\nhttps://teams.pyrallon.ai/invite?token=abc123\n"), "{text}");
+        assert!(!text.contains("link="), "a sign-up link went to an added account: {text}");
+        assert!(text.contains("your username, dave."), "{text}");
     }
 
     /// A public address that is not https, or carries a path, stops the

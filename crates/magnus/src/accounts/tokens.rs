@@ -1,7 +1,7 @@
 //! Single-use account tokens in the store: invitations, password-recovery
 //! links and one-time machine codes.
 
-use super::{key, phc, rules, token_hash, valid_person_id, Accounts, ResetRequest, Role, INVITE_DAYS, RESET_HOURS};
+use super::{key, phc, rules, token_hash, valid_person_id, Accounts, ResetRequest, Role, INVITE_DAYS, RESET_HOURS, RESET_RESEND_SECONDS};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use rand::RngCore;
@@ -53,6 +53,22 @@ impl Accounts {
         tx.commit().await?;
         self.refresh_local(c).await?;
         Ok(token)
+    }
+
+    /// A fresh invitation for an invited person who asked for one by their
+    /// own address, as `invite` makes it, unless one was made in the last
+    /// `RESET_RESEND_SECONDS`: someone typing their address cannot flood
+    /// them, or keep killing the link they were just sent.
+    pub async fn invite_again(&self, person: &str, email: &str) -> Result<Option<String>> {
+        let made: Option<DateTime<Utc>> = {
+            let mut g = self.client().await?;
+            let c = g.as_mut().context("accounts connection")?;
+            c.query_opt("SELECT expires FROM public.account_invites WHERE person = $1", &[&key(person)]).await?.map(|r| r.get::<_, DateTime<Utc>>(0) - Duration::days(INVITE_DAYS))
+        };
+        if made.is_some_and(|m| (Utc::now() - m).num_seconds() < RESET_RESEND_SECONDS) {
+            return Ok(None);
+        }
+        self.invite(person, Some(email)).await.map(Some)
     }
 
     /// Invite someone new in one transaction: the person, their invited

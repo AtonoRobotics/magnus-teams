@@ -321,3 +321,90 @@ async fn a_removed_issuers_invites_admit_no_one() {
 fn is_guest_now(p: &crate::config::Person) -> bool {
     crate::people::rights(p).held_to_guest_limits()
 }
+
+/// The mails `sent` holds once there are `n`, quoted-printable undone.
+async fn mails_once(sent: &Arc<Mutex<Vec<String>>>, n: usize) -> Vec<String> {
+    for _ in 0..100 {
+        if sent.lock().unwrap().len() >= n {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    sent.lock().unwrap().iter().map(|m| m.replace("=\n", "").replace("=3D", "=")).collect()
+}
+
+/// The invitation token a mail links to, if it links to one.
+fn invite_token_in(mail: &str) -> Option<String> {
+    let at = mail.find("/invite?token=")? + "/invite?token=".len();
+    Some(mail[at..].chars().take_while(char::is_ascii_hexdigit).collect())
+}
+
+/// Someone an admin added has an account but no password. Every way they
+/// reach for one ends at the page that only asks for their password, never
+/// at a sign-up form that says their address is taken: the workspace link's
+/// sign-up form emails them that page, so does "Forgot password?", and so
+/// does a workspace invite by their address. The page then signs them in.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_added_account_gets_a_password_link_not_a_sign_up() {
+    let (port, sent) = smtp().await;
+    let s = server_with(&mail(port), |_| Router::new()).await;
+    let (ws, mo) = workspace(&s).await;
+    s.k.invite_account("dee", "Dee", "dee@example.com", crate::accounts::Role::Member).await.unwrap();
+    assert_eq!(s.k.accounts.status("dee").await, crate::accounts::Status::Invited);
+    // Added a while ago: the admin's own email is not the one being repeated.
+    s.store().await.execute("UPDATE public.account_invites SET expires = expires - interval '2 minutes' WHERE person = 'dee'", &[]).await.unwrap();
+
+    // The workspace's sign-up link, with their address.
+    let code = s.post(&mo, &format!("/v1/workspaces/{ws}/invites"), json!({})).await.1["code"].as_str().unwrap().to_string();
+    let (_, _, _, body) = form(&s, "/join", &[("code", &code), ("name", "Dee"), ("email", "Dee@Example.com"), ("password", PW), ("confirm", PW)]).await;
+    assert!(body.contains("emailed it a link to choose your password"), "the sign-up form left an added account stuck: {body}");
+    let got = mails_once(&sent, 1).await;
+    assert_eq!(got.len(), 1, "no password link went to the added account");
+    assert!(invite_token_in(&got[0]).is_some() && !got[0].contains("/join?"), "the mail is not the password page: {}", got[0]);
+    assert!(s.k.person("dee-2").is_none(), "a second account was made for a held address");
+
+    // "Forgot password?" a moment later sends nothing more: no flood, and the
+    // link just sent stays good.
+    let forgot = || async { browser().post(format!("{}/v1/password-reset/request", s.base)).json(&json!({ "email": "dee@example.com" })).send().await.unwrap().status().as_u16() };
+    assert_eq!(forgot().await, 200);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(sent.lock().unwrap().len(), 1, "a repeat within the minute sent another link");
+
+    // A workspace invite by their address adds them and emails the page too.
+    let other = s.post(&s.token("sam").await, "/v1/workspaces", json!({ "name": "Other" })).await.1["id"].as_str().unwrap().to_string();
+    let (st, v) = s.post(&s.token("sam").await, &format!("/v1/workspaces/{other}/invites"), json!({ "email": "dee@example.com" })).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!((v["added"].as_str(), v["no_password"].as_bool(), v["emailed"].as_bool()), (Some("dee"), Some(true), Some(true)), "{v}");
+    let got = mails_once(&sent, 2).await;
+    let token = invite_token_in(&got[1]).expect("the workspace invite mailed no password page");
+    assert_eq!(v["link"].as_str(), Some(format!("{BASE}/invite?token={token}").as_str()));
+
+    // The page asks only for a password, and signs them in.
+    let (st, body) = page(&s, &format!("/invite?token={token}")).await;
+    assert!(st == 200 && !body.contains("name=email"), "the password page asks to sign up: {body}");
+    let (st, _, session, _) = form(&s, "/invite", &[("token", &token), ("password", PW), ("confirm", PW)]).await;
+    assert_eq!((st, session), (303, true), "choosing a password did not sign them in");
+    assert_eq!(s.k.accounts.status("dee").await, crate::accounts::Status::Active);
+    assert_eq!(ws_role(&s, &other, "dee"), Some(Role::Member));
+    s.done().await;
+}
+
+/// "Forgot password?" for an account an admin added, with no password yet:
+/// their invitation's page, by email. Before, nothing was sent at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn forgot_password_reaches_an_added_account() {
+    let (port, sent) = smtp().await;
+    let s = server_with(&mail(port), |_| Router::new()).await;
+    s.k.invite_account("eve", "Eve", "eve@example.com", crate::accounts::Role::Member).await.unwrap();
+    // An admin's invitation sent this very minute is not replaced.
+    s.store().await.execute("UPDATE public.account_invites SET expires = expires - interval '2 minutes' WHERE person = 'eve'", &[]).await.unwrap();
+    let r = browser().post(format!("{}/v1/password-reset/request", s.base)).json(&json!({ "email": "Eve@example.com" })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let got = mails_once(&sent, 1).await;
+    assert_eq!(got.len(), 1, "Forgot password sent an added account nothing");
+    let token = invite_token_in(&got[0]).expect("not the invitation page");
+    assert!(got[0].contains("your username, eve."), "{}", got[0]);
+    let (st, _, session, _) = form(&s, "/invite", &[("token", &token), ("password", PW), ("confirm", PW)]).await;
+    assert_eq!((st, session), (303, true));
+    s.done().await;
+}

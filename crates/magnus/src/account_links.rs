@@ -144,7 +144,7 @@ pub async fn create(k: &Arc<Kernel>, t: Transport, from: std::net::IpAddr, f: &H
     let code = f.get("link").map(|s| s.trim().to_string()).unwrap_or_default();
     let who = match crate::invitations::signup(k, f) {
         Ok(who) => who,
-        Err(why) if live(k, &code).is_some() => return form(&code, Some(&why)),
+        Err(why) if live(k, &code).is_some() => return form(&code, Some(&why.answer(k).await)),
         Err(_) => {
             k.accounts.guessed_wrong(from).await;
             return ended();
