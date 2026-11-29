@@ -34,6 +34,7 @@ const call = async (method, path, body) => {
 };
 const sandbox = {
   esc, enc: encodeURIComponent, UI: {}, Connecting: {}, console,
+  setTimeout: (f, _ms) => setTimeout(f, 0),
   icon: k => `<i data-icon="${k}"></i>`,
   tile: c => `<span class="ctile">${esc(c.title)}</span>`,
   stateOf: c => c.state,
