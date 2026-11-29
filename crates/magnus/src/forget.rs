@@ -137,7 +137,7 @@ impl State {
             // again (2026-11-11-an-erased-persons-id-is-not-given-again.md).
             last_seq: _,
         } = self;
-        let parts: [&mut dyn Forget; 34] = [
+        let parts: [&mut dyn Forget; 35] = [
             computers,
             payments,
             rules,
