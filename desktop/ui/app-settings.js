@@ -220,12 +220,7 @@ function appearanceSection(el) {
     const currentHex = /^#[0-9a-fA-F]{6}$/.test(p.accent) ? p.accent.toUpperCase() : (Theme.ACCENTS.find(a => a.id === p.accent)?.[look.mode]?.accent || defHex);
     const styleDesc = {
       nova: "Nova pairs a pitch-carbon canvas and dissolving midnight halo with subtle floating orbs, an expressive companion avatar, borderless matte cards, and the self-composing autonomous stage.",
-      obsidian: "Obsidian uses tight architectural corners, flush borders, and a pure black monochrome baseline.",
-      "obsidian-2": "Obsidian 2 frames the workspace in a pure black card with a matte sidebar, inline file badges, and a circular send button.",
-      "obsidian-aurora": "Obsidian 2 Aurora pairs Obsidian 2's monochrome precision and file badges with floating islands, living presence orbs, and dynamic execution beams.",
-      prism: "Prism uses soft pill surfaces, rounded cards, and circular avatars.",
-      studio: "Studio uses a two-column editorial hero, bento cards, uppercase nav groups, and an elevated pill composer.",
-      aurora: "Aurora brings living ambient light shaders, liquid-glass presence orbs, floating workspace islands, and dynamic execution beams across desktop and mobile.",
+      classic: "Classic uses tight corners, flush borders, the sidebar you choose, and a monochrome accent.",
     }[p.style] || "";
     const companionPicker = isStage && Theme.AVATAR_CHOICES
       ? `<h3 id="avatar-h">Companion avatar</h3><div class="seg" role="radiogroup" aria-labelledby="avatar-h">${Theme.AVATAR_CHOICES.map(([k, l]) => radio("avatar", k, l)).join("")}</div>
