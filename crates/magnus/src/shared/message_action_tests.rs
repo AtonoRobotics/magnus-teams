@@ -104,12 +104,12 @@ async fn a_private_answer_is_neither_shared_nor_saved() {
     let c = general(&s, &ws);
     let (id, _) = answered(&s, &ws, &c, &mo, true).await;
     assert_eq!(s.post(&sam, &at(&ws, &c, &id, "save"), json!({})).await.0, 403, "Save of a private answer by someone other than the requester was not refused");
-    assert_eq!(s.post(&mo, &at(&ws, &c, &id, "save"), json!({})).await.0, 403, "the requester saved a private answer for the team");
+    assert_eq!(s.post(&mo, &at(&ws, &c, &id, "save"), json!({})).await.0, 403, "the requester saved a private answer for the shared project");
     for t in [&sam, &mo] {
         assert_eq!(s.post(t, &at(&ws, &c, &id, "share"), json!({ "person": "ana" })).await.0, 403, "a private answer was shared");
     }
     let files = s.k.read(|st| st.shared.workspace(&ws).unwrap().files.len());
-    assert_eq!(files, 0, "a private answer reached the team's files");
+    assert_eq!(files, 0, "a private answer reached the shared project's files");
     s.done().await;
 }
 
@@ -121,7 +121,7 @@ async fn save_puts_the_message_in_the_files_and_a_guest_cannot() {
     let (ws, sam, mo, ana) = workspace(&s).await;
     let c = general(&s, &ws);
     let id = say(&s, &sam, &ws, &c, "the launch moves to Friday").await;
-    assert_eq!(s.post(&ana, &at(&ws, &c, &id, "save"), json!({})).await.0, 403, "a guest saved to the team's files");
+    assert_eq!(s.post(&ana, &at(&ws, &c, &id, "save"), json!({})).await.0, 403, "a guest saved to the shared project's files");
     let (st, v) = s.post(&mo, &at(&ws, &c, &id, "save"), json!({})).await;
     assert_eq!(st, 201, "{v}");
     let name = v["name"].as_str().unwrap().to_string();

@@ -94,7 +94,7 @@ async fn removing_a_member_ends_their_running_tasks_and_leaves_team_files() {
     let base = format!("/v1/workspaces/{ws}");
     assert_eq!(s.post(&sam, &format!("{base}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
     let put = reqwest::Client::new().put(format!("{}{base}/files/plan.txt", s.base)).bearer_auth(&mo).body("the plan").send().await.unwrap();
-    assert_eq!(put.status().as_u16(), 200, "mo could not add a team file");
+    assert_eq!(put.status().as_u16(), 200, "mo could not add a shared file");
     let channel = s.k.read(|st| st.shared.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let (st, asked) = s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus draft the launch note" })).await;
     assert_eq!(st, 200, "{asked}");
@@ -103,10 +103,10 @@ async fn removing_a_member_ends_their_running_tasks_and_leaves_team_files() {
 
     assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 200);
     assert_eq!(run_of(), Some(true), "mo's ask still runs after mo was removed");
-    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().files.contains_key("plan.txt")), "mo's team file left with mo");
-    assert_eq!(s.get(&sam, &format!("{base}/files/plan.txt")).await.0, 200, "the team cannot read the file mo left");
-    assert_eq!(s.get(&mo, &format!("{base}/files/plan.txt")).await.0, 404, "a removed member still reads a team file");
-    assert_eq!(s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus one more thing" })).await.0, 404, "a removed member still asks the team agent");
+    assert!(s.k.read(|st| st.shared.workspace(&ws).unwrap().files.contains_key("plan.txt")), "mo's shared file left with mo");
+    assert_eq!(s.get(&sam, &format!("{base}/files/plan.txt")).await.0, 200, "the other members cannot read the file mo left");
+    assert_eq!(s.get(&mo, &format!("{base}/files/plan.txt")).await.0, 404, "a removed member still reads a shared file");
+    assert_eq!(s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus one more thing" })).await.0, 404, "a removed member still asks Magnus there");
     s.done().await;
 }
 

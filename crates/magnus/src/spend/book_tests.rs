@@ -81,7 +81,7 @@ fn trashing_a_task_does_not_give_its_spend_back() {
     assert_eq!(month::spent(&fold(&log), &m), month::spent(&s, &m), "a replay folds other totals");
 }
 
-/// A trashed team task's spend still counts against its workspace.
+/// A trashed shared task's spend still counts against its workspace.
 #[test]
 fn trashing_a_team_task_does_not_give_its_workspaces_spend_back() {
     let mut log = task(1, "ada");

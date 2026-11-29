@@ -40,8 +40,8 @@ fn the_teams_content_fields_all_read_once_deleted() {
     let (_, fields) = super::CONTENT.iter().find(|(k, _)| *k == "team").unwrap();
     for f in *fields {
         let field = format!("\n        {f}: ");
-        assert!(src.contains(&field), "no team event has {f}");
-        assert_eq!(src.matches(&field).count(), src.matches(&format!("#[serde(default)]{field}")).count(), "a team event's {f} has no default");
+        assert!(src.contains(&field), "no shared event has {f}");
+        assert_eq!(src.matches(&field).count(), src.matches(&format!("#[serde(default)]{field}")).count(), "a shared event's {f} has no default");
     }
 }
 

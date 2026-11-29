@@ -12,7 +12,7 @@ use serde_json::json;
 async fn posting_in_the_team_workspace_asks_no_one() {
     let s = server_with("", |_| Router::new()).await;
     for tool in ["team_read_knowledge", "web_fetch"] {
-        assert!(!crate::boundary::facts(&s.k, tool).unwrap().reaches_self, "{tool} reaches only the team");
+        assert!(!crate::boundary::facts(&s.k, tool).unwrap().reaches_self, "{tool} reaches only the shared project");
     }
     s.done().await;
 }

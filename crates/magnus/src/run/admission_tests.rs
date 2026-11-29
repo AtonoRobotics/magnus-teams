@@ -43,7 +43,7 @@ fn a_persons_app_named_team_something_is_offered_as_it_is_admitted() {
     assert_eq!(admits(&s, "r_plain", "team_drive__list"), Ok(()));
 }
 
-/// The one team tool a person's own agent has reads a base its owner may:
+/// The one shared tool a person's own agent has reads a base its owner may:
 /// it was offered only to someone in a workspace, but let through for
 /// anyone. Now it is refused to someone in none.
 #[test]

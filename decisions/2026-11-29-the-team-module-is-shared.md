@@ -63,3 +63,9 @@ family keeps the tools it holds. The shared module's heading, the boundary,
 the spend book, the may rules and a person's removal say shared project; the
 removal's response names what moved as `shared`, a key nothing read. Count
 452 -> 430.
+
+## Then: what the tests say
+The kernel tests' messages and comments about shared files, answers, events
+and tools say shared project. Ordinary English (a team offsite, the team's
+pay), stored kinds, and the retired team agent's history keep their words.
+Count 430 -> 413.

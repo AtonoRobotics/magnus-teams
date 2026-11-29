@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 const AT: &str = "2026-11-13T09:00:00Z";
 
-/// One team event of every kind that carries content, with whose it
+/// One shared event of every kind that carries content, with whose it
 /// should be. Before, a message, an edit, a reaction, a mark, a note, a
 /// request's channel and a whisper were no one's, so erasing their person
 /// left them in the log.

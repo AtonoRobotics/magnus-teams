@@ -74,8 +74,8 @@ async fn an_admin_deletes_the_shared_copy_only() {
     let (st, v) = s.get(&sam, &format!("/v1/workspaces/{ws}/files/plan.txt")).await;
     assert_eq!(st, 200, "{v}");
     assert_eq!(s.call(&sam, Method::DELETE, &format!("/v1/workspaces/{ws}/files/plan.txt"), None).await.0, 200, "the workspace's owner could not moderate");
-    assert!(!volume_dir(&s.k, &ws).join("plan.txt").exists(), "the team's copy is still there");
-    assert_eq!(in_library(&s, "plan.txt").await, vec!["mo's plan".to_string()], "deleting the team's copy deleted mo's own");
+    assert!(!volume_dir(&s.k, &ws).join("plan.txt").exists(), "the shared project's copy is still there");
+    assert_eq!(in_library(&s, "plan.txt").await, vec!["mo's plan".to_string()], "deleting the shared project's copy deleted mo's own");
     s.done().await;
 }
 
