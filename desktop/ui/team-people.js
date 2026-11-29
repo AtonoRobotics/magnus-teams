@@ -24,6 +24,10 @@ const inviteNotes = new Map();
 /** Label for opening the People & settings view. @param {TeamHome} home */
 const peopleLabel = home => canCollaborate(home) ? "People & invites" : "People";
 
+/** What adding someone did: they were added, or, in a chat its owner shared
+ * on its own, its owner was asked. @param {?{asked?: string}} r @param {string} name */
+const added = (r, name) => r?.asked ? `Asked ${r.asked} to add ${name}: it is their chat.` : `Added ${name}.`;
+
 /**
  * Pure peer Project Settings: two clean cards — People (unified add/invite +
  * 1-click suggestion chips + merged peer roster with advertised personal apps)
@@ -144,8 +148,7 @@ function wirePeopleSettings(root, ws, home, candidates, onReload) {
       const match = (ctx.candidates || []).find(p => p.id.toLowerCase() === low || p.name.toLowerCase() === low)
         || (ctx.candidates || []).find(p => p.name.toLowerCase().startsWith(low));
       if (match) {
-        await Server.workspaces.setMember(ctx.ws, match.id, "member");
-        toast(`Added ${match.name}.`);
+        toast(added(await Server.workspaces.setMember(ctx.ws, match.id, "member"), match.name));
         if (field) field.value = "";
         await ctx.onReload();
       } else {
@@ -163,8 +166,7 @@ function wirePeopleSettings(root, ws, home, candidates, onReload) {
     if (chip) {
       const id = chip.dataset.quickAdd, name = chip.dataset.quickName || id;
       try {
-        await Server.workspaces.setMember(ctx.ws, id, "member");
-        toast(`Added ${name}.`);
+        toast(added(await Server.workspaces.setMember(ctx.ws, id, "member"), name));
         await ctx.onReload();
       } catch (err) { toast(err.message); }
       return;

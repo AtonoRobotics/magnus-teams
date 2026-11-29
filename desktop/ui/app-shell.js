@@ -7,7 +7,7 @@
 // it in a panel, and the sidebar. Everything it shows is read together
 // (refresh), so a task, a schedule or a decision is one object wherever it
 // appears, and acting on it anywhere redraws every place it is shown.
-const DECISION_KINDS=new Set(["monitor","secure_form","takeover_request","payment","approval","question","contract_change","review","policy_proposal","app_tools","deletion_request","endorsement"]);
+const DECISION_KINDS=new Set(["monitor","secure_form","takeover_request","payment","approval","question","contract_change","review","policy_proposal","app_tools","deletion_request","endorsement","reshare_request"]);
 // Magnus's own ideas (suggestions) are no decision waiting: they are in
 // Explore's For you (explore-ideas.js).
 // Whether an item asks the person to decide: an approval, a question, a
@@ -128,7 +128,7 @@ function navigationTree() {
     const others=(c.direct?.people || []).filter(p=>p!==home.me);
     const name=c.direct ? (others.map(p=>home.members.find(m=>m.id===p)?.name || p).join(", ") || `${home.me_name} (you)`) : c.name;
     const lead=c.direct ? `<span class="nav-dot${others[0] && home.members.find(m=>m.id===others[0])?.online ? " ok" : ""}" aria-hidden="true"></span>` : "";
-    return {at:at(c.last_at || c.updated_at,c.unread ? Date.now() : 0),on,name,html:(label=name)=>`<a class="conv${on ? " on" : ""}" href="${href}" ${on ? 'aria-current="page"' : ""} title="${esc(label)}">${lead}<span class="ttl">${esc(label)}</span>${c.direct ? shared : ""}${countBadge(c)}</a>`};
+    return {at:at(c.last_at || c.updated_at,c.unread ? Date.now() : 0),on,name,html:(label=name)=>`<a class="conv${on ? " on" : ""}" href="${href}" ${on ? 'aria-current="page"' : ""} title="${esc(label)}">${lead}<span class="ttl">${esc(label)}</span>${c.direct || c.alone ? shared : ""}${countBadge(c)}</a>`};
   };
   // Projects: personal and shared in one list, by name; a shared one carries
   // the people mark. Each opens a list of its own chats, newest first; a
@@ -148,7 +148,7 @@ function navigationTree() {
   const projects=[
     ...(App.projects || []).map(p=>project(`p:${p.id}`,`#/project/${enc(p.id)}`,p.name,{},del("data-nav-del-project",p.id,p.name),
       (App.threads || []).filter(t=>t.project?.id===p.id).map(t=>ownChat(t,false)))),
-    ...(App.workspaces || []).map(w=>{const home=homes[w.id];return project(`w:${w.id}`,`#/team/${enc(w.id)}`,w.name,{tail:`${shared}${teamBadge(w)}`},(w.role==="owner" || w.role==="admin") ? del("data-nav-del-shared",w.id,w.name) : "",
+    ...(App.workspaces || []).filter(w=>!w.chat).map(w=>{const home=homes[w.id];return project(`w:${w.id}`,`#/team/${enc(w.id)}`,w.name,{tail:`${shared}${teamBadge(w)}`},(w.role==="owner" || w.role==="admin") ? del("data-nav-del-shared",w.id,w.name) : "",
       [...(home ? (home.channels || []).filter(c=>!c.archived && !c.deleted && !c.direct).map(c=>sharedChat(w,home,c)) : []),
         ...(App.threads || []).filter(t=>t.project?.shared_as===w.id).map(t=>ownChat(t,true))]);}),
   ].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>x.html).join("");
@@ -162,6 +162,12 @@ function navigationTree() {
       const chat=sharedChat(w,home,c);
       recents.push({at:chat.at,html:chat.html()});
     }
+  }
+  // A chat shared on its own is a chat, not a project: it is in Recents.
+  for (const w of (App.workspaces || []).filter(x=>x.chat)) {
+    const home=homes[w.id] || {channels:[],members:[]};
+    const chat=sharedChat(w,home,{...((home.channels || []).find(c=>c.id===w.chat) || {id:w.chat}),name:w.name,alone:true});
+    recents.push({at:chat.at,html:chat.html()});
   }
   recents.sort((a,b)=>b.at-a.at);
   const inlineNew = typeof Projects !== "undefined" ? Projects.inlineNewHtml() : "";
@@ -515,7 +521,7 @@ function wireDocument() {
     const np = e.target.closest("[data-nav-project]");
     if (np) { e.preventDefault(); e.stopPropagation(); navProjectShown(np.dataset.navProject || "", np.getAttribute("aria-expanded") !== "true"); return; }
     const cs = e.target.closest("[data-conv-share]");
-    if (cs && typeof SharedCanvas !== "undefined") { e.preventDefault(); SharedCanvas.openShareDialog({ thread: cs.dataset.convShare, title: cs.dataset.convTitle || "" }); return; }
+    if (cs && typeof ChatShare !== "undefined") { e.preventDefault(); ChatShare.open(cs.dataset.convShare || "", cs.dataset.convTitle || ""); return; }
     const ps = e.target.closest("[data-project-share]");
     if (ps && typeof ProjectShare !== "undefined") { e.preventDefault(); ProjectShare.open(ps.dataset.projectShare || "", ps.dataset.projectName || ""); return; }
     const dm = e.target.closest("[data-start-dm]");

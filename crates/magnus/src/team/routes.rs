@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MESSAGE_CHARS: usize = 20_000;
-const MAX_NAME_CHARS: usize = 80;
+pub(super) const MAX_NAME_CHARS: usize = 80;
 /// The channel every new workspace starts with.
 pub(super) const FIRST_CHANNEL: &str = "general";
 
@@ -47,6 +47,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .merge(super::chat_routes::router())
         .merge(super::project_routes::router())
         .merge(super::promote::router())
+        .merge(super::chat_share::router())
         .merge(super::spend::router())
         .merge(super::search::router())
         .merge(super::whisper::router())
@@ -94,7 +95,13 @@ async fn list(State(k): K, h: HeaderMap) -> ApiResult {
     if let Some(r) = crate::api::not_modified(&h, &etag) {
         return Ok(r);
     }
-    let v: Vec<Value> = k.read(|s| s.team.of(&p.id).into_iter().map(|w| json!({ "id": w.id, "name": w.name, "role": w.members.get(&p.id) })).collect());
+    let v: Vec<Value> = k.read(|s| {
+        s.team
+            .of(&p.id)
+            .into_iter()
+            .map(|w| json!({ "id": w.id, "name": w.name, "role": w.members.get(&p.id), "chat": w.chat_of.as_ref().and_then(|_| w.shared_chats.keys().next()) }))
+            .collect()
+    });
     Ok(crate::api::with_etag(Json(v).into_response(), &etag))
 }
 
@@ -183,6 +190,10 @@ struct SetMember {
 async fn set_member(State(k): K, Member { person: p, role, .. }: Member<at::Member>, Path(ws): Path<String>, Json(b): Json<SetMember>) -> ApiResult {
     if k.person(&b.person).is_none() {
         return refuse(StatusCode::NOT_FOUND, "no such person");
+    }
+    // A chat shared on its own goes to more people only with its owner's yes.
+    if let Some(asked) = super::chat_share::ask_owner(&k, &p, &ws, &b.person).await? {
+        return Ok(asked);
     }
     membership(&k, &p, role, &ws, &b.person, Some(b.role)).await?;
     Ok(Json(json!({ "ok": true })).into_response())

@@ -124,6 +124,8 @@ const table = [
   ["chat.entry", ["th 1", "e/1", "resend", { text: "again" }], "POST", "/v1/chat/th%201/entries/e%2F1/resend", { text: "again" }],
   ["chat.entry", ["th", "e", "save"], "POST", "/v1/chat/th/entries/e/save", {}],
   ["chat.answerCard", ["k 1", { decision: "yes" }], "POST", "/v1/chat/cards/k%201", { decision: "yes" }],
+  ["chat.sharePreview", ["th 1"], "GET", "/v1/chat/th%201/share", undefined],
+  ["chat.share", ["th", { people: ["mo"], into_project: false, leave_out: true }], "POST", "/v1/chat/th/share", { people: ["mo"], into_project: false, leave_out: true }],
   ["directory", [], "GET", "/v1/directory", undefined],
   ["rules.list", [], "GET", "/v1/rules", undefined],
   ["rules.suggestions", [], "GET", "/v1/rules/suggestions", undefined],

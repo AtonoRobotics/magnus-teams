@@ -118,6 +118,8 @@ function personalChat(thread) {
     load: async () => {
       const r = await Resources.read("Conversation", `/v1/chat/${enc(thread)}`);
       if (!r || App.thread !== thread) return null;
+      // A chat shared on lives in its shared place now.
+      if (r.shared_to && typeof ChatShare !== "undefined") { location.replace(ChatShare.href(r.shared_to)); return null; }
       caps = r.caps || {};
       return r.entries;
     },

@@ -1,7 +1,6 @@
 // Fast-tier tests for the unified multiplayer architecture (shared-canvas.js):
 // - SharedCanvas.boxes() surfaces private Release Airlock drafts ONLY to the lane owner;
 // - SharedCanvas.dockItems() exposes context-aware shared Views popover entries;
-// - SharedCanvas.cleanRoomPayload() enforces clean-room boundary (never leaks unselected turns);
 // - SharedCanvas.view() renders Missions, Tasks, Files, Routines, Knowledge, and Project settings
 //   natively in the single Canvas (#detail).
 import assert from "node:assert/strict";
@@ -111,18 +110,6 @@ assert.equal(SharedCanvas.boxes().length, 0, "retired Missions must not emit Ben
 const dock = SharedCanvas.dockItems("ws1");
 assert.deepEqual([...dock.map(d => d[0])], ["shared:files", "shared:settings"]);
 assert.deepEqual([...dock.map(d => d[3])], ["Files", "Project settings"]);
-
-// 3. Clean-room Share payload never leaks unselected private messages.
-const msgs = [
-  { id: "e1", kind: "message", text: "PRIVATE_DRAFT_SECRET" },
-  { id: "e2", kind: "answer", text: "Public summary ready for teammates" },
-];
-assert.equal(SharedCanvas.cleanRoomPayload({ mode: "summary", summary: "  Clean deliverable  ", messages: msgs, selectedIds: ["e1"] }), "Clean deliverable");
-const selOnly = SharedCanvas.cleanRoomPayload({ mode: "selected", summary: "ignored", messages: msgs, selectedIds: ["e2"] });
-assert.match(selOnly, /Public summary ready for teammates/);
-assert.doesNotMatch(selOnly, /PRIVATE_DRAFT_SECRET/, "unchecked private message leaked into clean-room payload");
-assert.doesNotMatch(selOnly, /\bmagnus\b/i, "a shared answer names the agent, so posting it would start the sharer's agent");
-assert.equal(SharedCanvas.cleanRoomPayload({ mode: "selected", messages: msgs, selectedIds: [] }), "", "empty selection shares nothing");
 
 // 4. Unified Canvas renders shared views via PANELS.shared; legacy "missions" falls back cleanly to Files.
 assert.equal(typeof PANELS.shared, "function", "PANELS.shared is registered");

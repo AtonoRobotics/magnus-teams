@@ -142,6 +142,10 @@ struct NewInvite {
 /// gets an account invitation by email. Without an email, a link.
 async fn invite(State(k): K, Member { person: p, role: mine, .. }: Member<at::Member>, Path(ws): Path<String>, Json(b): Json<NewInvite>) -> ApiResult {
     let role = b.role.unwrap_or(Role::Member);
+    // A chat shared on its own is opened to more people by its owner only.
+    if k.read(|s| s.team.workspace(&ws).and_then(|w| w.chat_of.clone())).is_some_and(|o| o != p.id) {
+        return refuse(StatusCode::FORBIDDEN, "this chat is shared by its owner: ask them to add someone, from Add people");
+    }
     if role > mine {
         return refuse(StatusCode::FORBIDDEN, "you cannot give a role above your own");
     }

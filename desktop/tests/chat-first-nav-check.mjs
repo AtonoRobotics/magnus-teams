@@ -174,10 +174,42 @@ assert.match(server, /share: \(id, people, into\) => post\(`\/v1\/projects\/\$\{
 assert.match(server, /rename: \([^)]*\) => patch\(ws\(w\), \{ name \}\)/, "Server.workspaces.rename patches the name");
 assert.match(app, /data-project-share[\s\S]{0,200}ProjectShare\.open\(/, "Add people opens the one-step share");
 
-// 4. The conversation's Share dialog: the summary stays; the boundary note and explanation go.
-const canvas = read("shared-canvas.js");
-assert.match(canvas, /name="summary"/, "the summary box stays");
-assert.doesNotMatch(canvas, /share-boundary-note|What crosses|stays private|stayed private|projectId|isProjectPromote/, "no boundary note, explanation or project copy");
+// 4. A chat's Share (decisions/2026-11-28-share-a-chat.md): into its shared
+// project or to people picked, its private answers listed and left out unless
+// shared too; the chat moves, so its old address goes to its shared place.
+{
+  const posted = [];
+  const ctx = {
+    esc, icon: () => "", enc: encodeURIComponent, toast: () => {}, App: { me: { id: "sam" } },
+    teamHref: (ws, at) => `#/team/${ws}/${at.id}`,
+    Server: { chat: { share: async (thread, body) => { posted.push([thread, body]); return { workspace: "w1", channel: "c1" }; } } },
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(`${read("chat-share.js")}\nglobalThis.CS = ChatShare;`, ctx);
+  const CS = ctx.CS;
+  const preview = { project: { id: "w0", name: "Launch" }, private_answers: [{ id: "a2", excerpt: "The supplier can deliver", apps: ["Mail"] }] };
+  const html = CS.dialogHtml([{ id: "mo", name: "Mo" }], preview, "Plan");
+  assert.match(html, /value="project" checked> Everyone in Launch/, "into the shared project by default");
+  assert.match(html, /Mail:<\/span> The supplier can deliver/, "the private answer and the app it came from");
+  assert.match(html, /name="private" value="out" checked/, "private answers are left out unless shared too");
+  assert.doesNotMatch(CS.dialogHtml([{ id: "mo", name: "Mo" }], {}, "Plan"), /name="where"|name="private"/, "no choice where there is none");
+  const form = (where, people, priv) => ({
+    querySelector: q => q.includes("where") ? (where ? { value: where } : null) : q.includes("private") ? { value: priv } : null,
+    querySelectorAll: () => people.map(value => ({ value })),
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form("project", ["mo"], "out")))), { people: [], into_project: true, leave_out: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form("people", ["mo"], "all")))), { people: ["mo"], into_project: false, leave_out: false });
+  assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form(null, ["mo"], undefined)))), { people: ["mo"], into_project: false, leave_out: true });
+  assert.equal(CS.href({ workspace: "w1", channel: "c1" }), "#/team/w1/c1");
+  const server = read("server.js");
+  assert.match(server, /sharePreview: thread => get\(`\/v1\/chat\/\$\{enc\(thread\)\}\/share`\)/);
+  assert.match(server, /share: \(thread, body\) => post\(`\/v1\/chat\/\$\{enc\(thread\)\}\/share`, body\)/);
+  assert.match(app, /data-conv-share[\s\S]{0,200}ChatShare\.open\(/, "a chat's Share opens ChatShare");
+  assert.match(read("personal-chat.js"), /r\.shared_to[\s\S]{0,120}location\.replace\(ChatShare\.href\(r\.shared_to\)\)/, "a shared chat's old address goes to its shared place");
+  assert.match(read("index.html"), /<script src="chat-share\.js"><\/script>/);
+  assert.doesNotMatch(read("shared-canvas.js"), /openShareDialog|cleanRoomPayload|name="summary"/, "the old copy-to-a-project dialog is gone");
+}
 
 // 5. A private answer that stopped says why.
 const tcCtx = { esc };

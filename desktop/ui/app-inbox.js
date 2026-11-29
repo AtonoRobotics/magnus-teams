@@ -6,7 +6,7 @@
 const KIND = {
   approval: "Approval", question: "Question", review: "Review", notice: "Stopped", message: "Note from the agent", observation: "Observation", interrupt: "Interruption",
   policy_proposal: "Policy proposal", suggestion: "Suggestion", app_tools: "App changed",
-  monitor: "Safety monitor", secure_form: "Secure sign-in", takeover_request: "Take over", payment: "Purchase", contract_change: "Contract change", deletion_request: "Deletion request", shared: "Shared with you", endorsement: "Company fact?",
+  monitor: "Safety monitor", secure_form: "Secure sign-in", takeover_request: "Take over", payment: "Purchase", contract_change: "Contract change", deletion_request: "Deletion request", shared: "Shared with you", endorsement: "Company fact?", reshare_request: "Share request",
   outside_request: "Request from an outside agent", outside_reply: "Reply to an outside agent",
 };
 const TIER = { read: "reads", sandbox: "workspace only", reversible_write: "can be undone", irreversible: "cannot be undone", financial: "money", prohibited: "prohibited" };
@@ -105,6 +105,12 @@ function card(i, composed) {
         <div class="field"><span>Due</span><span>${esc(new Date(d.due).toLocaleDateString())}</span></div></div>
         ${i.can_respond ? `<textarea rows="2" data-draft="ans-${esc(i.id)}" placeholder="A note for them: what was deleted, or why not" style="margin-top:10px"></textarea>` : ""}
         ${buttons(i, [["done", "Deleted", "primary"], ["decline", "Decline"]])}`;
+      break;
+    // Someone a chat of the person's was shared with asks to add one more.
+    case "reshare_request":
+      body = `<div class="what"><div class="field"><span>Chat</span><span>${esc(d.chat)}</span></div>
+        <div class="field"><span>Asked by</span><span>${esc(d.by_name)}</span></div><div class="field"><span>To add</span><span>${esc(d.person_name)}</span></div></div>
+        ${buttons(i, [["approve", `Add ${d.person_name || "them"}`, "primary"], ["decline", "Decline"]])}`;
       break;
     // An entry to make a company fact: what it says, where it came from, and
     // what the appliance found when it checked its citations.
@@ -368,6 +374,7 @@ function needsInlineCard(i) {
     approval: ["approve", "reject", "Approve", "Deny"],
     review: ["accept", "dismiss", "Accept", "Dismiss"],
     endorsement: ["endorse", "decline", "Endorse", "Decline"],
+    reshare_request: ["approve", "decline", "Add", "Decline"],
   };
   const quick = quickMap[i.kind];
   const fields = typeof askSummaryFields === "function" ? askSummaryFields(i) : { rows: [], body: "" };

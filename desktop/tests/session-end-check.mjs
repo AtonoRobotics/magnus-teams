@@ -1,4 +1,4 @@
-// A session's end, with app.js and shared-canvas.js as they are
+// A session's end, with app.js as it is
 // (decisions/2026-11-23-sign-out-ends-everything.md):
 // - sign-out, declining the agreements and a session the server ended all
 //   end the session one way: the app is told (it stops the local agent and
@@ -18,7 +18,7 @@ import vm from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = f => readFileSync(join(here, "../ui", f), "utf8");
-const app = readAppBundle(), canvas = read("shared-canvas.js");
+const app = readAppBundle();
 /** A top-level piece of app.js, from its first line to the line that closes it. */
 const piece = (src, start, end = "\n}\n") => {
   const at = src.indexOf(start);
@@ -58,25 +58,5 @@ assert.ok(piece(app, "async function boot() {").includes("AuroraBoxes.scope(App.
   assert.match(piece(app, "async function start() {"), /sessionStorage\.getItem\(SESSION_NOTE\)[\s\S]*signInScreen\(\(r && r\.note\) \|\| ended\)/, "the sign-in page does not say why the session ended");
 }
 
-// The share dialog's read and the chat's are apart: only the newest read
-// under one name answers (Resources), so one name left the dialog empty.
-{
-  const pending = [];
-  const ctx = { $: () => null, App: {}, Server: { call: () => new Promise(ok => pending.push(ok)) }, Date, Map, Set, document: {} };
-  vm.createContext(ctx);
-  vm.runInContext(`${piece(app, "const Resources = (()=>{", "\n})();\n")}\nthis.Resources = Resources;`, ctx);
-  const name = canvas.match(/const SHARE_SOURCE = "([^"]+)";/)?.[1];
-  assert.ok(name && name !== "Conversation", "the share dialog reads under the chat's name");
-  assert.match(canvas, /Resources\.read\(SHARE_SOURCE, `\/v1\/chat\//, "the share dialog does not read under its own name");
-  const both = async (first, second) => {
-    const a = ctx.Resources.read(first, "/v1/chat/t1"), b = ctx.Resources.read(second, "/v1/chat/t1");
-    pending.splice(0).forEach(ok => ok({ entries: [{ kind: "message", text: "hi" }] }));
-    return [await a, await b];
-  };
-  const [dialog] = await both(name, "Conversation");
-  assert.equal(dialog?.entries?.length, 1, "the chat's redraw left the share dialog empty");
-  const [lost] = await both("Conversation", "Conversation");
-  assert.equal(lost, undefined, "Resources answers more than the newest read of a name; this check no longer shows why the names differ");
-}
 
 console.log("session end: one way, app first then a fresh page; boxes per person; the share dialog reads apart passed");

@@ -170,6 +170,18 @@ pub enum Change {
         #[serde(default)]
         why: String,
     },
+    /// A person's own chat (`thread`) was shared: its words were posted in
+    /// `channel`, and it left their own list. `alone`: shared on its own, in
+    /// a shared space made for it, which only its owner opens to more people
+    /// (decisions/2026-11-28-share-a-chat.md).
+    ChatShared {
+        workspace: String,
+        channel: String,
+        person: String,
+        thread: String,
+        #[serde(default)]
+        alone: bool,
+    },
     Routine {
         workspace: String,
         id: String,

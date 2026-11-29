@@ -470,6 +470,17 @@ impl Kernel {
                 evs.push((&actor, resolve(None)));
                 evs.push((&actor, Ev::KnowledgeEndorsed { id: entry.clone(), by: p.id.clone(), item: Some(item.id.clone()), note: text.clone() }));
             }
+            // The owner of a chat shared on its own lets one more person in.
+            (crate::team::chat_share::RESHARE, "approve") => match self.read(|s| crate::team::chat_share::approved(s, &p.id, &item.details)) {
+                Ok(ev) => {
+                    evs.push((&actor, resolve(None)));
+                    evs.push((&actor, ev));
+                }
+                Err(why) => return Ok(Answer::Invalid(why.into())),
+            },
+            (crate::team::chat_share::RESHARE, "decline") => {
+                evs.push((&actor, resolve(None)));
+            }
             ("endorsement", "decline") => {
                 evs.push((&actor, resolve(None)));
             }

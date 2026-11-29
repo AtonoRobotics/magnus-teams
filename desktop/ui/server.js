@@ -247,6 +247,11 @@ const Server = (() => {
       entry: (thread, entry, act, body = {}) => post(`/v1/chat/${enc(thread)}/entries/${enc(entry)}/${act}`, body),
       /** Answer an approval card. @param {Id} card @param {any} body */
       answerCard: (card, body) => post(`/v1/chat/cards/${enc(card)}`, body),
+      /** Before sharing a chat: where it can go and its answers from private data. @param {Id} thread */
+      sharePreview: thread => get(`/v1/chat/${enc(thread)}/share`),
+      /** Share a chat: into its shared project, or on its own to people. @param {Id} thread
+       * @param {{people: Id[], into_project: boolean, leave_out: boolean}} body */
+      share: (thread, body) => post(`/v1/chat/${enc(thread)}/share`, body),
     },
 
     /** Everyone else on the server, for sharing. */

@@ -19,6 +19,9 @@ mod caller;
 mod change;
 pub mod chat;
 mod chat_routes;
+pub(crate) mod chat_share;
+#[cfg(test)]
+mod chat_share_tests;
 pub(crate) mod coedit;
 pub mod conversation;
 pub(crate) mod copies;
@@ -141,6 +144,14 @@ pub struct Workspace {
     pub instructions_by: Option<String>,
     #[serde(skip_serializing_if = "coedit::Coedits::is_empty")]
     pub coedit: coedit::Coedits,
+    /// Chats people shared here from their own: channel, then whose and
+    /// which (`Change::ChatShared`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shared_chats: BTreeMap<String, (String, String)>,
+    /// Whose chat this is, when it is one chat shared on its own: only they
+    /// open it to more people, and anyone else asks them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_of: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -389,6 +400,14 @@ impl Ledger {
                     chat::apply(w, chat);
                 }
             }
+            Change::ChatShared { workspace, channel, person, thread, alone } => {
+                if let Some(w) = self.workspaces.get_mut(workspace) {
+                    w.shared_chats.insert(channel.clone(), (person.clone(), thread.clone()));
+                    if *alone {
+                        w.chat_of = Some(person.clone());
+                    }
+                }
+            }
             Change::Created { .. }
             | Change::Deleted { .. }
             | Change::Run { .. }
@@ -405,6 +424,15 @@ impl Ledger {
 
     pub fn workspace(&self, id: &str) -> Option<&Workspace> {
         self.workspaces.get(id)
+    }
+
+    /// Where a person's own chat went when they shared it, while they are in
+    /// the shared space it went to: its workspace and channel.
+    pub fn shared_chat(&self, person: &str, thread: &str) -> Option<(String, String)> {
+        self.workspaces
+            .values()
+            .filter(|w| w.members.contains_key(person))
+            .find_map(|w| w.shared_chats.iter().find(|(_, (p, t))| p == person && t == thread).map(|(c, _)| (w.id.clone(), c.clone())))
     }
 
     pub fn of(&self, person: &str) -> Vec<&Workspace> {

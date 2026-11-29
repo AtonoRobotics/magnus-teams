@@ -4,11 +4,6 @@
 "use strict";
 
 const SharedCanvas = (() => {
-  /** The share dialog's read of a conversation, apart from the chat's own
-   * ("Conversation"), which redraws every few seconds: only the newest read
-   * under one name answers, so sharing them left the dialog empty. */
-  const SHARE_SOURCE = "Conversation to share";
-
   /**
    * Native Bento tiles for an active shared conversation.
    * Missions are retired; shared conversations stay quiet like private chat.
@@ -217,126 +212,7 @@ const SharedCanvas = (() => {
     };
   }
 
-  /**
-   * What of a private conversation goes into a shared one: the summary, or
-   * the picked messages and never one left unpicked.
-   * @param {{ mode: "summary"|"selected", summary?: string, messages?: Array<{ id: string, kind: string, text: string }>, selectedIds?: string[] }} opts
-   */
-  function cleanRoomPayload(opts) {
-    if (opts.mode === "selected") {
-      const picked = new Set(opts.selectedIds || []);
-      const lines = (opts.messages || [])
-        .filter(m => picked.has(m.id) && String(m.text || "").trim())
-        // "Answer", not the agent's name: a shared message naming it would start the sharer's agent.
-        .map(m => `${m.kind === "answer" ? "Answer" : "Note"}: ${String(m.text).trim()}`);
-      return lines.join("\n\n");
-    }
-    return String(opts.summary || "").trim();
-  }
-
-  /**
-   * Opens the Share dialog for one private conversation: into which shared
-   * project, under what name, with whom, and what of it goes there (its last
-   * answer, editable, or messages picked one by one). A project is shared
-   * whole by ProjectShare (project-share.js).
-   * @param {{ thread?: ?string, title?: string }} opts
-   */
-  async function openShareDialog(opts = {}) {
-    const [workspaces, mayStart, directory, threadData] = await Promise.all([
-      Server.workspaces.list().catch(() => App.workspaces || []),
-      typeof mayStartWorkspace === "function" ? mayStartWorkspace().catch(() => false) : Promise.resolve(false),
-      Server.directory ? Server.directory().catch(() => []) : Promise.resolve([]),
-      opts.thread && typeof Resources !== "undefined" ? Resources.read(SHARE_SOURCE, `/v1/chat/${enc(opts.thread)}`).catch(() => null) : Promise.resolve(null),
-    ]);
-    const entries = (threadData?.entries || []).filter(e => (e.kind === "message" || e.kind === "answer") && String(e.text || "").trim());
-    const lastAnswer = [...entries].reverse().find(e => e.kind === "answer");
-    const defaultSummary = lastAnswer ? String(lastAnswer.text).trim() : (opts.title || "");
-    const defaultName = (opts.title || "shared-topic").slice(0, 60);
-    const dirList = Array.isArray(directory) ? directory : (directory?.people || []);
-    const teammates = dirList.filter(p => p.id && p.id !== App.me?.id);
-    const defaultNew = workspaces.length === 0;
-    const canProceed = workspaces.length > 0 || mayStart;
-
-    const d = document.createElement("dialog");
-    d.className = "share-dialog";
-    d.setAttribute("aria-label", "Share to a shared project");
-    const wsOptions = workspaces.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("")
-      + (mayStart ? `<option value="__new__"${defaultNew ? " selected" : ""}>New shared project…</option>` : "");
-    const peoplePicks = teammates.length
-      ? `<fieldset class="share-fieldset"><legend class="small">Add people</legend><div class="share-pick-list">${teammates.map(p => `<label class="room-pick small"><input type="checkbox" name="member" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join("")}</div></fieldset>`
-      : "";
-    const msgPicks = entries.map(e => `<label class="share-msg-pick small"><input type="checkbox" name="msg_id" value="${esc(e.id)}"><span><strong>${e.kind === "answer" ? "Magnus" : "You"}:</strong> ${esc(firstLine(e.text).slice(0, 120))}</span></label>`).join("");
-
-    d.innerHTML = `<form method="dialog" class="share-form">
-      <div class="share-dialog-head"><h2>Share to a shared project</h2><button type="button" class="icon-btn" data-share-close aria-label="Close">${icon("close")}</button></div>
-      ${canProceed ? `
-        <label class="stack small"><span>Shared project</span><select name="workspace" data-share-ws>${wsOptions}</select></label>
-        <label class="stack small" data-share-new-wrap${defaultNew ? "" : " hidden"}><span>New shared project name</span><input name="new_ws_name" placeholder="e.g. Q4 Launch" autocomplete="off"></label>
-        <label class="stack small"><span>Chat name</span><input name="channel_name" required autocomplete="off" value="${esc(defaultName)}"></label>
-        ${peoplePicks}
-        <label class="stack small"><span>Summary</span><textarea name="summary" rows="4" aria-label="Summary to share">${esc(defaultSummary)}</textarea></label>
-        ${entries.length ? `<details class="share-fieldset" data-share-pick><summary class="small">Share chosen messages instead</summary><div class="share-msg-list">${msgPicks}</div></details>` : ""}
-        <label class="room-pick small"><input type="checkbox" name="copy_invite" value="1"> Copy an invite link</label>
-        <div class="row share-actions"><button type="button" data-share-close>Cancel</button><button type="submit" class="primary" data-share-go>Share</button></div>
-      ` : `<p class="empty">Guest accounts cannot create shared projects.</p><div class="row share-actions"><button type="button" data-share-close>Close</button></div>`}
-    </form>`;
-
-    const wsSel = $("[data-share-ws]", d);
-    const newWrap = $("[data-share-new-wrap]", d);
-    const sumBox = $('textarea[name="summary"]', d);
-    wsSel?.addEventListener("change", () => {
-      if (newWrap) newWrap.hidden = wsSel.value !== "__new__";
-      if (wsSel.value === "__new__") $('input[name="new_ws_name"]', d)?.focus();
-    });
-    d.addEventListener("click", e => {
-      if (e.target === d || e.target.closest("[data-share-close]")) d.close();
-    });
-    const form = $("form", d);
-    form?.addEventListener("submit", async e => {
-      e.preventDefault();
-      if (!canProceed) return d.close();
-      const go = $("[data-share-go]", d);
-      if (go) go.disabled = true;
-      try {
-        let wsId = wsSel?.value || "";
-        if (wsId === "__new__") {
-          const wsName = ($('input[name="new_ws_name"]', d)?.value || "").trim();
-          if (!wsName) { toast("Enter a name for the new shared project."); if (go) go.disabled = false; return; }
-          const created = await Server.workspaces.create(wsName);
-          wsId = created.id;
-        }
-        const pickedMembers = [...d.querySelectorAll('input[name="member"]:checked')].map(el => el.value).filter(Boolean);
-        for (const pid of pickedMembers) await Server.workspaces.setMember(wsId, pid, "member").catch(() => {});
-        const chName = ($('input[name="channel_name"]', d)?.value || defaultName).trim() || "shared-topic";
-        const started = await Server.workspaces.start(wsId, { kind: "channel", name: chName }).catch(() => null);
-        const home = await loadHome(wsId);
-        const chId = started?.channel || firstChannel(home);
-        // Picked messages go instead of the summary; none picked, the summary.
-        const selectedIds = [...d.querySelectorAll('input[name="msg_id"]:checked')].map(el => el.value);
-        const payload = cleanRoomPayload({ mode: selectedIds.length ? "selected" : "summary", summary: sumBox?.value || "", messages: entries, selectedIds });
-        if (payload && chId) await Server.channels.post(wsId, chId, { text: payload, no_agent: true });
-        if ($('input[name="copy_invite"]', d)?.checked) {
-          const inv = await Server.workspaces.invite(wsId).catch(() => null);
-          if (inv) {
-            const link = serverLink(inv);
-            try { await navigator.clipboard.writeText(link); } catch { /* clipboard unavailable */ }
-            toast(`Invite link copied: ${link}`, 6000);
-          }
-        }
-        d.close();
-        if (typeof refresh === "function") refresh().catch(() => {});
-        location.hash = chId ? teamHref(wsId, { kind: "channel", id: chId }) : `#/team/${enc(wsId)}`;
-      } catch (err) {
-        toast(err.message);
-        if (go) go.disabled = false;
-      }
-    });
-    d.addEventListener("close", () => d.remove());
-    document.body.append(d);
-    d.showModal();
-  }
-
-  return { boxes, dockItems, view, cleanRoomPayload, openShareDialog };
+  return { boxes, dockItems, view };
 })();
 
 if (typeof PANEL_TITLES !== "undefined") PANEL_TITLES.shared = "Shared project";
