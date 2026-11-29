@@ -3,7 +3,6 @@
 //   a copy as before, a new file shared to co-edit, a co-edited file's change on the version seen;
 // - a co-edited file shows its version, its history, and a check-out for a binary file;
 // - a conflicted change shows both versions of each part, and the member's choice is what is saved;
-// - an agent's edits show on its owner's Airlock card, and only there;
 // - the page loads it, and the server serves it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -120,18 +119,10 @@ assert.ok(calls.some(c => c[0] === "PUT" && c[1] === "/v1/workspaces/w/files/pla
 assert.match(read("projects.js"), /Coedit\.badge\(f, home\.me, edit\)/);
 assert.match(read("projects.js"), /Coedit\.click\(e, wsId/);
 
-// 7. Coedit.laneEdits escapes agent edits safely.
-const edit = { id: "e2", name: "quote.json", base: 1, author: { person: "bob", run: "r1" }, at: "", mission: "m1", lane: "l2", conflicts: [], diff: [{ at: "notes", before: null, after: "<b>net 30</b>" }] };
-const bobs = Coedit.laneEdits({ edits: [edit] });
-assert.match(bobs, /quote\.json, on version 1/);
-assert.match(bobs, /&#60;b&#62;net 30&#60;\/b&#62;/, "an edit is shown escaped");
-
-// 8. The page loads it before the team's scripts, and the server serves it.
+// 7. The page loads it before the team's scripts, and the server serves it.
 const page = read("index.html");
 assert.ok(page.indexOf('src="coedit.js"') > 0 && page.indexOf('src="coedit.js"') < page.indexOf('src="team-panel.js"'));
 assert.match(readFileSync(join(here, "../../crates/magnus/src/ui/assets.rs"), "utf8"), /"coedit\.js"/);
-for (const f of ["team-panel.js", "shared-canvas.js"]) {
-  assert.match(read(f), /Coedit\.choice\(\)/, `${f} offers no share choice`);
-  assert.match(read(f), /Coedit\.upload\(/, `${f} uploads around co-editing`);
-}
+assert.match(read("shared-canvas.js"), /Coedit\.choice\(\)/, "shared-canvas.js offers no share choice");
+assert.match(read("shared-canvas.js"), /Coedit\.upload\(/, "shared-canvas.js uploads around co-editing");
 console.log("coedit-check: ok");

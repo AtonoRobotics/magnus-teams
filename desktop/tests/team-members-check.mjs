@@ -54,20 +54,6 @@ for (const h of [owner, admin, member]) {
 }
 assert.equal(sandbox.sharedDeepLinkPanel({ kind: "people" }), "shared:settings");
 
-// The right panel's Members: names, not just initials, and any collaborator
-// gets the link to add or invite peers; guests see who is in.
-const panel = { project: null, channels: [], files: [], tasks: [], work: [], members: [{ id: "dana", name: "Dana" }, { id: "leo", name: "Leo" }], knowledge: 0, progress: null, computer: null };
-Team.home = owner;
-const card = sandbox.membersCardHtml(panel, "w").split("data-members-card")[1].split("</section>")[0];
-assert.match(card, /href="#\/team\/w\/people" data-members-manage>Add or invite</, "the owner's panel offers no way to add or invite peers");
-assert.match(card, /title="Leo"[^]*class="sr">Leo</, "the panel's members are initials with no names");
-Team.home = member;
-assert.match(sandbox.membersCardHtml(panel, "w"), /data-members-manage>Add or invite</, "a peer collaborator cannot add or invite teammates");
-Team.home = guest;
-assert.match(sandbox.membersCardHtml(panel, "w"), /data-members-manage>See all</, "a guest cannot see who is in");
-assert.doesNotMatch(sandbox.membersCardHtml(panel, "w"), /Add or invite/, "a guest is offered to add people");
-Team.home = owner;
-
 // Pure peer Project Settings: any collaborator (creator or peer) gets ONE
 // unified Name or email input, 1-click suggestion chips, Copy invite link, and
 // a merged roster with zero role dropdowns, zero Shared Apps, and zero Team Agent row.
@@ -99,7 +85,9 @@ const center = {
   addEventListener: (type, fn) => listeners.push([type, fn]),
   q: sel => (sel === "[data-people-input]" ? field : sel === "[data-invite-result]" ? result : null),
 };
-await sandbox.teamPeople(center, {}, "w");
+// The settings view wires the same element again after every reload.
+const again = async () => sandbox.wirePeopleSettings(center, "w", owner, [{ id: "kim", name: "Kim" }], again);
+sandbox.wirePeopleSettings(center, "w", owner, [{ id: "kim", name: "Kim" }], again);
 const fire = async (type, ev) => { for (const [t, fn] of listeners) if (t === type) await fn(ev); };
 
 // Remove cancelled vs confirmed.

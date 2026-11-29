@@ -105,10 +105,6 @@ const Server = (() => {
     homeOpened: () => post("/v1/home/opened"),
     /** Explore: trigger a read-only background scan for fresh ideas in For you. */
     explore: { scan: () => post("/v1/explore/scan") },
-    /** User profile display avatar. */
-    profile: {
-      setAvatar: (/** @type {any} */ avatar) => put("/v1/profile/avatar", avatar),
-    },
 
     tasks: {
       get: (/** @type {Id} */ id) => get(`/v1/tasks/${enc(id)}`),
@@ -389,12 +385,8 @@ const Server = (() => {
       home: (/** @type {Id} */ w) => get(`${ws(w)}/home`),
       setInstructions: (/** @type {Id} */ w, /** @type {string} */ instructions) => put(`${ws(w)}/instructions`, { instructions }),
       capabilities: (/** @type {Id} */ w) => get(`${ws(w)}/capabilities`),
-      missions: (/** @type {Id} */ w, /** @type {Id} */ room) => get(`${ws(w)}/rooms/${enc(room)}/missions`),
-      createMission: (/** @type {Id} */ w, /** @type {Id} */ room, /** @type {any} */ body) => post(`${ws(w)}/rooms/${enc(room)}/missions`, body),
-      releaseLane: (/** @type {Id} */ w, /** @type {Id} */ m, /** @type {Id} */ l, /** @type {any} */ body = {}) => post(`${ws(w)}/missions/${enc(m)}/lanes/${enc(l)}/release`, body),
-      steerLane: (/** @type {Id} */ w, /** @type {Id} */ m, /** @type {Id} */ l, /** @type {string} */ instruction) => post(`${ws(w)}/missions/${enc(m)}/lanes/${enc(l)}/steer`, { instruction }),
       activity: (/** @type {Id} */ w) => get(`${ws(w)}/activity`),
-      /** The side panel, for a project or the whole workspace. @param {Id} w @param {?Id} [project] */
+      /** What a shared project's views show, for a project or the whole workspace. @param {Id} w @param {?Id} [project] */
       panel: (w, project) => get(`${ws(w)}/panel${query({ project })}`),
       search: (/** @type {Id} */ w, /** @type {string} */ q) => get(`${ws(w)}/search${query({ q })}`),
       /** Open a direct conversation. @param {Id} w @param {{people: Id[]}} body */
@@ -531,7 +523,6 @@ const Server = (() => {
       enable: (/** @type {Id} */ id) => post(`${person(id)}/enable`),
       /** @param {Id} id @param {any} body what becomes of their work */
       removePerson: (id, body) => del(person(id), body),
-      setTeamAdmin: (/** @type {Id} */ id, /** @type {boolean} */ on) => put(`${person(id)}/team-admin`, { on }),
       workspaces: () => get("/v1/admin/workspaces"),
       policy: () => get("/v1/admin/policy"),
       policyHistory: (/** @type {string} */ layer) => get(`/v1/admin/policy/history${query({ layer })}`),

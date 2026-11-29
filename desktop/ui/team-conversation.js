@@ -197,7 +197,7 @@ function teamTransport(s, r) {
     task: async e => {
       const c = home().channels.find(x => x.id === s.channel);
       await Server.workspaces.addTask(s.ws, { title: firstLine(String(e.text || "")).slice(0, 200), project: c?.project || undefined, from: { channel: s.channel, message: e.id } });
-      toast("Added to the board."); TeamPanel.refresh();
+      toast("Added to the board."); redrawSharedPanel();
     },
     pin: e => Server.messages.pin(s.ws, s.channel, e.id, !e.pinned),
     deleting: "Delete this message for everyone? It cannot be brought back.",

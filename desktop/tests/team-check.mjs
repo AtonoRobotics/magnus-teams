@@ -37,12 +37,6 @@ assert.equal(sandbox.teamPlace("/channels/ch1").id, "ch1", "an old link no longe
 assert.equal(sandbox.teamHref("w", { kind: "channel", id: "ch1", thread: "m9" }), "#/team/w/c/ch1/t/m9");
 assert.equal(sandbox.teamHref("w", { kind: "project", id: "p1" }), "#/team/w/p/p1");
 
-// Any regular signed-in user can start a shared project; only guests cannot.
-assert.match(sandbox.teamsPageHtml([], true), /<form id="new-team"><input id="team-name"/, "a user cannot type a name to start a shared project");
-assert.equal(await sandbox.mayStartWorkspace(), true, "a regular user cannot start a shared project");
-const guestPage = sandbox.teamsPageHtml([], false);
-assert.ok(!/new-team|team-name/.test(guestPage), "a guest is offered a shared project form the server refuses");
-
 // Shared conversations: clean titles (no Slack # prefix), minimal header tools
 // (faces, Auto-join toggle, Members chip, no Join Call), and firstChannel selection.
 const home = {
@@ -151,50 +145,29 @@ assert.match(board, /href="#\/team\/w\/c\/c1\/t\/m1">From the conversation/, "a 
 assert.match(board, /data-new-task="todo"/, "a task cannot be added by typing");
 assert.doesNotMatch(sandbox.boardHtml([], "w", name, false), /data-new-task/, "a guest can add tasks");
 assert.match(sandbox.progressBar({ done: 1, total: 4 }), /aria-valuenow="25"/);
-const overview = sandbox.overviewHtml({ project: null, channels: ["c1"], files: [{ name: "notes.md", size: 1, by: "leo", by_name: "Leo", project: null }], tasks: [], work: [{ task: "t1", channel: "c1", requester: "dana", requester_name: "Dana", waiting: false, steps: 1 }], members: [{ id: "dana", name: "Dana" }], knowledge: 0, progress: null, computer: "pc1" }, "w", "c1");
-assert.match(overview, /Dana&#39;s Magnus is working/, "the panel does not say whom the agent works for");
-assert.doesNotMatch(overview, /data-mission-new/, "retired mission form must not appear in overview");
-assert.match(sandbox.teamFilesHtml({ project: null, channels: ["c1"], files: [{ name: "notes.md", size: 1, by: "leo", by_name: "Leo", project: null }], tasks: [], work: [{ task: "t1", channel: "c1", requester: "dana", requester_name: "Dana", waiting: false, steps: 1 }], members: [{ id: "dana", name: "Dana" }], knowledge: 0, progress: null, computer: "pc1" }, "w"), /notes\.md[^]*lib-size/, "the Files tab does not list the files with their size");
-// The redesigned side panel has two intuitive tabs: Work (activity) and People (members).
-const side = sandbox.teamSideHtml({ project: null, channels: ["c1"], files: [{ name: "notes.md", size: 1, by: "leo", by_name: "Leo", project: null }], tasks: [], work: [{ task: "t1", channel: "c1", requester: "dana", requester_name: "Dana", waiting: false, steps: 1 }], members: [{ id: "dana", name: "Dana" }], knowledge: 0, progress: null, computer: "pc1" }, "w", "c1", "activity");
-assert.match(side, /class="companion-id"[^]*companion-status-lbl run">Working · 1 active</, "the side panel's head does not say how the agent stands");
-assert.deepEqual([...side.matchAll(/data-team-side-tab="(\w+)"/g)].map(m => m[1]), ["activity", "members"], "the side panel has Work and People tabs");
-assert.match(side, /data-team-side-tab="activity" aria-current="page"/, "the open tab is not marked");
-assert.match(side, /Active now[^]*Dana&#39;s Magnus is working/, "the agent's current work is not the Active now card");
-assert.doesNotMatch(side, /notes\.md|data-members-card/, "the Work tab carries the other tabs' content");
-assert.match(sandbox.teamSideHtml({ project: null, channels: ["c1"], files: [{ name: "notes.md", size: 1, by: "leo", by_name: "Leo", project: null }], tasks: [], work: [{ task: "t1", channel: "c1", requester: "dana", requester_name: "Dana", waiting: false, steps: 1 }], members: [{ id: "dana", name: "Dana" }], knowledge: 0, progress: null, computer: "pc1" }, "w", "c1", "members"), /data-members-card/, "the People tab does not show the members");
-assert.match(sandbox.teamSideHtml({ ...{ project: null, channels: ["c1"], files: [{ name: "notes.md", size: 1, by: "leo", by_name: "Leo", project: null }], tasks: [], work: [{ task: "t1", channel: "c1", requester: "dana", requester_name: "Dana", waiting: false, steps: 1 }], members: [{ id: "dana", name: "Dana" }], knowledge: 0, progress: null, computer: "pc1" }, work: [{ task: "t1", channel: "c1", requester: "dana", requester_name: "Dana", waiting: true, steps: 1 }] }, "w", "c1", "activity"), /Waiting on someone \(1\)[^]*Magnus is waiting for Dana/, "work waiting on a person is not at the top");
-const noComputer = { project: null, channels: [], files: [], tasks: [], work: [], members: [], knowledge: 0, progress: null, computer: null };
-for (const role of ["member", "admin", "owner"]) {
-  Team.home = { ...home, role };
-  const html = sandbox.overviewHtml(noComputer, "w");
-  assert.doesNotMatch(html, /data-team-computer-new|a computer<\/button>/, `the ${role} is offered to set up a shared team computer`);
-}
-// Routines in the Team side panel: any collaborator can add routines and manage
-// their own; guests see them read-only; project creator can manage any routine.
+// Routines in the shared project's Routines view: any collaborator can add
+// routines and manage their own; guests see them read-only; the project's
+// creator can manage any routine.
+const where = () => "magnus-alpha";
 const withRoutines = {
-  ...noComputer,
+  project: null, files: [], tasks: [], work: [], members: [], knowledge: 0, progress: null, computer: null,
   channels: ["c1"],
   routines: [
     { id: "r1", channel: "c1", text: "Sum up the day", every_hours: 24, by: "dana", by_name: "Dana", last_at: null, stopped: null },
     { id: "r2", channel: "c1", text: "Check alerts", every_hours: 1, by: "sam", by_name: "Sam", last_at: null, stopped: "its last 3 runs failed" },
   ],
 };
-Team.home = { ...home, role: "member", me: "sam" };
-const memberRoutines = sandbox.overviewHtml(withRoutines, "w", "c1");
+const memberRoutines = sandbox.routinesHtml(withRoutines, { ...home, role: "member", me: "sam" }, "c1", where);
 assert.match(memberRoutines, /data-routines[^]*Sum up the day[^]*Daily/, "a peer does not see active routines");
 assert.match(memberRoutines, /Stopped: its last 3 runs failed/, "a peer does not see why a routine stopped");
 assert.match(memberRoutines, /data-routine-new/, "a peer cannot add a shared routine");
 assert.match(memberRoutines, /data-routine-restart="r2"/, "a peer cannot restart their own stopped routine");
 assert.doesNotMatch(memberRoutines, /data-routine-remove="r1"/, "a peer can remove someone else's routine");
-Team.home = { ...home, role: "guest", me: "leo" };
-const guestRoutines = sandbox.overviewHtml(withRoutines, "w", "c1");
+const guestRoutines = sandbox.routinesHtml(withRoutines, { ...home, role: "guest", me: "leo" }, "c1", where);
 assert.doesNotMatch(guestRoutines, /data-routine-new|data-routine-restart|data-routine-remove/, "a guest is offered routine management controls");
-Team.home = { ...home, role: "owner", me: "dana" };
-const ownerRoutines = sandbox.overviewHtml(withRoutines, "w", "c1");
+const ownerRoutines = sandbox.routinesHtml(withRoutines, { ...home, role: "owner", me: "dana" }, "c1", where);
 assert.match(ownerRoutines, /data-routine-restart="r2"/, "the project creator cannot restart a stopped routine");
 assert.match(ownerRoutines, /data-routine-remove="r1"/, "the project creator cannot remove a routine");
-Team.home = home;
 assert.equal(sandbox.workTitle("@Magnus pull together the feedback\nmore"), "Pull together the feedback", "a work card's title keeps the mention that asked");
 assert.equal(sandbox.workTitle("Magnus, sum it up"), "Magnus, sum it up");
 assert.match(card, /<span class="ttl">Pull together the alpha feedback<\/span>/);
@@ -235,16 +208,6 @@ assert.equal(found[1].run.place.tab, "board");
 const groups = sandbox.commandsFor({ ...home, role: "admin" }, Team.place, "ann@example.com").map(c => c.group);
 assert.equal(groups.filter((g, i) => g !== groups[i - 1]).length, new Set(groups).size, "a group of the menu is split in two");
 
-// Shared workspace spend limits are retired — each collaborator runs on their own personal budget.
-const owner = { ...home, role: "owner", spend: { spent_usd: 12.5, limit_usd: 50, channels: { c1: { spent_usd: 4, limit_usd: 10 } } } };
-assert.equal(sandbox.limitCommands(owner, null, "$25").length, 0, "retired spend limit commands still appear");
-assert.ok(!sandbox.commandsFor(owner, Team.place, "$25").some(c => c.run.kind === "limit"), "retired spend limit command appeared in command menu");
-Team.home = owner;
-const overviewNoSpend = sandbox.overviewHtml({ project: null, channels: [], files: [], tasks: [], work: [], members: [], knowledge: 0, progress: null, computer: null }, "w", "c1");
-assert.doesNotMatch(overviewNoSpend, /data-spend|Spend this month/, "retired Shared Spend card appeared in panel");
-Team.home = home;
-assert.equal(sandbox.teamUsd(0.004), "under $0.01", "a few calls' spend reads as nothing");
-assert.equal(sandbox.teamUsd(12), "$12");
 assert.match(workItem({ ...work, doing: null, status_line: null, steps: 1 }), /Thinking it through/, "work with no action yet says it is starting");
 
 assert.doesNotMatch(workItem({ ...work, doing: null, status_line: null, steps: 0 }), /step|Starting/, "a reply not begun yet counts steps");
@@ -275,23 +238,5 @@ assert.match(sandbox.kbEntryHtml(entry, [entry], name, true), /data-entry-correc
 
 // TeamCommand no longer hijacks global Ctrl+K; unified app.js palette owns it.
 assert.equal((listeners.keydown || []).length, 0, "TeamCommand does not hijack global Ctrl+K");
-
-// Personal agent delegations appear in Work tab; retired workspace apps card is absent from Members tab.
-const panelWithDelegations = {
-  ...noComputer,
-  computer: null,
-  channels: ["c1"],
-  members: [{ id: "sam", name: "Sam" }, { id: "dana", name: "Dana" }],
-  delegations: [
-    { task: "t99", channel: "c1", member: "dana", member_name: "Dana", mine: false, shared: false, status: "running", summary: "Check open PRs" },
-  ],
-  apps: [
-    { name: "github", title: "GitHub", signs_in: true, roles: ["owner", "admin", "member"] },
-  ],
-};
-const actHtml = sandbox.overviewHtml(panelWithDelegations, "w", "c1");
-assert.match(actHtml, /data-delegations[^]*Personal agent delegations[^]*Dana's Magnus[^]*Working in personal agent/, "the Activity tab does not show personal agent delegations");
-const memHtml = sandbox.teamSideHtml(panelWithDelegations, "w", "c1", "members");
-assert.doesNotMatch(memHtml, /data-team-apps-card|Workspace app/, "retired workspace apps card still appears in Members tab");
 
 console.log("team ok");

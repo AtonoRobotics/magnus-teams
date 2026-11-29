@@ -17,7 +17,6 @@ const { UserAvatar } = /** @type {any} */ (ctx);
 assert.match(UserAvatar.html("Bob Martinez", { kind: "default" }), />BM</);
 assert.match(UserAvatar.html("Alice Chen", { kind: "preset", id: "aurora-indigo" }), /is-preset/);
 assert.match(UserAvatar.html("Carol", { kind: "photo", blob_id: "img 1" }), /\/v1\/files\/img%201/);
-assert.match(UserAvatar.pickerHtml("Bob", { kind: "default" }), /data-avatar-preset="aurora-emerald"/);
 
 // 2. Retired team-rooms.js and Mission polling are gone.
 assert.equal(existsSync(join(here, "../ui/team-rooms.js")), false, "team-rooms.js should be retired");

@@ -116,7 +116,6 @@ const AuroraStage = (() => {
     const threadSubs = threadSubAgents();
     const activeSubs = threadSubs.filter(s => s.status === "running" || s.status === "suspended");
     const list = [];
-    if (typeof App !== "undefined" && App.shared && typeof SharedCanvas !== "undefined") list.push(...SharedCanvas.boxes());
     const live = { key: "live", label: "Live Workspace", icon: "sparkles" };
     // Sub-agents are read from the thread's own inline card (threadSubAgents),
     // so the stage never draws them again: a tile of sub-agents alone, or

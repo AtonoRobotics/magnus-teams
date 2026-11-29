@@ -21,9 +21,6 @@ const canCollaborate = home => home.role !== "guest";
  * page alone was wiped before it could be read. @type {Map<string, string>} */
 const inviteNotes = new Map();
 
-/** Label for opening the People & settings view. @param {TeamHome} home */
-const peopleLabel = home => canCollaborate(home) ? "People & invites" : "People";
-
 /** What adding someone did: they were added, or, in a chat its owner shared
  * on its own, its owner was asked. @param {?{asked?: string}} r @param {string} name */
 const added = (r, name) => r?.asked ? `Asked ${r.asked} to add ${name}: it is their chat.` : `Added ${name}.`;
@@ -194,22 +191,9 @@ function wirePeopleSettings(root, ws, home, candidates, onReload) {
       return;
     }
     if (e.target.closest?.("[data-delete-workspace]")) {
-      await deleteWorkspace(ctx.home);
+      await Projects.deleteShared(ctx.ws, ctx.home.name);
     }
   });
-}
-
-/** Legacy full-page fallback for #/team/:ws/people before SharedCanvas loads. */
-async function teamPeople(center, side, ws) {
-  const home = Team.home, peer = canCollaborate(home);
-  const [candidates, caps] = await Promise.all([
-    peer ? Server.workspaces.people(ws).catch(() => []) : Promise.resolve([]),
-    Server.workspaces.capabilities ? Server.workspaces.capabilities(ws).catch(() => []) : Promise.resolve([]),
-  ]);
-  paint(center, `<header class="team-head"><h1>People</h1></header><div class="team-scroll">${teamPeopleHtml(home, candidates, caps)}</div>`);
-  if (side?.isConnected) TeamPanel.side(side, ws, null, null);
-  const again = async () => { await loadHome(ws); return teamPeople(center, side, ws); };
-  wirePeopleSettings(center, ws, home, candidates, again);
 }
 
 /** Forget a shared project the person is no longer in, and return to the list. */
@@ -217,23 +201,6 @@ function leftWorkspaceQuietly(ws) {
   delete Team.homes[ws];
   if (Team.ws === ws) { Team.ws = null; Team.home = null; }
   location.hash = "#/teams";
-}
-
-/** Delete a shared project: simple confirm when solo, typed name only when other collaborators are in it. */
-async function deleteWorkspace(home) {
-  const others = (home.members?.length || 1) > 1;
-  const ok = others
-    ? await askTyped(`Delete ${home.name} for everyone? Its shared conversations, tasks, files, and knowledge go, and this cannot be undone.`, home.name, "Delete project")
-    : await ask(`Delete ${home.name}? Its chats and files are deleted.`, "Delete project");
-  if (!ok) return;
-  try {
-    await Server.workspaces.remove(home.id);
-    if (typeof App !== "undefined" && Array.isArray(App.workspaces)) {
-      App.workspaces = App.workspaces.filter(w => w.id !== home.id);
-    }
-    leftWorkspaceQuietly(home.id);
-    toast(`${home.name} was deleted.`);
-  } catch (err) { if (!err.cancelled) toast(err.body?.message || err.message); }
 }
 
 /** A confirmation for what cannot be undone: the button works once

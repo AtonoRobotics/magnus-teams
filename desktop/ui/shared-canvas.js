@@ -5,23 +5,6 @@
 
 const SharedCanvas = (() => {
   /**
-   * Native Bento tiles for an active shared conversation.
-   * Missions are retired; shared conversations stay quiet like private chat.
-   */
-  function boxes() {
-    return [];
-  }
-
-  /** Context-aware Views popover entries when inside a shared conversation. */
-  function dockItems(ws) {
-    const base = `#/team/${enc(ws)}`;
-    return [
-      ["shared:files", `${base}/files`, "file", "Files"],
-      ["shared:settings", `${base}/people`, "gear", "Project settings"],
-    ];
-  }
-
-  /**
    * Renders a shared project view (`files`, `settings`, `tasks`, `routines`,
    * `knowledge`, `activity`, `search:<q>`) inside the unified Canvas.
    * @param {string} [subId]
@@ -33,8 +16,7 @@ const SharedCanvas = (() => {
     const channel = sh.channel || firstChannel(home);
     const project = sh.project || home.channels.find(c => c.id === channel)?.project || null;
     const colon = subId.indexOf(":");
-    const rawKind = colon < 0 ? (subId || "files") : subId.slice(0, colon);
-    const kind = rawKind === "missions" ? "files" : rawKind;
+    const kind = colon < 0 ? (subId || "files") : subId.slice(0, colon);
     const arg = colon < 0 ? "" : subId.slice(colon + 1);
     const titles = { files: "Files", tasks: "Tasks", routines: "Routines", knowledge: "Knowledge", settings: "Project settings", activity: "Activity", search: arg ? `Search: ${arg}` : "Search" };
     const head = `<h2>${esc(titles[kind] || "Shared project")}</h2><p class="small muted">${esc(home.name)}</p>`;
@@ -212,7 +194,7 @@ const SharedCanvas = (() => {
     };
   }
 
-  return { boxes, dockItems, view };
+  return { view };
 })();
 
 if (typeof PANEL_TITLES !== "undefined") PANEL_TITLES.shared = "Shared project";

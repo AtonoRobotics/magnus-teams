@@ -13,13 +13,13 @@ kind of style lives, so a change goes in one place and shows.
 | The window's frame: sidebar, top bar, the panel beside a conversation, the splitter, banners and toasts, and how they rearrange at each width | `layout.css` |
 | A conversation: its head, messages, the composer, the step timeline, results, task and schedule cards, questions and approvals | `chat.css` |
 | The other pages: Library and connectors, Settings and Appearance, Files and projects, Activity, the Admin cards | `pages.css` |
-| A team workspace | `teams.css` |
+| A shared project and its conversation | `teams.css` |
 | The computer panel | `computer.css` |
 | The Admin section's own parts | `admin.css` |
 | Sign-in and first run | `onboarding.css` |
 | Consolidated UX Next components: composer chips, inline plan comments, assistant micro-actions, optimistic undo toast, keyboard triage ring, compact work queue strip, and split co-edit canvas | `ux-next.css` |
 | Nova: pitch-carbon / clean-light greenfield theme, dissolving midnight cobalt halo, prismatic editorial showcase, working-state tip carousel, risk-tiered approvals, borderless matte catalogs, and Project Hub 2.0 | `nova.css` |
-| Nova's standalone Bento Stage, artifact canvas, and Explore card media (zero dependency on Aurora CSS) | `nova-stage.css` |
+| Nova's standalone stage, artifact canvas, and Explore card media (zero dependency on Aurora CSS) | `nova-stage.css` |
 | Nova's standalone Left Rail, slide-out drawer, and compact thread history (zero dependency on Aurora CSS) | `nova-shell.css` |
 | Nova's widgets in its matte look: the thinking disclosure, the composer's status line, a decision's line in the thread and decisions confirmed in place, a stage tile's controls and preview, entrances, the right panel's computer footer, and the conversation's ••• menu rows | `nova-widgets.css` |
 
