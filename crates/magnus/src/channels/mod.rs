@@ -223,32 +223,65 @@ pub fn title(channel: &str) -> &'static str {
     }
 }
 
-/// The one-time links people made in the app, in memory only: a link lives
-/// minutes, so a restart that forgets one costs a new click.
+/// Who a one-time link is for: a person who made it in the app, to be
+/// claimed from the channel, or an account on the channel that was offered
+/// it, to be claimed in the app.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Holder {
+    Person(String),
+    Account(Account),
+}
+
+/// An account on a channel, as a link offered to it carries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Account {
+    pub account: String,
+    pub chat: String,
+    pub name: Option<String>,
+}
+
+/// One open link.
+struct Open {
+    holder: Holder,
+    channel: String,
+    until: DateTime<Utc>,
+}
+
+/// The one-time links, in memory only: a link lives minutes, so a restart
+/// that forgets one costs a new click.
 #[derive(Default)]
 pub struct Links {
-    open: Mutex<HashMap<String, (String, String, DateTime<Utc>)>>,
+    open: Mutex<HashMap<String, Open>>,
 }
 
 impl Links {
-    /// A new link for `person` on `channel`, used once before `now` plus
-    /// `LINK_TOKEN_MINUTES`. Their earlier links on the channel stop working.
-    pub fn make(&self, person: &str, channel: &str, now: DateTime<Utc>) -> String {
+    /// A new link for `holder` on `channel`, used once before `now` plus
+    /// `LINK_TOKEN_MINUTES`. The holder's earlier links on the channel stop
+    /// working.
+    pub fn make(&self, holder: Holder, channel: &str, now: DateTime<Utc>) -> String {
         use base64::Engine;
         let bytes: [u8; LINK_TOKEN_BYTES] = rand::random();
         let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        open.retain(|_, (p, c, until)| !(p == person && c == channel) && *until > now);
-        open.insert(token.clone(), (person.to_string(), channel.to_string(), now + chrono::Duration::minutes(LINK_TOKEN_MINUTES)));
+        let same = |o: &Open| {
+            o.channel == channel
+                && match (&o.holder, &holder) {
+                    (Holder::Person(a), Holder::Person(b)) => a == b,
+                    (Holder::Account(a), Holder::Account(b)) => a.account == b.account,
+                    _ => false,
+                }
+        };
+        open.retain(|_, o| !same(o) && o.until > now);
+        open.insert(token.clone(), Open { holder, channel: channel.to_string(), until: now + chrono::Duration::minutes(LINK_TOKEN_MINUTES) });
         token
     }
 
     /// Whose the link is, taking it: it works once, on its own channel, and
     /// only before it expires.
-    pub fn take(&self, token: &str, channel: &str, now: DateTime<Utc>) -> Option<String> {
+    pub fn take(&self, token: &str, channel: &str, now: DateTime<Utc>) -> Option<Holder> {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        let (person, c, until) = open.remove(token)?;
-        (c == channel && until > now).then_some(person)
+        let o = open.remove(token)?;
+        (o.channel == channel && o.until > now).then_some(o.holder)
     }
 }
 
@@ -282,4 +315,5 @@ pub fn schedule(k: std::sync::Arc<crate::kernel::Kernel>) {
 }
 
 #[cfg(test)]
+#[path = "channels_tests.rs"]
 mod tests;

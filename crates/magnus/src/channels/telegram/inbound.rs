@@ -78,7 +78,15 @@ async fn start(k: &Arc<Kernel>, tg: &Telegram, from: &User, chat: &str, token: &
         tg.bot.send(chat, if current.is_some() { LINKED } else { NOT_LINKED }, &[]).await?;
         return Ok(());
     }
-    let Some(person) = k.channel_links.take(token, CHANNEL, Utc::now()).filter(|p| k.person(p).is_some()) else {
+    let Some(person) = k
+        .channel_links
+        .take(token, CHANNEL, Utc::now())
+        .and_then(|h| match h {
+            crate::channels::Holder::Person(p) => Some(p),
+            crate::channels::Holder::Account(_) => None,
+        })
+        .filter(|p| k.person(p).is_some())
+    else {
         tg.bot.send(chat, LINK_USED, &[]).await?;
         return Ok(());
     };

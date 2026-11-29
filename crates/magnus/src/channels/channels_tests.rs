@@ -4,6 +4,10 @@ use super::telegram::api::{pieces, MESSAGE_MAX_UTF16};
 use super::*;
 use chrono::Duration;
 
+fn mo() -> Holder {
+    Holder::Person("mo".into())
+}
+
 fn linked(person: &str, account: &str) -> Change {
     Change::Linked { person: person.into(), channel: "telegram".into(), account: account.into(), chat: account.into(), name: None, at: Utc::now() }
 }
@@ -57,19 +61,19 @@ fn polling_only_moves_forward() {
 fn a_link_works_once_on_its_channel_before_it_expires() {
     let links = Links::default();
     let now = Utc::now();
-    let t = links.make("mo", "telegram", now);
+    let t = links.make(mo(), "telegram", now);
     assert!(t.len() <= 64 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'), "{t}");
-    assert_eq!(links.take(&t, "telegram", now), Some("mo".into()));
+    assert_eq!(links.take(&t, "telegram", now), Some(mo()));
     assert_eq!(links.take(&t, "telegram", now), None, "used twice");
-    let t = links.make("mo", "telegram", now);
+    let t = links.make(mo(), "telegram", now);
     assert_eq!(links.take(&t, "telegram", now + Duration::minutes(LINK_TOKEN_MINUTES) + Duration::seconds(1)), None, "used after it expired");
-    let t = links.make("mo", "telegram", now);
+    let t = links.make(mo(), "telegram", now);
     assert_eq!(links.take(&t, "slack", now), None, "used on another channel");
     // A new link replaces the person's earlier one.
-    let first = links.make("mo", "telegram", now);
-    let second = links.make("mo", "telegram", now);
+    let first = links.make(mo(), "telegram", now);
+    let second = links.make(mo(), "telegram", now);
     assert_eq!(links.take(&first, "telegram", now), None);
-    assert_eq!(links.take(&second, "telegram", now), Some("mo".into()));
+    assert_eq!(links.take(&second, "telegram", now), Some(mo()));
 }
 
 #[test]

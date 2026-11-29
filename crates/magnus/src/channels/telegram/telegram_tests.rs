@@ -8,6 +8,7 @@ use super::inbound::{LINKED, LINK_USED, NOT_LINKED};
 use super::{Telegram, CHANNEL, TOKEN_SECRET};
 use crate::admin_app::tests::{server_with, Server};
 use crate::channels::deliver::{self, Seen};
+use crate::channels::Holder;
 use crate::events::Ev;
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
@@ -50,7 +51,11 @@ impl Fake {
     }
 
     fn texts_to(&self, chat: i64) -> Vec<String> {
-        self.calls("sendMessage").iter().filter(|b| b["chat_id"] == chat.to_string()).map(|b| b["text"].as_str().unwrap_or_default().to_string()).collect()
+        self.calls("sendMessage")
+            .iter()
+            .filter(|b| b["chat_id"].as_str().and_then(|c| c.parse::<i64>().ok()) == Some(chat))
+            .map(|b| b["text"].as_str().unwrap_or_default().to_string())
+            .collect()
     }
 }
 
@@ -133,7 +138,7 @@ async fn a_link_binds_once_and_an_expired_or_used_one_does_not() {
     assert_eq!(v["channels"][0]["account"], "@mo_tg");
 
     // The same link again, from another account: used.
-    let token = s.k.channel_links.make("mo", CHANNEL, Utc::now());
+    let token = s.k.channel_links.make(Holder::Person("mo".into()), CHANNEL, Utc::now());
     f.queue(message(43, &format!("/start {token}")));
     f.queue(message(44, &format!("/start {token}")));
     tg.poll_once(&s.k, NO_WAIT).await.unwrap();
@@ -144,7 +149,7 @@ async fn a_link_binds_once_and_an_expired_or_used_one_does_not() {
     assert!(s.k.read(|st| st.channels.bound(CHANNEL, "42").is_none()));
 
     // An expired link.
-    let old = s.k.channel_links.make("ana", CHANNEL, Utc::now() - chrono::Duration::minutes(crate::channels::LINK_TOKEN_MINUTES + 1));
+    let old = s.k.channel_links.make(Holder::Person("ana".into()), CHANNEL, Utc::now() - chrono::Duration::minutes(crate::channels::LINK_TOKEN_MINUTES + 1));
     f.queue(message(45, &format!("/start {old}")));
     tg.poll_once(&s.k, NO_WAIT).await.unwrap();
     assert_eq!(f.texts_to(45).last().map(String::as_str), Some(LINK_USED));

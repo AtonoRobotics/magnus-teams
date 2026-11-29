@@ -70,7 +70,7 @@ async fn link(State(k): K, Caller(p): Caller) -> ApiResult {
         return refuse(StatusCode::CONFLICT, "Telegram is not set up on this server");
     };
     let now = Utc::now();
-    let token = k.channel_links.make(&p.id, CHANNEL, now);
+    let token = k.channel_links.make(super::Holder::Person(p.id.clone()), CHANNEL, now);
     let expires_at = now + chrono::Duration::minutes(super::LINK_TOKEN_MINUTES);
     Ok(Json(Link { url: settings.link_url(&token), expires_at }).into_response())
 }
