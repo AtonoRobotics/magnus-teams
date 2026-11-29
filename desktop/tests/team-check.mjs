@@ -150,7 +150,7 @@ assert.match(sandbox.progressBar({ done: 1, total: 4 }), /aria-valuenow="25"/);
 // creator can manage any routine.
 const where = () => "magnus-alpha";
 const withRoutines = {
-  project: null, files: [], tasks: [], work: [], members: [], knowledge: 0, progress: null, computer: null,
+  project: null, files: [], tasks: [], members: [], knowledge: 0, progress: null, computer: null,
   channels: ["c1"],
   routines: [
     { id: "r1", channel: "c1", text: "Sum up the day", every_hours: 24, by: "dana", by_name: "Dana", last_at: null, stopped: null },
@@ -186,7 +186,7 @@ assert.equal(sandbox.channelSlug("#Alpha  testers!"), "alpha-testers");
 const bare = sandbox.commandsFor(home, Team.place, "").map(c => c.label);
 assert.ok(bare.includes("Magnus here: join when it can help") && bare.includes("Magnus here: answer only when mentioned"), "the channel's agent setting is not in the menu");
 assert.ok(bare.includes("Notifications here: mentions only"));
-assert.ok(bare.includes("Activity: mentions, replies and asks"));
+assert.ok(bare.includes("Activity: mentions and replies"));
 const guest = sandbox.commandsFor({ ...home, role: "guest" }, Team.place, "Launch").map(c => c.group);
 assert.ok(!guest.includes("Create") && !guest.includes("Ask Magnus"), "a guest is offered to create or to have the agent act");
 assert.ok(sandbox.commandsFor(home, Team.place, "ann@example.com").some(c => c.run.kind === "invite"), "a peer collaborator cannot invite by email from the command menu");

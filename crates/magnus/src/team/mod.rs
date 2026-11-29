@@ -68,9 +68,9 @@ mod presence;
 mod privacy_tests;
 mod profiles;
 mod project_routes;
-mod promote;
+mod project_share;
 #[cfg(test)]
-mod promote_tests;
+mod project_share_tests;
 #[cfg(test)]
 mod recorded_run;
 mod reply;
@@ -495,10 +495,6 @@ impl Ledger {
 
     pub fn whispers_of(&self, workspace: &str) -> Vec<&Whisper> {
         self.whispers.values().filter(|w| w.workspace == workspace).collect()
-    }
-
-    pub fn runs_by(&self, workspace: &str, person: &str) -> Vec<&TeamRun> {
-        self.runs.values().filter(|r| r.workspace == workspace && r.requester == person).collect()
     }
 }
 

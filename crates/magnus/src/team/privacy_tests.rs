@@ -84,12 +84,12 @@ async fn a_projects_channel_messages_and_files_are_its_peoples_only() {
     s.done().await;
 }
 
-/// Working notes: seen only by those in the thread, and gone, content and
+/// Working notes an older release's team run kept are gone, content and
 /// all, once their task ends.
 #[tokio::test(flavor = "multi_thread")]
 async fn working_notes_are_the_threads_and_expire_with_the_task() {
     let s = server_with("", |_| Router::new()).await;
-    let (ws, sam, mo, ana) = workspace(&s).await;
+    let (ws, sam, _, _) = workspace(&s).await;
     let (_, d) = s.post(&sam, &format!("/v1/workspaces/{ws}/direct"), json!({ "people": ["mo"] })).await;
     let dm = d["id"].as_str().unwrap_or_else(|| panic!("{d}")).to_string();
     let run =
@@ -98,8 +98,6 @@ async fn working_notes_are_the_threads_and_expire_with_the_task() {
     let note = Note { id: "n1".into(), text: "the client may walk at 4m".into(), by: "agent:sam".into(), at: chrono::Utc::now() };
     s.k.emit("run:r", Ev::Team(Change::Note { workspace: ws.clone(), task: "t1".into(), note })).await.unwrap();
     assert_eq!(s.k.read(|st| st.team.notes("t1").len()), 1);
-    assert_eq!(s.get(&ana, &format!("/v1/workspaces/{ws}/channels/{dm}/notes")).await.0, 404, "a guest outside the conversation read its notes");
-    assert_eq!(s.get(&mo, &format!("/v1/workspaces/{ws}/channels/{dm}/notes")).await.0, 200);
 
     // The task is not running (it has no run at all here): its notes expire.
     s.k.expire_notes().await;

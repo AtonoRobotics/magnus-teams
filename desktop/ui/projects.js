@@ -221,7 +221,7 @@ const Projects = (() => {
       name: p.name,
       rename: `data-project-rename="${esc(p.id)}"`,
       ask: `data-project-ask="${esc(p.id)}"`,
-      acts: `<button type="button" class="shared-promote-btn" data-project-share="${esc(p.id)}" data-project-name="${esc(p.name)}" title="Add people">${icon("team")}<span>Add people</span></button>
+      acts: `<button type="button" class="share-people-btn" data-project-share="${esc(p.id)}" data-project-name="${esc(p.name)}" title="Add people">${icon("team")}<span>Add people</span></button>
           <button type="button" class="icon-btn" data-project-delete="${esc(p.id)}" data-project-name="${esc(p.name)}" title="Delete project" aria-label="Delete project">${icon("trash")}</button>`,
       chats: (p.threads || []).map(t => ({ href: `#/chat/${enc(t.thread)}`, title: title(t.title), note: when(t.updated_at) })),
       addFiles: attachButton("Add files"),

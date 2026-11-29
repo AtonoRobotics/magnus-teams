@@ -234,10 +234,10 @@ fn disconnecting_an_agent_cancels_its_open_tasks_in_both_directions() {
 }
 
 /// A request taken up runs as mo's own run with the agent's words as an
-/// untrusted objective; its reply waits in mo's Airlock; released always,
+/// untrusted objective; its reply waits in mo's inbox; released always,
 /// the same request's next reply leaves past the checks without waiting.
 #[test]
-fn a_reply_waits_in_the_airlock_unless_a_standing_release_covers_it() {
+fn a_reply_waits_in_the_inbox_unless_a_standing_release_covers_it() {
     on_big_stacks(async {
         let s = server().await;
         serve_checks(&s.k, Says::ALLOWING).await;
@@ -262,7 +262,7 @@ fn a_reply_waits_in_the_airlock_unless_a_standing_release_covers_it() {
             s.k.emit("kernel", serde_json::from_value(done).unwrap()).await.unwrap();
             s.k.after_end(&run);
             if n == 0 {
-                wait_for("the reply to wait in the Airlock", || !items(&s, super::REPLY_ITEM).is_empty()).await;
+                wait_for("the reply to wait in the inbox", || !items(&s, super::REPLY_ITEM).is_empty()).await;
                 let (_, v) = ask(&s, &key, "GetTask", json!({ "id": task })).await;
                 assert_eq!(v["result"]["artifacts"], json!([]), "the reply left before it was released");
                 let held = items(&s, super::REPLY_ITEM).pop().unwrap();
@@ -274,7 +274,7 @@ fn a_reply_waits_in_the_airlock_unless_a_standing_release_covers_it() {
                 assert!(!s.k.read(|st| st.outside_agents.has_standing_release("mo", &agent, words)), "the release keeps the request's words");
             } else {
                 wait_for("the covered reply to leave", || s.k.read(|st| st.outside_agents.inbound(&task).is_some_and(|i| i.reply.is_some()))).await;
-                assert_eq!(items(&s, super::REPLY_ITEM).len(), 1, "a covered reply waited in the Airlock");
+                assert_eq!(items(&s, super::REPLY_ITEM).len(), 1, "a covered reply waited in the inbox");
             }
             let (_, v) = ask(&s, &key, "GetTask", json!({ "id": task })).await;
             assert_eq!(v["result"]["status"]["state"], COMPLETED, "{v}");

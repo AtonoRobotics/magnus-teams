@@ -46,7 +46,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .merge(super::kb_routes::router())
         .merge(super::chat_routes::router())
         .merge(super::project_routes::router())
-        .merge(super::promote::router())
+        .merge(super::project_share::router())
         .merge(super::chat_share::router())
         .merge(super::search::router())
         .merge(super::whisper::router())
@@ -288,9 +288,9 @@ async fn post_message(State(k): K, Member { person: p, role, .. }: Member<at::Gu
     Ok(post_and_ask(&k, &p, role, &ws, &channel, b.thread, said.text, b.agent && !b.no_agent, b.no_agent, said.pick).await)
 }
 
-/// Post a message as `p`, and when asked or `@Magnus` is mentioned, dispatch
-/// `p`'s own personal Magnus via the Mission + Release Airlock engine so each
-/// collaborator's agent does their work in isolation and shares scrubbed output.
+/// Post a message as `p`, and when asked or `@Magnus` is mentioned, ask
+/// `p`'s own Magnus: it works as theirs alone, and what it shares here passes
+/// the outbound check first.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn post_and_ask(
     k: &Arc<Kernel>,

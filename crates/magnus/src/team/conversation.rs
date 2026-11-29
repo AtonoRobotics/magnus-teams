@@ -136,7 +136,7 @@ impl Workspace {
 impl Kernel {
     /// Follows up once on each thread that went quiet, for the member whose
     /// question was left: their own agent works on it in the background, and
-    /// its answer waits in their Release Airlock, as when it is only named,
+    /// its answer waits in their inbox, as when it is only named,
     /// to post in the thread once they release it. Its objective carries
     /// only their own question, never the thread.
     pub(super) async fn follow_up_quiet_threads(self: &Arc<Self>) -> Result<()> {

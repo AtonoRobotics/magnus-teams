@@ -1,7 +1,7 @@
 //! The HTTP side of co-editing: sharing a file to co-edit, writing a
 //! version of one, its history, a check-out, and a person's open changes
 //! (those that conflicted, and their agent's edits waiting in their
-//! Airlock), which they land, deciding each conflict, or throw away.
+//! inbox), which they land, deciding each conflict, or throw away.
 
 use super::commit::Draft;
 use super::merge::Choices;

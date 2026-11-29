@@ -15,7 +15,7 @@
  * @typedef {{ task_id: string, title: string, text: string, status: "running"|"suspended"|"completed"|"failed"|"cancelled", waiting_on: ?string, status_line: ?string, requester: string, steps: number, doing: ?string, long: boolean, thread: ?string, started: string }} TeamWork
  * @typedef {{ id: string, name: string, media_type?: string, size?: number }} TeamFile
  * @typedef {{ id: string, kind: "message"|"answer"|"tasks"|"deleted", files?: TeamFile[], sender: string, requester?: ?string, text: string, thread: ?string, at: string, edited?: boolean, pinned?: boolean, reactions?: Object<string, string[]>, replies?: number, last_reply?: string, work?: TeamWork, tasks?: TeamWork[], from_run?: string, task?: string, task_id?: string, private?: boolean, deleted?: boolean, may?: May, for?: string }} TeamMessage
- * @typedef {{ messages: TeamMessage[], typing: string[], working?: string[], names: Object<string, string>, caps?: ConversationCaps }} TeamView
+ * @typedef {{ messages: TeamMessage[], typing: string[], names: Object<string, string>, caps?: ConversationCaps }} TeamView
  * Who is reading, to read a channel's items into the chat view's kinds.
  * @typedef {{ me: string, ws: string, channel: string, name: (id: string) => string, inThread?: boolean }} TeamReader
  */

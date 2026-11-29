@@ -69,7 +69,7 @@ const ctx = {
       capabilities: async () => [{ id: "alice", name: "Alice", apps: [{ name: "linear", title: "Linear" }] }],
       people: async () => [{ id: "carol", name: "Carol" }],
       knowledge: async () => [{ id: "k1", kind: "decision", statement: "Launch Tuesday", source: "chat", weight: "team", author: "bob", owner: "bob", thread: null, reviewed_at: "2026-11-22T00:00:00Z" }],
-      activity: async () => ({ mentions: [], replies: [], asks: [] }),
+      activity: async () => ({ mentions: [], replies: [] }),
     },
   },
   document: { addEventListener: () => {} },

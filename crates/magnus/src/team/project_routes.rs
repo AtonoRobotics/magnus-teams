@@ -206,26 +206,6 @@ async fn panel(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws
         .map(|f| json!({ "name": f.name, "size": f.size, "by": f.by, "by_name": name_of(&k, &f.by), "project": w.chat.file_projects.get(&f.name), "coedit": super::coedit::listed(&w, &f.name, &p.id) }))
         .collect();
     let tasks: Vec<&Task> = w.chat.tasks.values().filter(|t| w.may_read(t.project.as_deref(), &p.id) && here(t.project.as_ref())).collect();
-    // Names are looked up after the state is let go: looking one up takes
-    // the state's lock again, and inside `read` that hung the whole server.
-    let running: Vec<(crate::team::TeamRun, bool, usize)> = k.read(|s| {
-        s.team
-            .runs_of(&ws)
-            .into_iter()
-            .filter(|r| !r.sub && channels.contains(&&r.channel))
-            .filter_map(|r| {
-                s.tasks
-                    .get(&r.task)
-                    .and_then(|t| s.runs.get(&t.run_id))
-                    .filter(|run| !run.status.terminal())
-                    .map(|run| (r.clone(), run.status == crate::state::Status::Suspended, run.replies.len()))
-            })
-            .collect()
-    });
-    let work: Vec<Value> = running
-        .into_iter()
-        .map(|(r, waiting, steps)| json!({ "task": r.task, "channel": r.channel, "requester": r.requester, "requester_name": name_of(&k, &r.requester), "waiting": waiting, "steps": steps }))
-        .collect();
     let people: Vec<Value> = match &def {
         Some(d) => std::iter::once(&d.owner)
             .chain(d.members.iter())
@@ -258,7 +238,7 @@ async fn panel(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws
     let delegations = k.panel_delegations(&ws, &p.id, &channels);
     let apps = k.workspace_app_list(&w);
     Ok(Json(json!({
-        "project": def, "channels": channels, "files": files, "tasks": tasks, "work": work, "members": people,
+        "project": def, "channels": channels, "files": files, "tasks": tasks, "members": people,
         "knowledge": knowledge, "progress": progress.map(|(d, t)| json!({ "done": d, "total": t })), "computer": k.team_computer(&ws),
         "routines": routines, "delegations": delegations, "apps": apps,
     }))

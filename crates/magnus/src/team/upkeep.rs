@@ -85,10 +85,7 @@ pub const NOTES: &str = "notes:";
 const AUDIT_CHANGES: i64 = 5000;
 
 pub fn router() -> Router<Arc<Kernel>> {
-    Router::new()
-        .route("/v1/workspaces/{ws}/local_ceiling", post(set_ceiling))
-        .route("/v1/workspaces/{ws}/audit", get(audit))
-        .route("/v1/workspaces/{ws}/channels/{channel}/notes", get(notes))
+    Router::new().route("/v1/workspaces/{ws}/local_ceiling", post(set_ceiling)).route("/v1/workspaces/{ws}/audit", get(audit))
 }
 
 #[derive(Deserialize)]
@@ -99,23 +96,6 @@ struct Ceiling {
 async fn set_ceiling(State(k): K, Member { person: p, .. }: Member<at::Admin>, Path(ws): Path<String>, Json(b): Json<Ceiling>) -> ApiResult {
     send(&k, &p, Change::LocalCeiling { workspace: ws, mode: b.mode }).await?;
     Ok(Json(json!({ "ok": true })).into_response())
-}
-
-/// A thread's working notes, while its tasks last, for those who see the
-/// thread only (spec rev 142: visible to the members of that thread).
-async fn notes(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, channel)): Path<(String, String)>) -> ApiResult {
-    if !super::routes::has_channel(&k, &ws, &channel, &p.id) {
-        return refuse(StatusCode::NOT_FOUND, "no such channel");
-    }
-    let view: Vec<Value> = k.read(|s| {
-        s.team
-            .runs_in(&ws, &channel)
-            .into_iter()
-            .filter(|r| s.tasks.get(&r.task).and_then(|t| s.runs.get(&t.run_id)).is_some_and(|run| !run.status.terminal()))
-            .flat_map(|r| s.team.notes(&r.task).iter().map(|n| json!({ "task": r.task, "thread": r.thread, "text": n.text, "by": n.by, "at": n.at })))
-            .collect()
-    });
-    Ok(Json(view).into_response())
 }
 
 /// Who asked, what acted and where, for every request here, and who changed

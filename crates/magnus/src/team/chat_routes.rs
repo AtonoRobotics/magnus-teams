@@ -19,7 +19,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const MAX_MESSAGE_CHARS: usize = 20_000;
@@ -120,22 +120,11 @@ async fn view(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Pa
     let now = chrono::Utc::now();
     let none = conv::Names::new();
     let items = k.read(|s| MemberView::of(s, &ws, &p.id).map(|view| conv::Channel { view, channel: &channel, thread: None, now, names: &none }.entries()).unwrap_or_default());
-    // The agents at work here, each by its own name.
-    let working: BTreeSet<String> = k.read(|s| {
-        s.team
-            .runs_in(&ws, &channel)
-            .iter()
-            .filter_map(|r| s.tasks.get(&r.task).and_then(|t| s.runs.get(&t.run_id)))
-            .filter(|run| !run.status.terminal())
-            .map(|run| crate::agent_id::of(&run.person))
-            .collect()
-    });
     let mut typing: Vec<String> = presence::typing_in(&ws, &channel).into_iter().filter(|t| t != &p.id).map(|t| name_of(&k, &t)).collect();
     typing.dedup();
-    let working: Vec<String> = working.iter().map(|a| name_of(&k, a)).collect();
     let names: BTreeMap<String, String> = items.iter().flat_map(|i| i.sender.iter().chain(i.requester.as_ref())).map(|id| (id.clone(), name_of(&k, id))).collect();
     let caps = conv::Channel::<crate::state::State>::caps_for(role);
-    Ok(Json(json!({ "messages": items::for_the_app(items, &names), "typing": typing, "working": working, "names": names, "caps": caps })).into_response())
+    Ok(Json(json!({ "messages": items::for_the_app(items, &names), "typing": typing, "names": names, "caps": caps })).into_response())
 }
 
 #[derive(Deserialize)]
@@ -287,18 +276,11 @@ async fn activity(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path
                 }
             }
         }
-        let asks: Vec<Value> = s
-            .team
-            .runs_by(&ws, &p.id)
-            .into_iter()
-            .filter_map(|r| s.tasks.get(&r.task).and_then(|t| s.runs.get(&t.run_id)).filter(|run| run.status == crate::state::Status::Suspended).map(|run| (r, run)))
-            .map(|(r, run)| json!({ "task": r.task, "channel": r.channel, "reason": run.reason }))
-            .collect();
         for list in [&mut mentions, &mut replies] {
             list.sort_by_key(|i| std::cmp::Reverse(when(i)));
             list.truncate(MAX_ACTIVITY_ITEMS);
         }
-        json!({ "mentions": mentions, "replies": replies, "asks": asks })
+        json!({ "mentions": mentions, "replies": replies })
     });
     Ok(Json(out).into_response())
 }

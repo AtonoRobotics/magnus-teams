@@ -158,9 +158,9 @@ function teamConversation(s, thread) {
     after: () => thread ? "" : s.whispers.filter(w => !w.shared && !s.hidden.has(w.task)).map(whisperHtml).join(""),
     status: () => {
       if (thread || !teamCaps(s).typing) return "";
-      // People typing, and each person's Magnus at work here, by name.
-      const part = (who, verb) => who.length ? `${esc(who.join(", "))} ${who.length === 1 ? "is" : "are"} ${verb}…` : "";
-      return [part(s.view.typing || [], "typing"), part(s.view.working || [], "working")].filter(Boolean).join(" · ");
+      // People typing, by name.
+      const who = s.view.typing || [];
+      return who.length ? `${esc(who.join(", "))} ${who.length === 1 ? "is" : "are"} typing…` : "";
     },
     actions: (e, view, b, el) => MessageControls.adapter(e, view, b, el, transport),
     click: (ev, view) => teamClick(s, ev, view),

@@ -3,7 +3,7 @@
 //!
 //! Trashing moves owned records across domains (a task with its run and
 //! items, a conversation's turns and branch, a library record), so taking
-//! and putting back stay orchestrations on the state, through each
+//! and putting back stay steps on the state as a whole, through each
 //! domain's own take and put methods; this ledger holds what was taken.
 
 use super::{Branch, Item, KnowledgeEntry, LibFile, MemoryEntry, Project, Run, State, Task};

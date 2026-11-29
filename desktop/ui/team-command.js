@@ -33,7 +33,7 @@ function commandsFor(home, place, q) {
   for (const c of home.channels.filter(c => match(channelTitle(home, c)))) out.push({ group: "Go to", label: channelTitle(home, c), hint: c.mentions ? `${c.mentions} mentions` : c.unread ? `${c.unread} unread` : "", run: { kind: "go", place: { kind: "channel", id: c.id } } });
   for (const m of home.members.filter(m => m.id !== home.me && match(m.name))) out.push({ group: "Go to", label: m.name, hint: "Direct message", run: { kind: "dm", person: m.id } });
   const actions = [
-    { label: "Activity: mentions, replies and asks", run: { kind: "go", place: { kind: "activity" } } },
+    { label: "Activity: mentions and replies", run: { kind: "go", place: { kind: "activity" } } },
     { label: "People and invites", run: { kind: "go", place: { kind: "people" } } },
     { label: "Add people, remove them, or leave this workspace", run: { kind: "go", place: { kind: "people" } } },
     { label: "All workspaces", run: { kind: "hash", hash: "#/teams" } },

@@ -19,7 +19,7 @@ use crate::tools::{Audience, Label};
 use serde_json::json;
 use std::sync::Arc;
 
-/// The inbox card a held reply waits on: the person's Airlock for it.
+/// The inbox card a held reply waits on until its person releases it.
 pub const REPLY_ITEM: &str = "outside_reply";
 /// What a reply is judged as, at the gate.
 const REPLY_TOOL: &str = "outside_agent_reply";
@@ -91,7 +91,7 @@ impl Kernel {
     }
 
     /// A run taken up for an outside agent's request finished: its reply
-    /// goes through the gate, or waits in the person's Airlock.
+    /// goes through the gate, or waits in the person's inbox.
     pub(crate) async fn outside_reply_after(&self, run: &str) {
         let Some((r, i)) = self.read(|s| {
             let r = s.runs.get(run).filter(|r| r.status == Status::Completed)?.clone();
@@ -132,7 +132,7 @@ impl Kernel {
         }
     }
 
-    /// The reply waits in the person's Airlock, with why.
+    /// The reply waits in the person's inbox, with why.
     async fn hold_reply(&self, i: &Inbound, person: &str, name: &str, draft: String, why: String) -> anyhow::Result<()> {
         let item = new_id("item");
         let card = Ev::Item {

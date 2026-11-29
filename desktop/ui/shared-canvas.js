@@ -185,12 +185,12 @@ const SharedCanvas = (() => {
       };
     }
 
-    const a = await Server.workspaces.activity(ws).catch(() => ({ mentions: [], replies: [], asks: [] }));
+    const a = await Server.workspaces.activity(ws).catch(() => ({ mentions: [], replies: [] }));
     const row = i => `<li><a href="${teamHref(ws, { kind: "channel", id: i.channel, thread: i.thread || undefined })}"><strong>${esc(nameOf(i.sender))}</strong> in ${esc(i.channel_name || "direct")} <span class="small faint">${esc(when(i.at))}</span><div class="small">${Compose.maskedText(firstLine(i.text))}</div></a></li>`;
     const section = (title, list, empty) => `<h3>${title}</h3>${list.length ? `<ul class="team-activity-list">${list.map(row).join("")}</ul>` : `<p class="small faint">${empty}</p>`}`;
     return {
       head,
-      body: `${a.asks?.length ? `<h3>Waiting on you</h3><ul class="team-activity-list">${a.asks.map(x => `<li><a href="#/inbox" data-open="needs">Magnus needs your answer${x.reason ? `: ${esc(x.reason)}` : ""}</a></li>`).join("")}</ul>` : ""}${section("Mentions", a.mentions || [], "No one has mentioned you.")}${section("Replies", a.replies || [], "No replies yet.")}`,
+      body: `${section("Mentions", a.mentions || [], "No one has mentioned you.")}${section("Replies", a.replies || [], "No replies yet.")}`,
     };
   }
 

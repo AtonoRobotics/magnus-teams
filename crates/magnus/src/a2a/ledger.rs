@@ -136,7 +136,7 @@ pub enum Change {
         run: String,
         person: String,
     },
-    /// The reply waits in the person's Airlock, with why.
+    /// The reply waits in the person's inbox, with why.
     ReplyHeld {
         task: String,
         item: String,
@@ -159,7 +159,7 @@ pub enum Change {
         reason: String,
     },
     /// The person's standing release: replies to this agent for this exact
-    /// request leave without waiting in their Airlock, past the checks.
+    /// request leave without waiting in their inbox, past the checks.
     /// `key` is a digest of the request's words, never the words.
     StandingReleaseSet {
         person: String,

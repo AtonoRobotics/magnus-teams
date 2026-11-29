@@ -529,7 +529,7 @@ html[data-style="nova"] .conv-more-menu {
   gap: 2px;
 }
 
-html[data-style="nova"] .conv-more-menu :is(.computer-chip, .shared-promote-btn) {
+html[data-style="nova"] .conv-more-menu :is(.computer-chip, .share-people-btn) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -547,7 +547,7 @@ html[data-style="nova"] .conv-more-menu :is(.computer-chip, .shared-promote-btn)
   text-align: left;
 }
 
-html[data-style="nova"] .conv-more-menu :is(.computer-chip, .shared-promote-btn):hover {
+html[data-style="nova"] .conv-more-menu :is(.computer-chip, .share-people-btn):hover {
   background: var(--raised);
   color: var(--fg);
 }
@@ -568,7 +568,7 @@ html[data-style="nova"] .conv-more-menu .conv-more-del {
 }
 
 @media (pointer: coarse) {
-  html[data-style="nova"] .conv-more-menu :is(.computer-chip, .shared-promote-btn, .conv-more-del) {
+  html[data-style="nova"] .conv-more-menu :is(.computer-chip, .share-people-btn, .conv-more-del) {
     min-height: 44px;
   }
 }
