@@ -19,6 +19,8 @@
 //!   in the app (`inbound::who`). Never by display name.
 //! - **A DM** is the person's own Magnus, in their "Slack" conversation;
 //!   needs-you items and approvals arrive there (`deliver`, as on Telegram).
+//!   Files sent there become the person's files, and a voice clip is
+//!   heard as text (`files`).
 //! - **An @mention** is answered in its thread by the asker's own Magnus,
 //!   from that thread alone and never from their private mail or facts
 //!   (`mention`).
@@ -35,6 +37,7 @@
 
 pub mod api;
 pub mod events;
+pub mod files;
 pub mod inbound;
 pub mod install;
 pub mod linking;
@@ -63,7 +66,8 @@ pub const INSTALL_SECRET_PREFIX: &str = "slack_bot_";
 pub const REGISTRATION: &str = "slack";
 /// What the bot may do in a workspace. The thread history scopes let it read
 /// the thread it was mentioned in; `commands` carries the message shortcut.
-pub const BOT_SCOPES: &str = "app_mentions:read,chat:write,im:history,im:write,users:read,users:read.email,channels:history,groups:history,mpim:history,commands";
+/// `files:read` fetches a file sent to Magnus in a DM.
+pub const BOT_SCOPES: &str = "app_mentions:read,chat:write,im:history,im:write,users:read,users:read.email,channels:history,groups:history,mpim:history,commands,files:read";
 /// The bot events the app subscribes to.
 pub const BOT_EVENTS: [&str; 3] = ["app_mention", "message.im", "app_uninstalled"];
 /// The paths Slack posts to, and where its install comes back.

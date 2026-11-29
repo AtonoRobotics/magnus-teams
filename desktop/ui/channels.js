@@ -14,7 +14,7 @@
 /** A channel's name and what the person reads about it before connecting. */
 const CHANNEL_TEXT = {
   telegram: { title: "Telegram", about: "Write to Magnus, send voice notes and files, and answer approvals from Telegram.", privacy: "Telegram bot chats are not end-to-end encrypted.", connect: "Connect" },
-  slack: { title: "Slack", about: "DM Magnus or @mention it in a thread, send it any message, and answer approvals in Slack.", privacy: "Your messages with Magnus are kept by Slack, in your company's workspace.", connect: "Link" },
+  slack: { title: "Slack", about: "DM Magnus and send it files, @mention it in a thread, send it any message, and answer approvals in Slack.", privacy: "Your messages with Magnus are kept by Slack, in your company's workspace.", connect: "Link" },
 };
 
 /** What a Slack row says before Magnus is in the workspace. */

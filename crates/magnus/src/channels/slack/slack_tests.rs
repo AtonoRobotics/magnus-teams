@@ -5,7 +5,8 @@
 //! shared scope, the shortcut making a task, a button deciding an ask
 //! once, and an admin adding Magnus to a workspace. In Socket Mode, the
 //! same events over a stand-in for Slack's WebSocket, with no public
-//! address, and a workspace added by pasting its bot token.
+//! address, and a workspace added by pasting its bot token. Files sent in
+//! a DM, fetched only from Slack's own address.
 
 use super::api::{Install, Said};
 use super::inbound::{LINKED_BY_EMAIL, OFFER, SENT};
@@ -21,7 +22,7 @@ use axum::body::Bytes;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
@@ -124,6 +125,10 @@ async fn api(State(f): State<Fake>, Path(method): Path<String>, headers: HeaderM
         },
         "auth.test" => json!({ "ok": true, "team_id": "T3", "team": "Gamma Ltd", "user_id": "UBOT3", "bot_id": "B3" }),
         "bots.info" if b["bot"] == "B3" => json!({ "ok": true, "bot": { "id": "B3", "app_id": "A3", "user_id": "UBOT3" } }),
+        "files.info" => {
+            let id = b["file"].as_str().unwrap_or_default();
+            json!({ "ok": true, "file": { "id": id, "name": "receipt.png", "mimetype": "image/png", "size": 5, "url_private_download": format!("{}/files/receipt.png", f.base.lock().unwrap()) } })
+        }
         "conversations.open" => json!({ "ok": true, "channel": { "id": format!("D{}", b["users"].as_str().unwrap_or_default()) } }),
         "conversations.replies" => json!({ "ok": true, "messages": f.thread.lock().unwrap().clone() }),
         "chat.postMessage" => {
@@ -133,6 +138,17 @@ async fn api(State(f): State<Fake>, Path(method): Path<String>, headers: HeaderM
         }
         _ => json!({ "ok": true }),
     })
+}
+
+/// The stand-in for Slack's file host: a file for the bot token alone, and
+/// the sign-in page Slack gives a token without `files:read`.
+async fn file(State(f): State<Fake>, Path(name): Path<String>, headers: HeaderMap) -> Response {
+    f.calls.lock().unwrap().push(("file".into(), json!({ "name": name })));
+    if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some(format!("Bearer {BOT_TOKEN}").as_str()) {
+        return axum::http::StatusCode::FORBIDDEN.into_response();
+    }
+    let kind = if name == "signin" { "text/html; charset=utf-8" } else { "application/octet-stream" };
+    ([(axum::http::header::CONTENT_TYPE, kind)], format!("the bytes of {name}")).into_response()
 }
 
 /// The stand-in for Slack's Socket Mode: hello first, then whatever the
@@ -184,7 +200,7 @@ async fn server(installed: bool) -> (Server, Fake) {
 /// and the app-level token in the vault in place of the signing secret.
 async fn server_as(installed: bool, socket_mode: bool) -> (Server, Fake) {
     let f = Fake::default();
-    let app = Router::new().route("/api/{method}", post(api)).route("/socket", get(socket)).with_state(f.clone());
+    let app = Router::new().route("/api/{method}", post(api)).route("/socket", get(socket)).route("/files/{name}", get(file)).with_state(f.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     *f.base.lock().unwrap() = base.clone();
@@ -664,4 +680,78 @@ fn socket_mode_takes_only_slacks_secure_addresses_and_backs_off() {
     }
     assert_eq!(wait, socket::RECONNECT_MAX_SECS);
     assert_eq!(socket::next_wait(wait, true), socket::RECONNECT_FIRST_SECS);
+}
+
+#[test]
+fn files_sent_in_a_dm_become_the_persons_files() {
+    on_big_stacks(async {
+        let (s, f) = server(true).await;
+        serve_model(&s).await;
+        link_mo(&s).await;
+        let base = f.base.lock().unwrap().clone();
+        let pdf = |name: &str, size: u64, at: &str| json!({ "id": format!("F-{name}"), "name": name, "mimetype": "application/pdf", "size": size, "url_private_download": at });
+        let shared = |text: &str, files: Value| {
+            let mut e = dm("U_MO", text);
+            e["subtype"] = json!("file_share");
+            e["files"] = files;
+            e
+        };
+        let mos = |name: &str| s.k.read(|st| st.library.files().values().any(|x| x.person == "mo" && x.name == name));
+        let told = |what: &str| f.posted("DU_MO", None).iter().any(|b| b["text"] == what);
+
+        // Two files, one described only by its id: both are mo's, on one turn.
+        let e = shared("Pay this one", json!([pdf("invoice.pdf", 9, &format!("{base}/files/invoice.pdf")), { "id": "F-receipt", "file_access": "check_file_info" }]));
+        assert_eq!(event(&s, "EvF1", e).await, 200);
+        until("both are mo's files", || mos("invoice.pdf") && mos("receipt.png")).await;
+        assert_eq!(f.calls("files.info")[0]["file"], "F-receipt");
+        until("a turn in mo's Slack conversation", || s.k.read(|st| st.channels.thread_of("mo", CHANNEL).is_some())).await;
+        let thread = s.k.read(|st| st.channels.thread_of("mo", CHANNEL).map(String::from)).unwrap();
+        let mo = s.token("mo").await;
+        let (_, v) = s.get(&mo, &format!("/v1/chat/{thread}")).await;
+        assert!(v.to_string().contains("Pay this one"), "{v}");
+
+        // Too large: refused before it is fetched.
+        let fetched = || f.calls("file").len();
+        let before = fetched();
+        let big = shared("", json!([pdf("huge.pdf", files::FILE_MAX_BYTES + 1, &format!("{base}/files/huge.pdf"))]));
+        assert_eq!(event(&s, "EvF2", big).await, 200);
+        until("told it is too large", || told(files::TOO_BIG)).await;
+        assert_eq!(fetched(), before, "an oversized file was fetched");
+
+        // Somewhere not Slack's: the bot token goes nowhere else.
+        let elsewhere = shared("Look", json!([pdf("x.pdf", 9, "https://files.example.net/x.pdf")]));
+        assert_eq!(event(&s, "EvF3", elsewhere).await, 200);
+        until("told it was not fetched", || told(files::NOT_FETCHED)).await;
+        assert!(!mos("x.pdf"));
+
+        // A token without files:read gets Slack's sign-in page: not kept as the file.
+        let page = shared("And this", json!([pdf("signin", 9, &format!("{base}/files/signin"))]));
+        assert_eq!(event(&s, "EvF4", page).await, 200);
+        until("the page was fetched", || f.calls("file").iter().any(|b| b["name"] == "signin")).await;
+        until("told again", || f.posted("DU_MO", None).iter().filter(|b| b["text"] == files::NOT_FETCHED).count() == 2).await;
+        assert!(!mos("signin"), "the sign-in page was kept as a file");
+
+        // A voice clip, with no speech to text on this server.
+        let clip = shared(
+            "",
+            json!([{ "id": "F-clip", "name": "audio_message.webm", "subtype": "slack_audio", "mimetype": "audio/webm", "size": 9, "url_private_download": format!("{base}/files/clip") }]),
+        );
+        assert_eq!(event(&s, "EvF5", clip).await, 200);
+        until("told it cannot hear", || told(files::NO_VOICE)).await;
+        s.done().await;
+    });
+}
+
+#[test]
+fn the_bot_token_goes_only_to_slacks_own_addresses() {
+    let web = api::Web::new("https://slack.com/api").unwrap();
+    assert!(web.is_slacks("https://files.slack.com/files-pri/T1-F1/download/a.pdf"));
+    assert!(!web.is_slacks("http://files.slack.com/a.pdf"), "not encrypted");
+    assert!(!web.is_slacks("https://slack.com.example.net/a.pdf"));
+    assert!(!web.is_slacks("https://notslack.com/a.pdf"));
+    assert!(!web.is_slacks(""));
+    let taken = files::Taken { files: vec!["f1".into()], names: vec!["a.pdf".into(), "b.png".into()], heard: vec![] };
+    assert_eq!(files::words("  ", &taken), "(Sent a.pdf, b.png.)");
+    let heard = files::Taken { files: vec![], names: vec![], heard: vec!["Book the venue".into()] };
+    assert_eq!(files::words("Also", &heard), "Also\n\nBook the venue");
 }

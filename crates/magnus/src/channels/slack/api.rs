@@ -3,7 +3,8 @@
 //! a pasted bot token is for (`auth.test`), a Socket Mode address
 //! (`apps.connections.open`), who a user is (`users.info`), reading the
 //! thread Magnus was mentioned in (`conversations.replies`), the person's
-//! direct messages (`conversations.open`), and posting, posting to one
+//! direct messages (`conversations.open`), a file sent to Magnus
+//! (`files.info`, then its private address), and posting, posting to one
 //! person, and updating a message. A token is never in an error from here.
 
 use anyhow::{anyhow, Result};
@@ -13,6 +14,8 @@ use std::time::Duration;
 
 /// How long any call to Slack may take.
 const CALL_TIMEOUT_SECS: Duration = Duration::from_secs(20);
+/// How long fetching one file may take.
+const DOWNLOAD_TIMEOUT_SECS: Duration = Duration::from_secs(120);
 /// The longest text one Slack message section takes, in characters.
 pub const SECTION_MAX_CHARS: usize = 3000;
 /// The most messages of a thread read for a mention.
@@ -118,6 +121,44 @@ impl Web {
     pub async fn open_socket(&self, app_token: &str) -> Result<String> {
         let v = self.form(Some(app_token), "apps.connections.open", &[]).await?;
         v["url"].as_str().map(String::from).ok_or_else(|| anyhow!("Slack gave no Socket Mode address"))
+    }
+
+    /// A file as `files.info` gives it, for an event that sent only its id.
+    pub async fn file_info(&self, token: &str, file: &str) -> Result<Value> {
+        Ok(self.form(Some(token), "files.info", &[("file", file)]).await?["file"].take())
+    }
+
+    /// Whether the bot token may be sent to `address`: Slack's own host, or
+    /// one under it (files.slack.com for slack.com), over https or on this
+    /// machine as `api_url` is for a test.
+    pub fn is_slacks(&self, address: &str) -> bool {
+        let (Ok(api), Ok(u)) = (url::Url::parse(&self.base), url::Url::parse(address)) else { return false };
+        let (Some(home), Some(host)) = (api.host_str(), u.host_str()) else { return false };
+        let ours = host == home || host.ends_with(&format!(".{home}"));
+        ours && u.scheme() == api.scheme() && (u.scheme() == "https" || u.port() == api.port())
+    }
+
+    /// A file's bytes from its private address, at most `max_bytes`. Slack
+    /// answers a token without `files:read` with its sign-in page, which is
+    /// refused rather than kept as the file.
+    pub async fn download(&self, token: &str, address: &str, max_bytes: u64) -> Result<Vec<u8>> {
+        anyhow::ensure!(self.is_slacks(address), "the file is not on Slack's own address");
+        let mut r = self.http.get(address).bearer_auth(token).timeout(DOWNLOAD_TIMEOUT_SECS).send().await.map_err(plain)?;
+        anyhow::ensure!(r.status().is_success(), "Slack answered {} for the file", r.status());
+        let page = r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.starts_with("text/html"));
+        anyhow::ensure!(!page, "Slack gave its sign-in page for the file: the app needs the files:read scope");
+        let over = || anyhow!("the file is over {} MB", max_bytes / 1024 / 1024);
+        if r.content_length().is_some_and(|n| n > max_bytes) {
+            return Err(over());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = r.chunk().await.map_err(plain)? {
+            bytes.extend_from_slice(&chunk);
+            if bytes.len() as u64 > max_bytes {
+                return Err(over());
+            }
+        }
+        Ok(bytes)
     }
 
     /// Who `user` is.

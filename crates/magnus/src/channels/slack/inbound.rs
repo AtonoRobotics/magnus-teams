@@ -25,7 +25,7 @@ pub const LINKED_BY_EMAIL: &str = "You're linked: this Slack account is your Mag
 /// A message Magnus could not take.
 pub const NOT_TAKEN: &str = "Magnus couldn't take that message. Try again, or write to Magnus in the app.";
 /// An empty message.
-const EMPTY: &str = "Write what you need, and Magnus starts on it.";
+const EMPTY: &str = "Write what you need, or send a file, and Magnus starts on it.";
 /// Said when the shortcut handed a message over.
 pub const SENT: &str = "Magnus has it: it's a new task in your Slack conversation with Magnus.";
 
@@ -65,7 +65,8 @@ async fn on_event(k: &Arc<Kernel>, v: &Value) -> Result<()> {
     // Magnus's own messages, and edits, joins and the like, are not asks.
     let from_bot = !e["bot_id"].is_null() || s(e, "/user") == install.bot_user;
     match s(e, "/type") {
-        "message" if s(e, "/channel_type") == "im" && !from_bot && e["subtype"].is_null() => direct(k, &slack, install, e).await,
+        // A message with files is a `file_share`; other subtypes are edits and the like.
+        "message" if s(e, "/channel_type") == "im" && !from_bot && (e["subtype"].is_null() || s(e, "/subtype") == "file_share") => direct(k, &slack, install, e).await,
         "app_mention" if !from_bot => super::mention::asked(k, &slack, install, e).await,
         _ => Ok(()),
     }
@@ -142,13 +143,22 @@ async fn direct(k: &Arc<Kernel>, slack: &Slack, install: &Install, e: &Value) ->
     let user = s(e, "/user");
     let Some(b) = who(k, slack, install, user, Offer::Direct).await? else { return Ok(()) };
     let Some(p) = k.person(&b.person) else { return Ok(()) };
-    let text = s(e, "/text").trim().to_string();
+    let channel = s(e, "/channel");
+    let thread = turn::conversation(k, CHANNEL, &p.id);
+    let taken = match super::files::take(k, &slack.web, install, &p, thread, e).await? {
+        Ok(t) => t,
+        Err(why) => {
+            slack.web.say(&install.bot_token, channel, None, why, None).await?;
+            return Ok(());
+        }
+    };
+    let text = super::files::words(s(e, "/text"), &taken);
     if text.is_empty() {
-        slack.web.say(&install.bot_token, s(e, "/channel"), None, EMPTY, None).await?;
+        slack.web.say(&install.bot_token, channel, None, EMPTY, None).await?;
         return Ok(());
     }
-    if !turn::say(k, CHANNEL, &p, text, vec![]).await? {
-        slack.web.say(&install.bot_token, s(e, "/channel"), None, NOT_TAKEN, None).await?;
+    if !turn::say(k, CHANNEL, &p, text, taken.files).await? {
+        slack.web.say(&install.bot_token, channel, None, NOT_TAKEN, None).await?;
     }
     Ok(())
 }
