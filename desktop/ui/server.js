@@ -191,12 +191,22 @@ const Server = (() => {
       end: (/** @type {Id} */ id) => del(`/v1/sessions/${enc(id)}`),
     },
 
-    /** Other places the person reaches their Magnus (Telegram): which the
-     * server offers, a one-time link to connect one, and unlinking. */
+    /** Other places the person reaches their Magnus (Telegram, Slack): which
+     * the server offers, linking one, and unlinking. */
     channels: {
       list: () => get("/v1/channels"),
       link: (/** @type {string} */ id) => post(`/v1/channels/${enc(id)}/link`),
+      /** A one-time link Magnus sent in Slack, claimed by the person signed in. */
+      claim: (/** @type {string} */ code) => post("/v1/channels/slack/claim", { code }),
       unlink: (/** @type {string} */ id) => del(`/v1/channels/${enc(id)}`),
+    },
+
+    /** Magnus's own Slack app, from Admin: its state, Add to Slack, and
+     * taking it out of a workspace. */
+    slack: {
+      status: () => get("/v1/slack"),
+      install: () => post("/v1/slack/install"),
+      remove: (/** @type {string} */ id) => del(`/v1/slack/workspaces/${enc(id)}`),
     },
 
     preferences: {

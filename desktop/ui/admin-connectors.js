@@ -29,7 +29,8 @@ function connectorsHtml(list) {
   return `<h2>Connectors</h2>
     <p class="small muted">To cut a connector off from every agent at once, use the kill switch above and choose the connector: running work that needs it stops.</p>
     <table class="t" data-connectors><thead><tr><th>Connector</th><th>Who may connect it</th><th>Connected for workspaces</th><th>Connected by</th><th></th></tr></thead>
-      <tbody>${list.map(connectorRow).join("")}</tbody></table>`;
+      <tbody>${list.map(connectorRow).join("")}</tbody></table>
+    <div data-slack-admin></div>`;
 }
 
 /** Ask for the organisation's key, hidden as it is typed.
@@ -54,6 +55,8 @@ registerAdminSection("connectors", async el => {
   /** @type {{connectors: AdminConnector[]}} */
   const v = await Server.admin.connectors();
   paint(el, connectorsHtml(v.connectors || []));
+  const slack = /** @type {?HTMLElement} */ (el.querySelector("[data-slack-admin]"));
+  if (slack) await Channels.slackAdmin(slack);
   const again = () => AdminState.sections.get("connectors")?.(el);
   /** @param {any} err */
   const failed = err => { if (!err.cancelled) toast(err.body?.error || err.message); };
