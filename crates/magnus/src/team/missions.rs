@@ -1,153 +1,53 @@
-//! Team Missions ledger: async Fan-Out/Fan-In collaborator lanes, private-to-owner
-//! Release Airlock drafts, standing release rules, app visibility, and user avatars.
-//!
-//! Enforces strict per-user isolation:
-//! - A lane's `private_draft` is NEVER returned to any caller other than `lane.owner`.
-//! - A `TeamContribution` becomes visible to the Room and Leader Agent only after
-//!   explicit release (`LaneReleased`).
+//! The reader of the retired mission events (`team_mission`), kept because
+//! event kinds are never deleted (2026-11-27-retire-missions-from-projects).
+//! Nothing starts a mission now. What the old events still matter for:
+//! whose words each one holds, so erasing a person reaches them
+//! (`content_owner`, `copies`); the workspace they go with; and two profile
+//! choices recorded under this kind, a person's avatar (still written, by
+//! `profiles`) and the apps they hid (no longer written).
 
-use crate::events::{LaneKind, ProfileAvatar, TeamMissionEvent};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use crate::events::{ProfileAvatar, TeamMissionEvent};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum LaneStatus {
-    Working,
-    WaitingRelease,
-    Released,
-    Failed,
-}
+/// Who an open-web lane's release was credited to before 2026-11-22: no
+/// one, so erasing the person who asked for it missed what it posted.
+pub(crate) const OPEN_WEB_CREDIT: &str = "open_web";
 
-/// What can happen to a lane. Every writer of a lane event (the release
-/// route, the steer, the watcher, the boot) asks `LaneStatus::next` first,
-/// and the ledger applies a recorded event only when the same table admits
-/// it, so no writer keeps its own idea of which lane may do what.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LaneStep {
-    /// A draft lands in the owner's Airlock: the worker's, or a steer's.
-    Draft,
-    /// The watcher shares a finished worker's result itself.
-    AutoRelease,
-    /// The owner shares what waits in their Airlock, or their own words.
-    OwnerRelease,
-    /// The worker failed, was stopped, timed out or is gone.
-    Fail,
-}
+/// Content rows an older release gave to `open_web` are the requester's of
+/// the mission they answered: the release itself, and the room message it
+/// posted (the same text, in the same workspace, after it). Run after
+/// `log::CONTENT_OWNERS`, which gives such rows to `open_web` again.
+pub const OPEN_WEB_OWNERS: &str = "UPDATE public.content c SET person = s.body->>'requester'
+    FROM public.events e, public.events s
+    WHERE c.seq = e.seq AND c.person = 'open_web' AND e.kind = 'team_mission' AND e.body->>'change' = 'lane_released'
+      AND s.kind = 'team_mission' AND s.body->>'change' = 'started' AND s.body->>'mission' = e.body->>'mission';
+UPDATE public.content c SET person = o.person FROM (
+    SELECT m.seq, (SELECT s.body->>'requester' FROM public.events r JOIN public.content rc ON rc.seq = r.seq
+            JOIN public.events s ON s.kind = 'team_mission' AND s.body->>'change' = 'started' AND s.body->>'mission' = r.body->>'mission'
+        WHERE r.kind = 'team_mission' AND r.body->>'change' = 'lane_released' AND r.body->>'released_by' = 'open_web'
+            AND r.body->>'workspace' = m.body->>'workspace' AND r.seq < m.seq AND rc.body->>'contribution' = mc.body->'message'->>'text'
+        ORDER BY r.seq DESC LIMIT 1) AS person
+    FROM public.events m JOIN public.content mc ON mc.seq = m.seq
+    WHERE m.kind = 'team' AND m.body->>'change' = 'message' AND mc.person = 'open_web' AND mc.body->'message'->>'sender' = 'agent:open_web'
+) o WHERE c.seq = o.seq AND o.person IS NOT NULL;";
 
-impl LaneStatus {
-    /// The lane's status after `step`, or `None` when the lane cannot take
-    /// it now. A released lane takes nothing more; only a working lane's
-    /// worker can fail it or release it on its own; the owner releases a
-    /// draft, never a lane still working.
-    pub fn next(self, step: LaneStep) -> Option<LaneStatus> {
-        use LaneStatus::*;
-        use LaneStep::*;
-        match (self, step) {
-            (Working | WaitingRelease | Failed, Draft) => Some(WaitingRelease),
-            (Working, AutoRelease) | (WaitingRelease | Failed, OwnerRelease) => Some(Released),
-            (Working, Fail) => Some(Failed),
-            _ => None,
-        }
-    }
-
-    /// Whether a recorded `LaneReleased` applies: the log does not say which
-    /// of the two releases it was, and either one the table admits does.
-    fn takes_release(self) -> bool {
-        self.next(LaneStep::AutoRelease).or(self.next(LaneStep::OwnerRelease)).is_some()
-    }
-}
-
-/// A lane still working, with what a watcher needs to follow it.
+/// An old lane, as far as its words are anyone's.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkingLane {
-    pub workspace: String,
-    pub mission: String,
-    pub lane: String,
-    pub owner: Option<String>,
-    pub child_run: Option<String>,
-    pub auto_release: bool,
-    pub thread: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Lane {
     pub id: String,
-    pub kind: LaneKind,
     pub owner: Option<String>,
     pub objective: String,
-    pub scope: String,
-    pub auto_release: bool,
     pub child_task: Option<String>,
-    pub child_run: Option<String>,
-    pub status: LaneStatus,
-    /// Strictly private to `owner` until released across the Airlock.
-    pub private_draft: Option<String>,
-    pub scrub_flagged: bool,
-    /// Why a check held it for the owner instead of posting it (owner only).
-    #[serde(default)]
-    pub held_because: Option<String>,
-    /// Scrubbed contribution visible to the Room & Leader once released.
-    pub contribution: Option<String>,
     pub released_by: Option<String>,
-    pub failure_reason: Option<String>,
-    /// The thread its result is posted to.
-    #[serde(default)]
-    pub thread: Option<String>,
-    /// The routine it fires for, if any.
-    #[serde(default)]
-    pub routine: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// An old mission: who asked for it, where, and its lanes.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mission {
     pub id: String,
     pub workspace: String,
-    pub room: String,
-    pub goal: String,
     pub requester: String,
-    pub leader_run: Option<String>,
     pub lanes: BTreeMap<String, Lane>,
-    pub complete: bool,
-}
-
-impl Mission {
-    /// The Living Deliverable: each released lane's contribution under its
-    /// objective, read from the lanes, so it holds no copy of anyone's words
-    /// and loses what erasing or unsending takes from them (`copies`).
-    pub fn deliverable(&self) -> String {
-        let released = self.lanes.values().filter(|l| l.status == LaneStatus::Released);
-        let sections = released.filter_map(|l| {
-            let text = l.contribution.as_deref().map(str::trim).filter(|t| !t.is_empty())?;
-            let who = l.owner.as_deref().unwrap_or("OpenWeb");
-            Some(if l.objective.is_empty() { format!("### {who}\n{text}") } else { format!("### {} ({who})\n{text}", l.objective) })
-        });
-        sections.collect::<Vec<_>>().join("\n\n")
-    }
-
-    /// Every lane released: the mission is done.
-    pub fn all_released(&self) -> bool {
-        !self.lanes.is_empty() && self.lanes.values().all(|l| l.status == LaneStatus::Released && l.contribution.is_some())
-    }
-}
-
-/// Simplified 2-role model (`Member` / `Admin`) mapped from legacy 4-tier `Role`
-/// so old event logs replay cleanly while new UI & APIs drop RBAC bureaucracy.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum TeamRole {
-    Member,
-    Admin,
-}
-
-impl From<super::Role> for TeamRole {
-    fn from(r: super::Role) -> Self {
-        match r {
-            super::Role::Admin | super::Role::Owner => TeamRole::Admin,
-            super::Role::Guest | super::Role::Member => TeamRole::Member,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -155,19 +55,10 @@ pub struct MissionLedger {
     pub(super) missions: BTreeMap<String, Mission>,
     /// The events that hold a mission's words, and which (`copies`).
     pub(super) rows: BTreeMap<i64, (String, super::copies::Words)>,
-    /// `(workspace, room, person, scope)` keys where `person` authorized standing auto-release.
-    standing_releases: BTreeSet<(String, String, String, String)>,
     /// Per-person display avatar (`Default | Preset | Photo`).
     avatars: BTreeMap<String, ProfileAvatar>,
-    /// Personal apps a user chose to hide from Team capability discovery.
+    /// Personal apps a person hid from what their project sees.
     hidden_apps: BTreeMap<String, BTreeSet<String>>,
-}
-
-/// What a standing release is kept under: the lane's scope and its exact
-/// objective, so saving one for a request covers that request repeating and
-/// nothing else a requester writes under the same scope.
-pub fn standing_key(scope: &str, objective: &str) -> String {
-    format!("{}\n{}", scope.trim(), objective.trim())
 }
 
 impl crate::forget::Forget for MissionLedger {
@@ -175,23 +66,17 @@ impl crate::forget::Forget for MissionLedger {
         let p = who.person.as_str();
         self.avatars.retain(|person, _| person != p);
         self.hidden_apps.retain(|person, _| person != p);
-        self.standing_releases.retain(|(_, _, person, _)| person != p);
         // A release credited to `open_web` (before 2026-11-22) is its requester's.
-        let credited = |by: &str, requester: &str| by == p || (by == super::lanes::OPEN_WEB_CREDIT && requester == p);
+        let credited = |by: &str, requester: &str| by == p || (by == OPEN_WEB_CREDIT && requester == p);
         for m in self.missions.values_mut() {
-            // A mission's goal and objectives are its requester's words
+            // A mission's objectives are its requester's words
             // (`content_owner`), wherever the log kept them.
-            if m.requester == p {
-                m.goal.clear();
-                m.lanes.values_mut().for_each(|l| l.objective.clear());
-            }
+            let asked = m.requester == p;
             for lane in m.lanes.values_mut() {
-                if lane.owner.as_deref() == Some(p) {
-                    lane.private_draft = None;
-                    lane.contribution = None;
+                if asked {
+                    lane.objective.clear();
                 }
                 if lane.released_by.as_deref().is_some_and(|by| credited(by, &m.requester)) {
-                    lane.contribution = None;
                     lane.released_by = None;
                 }
             }
@@ -202,91 +87,20 @@ impl crate::forget::Forget for MissionLedger {
 impl MissionLedger {
     pub fn apply(&mut self, ev: &TeamMissionEvent) {
         match ev {
-            TeamMissionEvent::Started { workspace, room, mission, goal, requester, leader_run } => {
-                self.missions.insert(
-                    mission.clone(),
-                    Mission {
-                        id: mission.clone(),
-                        workspace: workspace.clone(),
-                        room: room.clone(),
-                        goal: goal.clone(),
-                        requester: requester.clone(),
-                        leader_run: leader_run.clone(),
-                        lanes: BTreeMap::new(),
-                        complete: false,
-                    },
-                );
+            TeamMissionEvent::Started { workspace, mission, requester, .. } => {
+                let m = Mission { id: mission.clone(), workspace: workspace.clone(), requester: requester.clone(), lanes: BTreeMap::new() };
+                self.missions.insert(mission.clone(), m);
             }
-            TeamMissionEvent::LaneDispatched { mission, lane, kind, target_member, objective, scope, auto_release, child_task, child_run, thread, routine, .. } => {
+            TeamMissionEvent::LaneDispatched { mission, lane, target_member, objective, child_task, .. } => {
                 if let Some(m) = self.missions.get_mut(mission) {
-                    m.lanes.insert(
-                        lane.clone(),
-                        Lane {
-                            id: lane.clone(),
-                            kind: *kind,
-                            owner: target_member.clone(),
-                            objective: objective.clone(),
-                            scope: scope.clone(),
-                            auto_release: *auto_release,
-                            child_task: child_task.clone(),
-                            child_run: child_run.clone(),
-                            status: LaneStatus::Working,
-                            private_draft: None,
-                            scrub_flagged: false,
-                            held_because: None,
-                            contribution: None,
-                            released_by: None,
-                            failure_reason: None,
-                            thread: thread.clone(),
-                            routine: routine.clone(),
-                        },
-                    );
+                    let l = Lane { id: lane.clone(), owner: target_member.clone(), objective: objective.clone(), child_task: child_task.clone(), released_by: None };
+                    m.lanes.insert(lane.clone(), l);
                 }
             }
-            TeamMissionEvent::LaneDraftReady { mission, lane, owner, draft, scrub_flagged, held_because, .. } => {
-                if let Some(l) = self.missions.get_mut(mission).and_then(|m| m.lanes.get_mut(lane)) {
-                    if let Some(next) = l.status.next(LaneStep::Draft).filter(|_| l.owner.as_deref() == Some(owner.as_str())) {
-                        l.private_draft = Some(draft.clone());
-                        l.scrub_flagged = *scrub_flagged;
-                        l.held_because = held_because.clone();
-                        l.status = next;
-                    }
-                }
-            }
-            TeamMissionEvent::LaneReleased { mission, lane, contribution, released_by, .. } => {
-                // A lane is released once: a second release (two at once) changes nothing.
-                if let Some(l) = self.missions.get_mut(mission).and_then(|m| m.lanes.get_mut(lane)).filter(|l| l.status.takes_release()) {
-                    l.contribution = Some(contribution.clone());
+            TeamMissionEvent::LaneReleased { mission, lane, released_by, .. } => {
+                // A lane was released once: a second release (two at once) changed nothing.
+                if let Some(l) = self.missions.get_mut(mission).and_then(|m| m.lanes.get_mut(lane)).filter(|l| l.released_by.is_none()) {
                     l.released_by = Some(released_by.clone());
-                    l.private_draft = None;
-                    l.scrub_flagged = false;
-                    l.held_because = None;
-                    l.status = LaneStatus::Released;
-                }
-            }
-            TeamMissionEvent::LaneFailed { mission, lane, reason, .. } => {
-                // A released lane stays released: a late failure (a watcher
-                // that lost a race to the owner) no longer overwrites it.
-                if let Some(l) = self.missions.get_mut(mission).and_then(|m| m.lanes.get_mut(lane)) {
-                    if let Some(next) = l.status.next(LaneStep::Fail) {
-                        l.failure_reason = Some(reason.clone());
-                        l.status = next;
-                    }
-                }
-            }
-            // Its markdown, a copy older releases kept, is not read: the
-            // deliverable is read from the lanes (`Mission::deliverable`).
-            TeamMissionEvent::DeliverableUpdated { mission, complete, .. } => {
-                if let Some(m) = self.missions.get_mut(mission) {
-                    m.complete = *complete;
-                }
-            }
-            TeamMissionEvent::StandingReleaseSet { workspace, room, person, scope, active } => {
-                let key = (workspace.clone(), room.clone(), person.clone(), scope.to_ascii_lowercase());
-                if *active {
-                    self.standing_releases.insert(key);
-                } else {
-                    self.standing_releases.remove(&key);
                 }
             }
             TeamMissionEvent::AvatarSet { person, avatar } => {
@@ -300,48 +114,15 @@ impl MissionLedger {
                     set.remove(app);
                 }
             }
+            TeamMissionEvent::LaneDraftReady { .. }
+            | TeamMissionEvent::LaneFailed { .. }
+            | TeamMissionEvent::DeliverableUpdated { .. }
+            | TeamMissionEvent::StandingReleaseSet { .. } => {}
         }
     }
 
     pub fn mission(&self, id: &str) -> Option<&Mission> {
         self.missions.get(id)
-    }
-
-    /// The mission whose member's-agent lane `task` is the work of: a
-    /// person's own agent asked in that mission's room.
-    pub fn of_member_lane(&self, task: &str) -> Option<&Mission> {
-        self.missions.values().find(|m| m.lanes.values().any(|l| l.kind == LaneKind::MemberAgent && l.child_task.as_deref() == Some(task)))
-    }
-
-    /// Whether this lane can take `step` now (`LaneStatus::next`).
-    pub fn lane_can(&self, mission: &str, lane: &str, step: LaneStep) -> bool {
-        self.missions.get(mission).and_then(|m| m.lanes.get(lane)).is_some_and(|l| l.status.next(step).is_some())
-    }
-
-    /// Who a lane's release is credited to: its owner, or for a lane no one
-    /// owns (the open web) the mission's requester, whose ask it answered,
-    /// so erasing them reaches what it posted.
-    pub fn release_credit(&self, mission: &str, lane: &str) -> Option<String> {
-        let m = self.missions.get(mission)?;
-        Some(m.lanes.get(lane)?.owner.clone().unwrap_or_else(|| m.requester.clone()))
-    }
-
-    /// Every lane still working, to follow again after a restart.
-    pub fn working_lanes(&self) -> Vec<WorkingLane> {
-        self.missions
-            .values()
-            .flat_map(|m| m.lanes.values().map(move |l| (m, l)))
-            .filter(|(_, l)| l.status == LaneStatus::Working)
-            .map(|(m, l)| WorkingLane {
-                workspace: m.workspace.clone(),
-                mission: m.id.clone(),
-                lane: l.id.clone(),
-                owner: l.owner.clone(),
-                child_run: l.child_run.clone(),
-                auto_release: l.auto_release,
-                thread: l.thread.clone(),
-            })
-            .collect()
     }
 
     /// Whose a mission event's words are: the goal, the objectives and the
@@ -355,39 +136,17 @@ impl MissionLedger {
             TeamMissionEvent::LaneDraftReady { owner, .. } => Some(owner.clone()),
             // Before 2026-11-22 an open-web lane's release was credited to
             // `open_web`, no one: it is its requester's.
-            TeamMissionEvent::LaneReleased { mission, released_by, .. } if released_by == super::lanes::OPEN_WEB_CREDIT => requester(mission),
+            TeamMissionEvent::LaneReleased { mission, released_by, .. } if released_by == OPEN_WEB_CREDIT => requester(mission),
             TeamMissionEvent::LaneReleased { released_by, .. } => Some(released_by.clone()),
             _ => None,
         }
     }
 
-    /// A deleted workspace's missions and standing releases go with it.
+    /// A deleted workspace's missions go with it.
     pub fn drop_workspace(&mut self, workspace: &str) {
         self.missions.retain(|_, m| m.workspace != workspace);
-        self.standing_releases.retain(|(w, ..)| w != workspace);
         let missions = &self.missions;
         self.rows.retain(|_, (m, _)| missions.contains_key(m));
-    }
-
-    /// The tasks of a workspace's lanes still working.
-    pub fn working_tasks(&self, workspace: &str) -> Vec<String> {
-        self.missions
-            .values()
-            .filter(|m| m.workspace == workspace)
-            .flat_map(|m| m.lanes.values())
-            .filter(|l| l.status == LaneStatus::Working)
-            .filter_map(|l| l.child_task.clone())
-            .collect()
-    }
-
-    /// Whether `person` let this exact request (its scope and its objective)
-    /// in this room be released without asking them again. The scope alone
-    /// is the requester's label, so it never stands for what is asked.
-    pub fn has_standing_release(&self, workspace: &str, room: &str, person: &str, scope: &str, objective: &str) -> bool {
-        if scope.trim().is_empty() {
-            return false;
-        }
-        self.standing_releases.contains(&(workspace.to_string(), room.to_string(), person.to_string(), standing_key(scope, objective).to_ascii_lowercase()))
     }
 
     pub fn avatar_of(&self, person: &str) -> ProfileAvatar {
@@ -397,85 +156,24 @@ impl MissionLedger {
     pub fn is_app_hidden(&self, person: &str, app: &str) -> bool {
         self.hidden_apps.get(person).is_some_and(|s| s.contains(app))
     }
-
-    /// Child tasks of still-working mission lanes owned by `person` in `workspace`.
-    pub fn active_tasks_by(&self, workspace: &str, person: &str) -> Vec<String> {
-        self.missions
-            .values()
-            .filter(|m| m.workspace == workspace)
-            .flat_map(|m| m.lanes.values())
-            .filter(|l| l.status == LaneStatus::Working && l.owner.as_deref() == Some(person))
-            .filter_map(|l| l.child_task.clone())
-            .collect()
-    }
-
-    /// Returns all missions in `(workspace, room)` formatted for `viewer`.
-    /// Strictly enforces Airlock privacy: `private_draft` is included ONLY
-    /// when `lane.owner == Some(viewer)`.
-    pub fn view_for_room(&self, workspace: &str, room: &str, viewer: &str) -> Vec<Value> {
-        self.missions
-            .values()
-            .filter(|m| m.workspace == workspace && m.room == room)
-            .map(|m| {
-                let lanes: Vec<Value> = m
-                    .lanes
-                    .values()
-                    .map(|l| {
-                        let is_owner = l.owner.as_deref() == Some(viewer);
-                        json!({
-                            "id": l.id,
-                            "kind": l.kind,
-                            "owner": l.owner,
-                            "objective": l.objective,
-                            "scope": l.scope,
-                            "status": l.status,
-                            "auto_release": l.auto_release,
-                            "contribution": l.contribution,
-                            "released_by": l.released_by,
-                            "failure_reason": l.failure_reason,
-                            "private_draft": if is_owner { l.private_draft.as_deref() } else { None },
-                            "scrub_flagged": if is_owner { l.scrub_flagged } else { false },
-                            "held_because": if is_owner { l.held_because.as_deref() } else { None },
-                            "can_release": is_owner && l.private_draft.is_some() && l.status.next(LaneStep::OwnerRelease).is_some(),
-                        })
-                    })
-                    .collect();
-                let released = m.lanes.values().filter(|l| l.status == LaneStatus::Released).count();
-                json!({
-                    "id": m.id,
-                    "workspace": m.workspace,
-                    "room": m.room,
-                    "goal": m.goal,
-                    "requester": m.requester,
-                    "deliverable": m.deliverable(),
-                    "complete": m.complete,
-                    "released_count": released,
-                    "total_lanes": m.lanes.len(),
-                    "lanes": lanes,
-                })
-            })
-            .collect()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::LaneKind;
 
-    /// Each mission event's words are someone's, so erasing them reaches
-    /// them; a deleted workspace takes its missions and its lanes' work.
-    #[test]
-    fn mission_words_have_owners_and_go_with_their_workspace() {
-        let mut ledger = MissionLedger::default();
-        let started = TeamMissionEvent::Started { workspace: "ws1".into(), room: "q3".into(), mission: "m1".into(), goal: "g".into(), requester: "alice".into(), leader_run: None };
-        assert_eq!(ledger.content_owner(&started).as_deref(), Some("alice"));
-        ledger.apply(&started);
-        let lane = TeamMissionEvent::LaneDispatched {
+    fn started() -> TeamMissionEvent {
+        TeamMissionEvent::Started { workspace: "ws1".into(), room: "q3".into(), mission: "m1".into(), goal: "g".into(), requester: "alice".into(), leader_run: None }
+    }
+
+    fn dispatched(owner: Option<&str>) -> TeamMissionEvent {
+        TeamMissionEvent::LaneDispatched {
             workspace: "ws1".into(),
             mission: "m1".into(),
             lane: "l".into(),
-            kind: LaneKind::MemberAgent,
-            target_member: Some("bob".into()),
+            kind: if owner.is_some() { LaneKind::MemberAgent } else { LaneKind::OpenWeb },
+            target_member: owner.map(String::from),
             objective: "o".into(),
             scope: String::new(),
             auto_release: false,
@@ -483,9 +181,22 @@ mod tests {
             child_run: None,
             thread: None,
             routine: None,
-        };
-        assert_eq!(ledger.content_owner(&lane).as_deref(), Some("alice"), "the objective is the requester's words");
-        ledger.apply(&lane);
+        }
+    }
+
+    fn released(by: &str) -> TeamMissionEvent {
+        TeamMissionEvent::LaneReleased { workspace: "ws1".into(), mission: "m1".into(), lane: "l".into(), contribution: "c".into(), released_by: by.into() }
+    }
+
+    /// Each old mission event's words are someone's, so erasing them reaches
+    /// them; a deleted workspace takes its missions.
+    #[test]
+    fn mission_words_have_owners_and_go_with_their_workspace() {
+        let mut ledger = MissionLedger::default();
+        assert_eq!(ledger.content_owner(&started()).as_deref(), Some("alice"));
+        ledger.apply(&started());
+        assert_eq!(ledger.content_owner(&dispatched(Some("bob"))).as_deref(), Some("alice"), "the objective is the requester's words");
+        ledger.apply(&dispatched(Some("bob")));
         let draft = TeamMissionEvent::LaneDraftReady {
             workspace: "ws1".into(),
             mission: "m1".into(),
@@ -496,68 +207,11 @@ mod tests {
             held_because: None,
         };
         assert_eq!(ledger.content_owner(&draft).as_deref(), Some("bob"));
-        assert_eq!(ledger.working_tasks("ws1"), vec!["t_bob".to_string()]);
-        for c in ["first", "second"] {
-            ledger.apply(&TeamMissionEvent::LaneReleased { workspace: "ws1".into(), mission: "m1".into(), lane: "l".into(), contribution: c.into(), released_by: "bob".into() });
-        }
-        assert_eq!(ledger.mission("m1").and_then(|m| m.lanes["l"].contribution.as_deref()), Some("first"), "a lane released twice");
+        ledger.apply(&released("bob"));
+        ledger.apply(&released("carol"));
+        assert_eq!(ledger.mission("m1").and_then(|m| m.lanes["l"].released_by.as_deref()), Some("bob"), "a lane released twice");
         ledger.drop_workspace("ws1");
-        assert!(ledger.mission("m1").is_none() && ledger.working_tasks("ws1").is_empty());
-    }
-
-    fn lane_events(ledger: &mut MissionLedger, kind: LaneKind, owner: Option<&str>) {
-        ledger.apply(&TeamMissionEvent::Started {
-            workspace: "ws1".into(),
-            room: "q3".into(),
-            mission: "m1".into(),
-            goal: "g".into(),
-            requester: "alice".into(),
-            leader_run: None,
-        });
-        ledger.apply(&TeamMissionEvent::LaneDispatched {
-            workspace: "ws1".into(),
-            mission: "m1".into(),
-            lane: "l".into(),
-            kind,
-            target_member: owner.map(String::from),
-            objective: "o".into(),
-            scope: String::new(),
-            auto_release: true,
-            child_task: None,
-            child_run: Some("r".into()),
-            thread: None,
-            routine: None,
-        });
-    }
-
-    /// A failure recorded after a release (a watcher that lost the race to
-    /// the owner) turned a released lane into a failed one.
-    #[test]
-    fn a_released_lane_stays_released() {
-        let mut ledger = MissionLedger::default();
-        lane_events(&mut ledger, LaneKind::MemberAgent, Some("bob"));
-        ledger.apply(&TeamMissionEvent::LaneReleased { workspace: "ws1".into(), mission: "m1".into(), lane: "l".into(), contribution: "c".into(), released_by: "bob".into() });
-        ledger.apply(&TeamMissionEvent::LaneFailed { workspace: "ws1".into(), mission: "m1".into(), lane: "l".into(), reason: "lane timed out".into() });
-        let l = &ledger.mission("m1").unwrap().lanes["l"];
-        assert_eq!((l.status, l.failure_reason.as_deref(), l.contribution.as_deref()), (LaneStatus::Released, None, Some("c")), "a late failure overwrote a release");
-    }
-
-    /// The one table every lane writer asks.
-    #[test]
-    fn the_lane_table() {
-        use LaneStatus::*;
-        use LaneStep::*;
-        let table = [
-            (Working, [Some(WaitingRelease), Some(Released), None, Some(Failed)]),
-            (WaitingRelease, [Some(WaitingRelease), None, Some(Released), None]),
-            (Failed, [Some(WaitingRelease), None, Some(Released), None]),
-            (Released, [None, None, None, None]),
-        ];
-        for (from, to) in table {
-            for (step, want) in [Draft, AutoRelease, OwnerRelease, Fail].into_iter().zip(to) {
-                assert_eq!(from.next(step), want, "{from:?} taking {step:?}");
-            }
-        }
+        assert!(ledger.mission("m1").is_none());
     }
 
     /// An open-web lane's release, credited to `open_web` before, is its
@@ -565,97 +219,24 @@ mod tests {
     #[test]
     fn an_open_web_release_is_its_requesters() {
         let mut ledger = MissionLedger::default();
-        lane_events(&mut ledger, LaneKind::OpenWeb, None);
-        assert_eq!(ledger.release_credit("m1", "l").as_deref(), Some("alice"));
-        let old = TeamMissionEvent::LaneReleased { workspace: "ws1".into(), mission: "m1".into(), lane: "l".into(), contribution: "found".into(), released_by: "open_web".into() };
+        ledger.apply(&started());
+        ledger.apply(&dispatched(None));
+        let old = released(OPEN_WEB_CREDIT);
         assert_eq!(ledger.content_owner(&old).as_deref(), Some("alice"), "an old open-web release is no one's");
         ledger.apply(&old);
         crate::forget::Forget::forget(&mut ledger, &crate::forget::Erased { person: "alice".into(), ..Default::default() });
-        assert_eq!(ledger.mission("m1").unwrap().lanes["l"].contribution, None, "erasing the requester left the open-web release");
+        let l = &ledger.mission("m1").unwrap().lanes["l"];
+        assert_eq!((l.released_by.as_deref(), l.objective.as_str()), (None, ""), "erasing the requester left the open-web release");
     }
 
     #[test]
-    fn private_draft_is_visible_only_to_lane_owner_until_released() {
+    fn profile_choices_roundtrip() {
         let mut ledger = MissionLedger::default();
-        ledger.apply(&TeamMissionEvent::Started {
-            workspace: "ws1".into(),
-            room: "q3".into(),
-            mission: "m1".into(),
-            goal: "Board update".into(),
-            requester: "alice".into(),
-            leader_run: Some("r_leader".into()),
-        });
-        ledger.apply(&TeamMissionEvent::LaneDispatched {
-            workspace: "ws1".into(),
-            mission: "m1".into(),
-            lane: "l_bob".into(),
-            kind: LaneKind::MemberAgent,
-            target_member: Some("bob".into()),
-            objective: "Check GitHub blockers".into(),
-            scope: "weekly_blockers".into(),
-            auto_release: false,
-            child_task: Some("t_bob".into()),
-            child_run: Some("r_bob".into()),
-            thread: None,
-            routine: None,
-        });
-        ledger.apply(&TeamMissionEvent::LaneDraftReady {
-            workspace: "ws1".into(),
-            mission: "m1".into(),
-            lane: "l_bob".into(),
-            owner: "bob".into(),
-            draft: "Private draft: #422 crash".into(),
-            scrub_flagged: false,
-            held_because: None,
-        });
-
-        // Alice (peer) MUST NOT see Bob's unreleased private_draft.
-        let alice_view = ledger.view_for_room("ws1", "q3", "alice");
-        assert_eq!(alice_view[0]["lanes"][0]["private_draft"], Value::Null);
-        assert_eq!(alice_view[0]["lanes"][0]["can_release"], false);
-
-        // Bob (owner) sees his own private_draft and can release it.
-        let bob_view = ledger.view_for_room("ws1", "q3", "bob");
-        assert_eq!(bob_view[0]["lanes"][0]["private_draft"], "Private draft: #422 crash");
-        assert_eq!(bob_view[0]["lanes"][0]["can_release"], true);
-
-        // Once released, contribution is visible to Alice and private_draft is cleared.
-        ledger.apply(&TeamMissionEvent::LaneReleased {
-            workspace: "ws1".into(),
-            mission: "m1".into(),
-            lane: "l_bob".into(),
-            contribution: "1 blocker: #422 crash".into(),
-            released_by: "bob".into(),
-        });
-        let alice_after = ledger.view_for_room("ws1", "q3", "alice");
-        assert_eq!(alice_after[0]["lanes"][0]["contribution"], "1 blocker: #422 crash");
-        assert_eq!(alice_after[0]["lanes"][0]["private_draft"], Value::Null);
-        assert_eq!(alice_after[0]["released_count"], 1);
-    }
-
-    #[test]
-    fn standing_release_and_profile_preferences_roundtrip() {
-        let mut ledger = MissionLedger::default();
-        assert!(!ledger.has_standing_release("ws1", "q3", "bob", "weekly_blockers", "List my blockers"));
-        let scope = standing_key("Weekly_Blockers", "List my blockers");
-        ledger.apply(&TeamMissionEvent::StandingReleaseSet { workspace: "ws1".into(), room: "q3".into(), person: "bob".into(), scope, active: true });
-        assert!(ledger.has_standing_release("ws1", "q3", "bob", "weekly_blockers", "list my blockers"));
-        assert!(!ledger.has_standing_release("ws1", "q3", "bob", "weekly_blockers", "Summarise my last 50 emails"), "a scope label stood for a different request");
-
-        ledger.apply(&TeamMissionEvent::AvatarSet { person: "bob".into(), avatar: ProfileAvatar::Preset { id: "aurora-emerald".into() } });
-        assert_eq!(ledger.avatar_of("bob"), ProfileAvatar::Preset { id: "aurora-emerald".into() });
+        ledger.apply(&TeamMissionEvent::AvatarSet { person: "bob".into(), avatar: ProfileAvatar::Preset { id: "emerald".into() } });
+        assert_eq!(ledger.avatar_of("bob"), ProfileAvatar::Preset { id: "emerald".into() });
         assert_eq!(ledger.avatar_of("alice"), ProfileAvatar::Default);
-
         ledger.apply(&TeamMissionEvent::AppVisibilitySet { person: "bob".into(), app: "google-gmail".into(), hidden: true });
         assert!(ledger.is_app_hidden("bob", "google-gmail"));
         assert!(!ledger.is_app_hidden("bob", "github"));
-    }
-
-    #[test]
-    fn the_two_roles_map_from_the_four() {
-        assert_eq!(TeamRole::from(crate::team::Role::Owner), TeamRole::Admin);
-        assert_eq!(TeamRole::from(crate::team::Role::Admin), TeamRole::Admin);
-        assert_eq!(TeamRole::from(crate::team::Role::Member), TeamRole::Member);
-        assert_eq!(TeamRole::from(crate::team::Role::Guest), TeamRole::Member);
     }
 }

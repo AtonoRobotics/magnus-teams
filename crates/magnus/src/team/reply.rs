@@ -1,10 +1,9 @@
-//! Direct personal-agent replies in a shared conversation: no Missions, no
-//! multi-lane orchestrator, no Living Deliverable.
+//! Direct personal-agent replies in a shared conversation.
 //!
 //! When a member asks `@Magnus` in a shared chat (or a routine / quiet-thread
 //! follow-up fires for them), their own personal Magnus runs privately in their
 //! boundary. On completion, the reply passes the outbound boundary gate
-//! (`lane_release::checked_send`: scrubber, taint, outgoing classifier, Auto
+//! (`post_check::checked_send`: scrubber, taint, outgoing classifier, Auto
 //! Review). If clean, it posts directly to the conversation; if held, it stays
 //! private to the asker inline in the chat with a Share / Not now control.
 //!
@@ -12,9 +11,9 @@
 //! (`Change::AnswerAwaited`, `Change::AnswerHeld`), so a server that starts
 //! again watches the answers still to come instead of leaving them private.
 //! Files the agent made or changed in the project wait with the answer and
-//! land with it (`coedit::ASK_LANE`).
+//! land with it (`coedit::Coedits::of_ask`).
 
-use super::lane_release::{Gate, Send, RELEASE_TOOL};
+use super::post_check::{Gate, Send, POST_TOOL};
 use super::routes::new_id;
 use super::{Change, Message};
 use crate::compartment::query_gate::scrub_check;
@@ -182,8 +181,8 @@ impl Kernel {
     ) -> Result<std::result::Result<String, String>> {
         let actor = format!("person:{person}");
         let made: std::collections::BTreeSet<String> =
-            self.read(|s| s.team.workspace(workspace).map(|w| w.coedit.of_lane(super::coedit::ASK_LANE, task).into_iter().map(|o| o.name.clone()).collect()).unwrap_or_default());
-        match self.coedit_land_lane(&actor, workspace, super::coedit::ASK_LANE, task).await? {
+            self.read(|s| s.team.workspace(workspace).map(|w| w.coedit.of_ask(task).into_iter().map(|o| o.name.clone()).collect()).unwrap_or_default());
+        match self.coedit_land_ask(&actor, workspace, task).await? {
             Ok(_) => {}
             Err(stuck) => {
                 let names: Vec<String> = stuck.into_iter().map(|(_, name, _)| name).collect();
@@ -255,10 +254,7 @@ impl Kernel {
         // The files it made or changed in the project go out with it, and
         // are judged with it.
         let content: Vec<(String, String)> = self.read(|s| {
-            s.team
-                .workspace(workspace)
-                .map(|w| w.coedit.of_lane(super::coedit::ASK_LANE, task).into_iter().map(|o| (o.name.clone(), super::coedit::shown(&o.diff))).collect())
-                .unwrap_or_default()
+            s.team.workspace(workspace).map(|w| w.coedit.of_ask(task).into_iter().map(|o| (o.name.clone(), super::coedit::shown(&o.diff))).collect()).unwrap_or_default()
         });
         if let Some((name, reason)) = content.iter().find_map(|(name, text)| scrub_check(text).map(|r| (name, r))) {
             return Gate::Hold { why: format!("the scrubber flagged what your Magnus wrote in {name}: {reason}"), scrub_flagged: true };
@@ -266,7 +262,7 @@ impl Kernel {
         let send = Send {
             run,
             call_id: format!("reply:{task}"),
-            tool: RELEASE_TOOL,
+            tool: POST_TOOL,
             app: "team",
             audience: Audience::Internal,
             input: json!({ "workspace": ws_name, "room": room_name, "text": summary }),

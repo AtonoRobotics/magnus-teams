@@ -107,12 +107,7 @@ impl State {
     pub(crate) fn in_project_channel(&self, run: &str) -> bool {
         let top = self.sub_agents.top(run).unwrap_or_else(|| run.to_string());
         let Some(task) = self.runs.get(&top).map(|r| r.task.as_str()) else { return false };
-        let room = match (self.missions.of_member_lane(task), self.team.whisper_of(task)) {
-            (Some(m), _) => Some((m.workspace.as_str(), m.room.as_str())),
-            (None, Some(w)) => Some((w.workspace.as_str(), w.channel.as_str())),
-            (None, None) => None,
-        };
-        room.and_then(|(ws, room)| self.team.workspace(ws)?.channels.get(room)).is_some_and(|c| c.project.is_some())
+        self.team.whisper_of(task).and_then(|w| self.team.workspace(&w.workspace)?.channels.get(&w.channel)).is_some_and(|c| c.project.is_some())
     }
 }
 
@@ -205,11 +200,7 @@ impl Kernel {
     /// untrusted, are left to `team_read_knowledge`, which marks it.
     fn lane_knowledge(&self, run: &Run) -> Option<String> {
         self.read(|s| {
-            let (workspace, room, requester) = s
-                .missions
-                .of_member_lane(&run.task)
-                .map(|m| (m.workspace.as_str(), m.room.as_str(), m.requester.as_str()))
-                .or_else(|| s.team.whisper_of(&run.task).map(|w| (w.workspace.as_str(), w.channel.as_str(), w.owner.as_str())))?;
+            let (workspace, room, requester) = s.team.whisper_of(&run.task).map(|w| (w.workspace.as_str(), w.channel.as_str(), w.owner.as_str()))?;
             let w = s.team.workspace(workspace)?;
             // The shared project's own base always, and a sub-project's when
             // the channel is tied to one (2026-11-28-projects-without-hoops).

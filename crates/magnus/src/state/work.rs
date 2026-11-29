@@ -126,7 +126,7 @@ pub struct Run {
     pub private_from: std::collections::BTreeSet<String>,
     /// A tool brought it private data, beyond what it started with (a
     /// shared chat's own words): what holds a shared chat's answer
-    /// (`team::lane_release`, 2026-11-28-projects-without-hoops).
+    /// (`team::post_check`, 2026-11-28-projects-without-hoops).
     pub read_private: bool,
     pub model_calls: u32,
     /// Of `model_calls`, those the kernel's own modules made (verifier,

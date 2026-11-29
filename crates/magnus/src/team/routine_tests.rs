@@ -1,6 +1,7 @@
 //! Routines and follow-ups against a kernel booted on a fresh database:
-//! each is its member's own personal Magnus at work, in a mission lane of
-//! theirs, and never a team-agent run (2026-11-22-retire-team-agent-runs).
+//! each is its member's own personal Magnus at work, answering in the shared
+//! chat as their ask does, and never a team-agent run
+//! (2026-11-22-retire-team-agent-runs).
 //! A routine that cannot start is recorded and its author told, and the
 //! routines after it still start.
 
@@ -71,10 +72,9 @@ async fn a_routines_run_is_quarantined() {
     s.done().await;
 }
 
-/// A routine fires as its author's own personal agent in its channel without
-/// creating a Mission.
+/// A routine fires as its author's own personal agent in its channel.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_routine_fires_as_a_lane_of_its_authors_own_agent() {
+async fn a_routine_fires_as_its_authors_own_agent() {
     let s = server_with("", |_| Router::new()).await;
     room(&s, "w", "mo").await;
     s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
@@ -82,14 +82,13 @@ async fn a_routine_fires_as_a_lane_of_its_authors_own_agent() {
     let fired = s.k.read(|st| st.team.workspace("w").unwrap().routines["r"].fired.clone());
     let [Firing::Started(task)] = fired.as_slice() else { panic!("the routine did not fire: {fired:?}") };
     own_background_run(&s, task, "mo");
-    assert!(s.k.read(|st| st.missions.view_for_room("w", "c", "mo").is_empty()), "a routine must not create a mission");
     let whisper = s.k.read(|st| st.team.whisper_of(task).cloned()).expect("routine did not link its reply to the channel");
     assert_eq!((whisper.workspace.as_str(), whisper.channel.as_str(), whisper.owner.as_str()), ("w", "c", "mo"));
     s.done().await;
 }
 
 /// A question left a day in a channel that lets Magnus join is followed up
-/// once by its asker's own agent without creating a Mission, and the answer
+/// once by its asker's own agent, and the answer
 /// stays private to the asker until shared.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_quiet_question_is_followed_up_by_its_askers_own_agent() {
@@ -100,7 +99,6 @@ async fn a_quiet_question_is_followed_up_by_its_askers_own_agent() {
     let message = Message { id: "q".into(), sender: "mo".into(), text: "Who has the launch deck?".into(), thread: None, at };
     s.k.emit("person:mo", Ev::Team(Change::Message { workspace: "w".into(), channel: "c".into(), message })).await.unwrap();
     s.k.follow_up_quiet_threads().await.unwrap();
-    assert!(s.k.read(|st| st.missions.view_for_room("w", "c", "mo").is_empty()), "a follow-up must not create a mission");
     let whispers = s.k.read(|st| st.team.whispers_by("w", "c", "mo").into_iter().cloned().collect::<Vec<_>>());
     assert_eq!(whispers.len(), 1, "expected one follow-up reply: {whispers:?}");
     own_background_run(&s, &whispers[0].task, "mo");
@@ -133,12 +131,12 @@ async fn a_routine_waits_out_its_authors_pause() {
     s.done().await;
 }
 
-/// A routine's lane asks its author, as other background work asks its
+/// A routine's run asks its author, as other background work asks its
 /// person, instead of refusing what would ask
 /// (2026-11-28-gates-beyond-the-invariants). So do a follow-up and an
 /// ordinary ask.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_routines_lane_asks_its_author_and_a_follow_up_still_asks() {
+async fn a_routines_run_asks_its_author_and_a_follow_up_still_asks() {
     let s = server_with("", |_| Router::new()).await;
     room(&s, "w", "mo").await;
     s.k.emit("test", Ev::Team(Change::Routine { workspace: "w".into(), id: "r".into(), routine: routine("mo") })).await.unwrap();
@@ -146,17 +144,18 @@ async fn a_routines_lane_asks_its_author_and_a_follow_up_still_asks() {
     let fired = s.k.read(|st| st.team.workspace("w").unwrap().routines["r"].fired.clone());
     let [Firing::Started(task)] = fired.as_slice() else { panic!("the routine did not fire: {fired:?}") };
     let run = own_background_run(&s, task, "mo");
-    assert!(!s.k.read(|st| st.asks_no_one(&run.id)), "a routine's lane refused what would ask its author");
+    assert!(!s.k.read(|st| st.asks_no_one(&run.id)), "a routine's run refused what would ask its author");
 
     // Started as the sweep starts it, with no `RoutineRan` after it.
-    let (_, task, run) = s.k.start_room_mission_as("poll", "w", "c", "mo", "Count the open deals.", None, None, false, Some("r2".into())).await.unwrap();
+    let fires = Some(("r2".to_string(), chrono::Utc::now()));
+    let (task, run) = s.k.reply_in_room_as("poll", "w", "c", "mo", "Count the open deals.", None, None, Default::default(), false, fires).await.unwrap();
     own_background_run(&s, &task, "mo");
-    assert!(!s.k.read(|st| st.asks_no_one(&run)), "a routine's lane refused what would ask before its firing was recorded");
+    assert!(!s.k.read(|st| st.asks_no_one(&run)), "a routine's run refused what would ask before its firing was recorded");
 
-    let (_, task, run) = s.k.start_room_mission_as("poll", "w", "c", "mo", "Who has the deck?", Some("q".into()), None, true, None).await.unwrap();
+    let (task, run) = s.k.reply_in_room_as("poll", "w", "c", "mo", "Who has the deck?", Some("q".into()), None, Default::default(), true, None).await.unwrap();
     own_background_run(&s, &task, "mo");
     assert!(!s.k.read(|st| st.asks_no_one(&run)), "a follow-up no longer asks its person");
-    let (_, _, run) = s.k.start_personal_room_mission("w", "c", "mo", "Plan it.", None, Default::default(), false).await.unwrap();
+    let (_, run) = s.k.reply_in_room("w", "c", "mo", "Plan it.", None, Default::default(), false).await.unwrap();
     assert!(!s.k.read(|st| st.asks_no_one(&run)), "an ordinary ask no longer asks its person");
     s.done().await;
 }

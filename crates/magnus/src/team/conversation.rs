@@ -2,7 +2,7 @@
 //! they mention @Magnus, joins on its own where a channel allows it, and
 //! gives long work its own thread with live status and the requester named.
 //! Each answer is the asker's own agent at work, posting as itself
-//! (`agent_id`, `orchestrator`).
+//! (`agent_id`, `reply`).
 use super::chat::{AgentMode, Chat};
 use super::{Change, Role, Workspace};
 use crate::events::Ev;
@@ -10,6 +10,9 @@ use crate::kernel::Kernel;
 use anyhow::Result;
 use serde::Serialize;
 use std::sync::Arc;
+
+/// The longest ask of Magnus a shared chat or a routine carries, in characters.
+pub(super) const MAX_ASK_CHARS: usize = 2_000;
 
 type At = chrono::DateTime<chrono::Utc>;
 
@@ -156,7 +159,7 @@ impl Kernel {
 /// what one lane's objective holds.
 fn follow_up_objective(question: &str) -> String {
     const ASK: &str = "A question you asked in a shared conversation went a day without an answer. Answer it if you can, or say who could:\n\n";
-    let room = super::orchestrator::MAX_OBJECTIVE_CHARS.saturating_sub(ASK.chars().count());
+    let room = MAX_ASK_CHARS.saturating_sub(ASK.chars().count());
     format!("{ASK}{}", question.trim().chars().take(room).collect::<String>())
 }
 

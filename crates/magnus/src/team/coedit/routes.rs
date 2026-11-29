@@ -170,7 +170,7 @@ async fn revert(State(k): K, Member { person: p, .. }: Member<at::Member>, Path(
 
 /// This person's open changes here: each that conflicted, with both
 /// versions of what did, and each edit of their agent's that waits with its
-/// lane's result in their Airlock.
+/// answer.
 async fn changes(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws): Path<String>) -> ApiResult {
     let open: Vec<Value> = k.read(|s| {
         let Some(w) = s.team.workspace(&ws) else { return vec![] };

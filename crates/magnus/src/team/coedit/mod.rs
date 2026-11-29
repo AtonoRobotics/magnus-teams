@@ -10,9 +10,9 @@
 //! history is whole and a revert is one more version. A change made on a
 //! stale base merges by format (`merge`); one that conflicts is rejected and
 //! kept as its author's, with both versions of each conflicting part, so
-//! nothing is lost. An agent's edit is a proposal that waits with its lane's
-//! result and lands only when that result passes the release gate
-//! (`lane_release`). A binary file is checked out to one editor at a time,
+//! nothing is lost. An agent's edit is a proposal that waits with its shared
+//! chat ask's answer and lands only when that answer passes the checks
+//! (`post_check`) or its person shares it. A binary file is checked out to one editor at a time,
 //! under a lease that expires.
 //!
 //! A version's author is in its content and nowhere in its record, and no
@@ -41,9 +41,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// What a shared chat ask's edits wait under in place of a mission; the
-/// ask's task is their lane. They land with its answer.
-pub(crate) const ASK_LANE: &str = "ask";
+/// What a shared chat ask's edits are recorded under, in the two fields of
+/// a proposal that retired mission lanes wrote: `mission` is this, and
+/// `lane` the ask's task. They land with its answer.
+const ASK: &str = "ask";
 /// Who an erased member's versions name instead (owner, 2026-11-23).
 pub const FORMER_MEMBER: &str = "a former member";
 /// How long a check-out holds a binary file for its editor: a working day.
@@ -77,7 +78,7 @@ pub struct Version {
 }
 
 /// A change kept as its author's instead of landing: an agent's edit that
-/// waits for its lane's release, or a change that conflicted.
+/// waits with its ask's answer, or a change that conflicted.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Proposal {
     pub id: String,
@@ -88,7 +89,7 @@ pub struct Proposal {
     pub data_b64: String,
     #[serde(default)]
     pub diff: Vec<Edit>,
-    /// The lane whose result it goes with.
+    /// What it goes with (`ASK`, `waits_with`); an old lane's otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mission: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,8 +161,8 @@ pub struct Open {
     pub base: u32,
     pub author: Author,
     pub at: DateTime<Utc>,
-    pub mission: Option<String>,
-    pub lane: Option<String>,
+    /// The task of the shared chat ask whose answer it goes with.
+    pub ask: Option<String>,
     pub conflicts: Vec<Conflict>,
     pub diff: Vec<Edit>,
     #[serde(skip)]
@@ -211,9 +212,9 @@ impl Coedits {
         self.files.is_empty() && self.open.is_empty()
     }
 
-    /// The proposals waiting with a lane's result.
-    pub fn of_lane(&self, mission: &str, lane: &str) -> Vec<&Open> {
-        self.open.values().filter(|o| o.mission.as_deref() == Some(mission) && o.lane.as_deref() == Some(lane)).collect()
+    /// The proposals waiting with an ask's answer.
+    pub fn of_ask(&self, task: &str) -> Vec<&Open> {
+        self.open.values().filter(|o| o.ask.as_deref() == Some(task)).collect()
     }
 
     /// A person's open proposals: their own and their agent's.
@@ -222,7 +223,13 @@ impl Coedits {
     }
 }
 
-/// What an edit changes, as the release gate's checks read it: each part as
+/// A proposal's two fields for what it waits with: a shared chat ask's
+/// task, or nothing.
+pub(super) fn waits_with(ask: Option<&str>) -> (Option<String>, Option<String>) {
+    ask.map_or((None, None), |task| (Some(ASK.into()), Some(task.into())))
+}
+
+/// What an edit changes, as the checks read it: each part as
 /// it will be.
 pub(crate) fn shown(diff: &[Edit]) -> String {
     diff.iter().map(|e| format!("{}: {}\n", e.at, e.after.as_deref().unwrap_or("(removed)"))).collect()
@@ -235,21 +242,6 @@ pub(crate) fn listed(w: &Workspace, name: &str, person: &str) -> serde_json::Val
     let lease = f.held(Utc::now()).map(|l| serde_json::json!({ "person": l.person, "until": l.until }));
     let open = w.coedit.of_person(person).filter(|o| o.name == name).count();
     serde_json::json!({ "version": f.head().map_or(0, |h| h.number), "format": f.format, "checked_out": lease, "open_changes": open })
-}
-
-/// Each of `viewer`'s own lanes in a room's missions, with the edits that
-/// wait with its result: only its owner sees them, as only they see its draft.
-pub(crate) fn with_edits(view: &mut [serde_json::Value], w: &Workspace, viewer: &str) {
-    for m in view.iter_mut() {
-        let mission = m["id"].as_str().unwrap_or_default().to_string();
-        let Some(lanes) = m["lanes"].as_array_mut() else { continue };
-        for l in lanes.iter_mut().filter(|l| l["owner"] == viewer) {
-            let edits: Vec<serde_json::Value> = w.coedit.of_lane(&mission, l["id"].as_str().unwrap_or_default()).into_iter().map(|o| serde_json::json!(o)).collect();
-            if !edits.is_empty() {
-                l["edits"] = serde_json::Value::Array(edits);
-            }
-        }
-    }
 }
 
 /// A shared file came in: a co-edited one starts its history.
@@ -295,8 +287,7 @@ pub(super) fn apply(w: &mut Workspace, step: &Step, seq: i64) {
                 base: p.base,
                 author: p.author.clone(),
                 at: p.at,
-                mission: p.mission.clone(),
-                lane: p.lane.clone(),
+                ask: p.lane.clone().filter(|_| p.mission.as_deref() == Some(ASK)),
                 conflicts: p.conflicts.clone(),
                 diff: p.diff.clone(),
                 seq,

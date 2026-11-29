@@ -170,7 +170,7 @@ async fn migrate_root(admin: &Client, root_url: &str, db: &str) -> Result<()> {
 /// events, by the same rule as `State::content_owner`.
 pub fn content_walls_sql(role: &str) -> String {
     let reader = format!("{role}_person");
-    let (owners, open_web, knowledge) = (CONTENT_OWNERS, crate::team::lanes::OPEN_WEB_OWNERS, crate::knowledge_owner::owners_sql());
+    let (owners, open_web, knowledge) = (CONTENT_OWNERS, crate::team::missions::OPEN_WEB_OWNERS, crate::knowledge_owner::owners_sql());
     format!(
         "ALTER TABLE public.content ADD COLUMN IF NOT EXISTS person text;
          CREATE INDEX IF NOT EXISTS content_person ON public.content (person);

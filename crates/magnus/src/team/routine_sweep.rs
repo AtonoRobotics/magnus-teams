@@ -36,7 +36,7 @@ pub fn plan(s: &State, now: DateTime<Utc>, stop_after_failures: u32) -> Vec<Due>
     s.team
         .all()
         .flat_map(|w| {
-            // Its author's own agent runs it (`start_room_mission_as`), so
+            // Its author's own agent runs it (`reply_in_room_as`), so
             // that agent's holds decide: a held routine waits, unfired and
             // uncounted, as a person's schedule does (`due_schedules`).
             w.routines

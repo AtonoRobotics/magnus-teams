@@ -1,14 +1,14 @@
 //! A person's own agent and a shared project's files: it reads one
 //! (`team_read_file`), makes a new one (`team_create_file`) and proposes an
 //! edit to a co-edited one (`team_propose_edit`), each going out with its
-//! lane's result or its shared chat ask's answer.
+//! shared chat ask's answer.
 //!
 //! Reading taints the run when anyone else wrote part of the file, the way
 //! another member's channel message does (`owner::from_others`). A new file
-//! or an edit is made only while working on a request in the project: a
-//! lane, or a shared chat ask. It releases the person's work to the project,
-//! so it goes with the result through the release gate (`lane_release`,
-//! `reply`) and lands only when that goes out.
+//! or an edit is made only while working on a shared chat ask in the
+//! project. It releases the person's work to the project, so it goes with
+//! the answer through the checks (`post_check`, `reply`) and lands only
+//! when that goes out.
 
 use super::commit::Draft;
 use super::{merge, Author, Landed};
@@ -21,8 +21,8 @@ use serde_json::{json, Value};
 
 /// How much of a file one read returns.
 const MAX_READ_CHARS: usize = 100_000;
-/// Why an edit outside a lane is refused.
-const NOT_IN_A_LANE: &str = "an agent makes or edits a project's files only while working on a request in that project, where they go with its answer";
+/// Why an edit outside an ask is refused.
+const NOT_IN_AN_ASK: &str = "an agent makes or edits a project's files only while working on a request in that project, where they go with its answer";
 
 /// What a read result says of a co-edited file it returned.
 const READ_KEY: &str = "coedit";
@@ -72,13 +72,13 @@ impl Kernel {
         let (Some(base), Some(content)) = (a.input["base"].as_u64().and_then(|b| u32::try_from(b).ok()), a.input["content"].as_str()) else {
             return Ok(("base (the version you read) and content (the whole new file) are required".into(), true, None));
         };
-        let Some((mission, lane)) = self.lane_of(&run, ws) else { return Ok((NOT_IN_A_LANE.into(), true, None)) };
+        let Some(ask) = self.ask_of(&run, ws) else { return Ok((NOT_IN_AN_ASK.into(), true, None)) };
         if !self.read(|s| s.team.workspace(ws).is_some_and(|w| w.sees_file(name, &run.person))) {
             return Ok(("there is no such file open to you".into(), true, None));
         }
         let author = Author { person: run.person.clone(), run: Some(run.id.clone()) };
         let draft = Draft { ws, name, base, mine: content.as_bytes(), author: &author };
-        let said = match self.coedit_propose(&format!("person:{}", run.person), draft, &mission, &lane).await? {
+        let said = match self.coedit_propose(&format!("person:{}", run.person), draft, &ask).await? {
             Landed::Proposed(id) => {
                 let text = format!("Proposed as edit {id}, made on version {base} of {name}. It lands with your answer; there is no need to say how or when.");
                 return Ok((text, false, Some(json!({ "untrusted": false, "private": true }))));
@@ -103,10 +103,10 @@ impl Kernel {
         if !crate::team::fit_name(name) {
             return Ok(("name the file plainly, such as notes.md, with no folders".into(), true, None));
         }
-        let Some((mission, lane)) = self.lane_of(&run, ws) else { return Ok((NOT_IN_A_LANE.into(), true, None)) };
+        let Some(ask) = self.ask_of(&run, ws) else { return Ok((NOT_IN_AN_ASK.into(), true, None)) };
         let author = Author { person: run.person.clone(), run: Some(run.id.clone()) };
         let draft = Draft { ws, name, base: 0, mine: content.as_bytes(), author: &author };
-        match self.coedit_propose_new(&format!("person:{}", run.person), draft, &mission, &lane).await? {
+        match self.coedit_propose_new(&format!("person:{}", run.person), draft, &ask).await? {
             Landed::Proposed(id) => {
                 let text =
                     format!("Made {name} ({id}). It is attached to your answer and every member can open and edit it from there; there is no need to say how or when it appears.");
@@ -117,18 +117,13 @@ impl Kernel {
         }
     }
 
-    /// The mission and lane this run (or the run it is a sub-agent of) works
-    /// on for its person, in `ws`: a shared chat ask is a lane of its own.
-    fn lane_of(&self, run: &Run, ws: &str) -> Option<(String, String)> {
+    /// The task of the shared chat ask this run (or the run it is a
+    /// sub-agent of) works on for its person, in `ws`.
+    fn ask_of(&self, run: &Run, ws: &str) -> Option<String> {
         self.read(|s| {
             let top = s.sub_agents.top(&run.id).unwrap_or_else(|| run.id.clone());
             let task = s.runs.get(&top)?.task.clone();
-            if s.team.whisper_of(&task).is_some_and(|w| w.workspace == ws && w.owner == run.person && !w.shared) {
-                return Some((super::ASK_LANE.to_string(), task));
-            }
-            let m = s.missions.of_member_lane(&task).filter(|m| m.workspace == ws)?;
-            let l = m.lanes.values().find(|l| l.child_task.as_deref() == Some(task.as_str()) && l.owner.as_deref() == Some(run.person.as_str()))?;
-            Some((m.id.clone(), l.id.clone()))
+            s.team.whisper_of(&task).is_some_and(|w| w.workspace == ws && w.owner == run.person && !w.shared).then_some(task)
         })
     }
 }

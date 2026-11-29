@@ -98,12 +98,11 @@ async fn removing_a_member_ends_their_running_tasks_and_leaves_team_files() {
     let channel = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
     let (st, asked) = s.post(&mo, &format!("{base}/channels/{channel}/messages"), json!({ "text": "@Magnus draft the launch note" })).await;
     assert_eq!(st, 200, "{asked}");
-    let task = asked["task_id"].as_str().unwrap_or_else(|| panic!("the ask started no lane: {asked}")).to_string();
+    let task = asked["task_id"].as_str().unwrap_or_else(|| panic!("the ask started no run: {asked}")).to_string();
     let run_of = || s.k.read(|st| st.runs.get(&st.tasks[&task].run_id).map(|r| r.status.terminal()));
 
     assert_eq!(s.call(&sam, Method::DELETE, &format!("{base}/members/mo"), None).await.0, 200);
-    assert_eq!(run_of(), Some(true), "mo's lane still runs after mo was removed");
-    assert!(s.k.read(|st| st.missions.active_tasks_by(&ws, "mo").iter().all(|t| st.tasks.get(t).and_then(|t| st.runs.get(&t.run_id)).is_none_or(|run| run.status.terminal()))));
+    assert_eq!(run_of(), Some(true), "mo's ask still runs after mo was removed");
     assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().files.contains_key("plan.txt")), "mo's team file left with mo");
     assert_eq!(s.get(&sam, &format!("{base}/files/plan.txt")).await.0, 200, "the team cannot read the file mo left");
     assert_eq!(s.get(&mo, &format!("{base}/files/plan.txt")).await.0, 404, "a removed member still reads a team file");

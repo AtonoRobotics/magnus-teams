@@ -10,7 +10,7 @@ use crate::admin_app::tests::{server_with, Server};
 use crate::apps::{AppTool, CallOutput};
 use crate::boundary::{idempotency_key, Action, Issuer, Verdict};
 use crate::events::Ev;
-use crate::team::lane_release_tests::{serve_checks, Says};
+use crate::team::post_check_tests::{serve_checks, Says};
 use crate::transport::fake::Fake as AppFake;
 use crate::transport::Kind;
 use axum::Router;

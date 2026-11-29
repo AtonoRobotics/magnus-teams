@@ -8,7 +8,7 @@ use super::fake::{self, ask, request};
 use super::tests::{on_big_stacks, run, said, send, server};
 use super::{COMPLETED, MAX_TEXT_CHARS, WORKING};
 use crate::events::Ev;
-use crate::team::lane_release_tests::{serve_checks, Says};
+use crate::team::post_check_tests::{serve_checks, Says};
 use crate::team::Role;
 use serde_json::{json, Value};
 use std::time::Duration;

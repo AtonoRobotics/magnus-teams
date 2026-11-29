@@ -26,7 +26,7 @@ const ROUTINE_TICK_SECS: Duration = Duration::from_secs(60);
 const MIN_ROUTINE_HOURS: i64 = 1;
 const MAX_ROUTINE_HOURS: i64 = 24 * 30;
 /// A routine's instructions are its lane's objective, so they fit one.
-const MAX_ROUTINE_CHARS: usize = super::orchestrator::MAX_OBJECTIVE_CHARS;
+const MAX_ROUTINE_CHARS: usize = super::conversation::MAX_ASK_CHARS;
 /// How many of a routine's latest firings are kept. The stop rule reads
 /// back from the latest to the first that did not fail, so it counts at
 /// most this many in a row (`routine_sweep` stops at this many when the

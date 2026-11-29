@@ -4,17 +4,17 @@
 //!
 //! A channel message's words are read again, not copied, by a whisper,
 //! which reads its thread as it stands now (`whisper_thread`): a message
-//! deleted since is not in it. They are copied into the mission an
-//! `@Magnus` message started, as its goal and its lanes' objectives, which
-//! deleting the message takes.
+//! deleted since is not in it.
 //!
 //! Events older releases wrote hold more copies:
+//! - the mission an `@Magnus` message started (missions were retired on
+//!   2026-11-27), as its goal and its lanes' objectives, which deleting the
+//!   message takes;
 //! - a whisper's or a team run's `history`, its thread when it was asked:
 //!   the row goes with any message it quoted, and a team run's copy leaves
 //!   the state with it;
 //! - a mission's `DeliverableUpdated` markdown, which quoted every released
-//!   lane: the deliverable is read from the lanes now
-//!   (`Mission::deliverable`), and the row goes with any lane's words.
+//!   lane: the row goes with any lane's words.
 //!
 //! Erasing a person deletes each of their messages as their own delete
 //! does, so the copies of those follow; a mission's goal and objectives are
@@ -25,7 +25,7 @@
 //! the lane's own task and every steer of the lane, which are the lane
 //! owner's tasks. They go with the requester's erasure and with the ask
 //! that started the mission (`Kernel::lane_copies`). A steer is told by the
-//! opening of its text (`steer_prompt`), which older releases wrote the
+//! opening of its text (`steer_opening`), which those releases wrote the
 //! same, as nothing else ties it to its lane.
 //!
 //! The events found here are named in the erasure's or the delete's
@@ -42,12 +42,7 @@ use crate::kernel::Kernel;
 use crate::state::State;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A steer's text: the lane's objective, the owner's draft and their edit.
-pub(super) fn steer_prompt(objective: &str, draft: &str, instruction: &str) -> String {
-    format!("{}\n\nCurrent draft:\n{draft}\n\nOwner's edit:\n{instruction}", steer_opening(objective))
-}
-
-/// How a steer of a lane with this objective begins.
+/// How an old steer of a lane with this objective began.
 fn steer_opening(objective: &str) -> String {
     format!("Revise your private draft for \"{objective}\" using the owner's instruction.")
 }
@@ -188,9 +183,8 @@ impl State {
             let Some((mission, words)) = self.missions.rows.get(seq).cloned() else { continue };
             let Some(m) = self.missions.missions.get_mut(&mission) else { continue };
             match words {
-                Words::Goal => m.goal.clear(),
+                Words::Goal | Words::Deliverable => {}
                 Words::Objective(lane) => m.lanes.get_mut(&lane).into_iter().for_each(|l| l.objective.clear()),
-                Words::Deliverable => {}
             }
         }
     }

@@ -42,12 +42,6 @@ mod keep_tests;
 pub(crate) mod knowledge;
 #[cfg(test)]
 mod lane_knowledge_tests;
-pub(crate) mod lane_release;
-#[cfg(test)]
-pub(crate) mod lane_release_tests;
-pub mod lanes;
-#[cfg(test)]
-mod lanes_tests;
 pub mod may;
 pub mod member_view;
 #[cfg(test)]
@@ -58,19 +52,21 @@ mod membership_tests;
 #[cfg(test)]
 mod message_action_tests;
 mod message_actions;
-pub mod mission_routes;
 pub mod missions;
 mod notices;
-pub mod orchestrator;
 mod own_view;
 #[cfg(test)]
 mod own_view_tests;
 pub mod owner;
 #[cfg(test)]
 mod owner_tests;
+pub(crate) mod post_check;
+#[cfg(test)]
+pub(crate) mod post_check_tests;
 mod presence;
 #[cfg(test)]
 mod privacy_tests;
+mod profiles;
 mod project_routes;
 mod promote;
 #[cfg(test)]
@@ -516,7 +512,7 @@ const PROJECT_SOURCE_PREFIX: &str = "team:";
 
 /// A shared project, as the source of private data a run read from it. A
 /// post back into that same project leaks none of it
-/// (`lane_release::holds_private_for`).
+/// (`post_check::holds_private_for`).
 pub(crate) fn project_source(workspace: &str) -> String {
     format!("{PROJECT_SOURCE_PREFIX}{workspace}")
 }

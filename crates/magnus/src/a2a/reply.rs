@@ -1,12 +1,11 @@
 //! A person's answer to an outside agent. Taking a request up runs it as
 //! the person's own run, with the agent's words as an untrusted objective.
-//! The reply is a send through the gate: once the run finishes it waits in
-//! the person's Airlock (an inbox card) unless their standing release covers
-//! that agent and that exact request, and then it still leaves only past
-//! the checks every automatic release passes (`Kernel::checked_send`, the
-//! door `release_automatically` uses): the scrubber, the run's taint, the
-//! outgoing classifier and Auto Review. Released, the agent reads it with
-//! GetTask.
+//! The reply is a send through the gate: once the run finishes it waits on
+//! an inbox card unless the person's standing release covers that agent
+//! and that exact request, and then it still leaves only past the checks
+//! every answer that leaves by itself passes (`Kernel::checked_send`): the
+//! scrubber, the run's taint, the outgoing classifier and Auto Review.
+//! Released, the agent reads it with GetTask.
 
 use super::ledger::{Change, Inbound};
 use super::{APP, REJECTED};
@@ -15,7 +14,7 @@ use crate::events::Ev;
 use crate::inbox::Answer;
 use crate::kernel::{new_id, Kernel, NewRun};
 use crate::state::{Item, Status};
-use crate::team::lane_release::{Gate, Send};
+use crate::team::post_check::{Gate, Send};
 use crate::tools::{Audience, Label};
 use serde_json::json;
 use std::sync::Arc;

@@ -1,12 +1,11 @@
 //! One rule for who reads a project and who posts in its conversations
 //! (2026-11-23-one-rule-for-project-and-room-access): a project deleted
-//! with its owner opens to no one; someone taken off a project can no
-//! longer release, steer or share into its conversation; and a mission is
-//! recorded only once every one of its lanes passes. sam owns the
-//! workspace and mo is a member.
+//! with its owner opens to no one; and someone taken off a project can no
+//! longer share into its conversation. sam owns the workspace and mo is a
+//! member.
 
 use crate::admin_app::tests::{server_with, Server};
-use crate::events::{Ev, LaneKind, TeamMissionEvent};
+use crate::events::Ev;
 use crate::kernel::NewRun;
 use crate::team::Change;
 use axum::Router;
@@ -72,85 +71,23 @@ async fn a_project_deleted_with_its_owner_opens_to_no_one() {
     s.done().await;
 }
 
-/// A lane of mo's in a project conversation, waiting for mo to release it.
-async fn drafted_lane(s: &Server, ws: &str, room: &str) {
-    let started = TeamMissionEvent::Started { workspace: ws.into(), room: room.into(), mission: "m1".into(), goal: "g".into(), requester: "sam".into(), leader_run: None };
-    s.k.emit("person:sam", Ev::TeamMission(started)).await.unwrap();
-    let dispatched = TeamMissionEvent::LaneDispatched {
-        workspace: ws.into(),
-        mission: "m1".into(),
-        lane: "l1".into(),
-        kind: LaneKind::MemberAgent,
-        target_member: Some("mo".into()),
-        objective: "the latest numbers".into(),
-        scope: String::new(),
-        auto_release: false,
-        child_task: None,
-        child_run: None,
-        thread: None,
-        routine: None,
-    };
-    s.k.emit("person:sam", Ev::TeamMission(dispatched)).await.unwrap();
-    let draft = TeamMissionEvent::LaneDraftReady {
-        workspace: ws.into(),
-        mission: "m1".into(),
-        lane: "l1".into(),
-        owner: "mo".into(),
-        draft: "Revenue is up.".into(),
-        scrub_flagged: false,
-        held_because: None,
-    };
-    s.k.emit("kernel", Ev::TeamMission(draft)).await.unwrap();
-}
-
-/// Releasing a lane, steering it and sharing a whisper checked only that
-/// the room was there, not that its owner could still see it: someone taken
-/// off a project still posted into its conversation. Each now asks the one
-/// room-access check.
+/// Sharing a whisper checked only that the room was there, not that its
+/// owner could still see it: someone taken off a project still posted into
+/// its conversation. It now asks the one room-access check.
 #[tokio::test(flavor = "multi_thread")]
 async fn someone_taken_off_a_project_no_longer_posts_in_its_conversation() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, sam, mo) = workspace(&s).await;
     let (project, channel) = project_room(&s, &ws, &sam, &["mo"]).await;
-    drafted_lane(&s, &ws, &channel).await;
     let (task, run) = s.k.create_run("person:mo", "mo", "what does it say".into(), vec![], NewRun::default()).await.unwrap();
     s.k.emit("kernel", Ev::Completed { run, summary: "It says the price is 4m.".into(), view: None, spoken: None }).await.unwrap();
     let whisper = Change::Whisper { workspace: ws.clone(), channel: channel.clone(), thread: None, task: task.clone(), owner: "mo".into(), history: String::new() };
     s.k.emit("person:mo", Ev::Team(whisper)).await.unwrap();
 
     assert_eq!(s.call(&sam, reqwest::Method::PUT, &format!("/v1/workspaces/{ws}/projects/{project}"), Some(json!({ "members": [] }))).await.0, 200);
-    let runs = s.k.read(|st| st.runs.len());
-    let lane = format!("/v1/workspaces/{ws}/missions/m1/lanes/l1");
-    let (st, v) = s.post(&mo, &format!("{lane}/steer"), json!({ "instruction": "shorter" })).await;
-    assert_eq!(st, 403, "a steer went ahead for someone off the project: {v}");
-    assert_eq!(s.k.read(|st| st.runs.len()), runs, "a refused steer started a run");
-    let (st, v) = s.post(&mo, &format!("{lane}/release"), json!({})).await;
-    assert_eq!(st, 403, "a release went ahead for someone off the project: {v}");
     let (st, v) = s.post(&mo, &format!("/v1/workspaces/{ws}/whispers/{task}/share"), json!({})).await;
     assert_eq!(st, 403, "a whisper was shared by someone off the project: {v}");
     assert!(s.k.read(|st| st.team.workspace(&ws).unwrap().channels[&channel].messages.is_empty()), "someone off the project posted in its conversation");
-    s.done().await;
-}
-
-/// A mission's `Started` was written before its lanes were checked: lanes
-/// [valid, bad] answered 400, but the valid lane was already running and
-/// spending, and the mission stayed for ever. Now nothing is recorded.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_mission_with_one_bad_lane_records_nothing() {
-    let s = server_with("", |_| Router::new()).await;
-    let (ws, sam, _) = workspace(&s).await;
-    let room = s.k.read(|st| st.team.workspace(&ws).unwrap().channels.keys().next().unwrap().clone());
-    let runs = s.k.read(|st| st.runs.len());
-    let lanes = [
-        json!([{ "kind": "member_agent", "objective": "the latest numbers" }, { "kind": "member_agent", "objective": "" }]),
-        json!([{ "kind": "member_agent", "objective": "the latest numbers" }, { "kind": "member_agent", "target_member": "nobody", "objective": "theirs" }]),
-    ];
-    for lanes in lanes {
-        let (st, v) = s.post(&sam, &format!("/v1/workspaces/{ws}/rooms/{room}/missions"), json!({ "goal": "a report", "lanes": lanes })).await;
-        assert_eq!(st, 400, "a mission with a bad lane was taken: {v}");
-    }
-    assert!(s.k.read(|st| st.missions.view_for_room(&ws, &room, "sam")).is_empty(), "a refused mission was recorded");
-    assert_eq!(s.k.read(|st| st.runs.len()), runs, "a lane of a refused mission ran");
     s.done().await;
 }
 

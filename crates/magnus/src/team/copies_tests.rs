@@ -1,5 +1,6 @@
-//! Every copy of a person's words goes with them: a whisper's thread, a
-//! mission's goal, objectives and deliverable, live and after a replay.
+//! Every copy of a person's words goes with them: a whisper's thread, and
+//! what the retired missions' events hold (a goal, objectives, a
+//! deliverable, the tasks of lanes and steers), live and after a replay.
 //! sam owns the workspace; mo, a member from the config, is erased.
 
 use super::Change;
@@ -9,6 +10,9 @@ use crate::state::State;
 use axum::Router;
 use reqwest::Method;
 use serde_json::{json, Value};
+
+/// How a steer's text began, as the releases that had steers wrote it.
+const STEER_OPENING: &str = "Revise your private draft for \"list the plum orchard invoices\" using the owner's instruction.";
 
 /// A workspace sam owns with mo in it, and its general channel.
 async fn workspace(s: &Server) -> (String, String) {
@@ -52,6 +56,10 @@ fn started(ws: &str, room: &str, requester: &str, goal: &str) -> TeamMissionEven
 }
 
 fn lane(ws: &str, lane: &str, owner: &str, objective: &str) -> TeamMissionEvent {
+    lane_of_task(ws, lane, owner, objective, None)
+}
+
+fn lane_of_task(ws: &str, lane: &str, owner: &str, objective: &str, task: Option<String>) -> TeamMissionEvent {
     TeamMissionEvent::LaneDispatched {
         workspace: ws.into(),
         mission: "m1".into(),
@@ -61,7 +69,7 @@ fn lane(ws: &str, lane: &str, owner: &str, objective: &str) -> TeamMissionEvent 
         objective: objective.into(),
         scope: String::new(),
         auto_release: true,
-        child_task: None,
+        child_task: task,
         child_run: None,
         thread: None,
         routine: None,
@@ -124,42 +132,19 @@ async fn an_erased_contributors_words_leave_the_deliverable() {
     let released =
         TeamMissionEvent::LaneReleased { workspace: ws.clone(), mission: "m1".into(), lane: "l_mo".into(), contribution: "mo's figures: 9931".into(), released_by: "mo".into() };
     mission(&s, released).await;
-    s.k.refresh_mission_deliverable(&ws, "m1").await;
     // A deliverable as an older release wrote it, the contribution copied in.
     let old =
         TeamMissionEvent::DeliverableUpdated { workspace: ws.clone(), mission: "m1".into(), markdown: "### your quarter figures (mo)\nmo's figures: 9931".into(), complete: true };
     mission(&s, old).await;
-    let view = |st: &State| st.missions.view_for_room(&ws, &c, "sam")[0].clone();
-    assert!(s.k.read(view)["deliverable"].as_str().unwrap().contains("9931"), "the deliverable does not show the release");
+    assert!(logged(&s, &["team_mission"], "9931").await);
 
     s.k.erase_person("person:sam", "mo").await.unwrap();
 
-    let live = s.k.read(view);
-    assert!(!live.to_string().contains("9931"), "the deliverable still shows mo's words: {live}");
-    assert!(live["deliverable"].is_string() && live["goal"] == "Board numbers", "sam's mission lost its own words: {live}");
     assert!(!logged(&s, &["team_mission"], "9931").await, "a deliverable's copy of mo's words is still in the log");
-    let after = view(&replayed(&s).await);
-    assert!(!after.to_string().contains("9931"), "after a restart: {after}");
-    s.done().await;
-}
-
-/// An `@Magnus` ask creates no Mission, and deleting it for everyone erases
-/// its task's copy from the content store.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_unsent_ask_leaves_its_mission() {
-    let s = server_with("", |_| Router::new()).await;
-    let (ws, c) = workspace(&s).await;
-    let v = post(&s, "sam", &ws, &c, json!({ "text": "@Magnus summarise the plum orchard plan", "agent": true })).await;
-    assert!(v.get("mission_id").is_none(), "the ask must not start a mission: {v}");
-    assert!(s.k.read(|st| st.missions.view_for_room(&ws, &c, "sam").is_empty()), "a mission was recorded");
-    assert_eq!(tasks_holding(&s, "plum orchard").await, 1, "the reply task does not hold the ask");
-
-    let sam = s.token("sam").await;
-    let (st, r) = s.call(&sam, Method::DELETE, &format!("/v1/workspaces/{ws}/channels/{c}/messages/{}", v["id"].as_str().unwrap()), None).await;
-    assert_eq!(st, 200, "{r}");
-
-    assert_eq!(tasks_holding(&s, "plum orchard").await, 0, "the deleted ask is still in its task");
-    assert!(!logged(&s, &["team_mission"], "plum orchard").await, "the deleted ask is in mission events");
+    assert!(logged(&s, &["team_mission"], "Board numbers").await, "sam's mission lost its own words");
+    let released_by = |st: &State| st.missions.mission("m1").unwrap().lanes["l_mo"].released_by.clone();
+    assert_eq!(s.k.read(released_by), None, "mo is still named on the release");
+    assert_eq!(released_by(&replayed(&s).await), None, "after a restart");
     s.done().await;
 }
 
@@ -174,16 +159,17 @@ async fn an_erased_requesters_goal_and_objectives_go() {
     let old = mission(&s, lane(&ws, "l_old", "mo", "find mo's secret launch date")).await;
     as_old_lane_row(&s, old).await;
     mission(&s, lane(&ws, "l_new", "mo", "check mo's secret launch date")).await;
-    let view = |st: &State| Value::from(st.missions.view_for_room(&ws, &c, "sam"));
+    let view = |st: &State| st.missions.mission("m1").unwrap().lanes.values().map(|l| l.objective.clone()).collect::<Vec<_>>().concat();
     assert!(replayed(&s).await.missions.mission("m1").unwrap().lanes["l_old"].objective.contains("secret"), "the old lane did not read back");
 
     s.k.erase_person("person:sam", "mo").await.unwrap();
 
     let live = s.k.read(view);
-    assert!(!live.to_string().contains("secret launch"), "mo's goal or objectives are still live: {live}");
+    assert!(!live.contains("secret launch"), "mo's objectives are still live: {live}");
+    assert!(!logged(&s, &["team_mission"], "secret launch").await, "mo's goal or objectives are still in the log");
     let after = replayed(&s).await;
     assert!(after.missions.mission("m1").unwrap().lanes.contains_key("l_old"), "the old lane was not read back");
-    assert!(!view(&after).to_string().contains("secret launch"), "after a restart: {}", view(&after));
+    assert!(!view(&after).contains("secret launch"), "after a restart: {}", view(&after));
     s.done().await;
 }
 
@@ -216,26 +202,18 @@ async fn tasks_holding(s: &Server, text: &str) -> usize {
     s.k.log.contents(&seqs).await.unwrap().values().filter(|b| b.to_string().contains(text)).count()
 }
 
-/// `who` steers the one lane of `mission`, which is theirs.
-async fn steer(s: &Server, who: &str, ws: &str, mission: &str) {
-    let lane = s.k.read(|st| st.missions.mission(mission).unwrap().lanes.keys().next().unwrap().clone());
-    let t = s.token(who).await;
-    let (st, v) = s.post(&t, &format!("/v1/workspaces/{ws}/missions/{mission}/lanes/{lane}/steer"), json!({ "instruction": "shorter" })).await;
-    assert_eq!(st, 200, "{v}");
-}
-
-/// A lane mo asked of sam's agent is a task of sam's whose text quotes mo's
-/// request, and so is sam's steer of it: erasing mo left both there.
+/// A lane mo asked of sam's agent was a task of sam's whose text quoted
+/// mo's request, and so was sam's steer of it: erasing mo left both there.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_erased_requesters_words_leave_the_lane_tasks_of_others() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, c) = workspace(&s).await;
-    let mo = s.token("mo").await;
-    let lanes = json!([{ "kind": "member_agent", "target_member": "sam", "objective": "list the plum orchard invoices" }]);
-    let (st, v) = s.post(&mo, &format!("/v1/workspaces/{ws}/rooms/{c}/missions"), json!({ "goal": "Invoices", "lanes": lanes })).await;
-    assert_eq!(st, 201, "{v}");
-    let mission = v["id"].as_str().unwrap().to_string();
-    steer(&s, "sam", &ws, &mission).await;
+    let objective = "list the plum orchard invoices";
+    let (task, _) = s.k.create_run("person:mo", "sam", objective.into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    mission(&s, started(&ws, &c, "mo", "Invoices")).await;
+    mission(&s, lane_of_task(&ws, "l1", "sam", objective, Some(task))).await;
+    let steer = format!("{STEER_OPENING}\n\nCurrent draft:\nTwo invoices.\n\nOwner's edit:\nshorter");
+    s.k.create_run("person:sam", "sam", steer, vec![], crate::kernel::NewRun::default()).await.unwrap();
     // A task of sam's own, written after, that only mentions the same words.
     s.k.create_run("person:sam", "sam", "book the plum orchard picnic".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
     assert_eq!(tasks_holding(&s, "plum orchard").await, 3, "sam's lane task and steer do not hold mo's request");
@@ -249,11 +227,10 @@ async fn an_erased_requesters_words_leave_the_lane_tasks_of_others() {
 
 /// An `@Magnus` ask deleted for everyone erases its reply task's copy.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_unsent_ask_leaves_its_lanes_tasks() {
+async fn an_unsent_ask_leaves_its_task() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, c) = workspace(&s).await;
     let v = post(&s, "sam", &ws, &c, json!({ "text": "@Magnus summarise the plum orchard plan", "agent": true })).await;
-    assert!(v.get("mission_id").is_none(), "the ask must not start a mission: {v}");
     assert_eq!(tasks_holding(&s, "plum orchard").await, 1, "the reply task does not hold the ask");
 
     let sam = s.token("sam").await;

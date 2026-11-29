@@ -164,8 +164,6 @@ impl Kernel {
         if repeats > 0 {
             tracing::info!("dismissed {repeats} observations that repeat a newer one");
         }
-        // A lane's watcher lived in the process before; follow its lanes again.
-        k.resume_lanes().await;
         // The search index catches up with the log (a restore, a missed
         // write, a new embedding model) without holding up the boot, and
         // retries what it could not take.
