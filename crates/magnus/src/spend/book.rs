@@ -6,7 +6,7 @@
 //! for good, or erasing a person takes their words, not their money. So a
 //! person at their monthly limit cannot spend again by trashing what they
 //! did, and a replay folds the same events to the same totals. The month's
-//! totals (`month`), the team's (`team::spend`) and every limit read here.
+//! totals (`month`), the team's (`shared::spend`) and every limit read here.
 //!
 //! An erased person's lines stay under [`ERASED`] with no project, which
 //! may be theirs: the server's and the team's totals still count them, and

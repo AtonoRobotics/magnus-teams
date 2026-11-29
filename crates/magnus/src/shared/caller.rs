@@ -4,7 +4,7 @@
 //! at least its Admin role. It refuses as `routes::member` always did: a
 //! 401 without a sign-in, a 404 that does not say the workspace exists, a
 //! 403 naming the role it takes. What a member may then do is one call,
-//! `team::may::allow`.
+//! `shared::may::allow`.
 
 use super::Role;
 use crate::api_error::ApiError;

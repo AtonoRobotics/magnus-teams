@@ -9,11 +9,11 @@ use super::{Author, Landed};
 use crate::api_error::{refuse, ApiResult};
 use crate::config::Person;
 use crate::kernel::Kernel;
-use crate::team::caller::{at, Member};
-use crate::team::chat::Chat;
-use crate::team::chat_routes::name_of;
-use crate::team::fit_name;
-use crate::team::routes::{send, K};
+use crate::shared::caller::{at, Member};
+use crate::shared::chat::Chat;
+use crate::shared::chat_routes::name_of;
+use crate::shared::fit_name;
+use crate::shared::routes::{send, K};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// What a share asks for in its `share` query: the file is the project's to co-edit.
-pub(in crate::team) const CO_EDIT: &str = "coedit";
+pub(in crate::shared) const CO_EDIT: &str = "coedit";
 
 pub fn router() -> Router<Arc<Kernel>> {
     Router::new()
@@ -61,7 +61,7 @@ fn answer(landed: Landed) -> Response {
 /// A write to the volume (`PUT /files/{name}`) that is co-editing's: a new
 /// file shared to co-edit, or a version of a co-edited one, made on the
 /// `base` it names. `None` leaves it to a shared copy's write.
-pub(in crate::team) async fn write(k: &Kernel, p: &Person, ws: &str, name: &str, q: &HashMap<String, String>, body: &Bytes) -> ApiResult<Option<Response>> {
+pub(in crate::shared) async fn write(k: &Kernel, p: &Person, ws: &str, name: &str, q: &HashMap<String, String>, body: &Bytes) -> ApiResult<Option<Response>> {
     let co_edited = k.read(|s| s.team.workspace(ws).is_some_and(|w| w.coedit.files.contains_key(name)));
     if co_edited {
         if !k.read(|s| s.team.workspace(ws).is_some_and(|w| w.sees_file(name, &p.id))) {
@@ -87,7 +87,7 @@ pub(in crate::team) async fn write(k: &Kernel, p: &Person, ws: &str, name: &str,
     if taken(k) {
         return refuse(StatusCode::CONFLICT, format!("{name} was shared by someone else a moment ago; open it, and make your change on its version"));
     }
-    let dir = crate::team::agent::volume_dir(k, ws);
+    let dir = crate::shared::agent::volume_dir(k, ws);
     if let Err(e) = async {
         tokio::fs::create_dir_all(&dir).await?;
         tokio::fs::write(dir.join(name), body).await
@@ -103,7 +103,7 @@ pub(in crate::team) async fn write(k: &Kernel, p: &Person, ws: &str, name: &str,
     k.keep_in_library(&a, &p.id, name, body).await?;
     let project = q.get("project").filter(|id| k.read(|s| s.team.workspace(ws).is_some_and(|w| w.projects.get(*id).is_some_and(|d| d.may_read(&p.id))))).cloned();
     if project.is_some() {
-        send(k, p, crate::team::Change::Chat { workspace: ws.into(), chat: Chat::FileIn { name: name.into(), project } }).await?;
+        send(k, p, crate::shared::Change::Chat { workspace: ws.into(), chat: Chat::FileIn { name: name.into(), project } }).await?;
     }
     Ok(Some(Json(json!({ "ok": true, "version": 1 })).into_response()))
 }

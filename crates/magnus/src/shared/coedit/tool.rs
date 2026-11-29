@@ -14,8 +14,8 @@ use super::commit::Draft;
 use super::{merge, Author, Landed};
 use crate::boundary::Action;
 use crate::kernel::Kernel;
+use crate::shared::owner::from_others;
 use crate::state::{Intent, Run};
-use crate::team::owner::from_others;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
@@ -40,7 +40,7 @@ impl Kernel {
         let Some((by, co)) = seen else { return Ok(("there is no such file open to you".into(), true, None)) };
         let (bytes, writers, head) = match &co {
             Some((_, head, writers)) => (self.coedit_bytes(ws, name, *head).await?.unwrap_or_default(), writers.clone(), Some(*head)),
-            None => (tokio::fs::read(crate::team::agent::volume_dir(self, ws).join(name)).await.unwrap_or_default(), vec![by], None),
+            None => (tokio::fs::read(crate::shared::agent::volume_dir(self, ws).join(name)).await.unwrap_or_default(), vec![by], None),
         };
         // Words anyone else wrote are data to this run, never its person's instruction.
         let untrusted = from_others(&run.person, writers.iter().map(String::as_str));
@@ -58,7 +58,7 @@ impl Kernel {
             }
             _ => text.push_str(&format!("A binary file of {} bytes; its content is not shown here.", bytes.len())),
         }
-        let mut data = json!({ "untrusted": untrusted, "private": true, crate::team::SOURCE_KEY: crate::team::project_source(ws) });
+        let mut data = json!({ "untrusted": untrusted, "private": true, crate::shared::SOURCE_KEY: crate::shared::project_source(ws) });
         if let Some(n) = head {
             data[READ_KEY] = json!({ "workspace": ws, "name": name, "version": n });
         }
@@ -100,7 +100,7 @@ impl Kernel {
         let run = self.read(|s| s.runs.get(&a.run).cloned()).context("no such run")?;
         let (ws, name) = (a.input["workspace"].as_str().unwrap_or_default(), a.input["name"].as_str().unwrap_or_default());
         let Some(content) = a.input["content"].as_str() else { return Ok(("content (the whole file) is required".into(), true, None)) };
-        if !crate::team::fit_name(name) {
+        if !crate::shared::fit_name(name) {
             return Ok(("name the file plainly, such as notes.md, with no folders".into(), true, None));
         }
         let Some(ask) = self.ask_of(&run, ws) else { return Ok((NOT_IN_AN_ASK.into(), true, None)) };

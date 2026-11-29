@@ -20,7 +20,7 @@ fn lists() -> Vec<(String, Vec<ToolSpec>)> {
     }
     v.push(("chat".into(), crate::tools::chat_specs()));
     v.push(("find_tools".into(), vec![crate::tools::find_tools_spec()]));
-    v.push(("team".into(), crate::team::specs()));
+    v.push(("team".into(), crate::shared::specs()));
     v
 }
 

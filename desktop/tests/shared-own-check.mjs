@@ -57,7 +57,7 @@ const messageHtml = (m, thread = null) => ChatView.item(sandbox.sharedEntry(serv
 const gone = messageHtml({ id: "m1", sender: "dana", text: "", thread: null, at: "", deleted: true, replies: 2 });
 assert.match(gone, /This message was deleted\.[^]*2 replies/);
 assert.doesNotMatch(gone, /data-react|data-msg-act/, "a deleted message offers actions");
-// Who may delete is the server's to say (crates/magnus/src/team/may.rs,
+// Who may delete is the server's to say (crates/magnus/src/shared/may.rs,
 // held in member_view_tests.rs); the controls follow what it says.
 const M = words => Object.fromEntries(["edit", "retry", "feedback", "share", "save", "task", "pin", "delete"].map(k => [k, words.split(" ").includes(k)]));
 assert.match(messageHtml({ id: "m2", sender: "sam", text: "mine", thread: null, at: "", may: M("edit share save task pin delete") }), /data-msg-act="delete"/, "a message the server lets me delete offers no Delete");

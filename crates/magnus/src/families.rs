@@ -19,7 +19,7 @@ pub enum Family {
     Local,
     /// Programs on the person's desktop, through the bridge (`desktop.rs`).
     Desktop,
-    /// A team workspace (`team/agent.rs`).
+    /// A team workspace (`shared/agent.rs`).
     Team,
     /// Pictures from the image provider (`tools_ui.rs`).
     Images,
@@ -44,7 +44,7 @@ impl Family {
             Family::Core => crate::tools::BUILTINS.as_slice(),
             Family::Local => crate::local::BUILTINS,
             Family::Desktop => crate::desktop::BUILTINS,
-            Family::Team => crate::team::BUILTINS.as_slice(),
+            Family::Team => crate::shared::BUILTINS.as_slice(),
             Family::Images => crate::tools_ui::BUILTINS,
             Family::Connector => crate::generated::BUILTINS,
             Family::Payments => crate::payments::BUILTINS,
@@ -65,7 +65,7 @@ impl Family {
             }
             Family::Local => crate::local::specs(),
             Family::Desktop => vec![crate::desktop::programs_spec()],
-            Family::Team => crate::team::specs(),
+            Family::Team => crate::shared::specs(),
             Family::Images => crate::tools_ui::specs(),
             Family::Connector => crate::generated::specs(),
             Family::Payments => crate::payments::specs(),
@@ -97,7 +97,7 @@ impl Kernel {
         match f {
             // Assembled for each run, with chat's and a project's rules (`run/mod.rs`).
             Family::Core => vec![],
-            // A team run's own, given in `team/agent.rs`.
+            // A team run's own, given in `shared/agent.rs`.
             Family::Team => vec![],
             Family::Local => self.local_specs(person),
             Family::Desktop => self.desktop_specs(person),

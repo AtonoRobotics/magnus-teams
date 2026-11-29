@@ -9,7 +9,7 @@
 //!
 //! A tool's place in its list is its place in the specs the model is sent,
 //! which `tool_specs_pin` holds byte for byte.
-use crate::team::TeamOp;
+use crate::shared::TeamOp;
 use crate::tools::{Audience, Builtin, Label, Risk};
 use crate::tools_core::Op;
 use magnus_adapter_proto::ToolSpec;
@@ -44,7 +44,7 @@ pub(crate) enum Offer {
     Chat,
     /// `tools::find_tools_spec`, past `LOAD_ALL` app tools.
     FindTools,
-    /// `team::specs`.
+    /// `shared::specs`.
     Team,
 }
 

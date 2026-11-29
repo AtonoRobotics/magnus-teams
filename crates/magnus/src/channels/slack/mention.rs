@@ -16,7 +16,7 @@ use super::{Slack, CHANNEL};
 use crate::channels::{turn, Change};
 use crate::events::Ev;
 use crate::kernel::{Kernel, NewRun};
-use crate::team::post_check::{Gate, Send, POST_TOOL};
+use crate::shared::post_check::{Gate, Send, POST_TOOL};
 use crate::tools::{Audience, Label};
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -122,7 +122,7 @@ async fn answer(k: &Arc<Kernel>, slack: &Slack, task: &str, a: &crate::channels:
         return k.emit(&format!("channel:{CHANNEL}"), Ev::Channel(c)).await.map(|_| ());
     };
     let token = install.bot_token.as_str();
-    let summary = crate::team::reply::reply_summary(run);
+    let summary = crate::shared::reply::reply_summary(run);
     let gate = if run.status != crate::state::Status::Completed {
         Gate::Hold { why: "it could not finish, so nothing was posted; ask again".into(), scrub_flagged: false }
     } else if run.private || run.read_private {

@@ -2,7 +2,7 @@
 //! (desktop/ui/chat-view.js): a person's message, Magnus's answer, an
 //! opener, the tasks a message started, and in a team channel the agent's
 //! work and a deleted message's place. The personal chat (`chat.rs`) and the
-//! team chat (`team::items`) both build this one type, so both chats send
+//! team chat (`shared::items`) both build this one type, so both chats send
 //! the same shape (decisions/2026-11-13-one-chat-entry.md). What a kind lacks
 //! is left out. The kinds the personal chat alone has (cards, results,
 //! sub-agents, a turn's progress) are typed in `chat_thread::entry`.

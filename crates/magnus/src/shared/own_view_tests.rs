@@ -183,7 +183,7 @@ async fn a_shared_chat_says_when_it_was_last_written_in() {
 async fn notices_follow_each_channels_setting() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, sam, mo, ana) = workspace(&s).await;
-    let first = s.get(&mo, "/v1/team/notices").await.1;
+    let first = s.get(&mo, "/v1/shared/notices").await.1;
     assert!(first["notices"].as_array().unwrap().is_empty() && first["now"].is_string(), "a first look brought old news: {first}");
     let after = first["now"].as_str().unwrap().to_string();
     let c = general(&s, &ws);
@@ -193,7 +193,7 @@ async fn notices_follow_each_channels_setting() {
     say(&s, &ana, &ws, &c, "plain news").await;
     say(&s, &mo, &ws, &c, "mine").await;
     let look = |t: String| {
-        let path = format!("/v1/team/notices?after={}", after.replace('+', "%2B"));
+        let path = format!("/v1/shared/notices?after={}", after.replace('+', "%2B"));
         let s = &s;
         async move { s.get(&t, &path).await.1 }
     };

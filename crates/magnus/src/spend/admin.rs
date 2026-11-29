@@ -48,7 +48,7 @@ impl Kernel {
                     // A workspace's total and its limit, never its channels' or
                     // projects' names: those are its team's (the owner,
                     // 2026-11-11).
-                    let spent = crate::team::spend::spent_this_month(s, &w.id, now);
+                    let spent = crate::shared::spend::spent_this_month(s, &w.id, now);
                     json!({ "id": w.id, "name": w.name, "limit_usd": w.chat.limit_usd, "spent_usd": spent, "channels": w.channels.len() })
                 })
                 .collect();
@@ -118,7 +118,7 @@ impl Kernel {
         Ok(json!({ "scope": scope, "usd": usd }))
     }
 
-    /// Sets or lifts a shared project's monthly limit (`team::spend`).
+    /// Sets or lifts a shared project's monthly limit (`shared::spend`).
     pub async fn set_workspace_limit(&self, actor: &str, workspace: &str, usd: Option<f64>) -> Result<Value, Refusal> {
         if usd.is_some_and(|u| !valid_usd(u)) {
             return Err((StatusCode::BAD_REQUEST, format!("a limit is an amount of dollars from 0 to {}", super::MAX_LIMIT_USD)));
@@ -126,8 +126,8 @@ impl Kernel {
         if self.read(|s| s.team.workspace(workspace).is_none()) {
             return Err((StatusCode::NOT_FOUND, "no such workspace".into()));
         }
-        let chat = crate::team::chat::Chat::SpendLimit { channel: None, usd };
-        self.emit(actor, Ev::Team(crate::team::Change::Chat { workspace: workspace.into(), chat })).await.map_err(failed)?;
+        let chat = crate::shared::chat::Chat::SpendLimit { channel: None, usd };
+        self.emit(actor, Ev::Team(crate::shared::Change::Chat { workspace: workspace.into(), chat })).await.map_err(failed)?;
         Ok(json!({ "workspace": workspace, "usd": usd }))
     }
 

@@ -1,6 +1,6 @@
 //! A team channel, or one of its threads, as one member sees it: what they
-//! have of it is what their member view gives (`team::member_view`), and
-//! what they may do with an entry is the team's one rule (`team::may`).
+//! have of it is what their member view gives (`shared::member_view`), and
+//! what they may do with an entry is the team's one rule (`shared::may`).
 //! Its actions' own meanings are the team's routes: delete for everyone,
 //! edit in place, share quoted to a member, save to the workspace's files,
 //! public emoji, and branch in the app, quoted and unsent.
@@ -8,10 +8,10 @@ use super::{At, Caps, Conversation};
 use crate::api_error::{ApiError, ApiResult};
 use crate::chat_entry::May;
 use crate::kernel::Kernel;
+use crate::shared::items::{self, TeamItem};
+use crate::shared::member_view::{author, MemberView, Runs};
+use crate::shared::Role;
 use crate::state::State;
-use crate::team::items::{self, TeamItem};
-use crate::team::member_view::{author, MemberView, Runs};
-use crate::team::Role;
 use axum::http::StatusCode;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -84,11 +84,11 @@ impl<R: Runs> Conversation for Channel<'_, R> {
 
     /// A message or answer the member has, not deleted, with what they may do.
     fn find(&self, id: &str) -> Option<TeamItem> {
-        crate::team::may::entry(&self.view, self.channel, id, self.now)
+        crate::shared::may::entry(&self.view, self.channel, id, self.now)
     }
 
     fn may(&self, e: &TeamItem) -> Option<May> {
-        crate::team::may::may(&self.view, self.channel, e)
+        crate::shared::may::may(&self.view, self.channel, e)
     }
 
     fn speaker_name(&self, e: &TeamItem) -> String {

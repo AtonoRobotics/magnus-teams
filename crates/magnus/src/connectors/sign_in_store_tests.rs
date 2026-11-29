@@ -66,11 +66,11 @@ async fn one_sign_ins_refresh_does_not_hold_up_another() {
 #[test]
 fn the_owner_of_a_sign_in_is_read_from_its_name() {
     let person = crate::connectors::connection_name("crm", "mo");
-    let project = crate::connectors::connection_name("crm", &crate::team::sign_in::owner_key("w1"));
+    let project = crate::connectors::connection_name("crm", &crate::shared::sign_in::owner_key("w1"));
     assert_eq!(SignInOwner::of_name(&person, "crm"), Some(SignInOwner::Person("mo".into())));
     assert_eq!(SignInOwner::of_name(&project, "crm"), Some(SignInOwner::Project("w1".into())));
     assert_eq!(SignInOwner::of_name(&crate::connectors::credential_name("crm"), "crm"), None);
     assert_eq!(SignInOwner::of_name(&person, "crm_x"), None);
     assert_eq!(SignInOwner::parse(&project), Some(("crm".into(), SignInOwner::Project("w1".into()))));
-    assert_eq!(SignInOwner::Project("w1".into()).key(), crate::team::sign_in::owner_key("w1"));
+    assert_eq!(SignInOwner::Project("w1".into()).key(), crate::shared::sign_in::owner_key("w1"));
 }

@@ -40,7 +40,7 @@ fn every_change_names_its_computer() {
 async fn everyone_gets_one_computer_on_start_and_the_next_start_makes_no_more() {
     let s = server().await;
     let ws = "w1";
-    s.k.emit("person:sam", Ev::Team(crate::team::Change::Created { workspace: ws.into(), name: "Ops".into(), owner: "sam".into() })).await.unwrap();
+    s.k.emit("person:sam", Ev::Team(crate::shared::Change::Created { workspace: ws.into(), name: "Ops".into(), owner: "sam".into() })).await.unwrap();
     s.k.reconcile_computers().await;
     for owner in [person("sam"), person("ana"), person("mo"), Owner::Workspace(ws.into())] {
         assert_eq!(s.computers_of(&owner).len(), 1, "{owner:?} does not have exactly one computer");

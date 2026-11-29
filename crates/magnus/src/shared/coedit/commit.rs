@@ -10,8 +10,8 @@ use super::merge::{self, Choices, Conflict, Format, Merged};
 use super::{Author, Open, Proposal, Step, Version, CHECKOUT_LEASE_SECS, FORMER_MEMBER};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
-use crate::team::agent::volume_dir;
-use crate::team::{Change, File};
+use crate::shared::agent::volume_dir;
+use crate::shared::{Change, File};
 use anyhow::{Context, Result};
 use base64::Engine;
 use chrono::Utc;
@@ -42,7 +42,7 @@ pub enum Landed {
 
 /// Co-editing's writes, held while a new name is found free and a file
 /// shared under it, so two shares of one name never both land.
-pub(in crate::team) async fn share_lock() -> tokio::sync::MutexGuard<'static, ()> {
+pub(in crate::shared) async fn share_lock() -> tokio::sync::MutexGuard<'static, ()> {
     WRITES.lock().await
 }
 
@@ -51,17 +51,17 @@ fn coedit(workspace: &str, step: Step) -> Ev {
 }
 
 /// A change to land: its bytes, the version it was made on and its author.
-pub(in crate::team) struct Draft<'a> {
-    pub(in crate::team) ws: &'a str,
-    pub(in crate::team) name: &'a str,
-    pub(in crate::team) base: u32,
-    pub(in crate::team) mine: &'a [u8],
-    pub(in crate::team) author: &'a Author,
+pub(in crate::shared) struct Draft<'a> {
+    pub(in crate::shared) ws: &'a str,
+    pub(in crate::shared) name: &'a str,
+    pub(in crate::shared) base: u32,
+    pub(in crate::shared) mine: &'a [u8],
+    pub(in crate::shared) author: &'a Author,
 }
 
 impl Kernel {
     /// The bytes of version `n` of `name` in `ws`.
-    pub(in crate::team) async fn coedit_bytes(&self, ws: &str, name: &str, n: u32) -> Result<Option<Vec<u8>>> {
+    pub(in crate::shared) async fn coedit_bytes(&self, ws: &str, name: &str, n: u32) -> Result<Option<Vec<u8>>> {
         let seq = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.versions.get(&n)).map(|m| m.seq));
         let Some(seq) = seq else { return Ok(None) };
         self.step_bytes(seq).await
@@ -76,7 +76,7 @@ impl Kernel {
 
     /// The events that share `bytes` as a co-edited file of `ws`: the file,
     /// the project's from now on, and its first version, `person`'s.
-    pub(in crate::team) fn coedit_share(&self, ws: &str, person: &str, name: &str, bytes: &[u8]) -> std::result::Result<Vec<Ev>, String> {
+    pub(in crate::shared) fn coedit_share(&self, ws: &str, person: &str, name: &str, bytes: &[u8]) -> std::result::Result<Vec<Ev>, String> {
         first_version(ws, &Author { person: person.into(), run: None }, name, bytes)
     }
 
@@ -84,7 +84,7 @@ impl Kernel {
     /// shared chat ask's answer, and shared as a co-edited file of the
     /// project when that goes out. An earlier one of the same name in the
     /// ask gives way to it.
-    pub(in crate::team) async fn coedit_propose_new(&self, actor: &str, c: Draft<'_>, ask: &str) -> Result<Landed> {
+    pub(in crate::shared) async fn coedit_propose_new(&self, actor: &str, c: Draft<'_>, ask: &str) -> Result<Landed> {
         let _held = WRITES.lock().await;
         let format = Format::of(c.name);
         if !format.merges() {
@@ -176,7 +176,7 @@ fn first_version(ws: &str, author: &Author, name: &str, bytes: &[u8]) -> std::re
 
 impl Kernel {
     /// A person's change to a co-edited file, made on version `base`.
-    pub(in crate::team) async fn coedit_write(&self, actor: &str, c: Draft<'_>) -> Result<Landed> {
+    pub(in crate::shared) async fn coedit_write(&self, actor: &str, c: Draft<'_>) -> Result<Landed> {
         let _held = WRITES.lock().await;
         self.land(actor, &c, &Choices::new(), None).await
     }
@@ -200,7 +200,7 @@ impl Kernel {
             return Ok(Landed::Refused(why));
         }
         if let Some(l) = lease.filter(|l| l.person != c.author.person) {
-            let who = crate::team::chat_routes::name_of(self, &l.person);
+            let who = crate::shared::chat_routes::name_of(self, &l.person);
             return Ok(Landed::Refused(format!(
                 "{who} has {} checked out until {}; others read the last version until it is checked in",
                 c.name,
@@ -272,7 +272,7 @@ impl Kernel {
     /// head now, so a conflict goes back to its run at once, else kept with
     /// its ask's answer. An earlier edit of the same file in the ask gives
     /// way to it.
-    pub(in crate::team) async fn coedit_propose(&self, actor: &str, c: Draft<'_>, ask: &str) -> Result<Landed> {
+    pub(in crate::shared) async fn coedit_propose(&self, actor: &str, c: Draft<'_>, ask: &str) -> Result<Landed> {
         let _held = WRITES.lock().await;
         let file = self.read(|s| s.team.workspace(c.ws).and_then(|w| w.coedit.files.get(c.name)).map(|f| (f.format, f.head().map_or(0, |h| h.number))));
         let Some((format, head)) = file else { return Ok(Landed::Refused(format!("{} is not a co-edited file here", c.name))) };
@@ -353,14 +353,14 @@ impl Kernel {
     }
 
     /// `person` lands their open proposal `id` (theirs, or their agent's).
-    pub(in crate::team) async fn coedit_settle(&self, actor: &str, ws: &str, person: &str, id: &str, choices: &Choices) -> Result<Landed> {
+    pub(in crate::shared) async fn coedit_settle(&self, actor: &str, ws: &str, person: &str, id: &str, choices: &Choices) -> Result<Landed> {
         let _held = WRITES.lock().await;
         let Some(open) = self.own_open(actor, ws, person, id).await? else { return Ok(Landed::Refused("you have no such open change".into())) };
         self.land_open(actor, ws, &open, choices).await
     }
 
     /// `person` throws their open proposal `id` away.
-    pub(in crate::team) async fn coedit_discard(&self, actor: &str, ws: &str, person: &str, id: &str) -> Result<bool> {
+    pub(in crate::shared) async fn coedit_discard(&self, actor: &str, ws: &str, person: &str, id: &str) -> Result<bool> {
         let _held = WRITES.lock().await;
         if self.own_open(actor, ws, person, id).await?.is_none() {
             return Ok(false);
@@ -372,7 +372,7 @@ impl Kernel {
     /// Land every edit waiting with an ask's answer, as it goes out.
     /// `Ok(Err)` names each file that conflicts now (its proposal kept with
     /// both versions for its person to decide); the answer then waits.
-    pub(in crate::team) async fn coedit_land_ask(&self, actor: &str, ws: &str, ask: &str) -> Result<std::result::Result<Vec<u32>, Vec<(String, String, Vec<Conflict>)>>> {
+    pub(in crate::shared) async fn coedit_land_ask(&self, actor: &str, ws: &str, ask: &str) -> Result<std::result::Result<Vec<u32>, Vec<(String, String, Vec<Conflict>)>>> {
         let _held = WRITES.lock().await;
         let waiting: Vec<Open> = self.read(|s| s.team.workspace(ws).map(|w| w.coedit.of_ask(ask).into_iter().cloned().collect()).unwrap_or_default());
         let (mut landed, mut stuck) = (vec![], vec![]);
@@ -410,7 +410,7 @@ impl Kernel {
 
     /// `person` checks out a binary file: nobody else writes it until they
     /// check it in or the lease ends. Checking out again renews the lease.
-    pub(in crate::team) async fn coedit_check_out(&self, actor: &str, ws: &str, name: &str, person: &str) -> Result<std::result::Result<chrono::DateTime<Utc>, String>> {
+    pub(in crate::shared) async fn coedit_check_out(&self, actor: &str, ws: &str, name: &str, person: &str) -> Result<std::result::Result<chrono::DateTime<Utc>, String>> {
         let _held = WRITES.lock().await;
         let now = Utc::now();
         let file = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).map(|f| (f.format, f.held(now).cloned())));
@@ -419,7 +419,7 @@ impl Kernel {
             return Ok(Err(format!("{name} merges by {}, so it is never checked out", if format == Format::Sheet { "cell" } else { "part" })));
         }
         if let Some(l) = lease.filter(|l| l.person != person) {
-            let who = crate::team::chat_routes::name_of(self, &l.person);
+            let who = crate::shared::chat_routes::name_of(self, &l.person);
             return Ok(Err(format!("{who} has it checked out until {}", l.until.format("%Y-%m-%d %H:%M UTC"))));
         }
         let until = now + chrono::Duration::from_std(CHECKOUT_LEASE_SECS)?;
@@ -428,7 +428,7 @@ impl Kernel {
     }
 
     /// `person` checks a file in: others may write it again.
-    pub(in crate::team) async fn coedit_check_in(&self, actor: &str, ws: &str, name: &str, person: &str) -> Result<bool> {
+    pub(in crate::shared) async fn coedit_check_in(&self, actor: &str, ws: &str, name: &str, person: &str) -> Result<bool> {
         let _held = WRITES.lock().await;
         let holds = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.lease.as_ref()).is_some_and(|l| l.person == person));
         if holds {
@@ -438,7 +438,7 @@ impl Kernel {
     }
 
     /// Version `to` again, as the newest version: a revert is one more version.
-    pub(in crate::team) async fn coedit_revert(&self, actor: &str, ws: &str, name: &str, to: u32, person: &str) -> Result<Landed> {
+    pub(in crate::shared) async fn coedit_revert(&self, actor: &str, ws: &str, name: &str, to: u32, person: &str) -> Result<Landed> {
         let _held = WRITES.lock().await;
         let head = self.read(|s| s.team.workspace(ws).and_then(|w| w.coedit.files.get(name)).and_then(|f| f.head()).map(|h| h.number));
         let (Some(head), Some(bytes)) = (head, self.coedit_bytes(ws, name, to).await?) else { return Ok(Landed::Refused(format!("{name} has no version {to}"))) };
@@ -451,7 +451,7 @@ impl Kernel {
     /// quote's line items are business records, and the personal data in
     /// them is the attribution). The events that named them are returned,
     /// for the erasure to take their content out of the log.
-    pub(in crate::team) async fn coedit_reattribute(&self, actor: &str, person: &str) -> Result<Vec<i64>> {
+    pub(in crate::shared) async fn coedit_reattribute(&self, actor: &str, person: &str) -> Result<Vec<i64>> {
         let _held = WRITES.lock().await;
         let theirs: Vec<(String, i64)> = self.read(|s| {
             let ws = s.team.workspaces.values();

@@ -135,7 +135,7 @@ impl State {
 pub(super) fn may_open(s: &crate::state::State, who: &Person, owner: &Owner) -> bool {
     match owner {
         Owner::Person(p) => who.id == *p,
-        Owner::Workspace(w) => s.team.role(w, &who.id).is_some_and(|r| r >= crate::team::Role::Member),
+        Owner::Workspace(w) => s.team.role(w, &who.id).is_some_and(|r| r >= crate::shared::Role::Member),
     }
 }
 

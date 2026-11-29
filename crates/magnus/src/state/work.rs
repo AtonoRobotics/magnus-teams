@@ -126,7 +126,7 @@ pub struct Run {
     pub private_from: std::collections::BTreeSet<String>,
     /// A tool brought it private data, beyond what it started with (a
     /// shared chat's own words): what holds a shared chat's answer
-    /// (`team::post_check`, 2026-11-28-projects-without-hoops).
+    /// (`shared::post_check`, 2026-11-28-projects-without-hoops).
     pub read_private: bool,
     pub model_calls: u32,
     /// Of `model_calls`, those the kernel's own modules made (verifier,
@@ -393,7 +393,7 @@ pub(super) fn fold_run(runs: &mut HashMap<String, Run>, e: &Event) {
                 r.private = true;
                 // A shared project's own knowledge and files stay named in
                 // `private_from`, for a post back to that project to pass.
-                if sources.is_empty() || !sources.iter().all(|s| crate::team::is_project_source(s)) {
+                if sources.is_empty() || !sources.iter().all(|s| crate::shared::is_project_source(s)) {
                     r.read_private = true;
                 }
                 r.private_from.extend(sources.iter().cloned());
@@ -622,7 +622,7 @@ impl Tokens {
 
 impl State {
     /// The person an event's content belongs to: the person it names, else
-    /// the person of its run, item or schedule (a team change: `team::owner`). `runs` holds the runs of
+    /// the person of its run, item or schedule (a team change: `shared::owner`). `runs` holds the runs of
     /// events written in the same batch, before them. A knowledge entry is
     /// the person's only it may be read by alone, else the organisation's,
     /// no one person's (`knowledge_owner`); a lesson is its person's.

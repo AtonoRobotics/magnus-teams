@@ -438,7 +438,7 @@ impl Kernel {
         } else {
             specs.extend(apps);
         }
-        specs.extend(crate::team::specs());
+        specs.extend(crate::shared::specs());
         specs
     }
 

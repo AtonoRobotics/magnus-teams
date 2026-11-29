@@ -146,7 +146,7 @@ pub enum Chat {
         code: String,
     },
     /// The workspace's limit on what its own work spends in a calendar
-    /// month, in dollars (`team::spend`). No amount lifts it. One naming a
+    /// month, in dollars (`shared::spend`). No amount lifts it. One naming a
     /// channel is an older release's limit on the team agent there, and
     /// reads as nothing.
     SpendLimit {

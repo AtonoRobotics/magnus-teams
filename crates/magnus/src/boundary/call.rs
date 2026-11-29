@@ -135,7 +135,7 @@ impl Kernel {
                     // wake a review. Only watched tools pay for the
                     // answer's clone (#369). The app's own watches, the
                     // catalog's included.
-                    if !o.is_error && c.watch.iter().any(|w| w.tool == f.remote) && !crate::team::sign_in::is_workspace_owner(&person) {
+                    if !o.is_error && c.watch.iter().any(|w| w.tool == f.remote) && !crate::shared::sign_in::is_workspace_owner(&person) {
                         let data = o.structured.clone().or_else(|| serde_json::from_str(&o.text).ok()).unwrap_or(Value::Null);
                         self.note_watched(&person, &f.app, &f.remote, &c.watch, &data).await;
                     }

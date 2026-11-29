@@ -1,0 +1,27 @@
+# 2026-11-29 — The server's `team` module is `shared`
+
+## Choice
+`crates/magnus/src/team/` is `crates/magnus/src/shared/`, and every
+`crate::team::` path is `crate::shared::`, following the app's rename the same
+day (2026-11-29-the-app-says-shared-not-team). The notices route is
+`/v1/shared/notices`; the app is served by the same server, so both move at
+once.
+
+What keeps the word, and why:
+- the event kind `team` and its variant `Ev::Team`, and `team_mission`: event
+  kinds are never edited;
+- the folder on the server's disk that holds shared projects' files
+  (`state_dir/team`): renaming it would move people's files;
+- the agent's tools `team_read_knowledge`, `team_read_file`,
+  `team_propose_edit`, `team_create_file`, and their family `team`: the
+  invariant tests (the owner's) name them;
+- the Team Admin role (`team-admin`, `team_admin`, `is_team_admin`), the
+  Terms of Use and Privacy wording, and the spend label "Team agent · …":
+  whether the role stays and what the legal text says are the owner's to
+  decide, and were asked.
+
+## Reason
+Replaced means removed: shared projects replaced teams, so the code that
+serves them is named for them. A module path changes nothing stored or
+promised, so it moves now; what is stored, pinned by the owner's tests, or
+promised to people waits for its own reason.

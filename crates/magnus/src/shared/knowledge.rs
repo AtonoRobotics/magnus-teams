@@ -264,12 +264,12 @@ mod tests {
         w.projects.insert("p".into(), Project { owner: "in".into(), members: vec!["gone".into()], curators: vec!["gone".into()], ..Default::default() });
         assert!(!w.may_read(Some("p"), "gone"), "a project's list let someone outside the workspace read it");
         assert!(!w.may_curate(Some("p"), "gone") && !w.may_read(None, "gone"));
-        let mut l = crate::team::Ledger::default();
-        l.apply(&crate::team::Change::Created { workspace: "w".into(), name: "T".into(), owner: "a".into() });
-        l.apply(&crate::team::Change::Member { workspace: "w".into(), person: "mo".into(), role: Role::Member });
+        let mut l = crate::shared::Ledger::default();
+        l.apply(&crate::shared::Change::Created { workspace: "w".into(), name: "T".into(), owner: "a".into() });
+        l.apply(&crate::shared::Change::Member { workspace: "w".into(), person: "mo".into(), role: Role::Member });
         let def = Project { owner: "a".into(), members: vec!["mo".into()], curators: vec!["mo".into()], ..Default::default() };
-        l.apply(&crate::team::Change::Project { workspace: "w".into(), id: "p".into(), def });
-        l.apply(&crate::team::Change::Removed { workspace: "w".into(), person: "mo".into() });
+        l.apply(&crate::shared::Change::Project { workspace: "w".into(), id: "p".into(), def });
+        l.apply(&crate::shared::Change::Removed { workspace: "w".into(), person: "mo".into() });
         let p = &l.workspace("w").unwrap().projects["p"];
         assert!(p.members.is_empty() && p.curators.is_empty(), "the removed member is still on the project");
     }

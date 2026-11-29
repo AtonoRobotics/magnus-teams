@@ -238,8 +238,8 @@ impl From<Typed> for String {
 pub fn mask_event(ev: &mut Ev) -> Vec<&'static str> {
     let text = match ev {
         Ev::TaskCreated { text, .. } | Ev::ScheduleSet { text, .. } => text,
-        Ev::Team(crate::team::Change::Message { message, .. }) => &mut message.text,
-        Ev::Team(crate::team::Change::Chat { chat: crate::team::chat::Chat::Edited { text, .. }, .. }) => text,
+        Ev::Team(crate::shared::Change::Message { message, .. }) => &mut message.text,
+        Ev::Team(crate::shared::Change::Chat { chat: crate::shared::chat::Chat::Edited { text, .. }, .. }) => text,
         _ => return vec![],
     };
     let m = mask(text);
@@ -318,13 +318,13 @@ mod tests {
         assert_eq!(mask_event(&mut ev), vec!["password"]);
         let Ev::TaskCreated { text, .. } = &ev else { unreachable!() };
         assert_eq!(text, "sign in to acme with password: [hidden password]");
-        let mut said = Ev::Team(crate::team::Change::Message {
+        let mut said = Ev::Team(crate::shared::Change::Message {
             workspace: "w".into(),
             channel: "c".into(),
-            message: crate::team::Message { text: "card 4242424242424242".into(), ..Default::default() },
+            message: crate::shared::Message { text: "card 4242424242424242".into(), ..Default::default() },
         });
         assert_eq!(mask_event(&mut said), vec!["card number"]);
-        let Ev::Team(crate::team::Change::Message { message, .. }) = &said else { unreachable!() };
+        let Ev::Team(crate::shared::Change::Message { message, .. }) = &said else { unreachable!() };
         assert_eq!(message.text, "card [hidden card number ending 4242]");
     }
 }

@@ -336,7 +336,7 @@ const Server = (() => {
     },
 
     /** Shared messages to tell the person about, since `after` (an ISO time) or all. */
-    notices: (/** @type {?string} */ after) => get(`/v1/team/notices${query({ after })}`),
+    notices: (/** @type {?string} */ after) => get(`/v1/shared/notices${query({ after })}`),
 
     /** The terms, the privacy notice, usage data and the tester program. */
     legal: {

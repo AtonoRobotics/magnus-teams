@@ -9,7 +9,7 @@ use super::mount::{audited, Audit};
 use super::Admin;
 use crate::api::err;
 use crate::kernel::Kernel;
-use crate::team::Role;
+use crate::shared::Role;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};

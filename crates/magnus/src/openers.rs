@@ -35,7 +35,7 @@ static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Whether `person` has a Magnus chat to open in: a workspace's sign-in has
 /// none of its own.
 fn has_chat(person: &str) -> bool {
-    !crate::team::sign_in::is_workspace_owner(person)
+    !crate::shared::sign_in::is_workspace_owner(person)
 }
 
 /// What a conversation Magnus opened is called: the welcome is the main

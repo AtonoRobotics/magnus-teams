@@ -50,7 +50,7 @@ async fn list(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>) -> R
     let mut v = body_json(r).await;
     let vault = k.vault.names().unwrap_or_default();
     let (consents, grants) = k.read(|s| {
-        let grants: Vec<(String, String, String, Vec<crate::team::Role>)> = s
+        let grants: Vec<(String, String, String, Vec<crate::shared::Role>)> = s
             .team
             .all()
             .flat_map(|w| w.connectors.iter().filter(|(_, r)| !r.is_empty()).map(|(app, r)| (app.clone(), w.id.clone(), w.name.clone(), r.clone())).collect::<Vec<_>>())
@@ -65,7 +65,7 @@ async fn list(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>) -> R
                 .map(|p| json!({ "id": p.clone(), "name": k.person(&p).map(|x| x.name).filter(|n| !n.is_empty()).unwrap_or(p) }))
                 .collect();
             c["connected_by"] = json!(people);
-            let signed_in = |ws: &str| vault.contains(&crate::connectors::connection_name(&name, &crate::team::sign_in::owner_key(ws)));
+            let signed_in = |ws: &str| vault.contains(&crate::connectors::connection_name(&name, &crate::shared::sign_in::owner_key(ws)));
             c["workspaces"] =
                 json!(grants.iter().filter(|g| g.0 == name).map(|g| json!({ "id": g.1, "name": g.2, "roles": g.3, "signed_in": signed_in(&g.1) })).collect::<Vec<_>>());
         }

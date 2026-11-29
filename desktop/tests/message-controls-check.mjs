@@ -16,7 +16,7 @@ const acts = list => list.map(c => (c.primary ? `*${c.act}` : c.act)).join(" ");
 
 // Which controls, as a table: [what, message, caps, expected]. What the
 // viewer may do comes from the server (`may`, decided once in
-// crates/magnus/src/team/may.rs and chat_entry.rs); here it is drawn. A `*`
+// crates/magnus/src/shared/may.rs and chat_entry.rs); here it is drawn. A `*`
 // marks those at hand; the rest are in the menu, in this order.
 const M = words => Object.fromEntries(["edit", "retry", "feedback", "share", "save", "task", "pin", "delete"].map(k => [k, words.split(" ").includes(k)]));
 const personal = { canReadAloud: true };

@@ -13,7 +13,7 @@ use super::{service::failed, Change, Computer, KillMode, Ledger, Owner, Role, St
 use crate::controls::Refused;
 use crate::events::Ev;
 use crate::kernel::Kernel;
-use crate::team::Role as WorkspaceRole;
+use crate::shared::Role as WorkspaceRole;
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 use std::sync::Arc;

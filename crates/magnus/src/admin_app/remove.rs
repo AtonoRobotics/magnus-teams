@@ -17,7 +17,7 @@ use super::mount::{audited, body_json, control, seg, Audit};
 use super::people::refuse;
 use super::Admin;
 use crate::kernel::Kernel;
-use crate::team::{Change, Role};
+use crate::shared::{Change, Role};
 use axum::extract::{Path, State};
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -38,7 +38,7 @@ pub struct Held {
     pub member_of: Vec<String>,
 }
 
-pub fn held(team: &crate::team::Ledger, id: &str) -> Held {
+pub fn held(team: &crate::shared::Ledger, id: &str) -> Held {
     let mut h = Held::default();
     for w in team.all() {
         h.projects.extend(w.projects.values().filter(|p| p.owner == id).map(|p| (w.id.clone(), p.id.clone())));
@@ -57,7 +57,7 @@ pub fn held(team: &crate::team::Ledger, id: &str) -> Held {
 /// `ws`: `to` when `to` is already a member of `ws`, otherwise the
 /// highest-ranked remaining member of `ws`. An outsider (including a server
 /// admin) is never added to a workspace they do not belong to.
-fn successor_in(team: &crate::team::Ledger, ws: &str, id: &str, to: Option<&str>) -> Option<String> {
+fn successor_in(team: &crate::shared::Ledger, ws: &str, id: &str, to: Option<&str>) -> Option<String> {
     if let Some(to) = to.filter(|t| *t != id && team.role(ws, t).is_some()) {
         return Some(to.to_string());
     }
@@ -67,13 +67,13 @@ fn successor_in(team: &crate::team::Ledger, ws: &str, id: &str, to: Option<&str>
 
 /// Workspaces where `id` is the only member: removing `id` deletes the
 /// workspace rather than leaving an empty, ownerless workspace behind.
-pub fn sole_workspaces(team: &crate::team::Ledger, id: &str) -> Vec<String> {
+pub fn sole_workspaces(team: &crate::shared::Ledger, id: &str) -> Vec<String> {
     team.all().filter(|w| w.members.len() == 1 && w.members.contains_key(id)).map(|w| w.id.clone()).collect()
 }
 
 /// The team changes that move what `id` holds to `to` (or an existing member
 /// of each workspace), or delete it.
-pub fn changes(team: &crate::team::Ledger, id: &str, h: &Held, to: Option<&str>) -> Vec<Change> {
+pub fn changes(team: &crate::shared::Ledger, id: &str, h: &Held, to: Option<&str>) -> Vec<Change> {
     let mut out = vec![];
     let promote = |out: &mut Vec<Change>, ws: &str, person: &str, min_role: Role| {
         if let Some(current) = team.role(ws, person) {
@@ -108,7 +108,7 @@ pub fn changes(team: &crate::team::Ledger, id: &str, h: &Held, to: Option<&str>)
         let Some(routine) = team.workspace(ws).and_then(|w| w.routines.get(r)).cloned() else { continue };
         let recipient = if to.is_some() { successor_in(team, ws, id, to) } else { None };
         match recipient {
-            Some(rec) => out.push(Change::Routine { workspace: ws.clone(), id: r.clone(), routine: crate::team::routines::Routine { by: rec, ..routine } }),
+            Some(rec) => out.push(Change::Routine { workspace: ws.clone(), id: r.clone(), routine: crate::shared::routines::Routine { by: rec, ..routine } }),
             None => out.push(Change::RoutineRemoved { workspace: ws.clone(), id: r.clone() }),
         }
     }
@@ -173,13 +173,13 @@ pub(super) async fn remove(State(k): State<Arc<Kernel>>, Extension(a): Extension
 mod tests {
     use super::*;
 
-    fn team() -> crate::team::Ledger {
-        let mut l = crate::team::Ledger::default();
+    fn team() -> crate::shared::Ledger {
+        let mut l = crate::shared::Ledger::default();
         l.apply(&Change::Created { workspace: "w".into(), name: "W".into(), owner: "ann".into() });
         l.apply(&Change::Member { workspace: "w".into(), person: "bo".into(), role: Role::Member });
-        let p = crate::team::knowledge::Project { id: "p".into(), owner: "ann".into(), members: vec!["ann".into()], ..Default::default() };
+        let p = crate::shared::knowledge::Project { id: "p".into(), owner: "ann".into(), members: vec!["ann".into()], ..Default::default() };
         l.apply(&Change::Project { workspace: "w".into(), id: "p".into(), def: p });
-        let r = crate::team::routines::Routine { channel: "c".into(), text: "t".into(), every_hours: 1, by: "ann".into(), last_at: None, ..Default::default() };
+        let r = crate::shared::routines::Routine { channel: "c".into(), text: "t".into(), every_hours: 1, by: "ann".into(), last_at: None, ..Default::default() };
         l.apply(&Change::Routine { workspace: "w".into(), id: "r".into(), routine: r });
         l
     }

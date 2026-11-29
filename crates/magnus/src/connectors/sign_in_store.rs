@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What a workspace's key starts with where a person's id stands for a
-/// person's (`team::sign_in::owner_key`). A person id has no `:`
+/// person's (`shared::sign_in::owner_key`). A person id has no `:`
 /// (`accounts::valid_person_id`), so neither is ever read as the other.
 const PROJECT_PREFIX: &str = "workspace:";
 

@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use crate::events::Ev;
     use crate::log::Event;
-    use crate::team::Change;
+    use crate::shared::Change;
     use serde_json::json;
 
     const STOP_AFTER: u32 = 3;

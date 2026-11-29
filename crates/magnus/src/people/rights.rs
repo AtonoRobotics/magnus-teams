@@ -168,7 +168,7 @@ impl Rights<'_> {
     /// Whether their roles here let them start a workspace. The server also
     /// keeps Team Admins of its own (`Kernel::is_team_admin`).
     pub fn holds_team_admin_role(&self) -> bool {
-        self.holds(crate::team::team_admin::ROLE)
+        self.holds(crate::shared::team_admin::ROLE)
     }
 }
 

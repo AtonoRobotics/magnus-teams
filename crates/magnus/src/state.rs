@@ -47,13 +47,13 @@ pub struct State {
     pub envelopes: crate::envelope::Ledger,
     pub staged: crate::staging::Ledger,
     pub security: crate::security_ledger::SecurityLedger,
-    pub missions: crate::team::missions::MissionLedger,
+    pub missions: crate::shared::missions::MissionLedger,
     pub prefetches: HashMap<String, (String, i64, crate::tools::Label)>,
     pub memory_superseded: HashMap<String, String>,
     pub memory_archived: HashSet<String>,
     pub outcomes: crate::outcomes::Ledger,
     pub local: crate::local::Ledger,
-    pub team: crate::team::Ledger,
+    pub team: crate::shared::Ledger,
     pub outside_agents: crate::a2a::Ledger,
     pub account_links: crate::account_links::Ledger,
     pub legal: crate::legal::Ledger,
@@ -164,7 +164,7 @@ impl State {
             Ev::Desktop(c) => self.local.desktop.apply(c),
             Ev::OutsideAgent(c) => self.outside_agents.apply(e.at, c),
             Ev::Team(c) => {
-                if let crate::team::Change::Deleted { workspace } = c {
+                if let crate::shared::Change::Deleted { workspace } = c {
                     self.missions.drop_workspace(workspace);
                 }
                 self.team.apply_at(c, e.seq)
@@ -277,7 +277,7 @@ impl State {
                 if let Some(p) = item.strip_prefix("person:") {
                     self.erasures.record(p, e.seq, self.identity.subject(p).map(str::to_string));
                 }
-                if let Some(task) = item.strip_prefix(crate::team::upkeep::NOTES) {
+                if let Some(task) = item.strip_prefix(crate::shared::upkeep::NOTES) {
                     self.team.drop_notes(task);
                 }
                 if let Some(thread) = self.trash.remove(item) {

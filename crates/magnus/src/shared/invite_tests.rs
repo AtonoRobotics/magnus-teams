@@ -7,8 +7,8 @@
 //! admin of the workspace.
 
 use crate::admin_app::tests::{server_with, Server};
-use crate::team::chat::{Chat, Invite};
-use crate::team::{Change, Role};
+use crate::shared::chat::{Chat, Invite};
+use crate::shared::{Change, Role};
 use axum::Router;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};

@@ -1,6 +1,6 @@
 use super::personal::{Personal, CAPS};
 use super::*;
-use crate::team::Role;
+use crate::shared::Role;
 
 /// A conversation of two entries: one the viewer may delete, one they may not.
 struct Two;

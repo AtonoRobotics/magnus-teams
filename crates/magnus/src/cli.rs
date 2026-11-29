@@ -218,7 +218,7 @@ async fn run(cfg: Config) -> Result<()> {
     crate::catalog_withdrawal::schedule(k.clone());
     crate::computer::schedule(k.clone());
     crate::unattended::schedule(k.clone());
-    crate::team::schedule(k.clone());
+    crate::shared::schedule(k.clone());
     crate::spend::schedule(k.clone());
     crate::channels::schedule(k.clone());
     tokio::spawn(k.clone().sweep());

@@ -10,7 +10,7 @@ use crate::account_removal::TeamWork;
 use crate::accounts::Status;
 use crate::events::Ev;
 use crate::people::Authority;
-use crate::team::{Change, Role};
+use crate::shared::{Change, Role};
 use axum::Router;
 use serde_json::json;
 

@@ -58,7 +58,7 @@ pub fn can_read(p: &Person, readers: &[Vec<String>]) -> bool {
 /// use it, never who may read someone's own account.
 fn app_readers(c: Option<&crate::config::Connector>, person: &[String]) -> Vec<String> {
     match c {
-        Some(c) if !c.access_groups.is_empty() && c.owner.is_none() && !crate::team::signs_in_per_person(c) => {
+        Some(c) if !c.access_groups.is_empty() && c.owner.is_none() && !crate::shared::signs_in_per_person(c) => {
             let mut g: Vec<String> = c.access_groups.iter().map(|g| format!("group:{g}")).collect();
             g.sort();
             g

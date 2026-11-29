@@ -92,7 +92,7 @@ class MockMagnusHandler(http.server.SimpleHTTPRequestHandler):
                     {"id": "m2", "kind": "answer", "role": "assistant", "text": "Audited 18 renewals across Gmail and Stripe. Twelve annual accounts qualify for 90-day grandfathering.", "at": "2026-11-28T00:01:00Z"},
                 ],
             })
-        if p in ("/v1/workspaces", "/v1/notices", "/v1/team/notices", "/v1/computers", "/v1/rules", "/v1/subagents", "/v1/staged", "/v1/stops"):
+        if p in ("/v1/workspaces", "/v1/notices", "/v1/shared/notices", "/v1/computers", "/v1/rules", "/v1/subagents", "/v1/staged", "/v1/stops"):
             return self._send_json([])
         if p in ("/v1/legal", "/v1/legal/status"):
             return self._send_json({"set_up": True, "terms_due": False, "usage_due": False})

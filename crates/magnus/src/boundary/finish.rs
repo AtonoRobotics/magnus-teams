@@ -57,9 +57,9 @@ impl Kernel {
         let d = || data.cloned().unwrap_or_default();
         match crate::tool_registry::taint(&a.tool) {
             // What the search returned decides; a result that says nothing is untrusted and private.
-            // A read may name where its private data is from (a shared project's own, `team::project_source`).
+            // A read may name where its private data is from (a shared project's own, `shared::project_source`).
             Taint::Returned => {
-                let source = d()[crate::team::SOURCE_KEY].as_str().map_or_else(|| f.app.clone(), str::to_string);
+                let source = d()[crate::shared::SOURCE_KEY].as_str().map_or_else(|| f.app.clone(), str::to_string);
                 (Label { untrusted: d()["untrusted"] != false, private: d()["private"] != false }, vec![source])
             }
             // A reference file carries its own taint (M1, M2).

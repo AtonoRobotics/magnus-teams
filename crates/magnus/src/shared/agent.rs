@@ -42,7 +42,7 @@ fn open_to_personal(tool: &str) -> bool {
 
 /// Whether an app acts through each person's own sign-in, rather than having
 /// no credential or the organisation's key. A shared project's own sign-in
-/// to such an app serves its members who have none (`team::sign_in`).
+/// to such an app serves its members who have none (`shared::sign_in`).
 pub(crate) fn signs_in_per_person(c: &crate::config::Connector) -> bool {
     c.credential.is_some() && c.auth.as_deref() == Some(crate::connectors::OAUTH)
 }

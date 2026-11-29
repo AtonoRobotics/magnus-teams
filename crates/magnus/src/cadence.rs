@@ -1,7 +1,7 @@
 //! When a recurring thing is next due: the arithmetic a person's schedules
 //! and a team's routines share, and nothing else. What firing means, whose
 //! authority and budget it spends, and what it records stay with each
-//! (`state::Schedule`, `team::routines`). Pure: the clock and the time zone
+//! (`state::Schedule`, `shared::routines`). Pure: the clock and the time zone
 //! are passed in.
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Utc, Weekday};
 

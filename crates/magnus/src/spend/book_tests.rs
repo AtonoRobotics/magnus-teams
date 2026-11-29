@@ -88,7 +88,7 @@ fn trashing_a_team_task_does_not_give_its_workspaces_spend_back() {
     log.extend(team(2));
     log.extend([cost(11, "r1", 1.0), finished(12, "r1"), event(13, "person:ada", json!({ "kind": "trashed", "item": "task_1", "person": "ada" }))]);
     let s = fold(&log);
-    assert_eq!(crate::team::spend::spent_this_month(&s, "w", now()), 1.0, "the workspace's spend went with the task");
+    assert_eq!(crate::shared::spend::spent_this_month(&s, "w", now()), 1.0, "the workspace's spend went with the task");
 }
 
 /// Erasing a person takes their name off their spend, not the spend: the

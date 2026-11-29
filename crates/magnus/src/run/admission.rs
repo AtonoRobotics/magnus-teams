@@ -59,7 +59,7 @@ impl<'a> Admission<'a> {
         if let Some(why) = self.s.sub_agents.refusal(&self.run.id, tool) {
             return Err(hard(why));
         }
-        match crate::team::refusal(self.s, self.run, tool) {
+        match crate::shared::refusal(self.s, self.run, tool) {
             Some(why) => Err(hard(why)),
             None => Ok(()),
         }

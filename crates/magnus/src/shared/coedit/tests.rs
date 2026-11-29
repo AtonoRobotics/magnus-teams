@@ -9,8 +9,8 @@ use crate::admin_app::tests::{server_with, Server};
 use crate::boundary::{Action, Issuer};
 use crate::events::Ev;
 use crate::kernel::{Kernel, NewRun};
-use crate::team::post_check_tests::{serve_checks, Says};
-use crate::team::Change;
+use crate::shared::post_check_tests::{serve_checks, Says};
+use crate::shared::Change;
 use crate::tools::Label;
 use axum::Router;
 use serde_json::{json, Value};
@@ -287,9 +287,9 @@ async fn a_copy_stays_its_sharers_and_a_coedited_file_is_the_projects() {
     // A co-edited records file must be records.
     assert_eq!(share(&s, "sam", &ws, "q.json", b"{not json").await.0, 400);
     // A held file shared to co-edit.
-    let held = crate::team::File { name: "costs.csv".into(), size: 4, by: "mo".into(), coedit: false };
+    let held = crate::shared::File { name: "costs.csv".into(), size: 4, by: "mo".into(), coedit: false };
     s.k.emit("kernel", Ev::Team(Change::Held { workspace: ws.clone(), person: "mo".into(), file: held })).await.unwrap();
-    let dir = crate::team::agent::held_dir(&s.k, &ws, "mo");
+    let dir = crate::shared::agent::held_dir(&s.k, &ws, "mo");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("costs.csv"), "a,1\n").unwrap();
     let (st, v) = s.post(&s.token("mo").await, &format!("/v1/workspaces/{ws}/held/costs.csv/share?share=coedit"), json!({})).await;

@@ -28,7 +28,7 @@ const MAX_NOTICES: usize = 20;
 const PREVIEW_CHARS: usize = 140;
 
 pub fn router() -> Router<Arc<Kernel>> {
-    Router::new().route("/v1/team/notices", get(notices))
+    Router::new().route("/v1/shared/notices", get(notices))
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

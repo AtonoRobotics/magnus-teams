@@ -40,7 +40,7 @@ fn limits(s: &State, now: DateTime<Utc>) -> Vec<(String, String, f64, f64)> {
     }
     for w in s.team.all() {
         if let Some(l) = w.chat.limit_usd {
-            out.push((format!("workspace:{}", w.id), format!("The shared project {}'s limit", w.name), crate::team::spend::spent_this_month(s, &w.id, now), l));
+            out.push((format!("workspace:{}", w.id), format!("The shared project {}'s limit", w.name), crate::shared::spend::spent_this_month(s, &w.id, now), l));
         }
     }
     out

@@ -5,7 +5,7 @@
 //! name owner, admin or guest; the server's own directory
 //! (`accounts::Role`, what the People screen and the command line set)
 //! names admin or member. An owner is an owner; an admin in either place is
-//! an admin. This is the server's axis, not a workspace's (`team::Role`): a
+//! an admin. This is the server's axis, not a workspace's (`shared::Role`): a
 //! Team Admin administers their workspace and nothing here.
 
 use crate::accounts::Role as Directory;

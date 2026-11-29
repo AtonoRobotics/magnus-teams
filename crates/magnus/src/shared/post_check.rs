@@ -76,7 +76,7 @@ fn first_holds(text: &str, run: &Run, to: &str, within: Option<&str>) -> Option<
 /// (2026-11-28-projects-without-hoops).
 pub(crate) fn holds_private_for(run: &Run, within: Option<&str>) -> bool {
     let Some(workspace) = within else { return run.private };
-    let own = crate::team::project_source(workspace);
+    let own = crate::shared::project_source(workspace);
     run.read_private || run.private_from.iter().any(|from| !from.is_empty() && *from != own)
 }
 

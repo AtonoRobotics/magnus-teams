@@ -89,7 +89,7 @@ fn target(params: &Value) -> Option<Target> {
 pub(crate) fn still_admitted(s: &State, agent: &OutsideAgent, to: &Target) -> bool {
     match to {
         Target::Person(p) => *p == agent.person,
-        Target::Project(w) => s.team.role(w, &agent.person).is_some_and(|r| r >= crate::team::Role::Admin),
+        Target::Project(w) => s.team.role(w, &agent.person).is_some_and(|r| r >= crate::shared::Role::Admin),
     }
 }
 
@@ -254,14 +254,14 @@ impl Kernel {
             w.channels.iter().find(|(_, c)| c.name == PROJECT_CHANNEL).or_else(|| w.channels.iter().next()).map(|(id, _)| id.clone())
         })?;
         let msg = new_id("msg");
-        let message = crate::team::Message {
+        let message = crate::shared::Message {
             id: msg.clone(),
             sender: format!("{SENDER_PREFIX}{}", agent.id),
             text: format!("{} (outside agent, guest) asks:\n{text}", agent.name),
             thread: None,
             at: chrono::Utc::now(),
         };
-        let ev = Ev::Team(crate::team::Change::Message { workspace: workspace.into(), channel: channel.clone(), message });
+        let ev = Ev::Team(crate::shared::Change::Message { workspace: workspace.into(), channel: channel.clone(), message });
         Some((None, Some((channel, msg)), vec![ev]))
     }
 

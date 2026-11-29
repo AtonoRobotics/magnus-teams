@@ -7,7 +7,7 @@
 
 use crate::admin_app::tests::{server_with, Server};
 use crate::events::Ev;
-use crate::team::{Change, Note};
+use crate::shared::{Change, Note};
 use axum::Router;
 use serde_json::{json, Value};
 
@@ -188,7 +188,7 @@ async fn a_teams_words_stay_private_in_a_members_own_runs() {
 
 #[test]
 fn an_expired_note_reads_as_nothing() {
-    let mut l = crate::team::Ledger::default();
+    let mut l = crate::shared::Ledger::default();
     l.apply(&Change::Note { workspace: "w".into(), task: "t".into(), note: Note::default() });
     assert!(l.notes("t").is_empty());
     l.apply(&Change::Note { workspace: "w".into(), task: "t".into(), note: Note { id: "n".into(), ..Default::default() } });

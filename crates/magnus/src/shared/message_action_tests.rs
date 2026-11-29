@@ -5,8 +5,8 @@
 
 use crate::admin_app::tests::{server_with, Server};
 use crate::events::Ev;
-use crate::team::chat::Chat;
-use crate::team::Change;
+use crate::shared::chat::Chat;
+use crate::shared::Change;
 use axum::Router;
 use serde_json::{json, Value};
 

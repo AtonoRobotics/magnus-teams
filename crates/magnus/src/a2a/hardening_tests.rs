@@ -8,8 +8,8 @@ use super::fake::{self, ask, request};
 use super::tests::{on_big_stacks, run, said, send, server};
 use super::{COMPLETED, MAX_TEXT_CHARS, WORKING};
 use crate::events::Ev;
-use crate::team::post_check_tests::{serve_checks, Says};
-use crate::team::Role;
+use crate::shared::post_check_tests::{serve_checks, Says};
+use crate::shared::Role;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -131,8 +131,8 @@ async fn project_request(s: &crate::admin_app::tests::Server, f: &fake::Fake) ->
 }
 
 fn post_in_thread(ws: &str, channel: &str, thread: &str, sender: &str, text: &str) -> Ev {
-    let message = crate::team::Message { id: crate::kernel::new_id("msg"), sender: sender.into(), text: text.into(), thread: Some(thread.into()), at: chrono::Utc::now() };
-    Ev::Team(crate::team::Change::Message { workspace: ws.into(), channel: channel.into(), message })
+    let message = crate::shared::Message { id: crate::kernel::new_id("msg"), sender: sender.into(), text: text.into(), thread: Some(thread.into()), at: chrono::Utc::now() };
+    Ev::Team(crate::shared::Change::Message { workspace: ws.into(), channel: channel.into(), message })
 }
 
 /// In a project, GetTask carries only what a person wrote: an agent's
@@ -164,13 +164,13 @@ fn an_agent_whose_admitting_admin_left_is_refused_with_nothing_run() {
         let (key, ws, channel, _, task) = project_request(&s, &f).await;
         let posts = |s: &crate::admin_app::tests::Server| s.k.read(|st| st.team.workspace(&ws).map(|w| w.channels[&channel].messages.len()));
         let before = posts(&s);
-        s.k.emit("kernel", Ev::Team(crate::team::Change::Member { workspace: ws.clone(), person: "mo".into(), role: Role::Member })).await.unwrap();
+        s.k.emit("kernel", Ev::Team(crate::shared::Change::Member { workspace: ws.clone(), person: "mo".into(), role: Role::Member })).await.unwrap();
         let (st, v) = ask(&s, &key, "SendMessage", request("m-2", "And again on Friday.", json!({ "project": ws }))).await;
         assert_eq!((st, v["error"]["code"].as_i64()), (403, Some(super::inbound::NOT_ADMITTED)), "{v}");
         let (st, v) = ask(&s, &key, "GetTask", json!({ "id": task })).await;
         assert_eq!((st, v["error"]["code"].as_i64()), (403, Some(super::inbound::NOT_ADMITTED)), "it still reads the project: {v}");
         assert_eq!(posts(&s), before, "a refused request was posted");
-        s.k.emit("kernel", Ev::Team(crate::team::Change::Deleted { workspace: ws.clone() })).await.unwrap();
+        s.k.emit("kernel", Ev::Team(crate::shared::Change::Deleted { workspace: ws.clone() })).await.unwrap();
         let (st, v) = ask(&s, &key, "SendMessage", request("m-3", "Hello?", json!({ "project": ws }))).await;
         assert_eq!(st, 403, "{v}");
         s.done().await;

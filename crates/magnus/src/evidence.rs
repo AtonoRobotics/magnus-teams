@@ -170,7 +170,7 @@ pub fn receipts(s: &State, run: &Run, class: Class) -> Vec<Value> {
                 "reversible": reversible,
             });
             // A quote or invoice sent from a co-edited file names the version that went.
-            let versions = crate::team::coedit::versions_sent(run, i);
+            let versions = crate::shared::coedit::versions_sent(run, i);
             if !versions.is_empty() {
                 r["versions"] = json!(versions);
             }

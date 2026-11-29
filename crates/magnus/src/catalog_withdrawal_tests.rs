@@ -208,7 +208,7 @@ async fn a_projects_connection_is_ended_and_its_admins_told() {
     assert_eq!(st, 200, "{v}");
     let ws = v["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
-    let project = crate::team::sign_in::owner_key(&ws);
+    let project = crate::shared::sign_in::owner_key(&ws);
     let (revoke_at, revoked) = revoker().await;
     sign_in(&k, "github", &project, &revoke_at);
 

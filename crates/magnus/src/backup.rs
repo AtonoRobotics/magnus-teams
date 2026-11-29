@@ -182,7 +182,7 @@ impl Kernel {
         let accounts = crate::person_stores::take_accounts(&self.cfg).await?;
         let devices = crate::person_stores::take_devices(&self.cfg)?;
         let cfg = self.cfg.clone();
-        let team_files = tokio::task::spawn_blocking(move || crate::team::pack_files(&cfg)).await??;
+        let team_files = tokio::task::spawn_blocking(move || crate::shared::pack_files(&cfg)).await??;
         let doc = json!({
             "format": FORMAT, "made_at": made, "through_seq": through, "scrubbed_through": scrubbed, "events": rows,
             "vault": { "key": B64.encode(vault_key), "secrets": secrets },
@@ -500,7 +500,7 @@ pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usiz
     }
     // The backup does not say whose each row is; the events do.
     tx.batch_execute(crate::log::CONTENT_OWNERS).await?;
-    tx.batch_execute(crate::team::missions::OPEN_WEB_OWNERS).await?;
+    tx.batch_execute(crate::shared::missions::OPEN_WEB_OWNERS).await?;
     tx.batch_execute(&crate::knowledge_owner::owners_sql()).await?;
     // The vault first, then the log's commit: a vault that cannot be
     // written leaves the log empty, so the restore can be run again; a
@@ -526,7 +526,7 @@ pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usiz
     let (c, w) = (cfg.clone(), v.clone());
     tokio::task::spawn_blocking(move || restore_databases(&c, &w)).await??;
     let (c, w) = (cfg.clone(), v.clone());
-    tokio::task::spawn_blocking(move || crate::team::unpack_files(&c, &w)).await??;
+    tokio::task::spawn_blocking(move || crate::shared::unpack_files(&c, &w)).await??;
     // The accounts tables likewise (#466), without a session: emptied and
     // loaded on their own connection (a data load cannot run inside the
     // log's transaction, and must not meet rows a run before it left),

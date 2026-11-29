@@ -88,7 +88,7 @@ fn dispatch_does_not_match_a_tool_by_name() {
         ("evidence.rs", include_str!("../evidence.rs")),
         ("web_reads.rs", include_str!("../web_reads.rs")),
         ("knowledge.rs", include_str!("../knowledge.rs")),
-        ("team/agent.rs", include_str!("../team/agent.rs")),
+        ("shared/agent.rs", include_str!("../shared/agent.rs")),
     ];
     let names: BTreeSet<String> = all().map(|t| format!("\"{}\"", t.name)).collect();
     for (file, src) in files {

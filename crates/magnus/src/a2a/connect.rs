@@ -11,7 +11,7 @@ use super::ledger::{Change, OutsideAgent, Scheme, Target};
 use crate::connectors::Refusal;
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
-use crate::team::Role;
+use crate::shared::Role;
 use axum::http::StatusCode;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use serde::Deserialize;

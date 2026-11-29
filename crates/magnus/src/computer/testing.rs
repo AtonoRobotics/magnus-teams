@@ -86,8 +86,8 @@ pub(super) fn person(id: &str) -> Owner {
 /// both take control.
 pub(super) async fn shared_computer(s: &Server) -> String {
     let ws = "w1";
-    s.k.emit("person:sam", Ev::Team(crate::team::Change::Created { workspace: ws.into(), name: "Ops".into(), owner: "sam".into() })).await.unwrap();
-    s.k.emit("person:sam", Ev::Team(crate::team::Change::Member { workspace: ws.into(), person: "mo".into(), role: crate::team::Role::Member })).await.unwrap();
+    s.k.emit("person:sam", Ev::Team(crate::shared::Change::Created { workspace: ws.into(), name: "Ops".into(), owner: "sam".into() })).await.unwrap();
+    s.k.emit("person:sam", Ev::Team(crate::shared::Change::Member { workspace: ws.into(), person: "mo".into(), role: crate::shared::Role::Member })).await.unwrap();
     s.k.reconcile_computers().await;
     s.computers_of(&Owner::Workspace(ws.into()))[0].id.clone()
 }

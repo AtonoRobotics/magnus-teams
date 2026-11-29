@@ -1,13 +1,13 @@
-//! A team workspace's own tools, in the order `team::specs` offers them.
+//! A team workspace's own tools, in the order `shared::specs` offers them.
 //! The team agent's own tools went with its runs
 //! (2026-11-22-retire-team-agent-runs); what is left is reading a base,
 //! which a person's own agent may do for a base its owner may read, and a
 //! shared project's files: reading one, making a new one, and proposing an
 //! edit to a co-edited one. What it makes or changes is its person's own
 //! draft until its shared chat ask's answer goes out
-//! (`team::coedit`), so it changes nothing anyone sees before then.
+//! (`shared::coedit`), so it changes nothing anyone sees before then.
 use super::{Class, Decl, Exec, Offer, Taint};
-use crate::team::TeamOp;
+use crate::shared::TeamOp;
 use crate::tools::{obj, Audience, Label, Risk};
 use serde_json::json;
 

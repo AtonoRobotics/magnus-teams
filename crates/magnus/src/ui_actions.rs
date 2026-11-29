@@ -20,7 +20,7 @@ use std::sync::Arc;
 const MAX_ANSWER_CHARS: usize = 4_000;
 
 pub fn router() -> Router<Arc<Kernel>> {
-    Router::new().route("/v1/tasks/{task}/actions/{index}", post(pressed)).merge(crate::local::router()).merge(crate::team::router()).merge(crate::ui::routes::router())
+    Router::new().route("/v1/tasks/{task}/actions/{index}", post(pressed)).merge(crate::local::router()).merge(crate::shared::router()).merge(crate::ui::routes::router())
 }
 
 #[derive(Deserialize, Default)]

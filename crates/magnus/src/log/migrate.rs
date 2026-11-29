@@ -170,7 +170,7 @@ async fn migrate_root(admin: &Client, root_url: &str, db: &str) -> Result<()> {
 /// events, by the same rule as `State::content_owner`.
 pub fn content_walls_sql(role: &str) -> String {
     let reader = format!("{role}_person");
-    let (owners, open_web, knowledge) = (CONTENT_OWNERS, crate::team::missions::OPEN_WEB_OWNERS, crate::knowledge_owner::owners_sql());
+    let (owners, open_web, knowledge) = (CONTENT_OWNERS, crate::shared::missions::OPEN_WEB_OWNERS, crate::knowledge_owner::owners_sql());
     format!(
         "ALTER TABLE public.content ADD COLUMN IF NOT EXISTS person text;
          CREATE INDEX IF NOT EXISTS content_person ON public.content (person);
@@ -201,7 +201,7 @@ pub const CONTENT_OWNERS: &str = "UPDATE public.content c SET person = o.person 
             WHERE i.kind = 'item' AND i.body->>'id' = e.body->>'id' ORDER BY i.seq LIMIT 1)
         WHEN e.kind = 'schedule_ended' THEN (SELECT x.body->>'person' FROM public.events x
             WHERE x.kind = 'schedule_set' AND x.body->>'id' = e.body->>'id' ORDER BY x.seq LIMIT 1)
-        -- `team::owner`: a message and its edits are the sender's, a
+        -- `shared::owner`: a message and its edits are the sender's, a
         -- request's are the requester's, a mark is its person's.
         WHEN e.kind = 'team' THEN NULLIF(CASE e.body->>'change'
             WHEN 'message' THEN regexp_replace(w.body->'message'->>'sender', '^agent:', '')

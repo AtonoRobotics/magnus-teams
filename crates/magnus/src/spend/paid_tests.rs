@@ -169,7 +169,7 @@ async fn a_call_for_no_run_is_charged_to_its_owner_and_refused_at_its_limit() {
     let m = month::key(Utc::now());
     let sp = s.k.read(|st| month::spent(st, &m));
     assert_eq!((sp.by_agent.get("server").copied(), sp.by_agent.get("team:w").copied()), (Some(0.05), Some(0.05)), "{sp:?}");
-    let team = s.k.read(|st| crate::team::spend::spent_this_month(st, "w", Utc::now()));
+    let team = s.k.read(|st| crate::shared::spend::spent_this_month(st, "w", Utc::now()));
     assert!(near(team, 0.05), "the workspace's month did not count its review");
 
     emit(&s, "person:sam", json!({ "kind": "team", "change": "chat", "workspace": "w", "chat": { "what": "spend_limit", "usd": 0.05 } })).await;

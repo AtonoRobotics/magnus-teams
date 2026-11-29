@@ -248,7 +248,7 @@ async fn panel(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::team::Role;
+    use crate::shared::Role;
 
     #[test]
     fn a_channel_is_named_from_what_was_typed() {

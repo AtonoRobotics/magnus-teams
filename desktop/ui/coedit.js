@@ -7,7 +7,7 @@
 // other binary file is checked out to one editor at a time.
 "use strict";
 
-// The wire types, as the server defines them (crates/magnus/src/team/coedit):
+// The wire types, as the server defines them (crates/magnus/src/shared/coedit):
 /** @typedef {"mine"|"theirs"} CoeditKeep  merge::Keep */
 /** @typedef {{ at: string, before?: ?string, after?: ?string }} CoeditEdit  merge::Edit */
 /** @typedef {{ at: string, base?: ?string, mine?: ?string, theirs?: ?string }} CoeditConflict  merge::Conflict */

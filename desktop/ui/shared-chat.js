@@ -10,7 +10,7 @@
 
 /**
  * A channel's items as the server sends them: the personal chat's entries
- * (crates/magnus/src/chat_entry.rs, built in crates/magnus/src/team/items.rs).
+ * (crates/magnus/src/chat_entry.rs, built in crates/magnus/src/shared/items.rs).
  * A request's work is a personal task row, with whom it is for and where it shows.
  * @typedef {{ task_id: string, title: string, text: string, status: "running"|"suspended"|"completed"|"failed"|"cancelled", waiting_on: ?string, status_line: ?string, requester: string, steps: number, doing: ?string, long: boolean, thread: ?string, started: string }} SharedWork
  * @typedef {{ id: string, name: string, media_type?: string, size?: number }} SharedFile
