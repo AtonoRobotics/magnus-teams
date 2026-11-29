@@ -122,7 +122,8 @@ assert.match(sandbox.sharedPeopleHtml({ ...owner, id: "w" }, [], caps), /data-in
 const ownerPage = sandbox.sharedPeopleHtml(owner, [], caps);
 assert.match(ownerPage, /data-hand-on/, "the owner cannot leave by handing the project on");
 assert.doesNotMatch(ownerPage, /data-leave/, "the owner is offered to leave without handing the project on");
-assert.deepEqual(plain(sandbox.sharedHeirs(owner).map(m => m.id)), ["sam", "leo"]);
+// A const of the page is not on its global: ask the page itself.
+assert.deepEqual(plain(vm.runInContext("sharedHeirs(Shared.homes.w).map(m => m.id)", sandbox)), ["sam", "leo"]);
 const alone = { ...owner, members: [owner.members[0], { id: "gus", name: "Gus", role: "guest", online: false }] };
 assert.doesNotMatch(sandbox.sharedPeopleHtml(alone, [], caps), /data-hand-on|data-leave/, "the owner is offered to hand the project to a guest");
 assert.match(sandbox.sharedPeopleHtml(alone, [], caps), /data-delete-workspace/);
