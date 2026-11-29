@@ -1,12 +1,12 @@
 //! The money ledger: what every paid model call cost, by month, person,
-//! agent, model, project and workspace (decisions/2026-11-23-one-ledger-for-money.md).
+//! agent, model and project (decisions/2026-11-23-one-ledger-for-money.md).
 //!
 //! A line is written when the cost is folded, from the usage events, and
 //! nothing that deletes content touches it: trashing a task, removing it
 //! for good, or erasing a person takes their words, not their money. So a
 //! person at their monthly limit cannot spend again by trashing what they
 //! did, and a replay folds the same events to the same totals. The month's
-//! totals (`month`), the shared project's (`shared::spend`) and every limit read here.
+//! totals (`month`) and every limit read here.
 //!
 //! An erased person's lines stay under [`ERASED`] with no project, which
 //! may be theirs: the server's and the shared project's totals still count them, and
@@ -28,7 +28,7 @@ pub const ERASED: &str = "(erased)";
 pub const SERVER_AGENT: &str = "server";
 
 /// One line of the ledger. Empty strings mean none: no person (the server's
-/// own call, a workspace's), no project, no workspace.
+/// own call, a workspace's), no project.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Line {
     /// `YYYY-MM`, the month the cost was folded in (UTC).
@@ -39,9 +39,6 @@ pub struct Line {
     /// `adapter/model`.
     pub model: String,
     pub project: String,
-    /// The workspace whose limit the cost counts against: one paying for
-    /// its own work, or an older release's team-agent run in it.
-    pub workspace: String,
 }
 
 /// Dollars by line.
@@ -100,8 +97,7 @@ fn project_of(s: &State, run: &str) -> String {
 }
 
 /// The line a run's cost goes on at `at`: its person, its agent (a
-/// sub-agent's is its parent's), the model, its project and, for an older
-/// release's team-agent run, its workspace.
+/// sub-agent's is its parent's), the model and its project.
 pub fn line_for_run(s: &State, run: &str, model: Option<&str>, at: DateTime<Utc>) -> Line {
     let r = s.runs.get(run);
     let model = match (model, r) {
@@ -109,26 +105,19 @@ pub fn line_for_run(s: &State, run: &str, model: Option<&str>, at: DateTime<Utc>
         (None, Some(r)) => format!("{}/{}", r.model().0, r.model().1),
         (None, None) => String::new(),
     };
-    let shared = s.authority(run).and_then(|t| s.shared.run_of(&t.task_id));
-    Line {
-        month: super::month::key(at),
-        person: r.map(|r| r.person.clone()).unwrap_or_default(),
-        agent: super::month::agent_of(s, run),
-        model,
-        project: project_of(s, run),
-        workspace: shared.map(|t| t.workspace.clone()).unwrap_or_default(),
-    }
+    Line { month: super::month::key(at), person: r.map(|r| r.person.clone()).unwrap_or_default(), agent: super::month::agent_of(s, run), model, project: project_of(s, run) }
 }
 
-/// The line of a call made for no run: a person's, a workspace's
-/// (`workspace:<id>`) or the server's own (`server`).
+/// The line of a call made for no run: a person's (`person:<id>`), the
+/// server's own (`server`), or, as older releases recorded, a shared
+/// project computer's (`workspace:<id>`).
 pub fn line_for_owner(owner: &str, model: &str, at: DateTime<Utc>) -> Line {
-    let (person, agent, workspace) = match owner.split_once(':') {
-        Some(("person", p)) => (p.to_string(), "personal".to_string(), String::new()),
-        Some(("workspace", w)) => (String::new(), format!("team:{w}"), w.to_string()),
-        _ => (String::new(), SERVER_AGENT.to_string(), String::new()),
+    let (person, agent) = match owner.split_once(':') {
+        Some(("person", p)) => (p.to_string(), "personal".to_string()),
+        Some(("workspace", w)) => (String::new(), format!("team:{w}")),
+        _ => (String::new(), SERVER_AGENT.to_string()),
     };
-    Line { month: super::month::key(at), person, agent, model: model.into(), project: String::new(), workspace }
+    Line { month: super::month::key(at), person, agent, model: model.into(), project: String::new() }
 }
 
 impl State {

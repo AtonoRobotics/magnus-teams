@@ -13,9 +13,8 @@ const sharedRoleLabel = r => ({ owner: "Creator", admin: "Collaborator", member:
  * @typedef {{ id: string, name: string, role: string, online: boolean }} SharedMember
  * @typedef {{ id: string, name: string, project: ?string, mode: "mentions"|"when_helpful", notify: "all"|"mentions"|"off", unread: number, mentions: number, direct: ?{ people: string[], agent: boolean }, archived?: boolean, deleted?: boolean }} SharedChannel
  * @typedef {{ id: string, name: string, owner: string, members: string[], progress: { done: number, total: number }, channels: string[] }} SharedProject
- * @typedef {{ spent_usd: number, limit_usd: ?number }} SharedSpend
  * @typedef {{ name: string, title: string, roles: string[], signs_in: boolean, signed_in: boolean }} SharedApp
- * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: SharedMember[], channels: SharedChannel[], projects: SharedProject[], spend?: SharedSpend, apps?: SharedApp[] }} SharedHome
+ * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: SharedMember[], channels: SharedChannel[], projects: SharedProject[], apps?: SharedApp[] }} SharedHome
  * @typedef {{ kind: "home"|"channel"|"project"|"activity"|"search"|"people", id?: string, thread?: string, tab?: string, q?: string }} SharedPlace
  */
 

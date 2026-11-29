@@ -25,7 +25,6 @@ const home = {
     { id: "c1", name: "general", project: "p1", mode: "mentions", notify: "all", unread: 0, mentions: 0, direct: null },
   ],
   projects: [{ id: "p1", name: "Launch Q4", owner: "bob", members: ["bob", "alice"], progress: { done: 1, total: 2 }, channels: ["c1"] }],
-  spend: { spent_usd: 12, limit_usd: 50, channels: {} },
   apps: [],
 };
 const panelData = {

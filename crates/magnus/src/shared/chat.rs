@@ -145,10 +145,9 @@ pub enum Chat {
     InviteEnded {
         code: String,
     },
-    /// The workspace's limit on what its own work spends in a calendar
-    /// month, in dollars (`shared::spend`). No amount lifts it. One naming a
-    /// channel is an older release's limit on the team agent there, and
-    /// reads as nothing.
+    /// A monthly spend limit older releases set on a workspace, or on the
+    /// team agent in one of its channels. It reads as nothing: nothing a
+    /// shared project pays for itself is left to limit.
     SpendLimit {
         #[serde(default)]
         channel: Option<String>,
@@ -206,8 +205,6 @@ pub struct ChatState {
     pub tasks: BTreeMap<String, Task>,
     pub file_projects: BTreeMap<String, String>,
     pub invites: BTreeMap<String, Invite>,
-    /// The workspace's monthly spend limit in dollars, if one is set.
-    pub limit_usd: Option<f64>,
     /// Messages their senders deleted.
     pub unsent: BTreeSet<String>,
     /// Person, then channel, then when they put it away.
@@ -282,10 +279,10 @@ pub(super) fn apply(w: &mut Workspace, c: &Chat) {
         Chat::InviteEnded { code } => {
             s.invites.remove(code);
         }
-        Chat::SpendLimit { channel: None, usd } => s.limit_usd = *usd,
-        // A channel's limit an older release set bounded only team-agent
-        // runs, which never run now (2026-11-28-team-run-spend-removed).
-        Chat::SpendLimit { channel: Some(_), .. } => {}
+        // A limit an older release set bounded only work the shared project
+        // paid for itself: team-agent runs and its own computer, neither of
+        // which exists now (2026-11-29-a-shared-project-has-no-spend-limit).
+        Chat::SpendLimit { .. } => {}
         Chat::Unsent { channel, id, sender, thread, at } => {
             if let Some(ch) = w.channels.get_mut(channel) {
                 match ch.messages.iter_mut().find(|m| &m.id == id) {

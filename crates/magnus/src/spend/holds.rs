@@ -26,14 +26,13 @@ pub const HELD_CALL_WAIT_SECS: Duration = Duration::from_secs(300);
 
 /// What a call in flight holds, and against which limits: the runs whose
 /// budget it spends (the run and those above it), the grant it acts under,
-/// the person whose month it counts in, and the workspace that pays for it.
+/// and the person whose month it counts in.
 /// The server's month counts every hold.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hold {
     pub runs: Vec<String>,
     pub grant: Option<String>,
     pub person: Option<String>,
-    pub workspace: Option<String>,
     pub usd: f64,
     /// Actions held for a batch of the run's (`runs[0]`) calls made at
     /// once: they count against every other run whose limits the run
@@ -120,7 +119,7 @@ impl Holds {
 }
 
 /// The dollars held against the limits `scope` names: (its run's budget,
-/// its grant, its person's month, the server's month, its workspace).
+/// its grant, its person's month, the server's month).
 pub fn held_for(holds: &[Hold], scope: &Hold) -> HeldFor {
     let mut out = HeldFor::default();
     for h in holds {
@@ -135,9 +134,6 @@ pub fn held_for(holds: &[Hold], scope: &Hold) -> HeldFor {
         if same(&h.person, &scope.person) {
             out.person += h.usd;
         }
-        if same(&h.workspace, &scope.workspace) {
-            out.workspace += h.usd;
-        }
     }
     out
 }
@@ -149,7 +145,6 @@ pub struct HeldFor {
     pub grant: f64,
     pub person: f64,
     pub server: f64,
-    pub workspace: f64,
 }
 
 #[cfg(test)]
@@ -164,7 +159,7 @@ mod tests {
     fn a_hold_counts_against_its_own_limits_and_the_servers() {
         let holds = [of("ada", 1.0), of("bob", 2.0)];
         let h = held_for(&holds, &of("ada", 0.0));
-        assert_eq!((h.run, h.person, h.server, h.workspace), (1.0, 1.0, 3.0, 0.0));
+        assert_eq!((h.run, h.person, h.server), (1.0, 1.0, 3.0));
     }
 
     /// A call that does not fit while another of the same person's is in

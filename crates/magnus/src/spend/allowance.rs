@@ -54,8 +54,7 @@ pub struct Left {
     /// The dollars left under every limit, which a call's worst case must
     /// fit; infinite when none applies.
     pub usd: f64,
-    /// The limit with least left: `task`, `grant`, `person`, `server` or
-    /// `workspace`.
+    /// The limit with least left: `task`, `grant`, `person` or `server`.
     pub of: &'static str,
 }
 
@@ -78,7 +77,6 @@ impl Left {
             "grant" => "the grant's budget",
             "person" => "your spend limit for this month",
             "server" => "the server's spend limit for this month",
-            "workspace" => "the workspace's spend limit for this month",
             _ => "the task's budget",
         }
     }
@@ -139,13 +137,6 @@ fn month_left(s: &State, person: &str, now: DateTime<Utc>, held_person: f64, hel
     left.under(s.spend.server_usd.map(|l| l - all - held_server), "server").under(theirs_left, "person")
 }
 
-/// A workspace's month, less what is held against it.
-fn workspace_left(s: &State, ws: Option<&str>, now: DateTime<Utc>, held_ws: f64, left: Left) -> Left {
-    let Some(w) = ws.and_then(|ws| s.shared.workspace(ws)) else { return left };
-    let spent = crate::shared::spend::spent_this_month(s, &w.id, now);
-    left.under(w.chat.limit_usd.map(|l| l - spent - held_ws), "workspace")
-}
-
 /// The limits a run's calls count against, as a hold names them: the run
 /// and those above it, the grant it acts under, and its person.
 pub fn scope_of_run(s: &State, run: &str) -> Hold {
@@ -163,7 +154,6 @@ pub fn scope_of_run(s: &State, run: &str) -> Hold {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Owner {
     Person(String),
-    Workspace(String),
     /// The server's own: a tool definition's screen outside any run.
     Server,
 }
@@ -173,17 +163,7 @@ impl Owner {
     pub fn key(&self) -> String {
         match self {
             Owner::Person(p) => format!("person:{p}"),
-            Owner::Workspace(w) => format!("workspace:{w}"),
             Owner::Server => super::book::SERVER_AGENT.to_string(),
-        }
-    }
-
-    /// From what a computer's owner or an egress names: `workspace:<id>`
-    /// or a person's id.
-    pub fn of(who: &str) -> Owner {
-        match who.strip_prefix("workspace:") {
-            Some(w) => Owner::Workspace(w.to_string()),
-            None => Owner::Person(who.to_string()),
         }
     }
 
@@ -191,14 +171,13 @@ impl Owner {
     pub fn scope(&self) -> Hold {
         match self {
             Owner::Person(p) => Hold { person: Some(p.clone()), ..Hold::default() },
-            Owner::Workspace(w) => Hold { workspace: Some(w.clone()), ..Hold::default() },
             Owner::Server => Hold::default(),
         }
     }
 }
 
 /// What an owner may still spend this month: a person's month and the
-/// server's; a workspace's month and the server's; the server's.
+/// server's, or the server's.
 pub fn owner_allowance(s: &State, owner: &Owner, now: DateTime<Utc>, held: &[Hold]) -> Result<Left, Box<Stop>> {
     let stop = |why: String, details: Value| Box::new(Stop { reason: "spend_limit", notice: format!("Stopped: {why}"), why, details });
     let h = held_for(held, &owner.scope());
@@ -217,17 +196,7 @@ pub fn owner_allowance(s: &State, owner: &Owner, now: DateTime<Utc>, held: &[Hol
             return Err(stop(e.to_string(), super::enforce::details(&e)));
         }
     }
-    let ws = match owner {
-        Owner::Workspace(w) => Some(w.as_str()),
-        _ => None,
-    };
-    if let Some(w) = ws.and_then(|w| s.shared.workspace(w)) {
-        if let Some(why) = crate::shared::spend::refusal(w, crate::shared::spend::spent_this_month(s, &w.id, now)) {
-            return Err(stop(why, json!({ "which": "workspace", "workspace": w.id, "can_ask": false, "pending": false })));
-        }
-    }
-    let left = month_left(s, person, now, h.person, h.server, Left::none());
-    Ok(workspace_left(s, ws, now, h.workspace, left))
+    Ok(month_left(s, person, now, h.person, h.server, Left::none()))
 }
 
 impl Kernel {

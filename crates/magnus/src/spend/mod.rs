@@ -13,10 +13,9 @@
 //!
 //! What admins set travels as `spend` events and is read back here
 //! (decisions/2026-11-11-spend-and-models.md). The team agent and its
-//! channel limits are gone (2026-11-28-team-run-spend-removed); a shared
-//! project's own limit stays the workspace's `spend_limit` change
-//! (`shared::spend`), which this module reads for the cascade, the alerts and
-//! the breakdowns, and Admin → Spend sets.
+//! channel limits are gone (2026-11-28-team-run-spend-removed), and so is a
+//! shared project's own limit (2026-11-29-a-shared-project-has-no-spend-limit):
+//! a member's work in one is on their own budget.
 
 pub mod access;
 pub mod admin;
@@ -39,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The largest monthly limit an admin can set, in dollars: past it, a typo.
-pub const MAX_LIMIT_USD: f64 = crate::shared::spend::MAX_LIMIT_USD;
+pub const MAX_LIMIT_USD: f64 = 1_000_000.0;
 
 /// The shares of a limit at which admins are alerted, in percent.
 pub const ALERT_PERCENTS: [u8; 2] = [75, 90];

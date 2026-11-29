@@ -192,11 +192,10 @@ impl Kernel {
                 .to_string();
         let (adapter, model) = self.default_model();
         let messages = vec![Message { role: Role::User, content: vec![Block::Text { text: doc }], state: None }];
-        // Through the one paid call, charged to the computer's owner (a
-        // person, or a workspace): one it cannot make keeps the credential
-        // home, as no answer does.
+        // Through the one paid call, charged to the computer's person: one
+        // it cannot make keeps the credential home, as no answer does.
         let call = crate::spend::paid::Call {
-            payer: crate::spend::paid::Payer::Owner(crate::spend::allowance::Owner::of(person)),
+            payer: crate::spend::paid::Payer::Owner(crate::spend::allowance::Owner::Person(person.to_string())),
             purpose: "credential_review",
             adapter: &adapter,
             model: &model,

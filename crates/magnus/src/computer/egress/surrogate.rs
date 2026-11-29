@@ -83,9 +83,11 @@ pub(super) async fn swapped(k: &Kernel, computer: &str, mut head: Head, host: &s
     if swaps.is_empty() {
         return Ok((head, Scrubber::default()));
     }
+    // A shared project's computer, which only older releases made, uses no
+    // credential: the look deletes it.
     let person = match &c.owner {
         crate::computer::Owner::Person(p) => p.clone(),
-        crate::computer::Owner::Workspace(w) => format!("workspace:{w}"),
+        crate::computer::Owner::Workspace(_) => return Err((head, "a shared project's computer uses no credentials".into())),
     };
     use crate::auto_review::Verdict;
     match k.review_credential_use(&person, computer, &head.method, host, &head.target).await {

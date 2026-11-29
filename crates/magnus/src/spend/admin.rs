@@ -32,28 +32,17 @@ impl Kernel {
 
     /// Admin → Spend: the limits, the month's spend broken down by person,
     /// agent and model (not by project: a project's name is its person's or
-    /// its members'), the shared projects' limits, the requests and the
-    /// alerts. `month` is `YYYY-MM`, this month when absent.
+    /// its members'), the requests and the alerts. `month` is `YYYY-MM`,
+    /// this month when absent.
     pub fn spend_overview(&self, month: Option<&str>) -> Result<Value, Refusal> {
         let now = Utc::now();
         let m = month.map(String::from).unwrap_or_else(|| month::key(now));
         if month::bounds(&m).is_none() {
             return Err((StatusCode::BAD_REQUEST, "a month is YYYY-MM".into()));
         }
-        let (spent, l, workspaces) = self.read(|s| {
-            let workspaces: Vec<Value> = s
-                .shared
-                .all()
-                .map(|w| {
-                    // A workspace's total and its limit, never its channels' or
-                    // projects' names: those are its members' (the owner,
-                    // 2026-11-11).
-                    let spent = crate::shared::spend::spent_this_month(s, &w.id, now);
-                    json!({ "id": w.id, "name": w.name, "limit_usd": w.chat.limit_usd, "spent_usd": spent, "channels": w.channels.len() })
-                })
-                .collect();
-            (month::spent(s, &m), s.spend.clone(), workspaces)
-        });
+        // Shared projects' names are their members' (the owner, 2026-11-11),
+        // but an older release's spend in one names its project's agent.
+        let (spent, l, names) = self.read(|s| (month::spent(s, &m), s.spend.clone(), s.shared.all().map(|w| (w.id.clone(), w.name.clone())).collect::<BTreeMap<_, _>>()));
         let mut people = self.people().ids();
         people.extend(spent.by_person.keys().cloned());
         people.extend(l.people_usd.keys().cloned());
@@ -76,7 +65,7 @@ impl Kernel {
             .collect();
         let mut by_person = by_person;
         by_person.sort_by(|a, b| b["usd"].as_f64().partial_cmp(&a["usd"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
-        let ws_name = |id: &str| workspaces.iter().find(|w| w["id"] == id).and_then(|w| w["name"].as_str()).unwrap_or(id).to_string();
+        let ws_name = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
         let by_agent = rows(&spent.by_agent, |k, usd| {
             let name = match k.strip_prefix("team:") {
                 Some(w) => format!("Shared project agent · {}", ws_name(w)),
@@ -99,7 +88,7 @@ impl Kernel {
             "limits": { "server_usd": l.server_usd, "default_usd": l.default_usd },
             "total_usd": spent.total_usd, "server_left_usd": server_left,
             "by_person": by_person, "by_agent": by_agent, "by_model": by_model,
-            "workspaces": workspaces, "requests": requests, "alerts": alerts,
+            "requests": requests, "alerts": alerts,
         }))
     }
 
@@ -116,19 +105,6 @@ impl Kernel {
         }
         self.emit(actor, Ev::Spend(Change::LimitSet { scope: scope.clone(), usd })).await.map_err(failed)?;
         Ok(json!({ "scope": scope, "usd": usd }))
-    }
-
-    /// Sets or lifts a shared project's monthly limit (`shared::spend`).
-    pub async fn set_workspace_limit(&self, actor: &str, workspace: &str, usd: Option<f64>) -> Result<Value, Refusal> {
-        if usd.is_some_and(|u| !valid_usd(u)) {
-            return Err((StatusCode::BAD_REQUEST, format!("a limit is an amount of dollars from 0 to {}", super::MAX_LIMIT_USD)));
-        }
-        if self.read(|s| s.shared.workspace(workspace).is_none()) {
-            return Err((StatusCode::NOT_FOUND, "no such workspace".into()));
-        }
-        let chat = crate::shared::chat::Chat::SpendLimit { channel: None, usd };
-        self.emit(actor, Ev::Shared(crate::shared::Change::Chat { workspace: workspace.into(), chat })).await.map_err(failed)?;
-        Ok(json!({ "workspace": workspace, "usd": usd }))
     }
 
     /// Admin → Models: the default model and who may use which (the

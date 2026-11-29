@@ -81,7 +81,6 @@ mod routine_tests;
 pub(crate) mod routines;
 mod search;
 pub(crate) mod sign_in;
-pub mod spend;
 #[cfg(test)]
 mod talk_tests;
 pub mod team_admin;

@@ -153,7 +153,7 @@ async fn each_side_call_on_a_run_is_charged_and_refused_at_the_limit() {
 }
 
 /// A call for no run is charged to its owner: a tool definition's screen to
-/// the server, a credential review to the computer's workspace. Each is
+/// the server, a credential review to the computer's person. Each is
 /// refused at its owner's limit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_for_no_run_is_charged_to_its_owner_and_refused_at_its_limit() {
@@ -161,20 +161,14 @@ async fn a_call_for_no_run_is_charged_to_its_owner_and_refused_at_its_limit() {
     let f = Fake::new(0.1, 0.05);
     serve(&s, "fake", &f).await;
     serve(&s, "a", &f).await;
-    emit(&s, "person:sam", json!({ "kind": "team", "change": "created", "workspace": "w", "name": "W", "owner": "sam" })).await;
     let words = format!("A tool that lists things {}", crate::kernel::new_id("d"));
     assert!(matches!(s.k.screen_definition(None, &words).await, crate::safety::Screen::Passed(_)));
-    let _ = s.k.review_credential_use("workspace:w", "pc-1", "GET", "api.example.com", "/").await;
+    let _ = s.k.review_credential_use("sam", "pc-1", "GET", "api.example.com", "/").await;
     assert_eq!(f.calls(), 2);
     let m = month::key(Utc::now());
     let sp = s.k.read(|st| month::spent(st, &m));
-    assert_eq!((sp.by_agent.get("server").copied(), sp.by_agent.get("team:w").copied()), (Some(0.05), Some(0.05)), "{sp:?}");
-    let shared = s.k.read(|st| crate::shared::spend::spent_this_month(st, "w", Utc::now()));
-    assert!(near(shared, 0.05), "the workspace's month did not count its review");
-
-    emit(&s, "person:sam", json!({ "kind": "team", "change": "chat", "workspace": "w", "chat": { "what": "spend_limit", "usd": 0.05 } })).await;
-    let v = s.k.review_credential_use("workspace:w", "pc-1", "POST", "api.example.com", "/x").await;
-    assert!(matches!(v, crate::auto_review::Verdict::Ask(_)), "a credential left past the workspace's limit");
+    assert_eq!((sp.by_agent.get("server").copied(), sp.by_agent.get("personal").copied()), (Some(0.05), Some(0.05)), "{sp:?}");
+    assert!(near(sp.by_person.get("sam").copied().unwrap_or_default(), 0.05), "sam's month did not count the review: {sp:?}");
     limit(&s, Scope::Server, 0.1).await;
     let words = format!("Another tool {}", crate::kernel::new_id("d"));
     assert!(matches!(s.k.screen_definition(None, &words).await, crate::safety::Screen::Unanswered), "a screen ran past the server's limit");

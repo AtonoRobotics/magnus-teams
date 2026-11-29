@@ -81,14 +81,15 @@ fn trashing_a_task_does_not_give_its_spend_back() {
     assert_eq!(month::spent(&fold(&log), &m), month::spent(&s, &m), "a replay folds other totals");
 }
 
-/// A trashed shared task's spend still counts against its workspace.
+/// A trashed task of an older release's team agent still counts in the
+/// month, on that shared project's agent.
 #[test]
-fn trashing_a_shared_task_does_not_give_its_workspaces_spend_back() {
+fn trashing_a_shared_task_does_not_give_its_spend_back() {
     let mut log = task(1, "ada");
     log.extend(shared(2));
     log.extend([cost(11, "r1", 1.0), finished(12, "r1"), event(13, "person:ada", json!({ "kind": "trashed", "item": "task_1", "person": "ada" }))]);
     let s = fold(&log);
-    assert_eq!(crate::shared::spend::spent_this_month(&s, "w", now()), 1.0, "the workspace's spend went with the task");
+    assert_eq!(month::spent(&s, &month::key(now())).by_agent.get("team:w").copied(), Some(1.0), "the shared task's spend went with it");
 }
 
 /// Erasing a person takes their name off their spend, not the spend: the

@@ -107,12 +107,10 @@ async fn admin_spend(State(k): K, Query(q): Query<MonthQ>) -> Response {
 
 #[derive(Deserialize, serde::Serialize)]
 struct LimitB {
-    /// `server`, `default`, `person` or `workspace`.
+    /// `server`, `default` or `person`.
     scope: String,
     #[serde(default)]
     person: Option<String>,
-    #[serde(default)]
-    workspace: Option<String>,
     /// None lifts the limit.
     #[serde(default)]
     usd: Option<f64>,
@@ -120,15 +118,14 @@ struct LimitB {
 
 async fn admin_set_limit(State(k): K, Extension(a): Who, Json(b): Json<LimitB>) -> Response {
     let after = json!(b);
-    let target = format!("spend/{}", [Some(b.scope.as_str()), b.person.as_deref(), b.workspace.as_deref()].into_iter().flatten().collect::<Vec<_>>().join("/"));
+    let target = format!("spend/{}", [Some(b.scope.as_str()), b.person.as_deref()].into_iter().flatten().collect::<Vec<_>>().join("/"));
     let actor = a.actor();
     let change = async {
-        reply(match (b.scope.as_str(), b.person, b.workspace) {
-            ("server", ..) => k.set_spend_limit(&actor, Scope::Server, b.usd).await,
-            ("default", ..) => k.set_spend_limit(&actor, Scope::Default, b.usd).await,
-            ("person", Some(id), _) => k.set_spend_limit(&actor, Scope::Person(id), b.usd).await,
-            ("workspace", _, Some(ws)) => k.set_workspace_limit(&actor, &ws, b.usd).await,
-            _ => Err((StatusCode::BAD_REQUEST, "scope is server, default, person (with person) or workspace (with workspace)".into())),
+        reply(match (b.scope.as_str(), b.person) {
+            ("server", _) => k.set_spend_limit(&actor, Scope::Server, b.usd).await,
+            ("default", _) => k.set_spend_limit(&actor, Scope::Default, b.usd).await,
+            ("person", Some(id)) => k.set_spend_limit(&actor, Scope::Person(id), b.usd).await,
+            _ => Err((StatusCode::BAD_REQUEST, "scope is server, default or person (with person)".into())),
         })
     };
     audited(&k, &a, "spend_limit_set", target, after, change).await

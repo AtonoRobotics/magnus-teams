@@ -118,7 +118,7 @@ async fn no_admin_reads_a_persons_data() {
     let (st, v) = s.get(&ana, "/v1/admin/spend").await;
     assert_eq!(st, 200, "{v}");
     assert!(v.get("by_project").is_none() && !v.to_string().contains("general"), "Admin › Spend names a project or a channel: {v}");
-    assert_eq!(v["workspaces"][0]["channels"], 1);
+    assert!(v.get("workspaces").is_none(), "Admin › Spend lists shared projects' limits: {v}");
     s.done().await;
 }
 

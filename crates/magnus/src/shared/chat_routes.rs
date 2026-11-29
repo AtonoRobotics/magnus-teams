@@ -82,15 +82,13 @@ async fn home(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Pa
             json!({ "id": d.id, "name": d.name, "owner": d.owner, "members": d.members, "progress": { "done": done, "total": total }, "channels": channels })
         })
         .collect();
-    let spent = k.read(|s| super::spend::spent_this_month(s, &ws, chrono::Utc::now()));
     Ok(Json(json!({
         "id": w.id, "name": w.name, "role": role, "me": p.id, "me_name": me,
         "instructions": w.instructions,
         // The viewer's own agent, and what they type to ask it.
         "agent": { "id": crate::agent_id::of(&p.id), "name": crate::agent_id::name(&me), "mention": crate::agent_id::MENTION },
         "members": members, "channels": channels, "projects": projects,
-        "spend": super::spend::summary(&w, spent),
-        "apps": k.workspace_app_list(&w),
+                "apps": k.workspace_app_list(&w),
     }))
     .into_response())
 }
