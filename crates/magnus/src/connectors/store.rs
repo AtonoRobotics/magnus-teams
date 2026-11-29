@@ -165,4 +165,4 @@ pub(crate) mod stand_in {
 
 #[cfg(test)]
 #[path = "store_tests.rs"]
-mod tests;
+pub(super) mod tests;

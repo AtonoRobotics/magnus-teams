@@ -28,6 +28,7 @@ mod sign_in_target;
 mod slack;
 mod standing;
 mod store;
+pub mod store_privacy;
 pub(crate) mod web;
 
 pub use admin::{org_credential, OrgCredential, Refusal};

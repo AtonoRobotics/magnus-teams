@@ -357,7 +357,7 @@ one commit), 2026-11-02.
 - [ ] Vercel: a place on Vercel's allowlist of approved MCP clients (a public client, "Magnus by Alpha Vector", `catalog/vercel.toml`; its callback must be `http://127.0.0.1:17321/callback`)
 - [ ] Atlassian: the relay callback on Atlassian's supported client domains
 - [ ] Asana: a registered client ID and secret for the V2 server (the repository's `ASANA_CLIENT_ID` and `ASANA_CLIENT_SECRET`, provisioned by the release; the catalog names no ID). Its redirect must be `http://127.0.0.1:17322/callback` until the relay cutover (decisions/2026-11-10-asana-and-shopify.md)
-- [x] Shopify: brokered over each store's Admin API with Alpha Vector's Shopify app (`SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`, provisioned by the release); owner steps in decisions/2026-11-29-shopify-brokered.md
+- [x] Shopify: brokered over each store's Admin API with Alpha Vector's Shopify app (`SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`, provisioned by the release); owner steps in decisions/2026-11-29-shopify-brokered.md; privacy webhooks answered at `/v1/connections/store-privacy` (decisions/2026-11-29-shopify-privacy-webhooks.md)
 - [ ] Sentry (in the launch catalog; a client ID exists, "not yet published", confidential)
 - [ ] The public material at pyrallon.ai: homepage, privacy policy, terms, support contact, and Google's demo videos
 - [ ] Providers accepting Client ID Metadata Documents (Autodesk's cloud Fusion servers) need no registration (CIMD built for catalog manifests, `registration = "cimd"`; none ships yet)

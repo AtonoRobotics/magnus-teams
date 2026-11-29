@@ -16,11 +16,11 @@ use std::sync::{Arc, Mutex};
 
 const PUBLIC: &str = "https://teams.example.com";
 const CALLBACK: &str = "https://teams.example.com/v1/connections/callback";
-const DESKTOP: &str = "http://127.0.0.1:9/callback";
-const SECRET: &str = "shpss_the-apps-secret";
+pub(crate) const DESKTOP: &str = "http://127.0.0.1:9/callback";
+pub(crate) const SECRET: &str = "shpss_the-apps-secret";
 
 #[derive(Default)]
-struct Fake {
+pub(crate) struct Fake {
     exchanged: Mutex<Vec<HashMap<String, String>>>,
 }
 
@@ -32,7 +32,7 @@ async fn token(State(f): State<Arc<Fake>>, axum::Form(form): axum::Form<HashMap<
 }
 
 /// A stand-in for the store `host`, which exchanges codes.
-async fn store(host: &str) -> Arc<Fake> {
+pub(crate) async fn store(host: &str) -> Arc<Fake> {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let f = Arc::new(Fake::default());
     stand_in::set(host, &format!("http://{}", l.local_addr().unwrap()));
@@ -42,7 +42,7 @@ async fn store(host: &str) -> Arc<Fake> {
 }
 
 /// A server with a public address, whose Shopify app client is provisioned.
-async fn server() -> Server {
+pub(crate) async fn server() -> Server {
     let s = server_with_lines(&format!("public_url = \"{PUBLIC}\""), "[web]\nallow_private_networks = true\n", |_| Router::new()).await;
     crate::registrations::provision(&s.k.vault, "shopify", Some("the-app-id"), Some(SECRET)).unwrap();
     s
@@ -54,7 +54,7 @@ fn query(u: &str) -> HashMap<String, String> {
 
 /// The store's answer, signed as Shopify signs it: every field but
 /// `hmac`, sorted and joined, HMAC-SHA256 with the app's secret, in hex.
-fn signed_answer(fields: &[(&str, &str)], secret: &str) -> String {
+pub(crate) fn signed_answer(fields: &[(&str, &str)], secret: &str) -> String {
     let mut parts: Vec<String> = fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
     parts.sort();
     let mut mac = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).unwrap();
@@ -67,10 +67,21 @@ fn signed_answer(fields: &[(&str, &str)], secret: &str) -> String {
     q.finish()
 }
 
-async fn came_back_to(s: &Server, query: &str) -> (u16, Option<String>) {
+pub(crate) async fn came_back_to(s: &Server, query: &str) -> (u16, Option<String>) {
     let no_redirects = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
     let r = no_redirects.get(format!("{}{}?{query}", s.base, client_metadata::CALLBACK_PATH)).send().await.unwrap();
     (r.status().as_u16(), r.headers().get(header::LOCATION).map(|v| v.to_str().unwrap().to_string()))
+}
+
+/// `person` connected to the store `host` (a stand-in), through its
+/// signed sign-in.
+pub(crate) async fn connected(s: &Server, person: &str, host: &str) {
+    let c = s.k.connector("shopify").unwrap();
+    let (_, state) = s.k.store_sign_in(&c, person, DESKTOP, Some(host)).await.unwrap();
+    let answer = signed_answer(&[("code", "the-code"), ("shop", host), ("state", &state), ("timestamp", "1764400000")], SECRET);
+    came_back_to(s, &answer).await;
+    s.k.connector_sign_in_complete("shopify", person, &state, "the-code", None).await.unwrap();
+    assert_eq!(s.k.connection_store("shopify", person).as_deref(), Some(host));
 }
 
 /// Shopify's signature is checked over the fields as they came and as

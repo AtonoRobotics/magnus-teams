@@ -124,9 +124,9 @@ in with no setup. Only their Shopify use is superseded.
    - Recommended for now: **Custom distribution**, one store per install
      link. No review, and it works today for the company's own store.
    - **Public distribution** (Shopify App Store review) before any other
-     company's store connects. Public apps must also implement the
-     mandatory privacy webhooks. Magnus keeps no customer data, but the
-     webhooks must still answer.
+     company's store connects. Public apps must also answer the mandatory
+     privacy webhooks. Magnus does: set their address as in
+     decisions/2026-11-29-shopify-privacy-webhooks.md.
 5. **Release.** Confirm `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` in
    the repository secrets are this app's. The next release provisions them,
    and the Library card turns ready.

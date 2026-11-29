@@ -169,6 +169,11 @@ pub fn admit(on: bool, peer: SocketAddr, headers: &axum::http::HeaderMap, method
     if crate::connectors::client_metadata::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p) {
         return Ok(());
     }
+    // A store's app posts its privacy webhooks, each signed with the app's
+    // secret and checked by the route (`connectors::store_privacy`).
+    if crate::connectors::store_privacy::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p) {
+        return Ok(());
+    }
     if live {
         Ok(())
     } else {
