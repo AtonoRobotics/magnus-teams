@@ -1,6 +1,6 @@
 //! A relayed sign-in: started here, claimed and handed back by the relay.
 
-use super::super::sign_in::{fresh_tokens, granted, Client};
+use super::super::sign_in::{authorize_url, fresh_tokens, granted, scopes_asked, Authorize, Client};
 use super::super::sign_in_target::{sign_in_target, SignInTarget};
 use super::super::PENDING_FOR;
 use super::{now, open, timely, Message, Settings, Signed, B64};
@@ -8,7 +8,7 @@ use crate::api::err;
 use crate::config::Connector;
 use crate::extract::Owner;
 use crate::kernel::Kernel;
-use crate::oauth::{challenge, random};
+use crate::oauth::random;
 use anyhow::{anyhow, bail, Result};
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -90,29 +90,10 @@ impl Kernel {
         let nonce = random();
         let state = format!("{}.{nonce}", s.server_id);
         let verifier = c.pkce.then(random);
-        let mut u = url::Url::parse(&authorize)?;
-        {
-            let mut q = u.query_pairs_mut();
-            q.append_pair("response_type", "code").append_pair("client_id", &client_id).append_pair("redirect_uri", &s.callback).append_pair("state", &state);
-            if let Some(v) = &verifier {
-                q.append_pair("code_challenge", &challenge(v)).append_pair("code_challenge_method", "S256");
-            }
-            if !resource.is_empty() {
-                q.append_pair("resource", &resource);
-            }
-            let mut asked = if c.scopes.is_empty() { scopes } else { c.scopes.clone() };
-            for w in self.wanted_scopes(c, person) {
-                if !asked.contains(&w) {
-                    asked.push(w);
-                }
-            }
-            if !asked.is_empty() {
-                q.append_pair("scope", &asked.join(" "));
-            }
-            if authorize.starts_with("https://accounts.google.com/") {
-                q.append_pair("access_type", "offline").append_pair("prompt", "consent");
-            }
-        }
+        let wanted = self.wanted_scopes(c, person);
+        let scopes = scopes_asked(&c.scopes, &scopes, &wanted);
+        let ask = Authorize { endpoint: &authorize, redirect_uri: &s.callback, state: &state, verifier: verifier.as_deref(), resource: &resource, scopes: &scopes };
+        let u = authorize_url(&ask, &client_id)?;
         let client = Client { token_endpoint: token, revocation_endpoint: field("revocation_endpoint"), client_id, client_secret: None, resource, relay: Some(provider.clone()) };
         let iss_required = asm["authorization_response_iss_parameter_supported"] == true;
         let mut w = self.connecting.relayed.lock();

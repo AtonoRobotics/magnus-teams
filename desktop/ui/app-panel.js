@@ -166,7 +166,7 @@ async function appsPanelView() {
   };
   const body = `<div class="companion-sec-head"><span>Apps</span><a class="small" href="#/library">Catalog ›</a></div>
     ${mine.length ? `<div class="papp-list">${mine.map(rowHtml).join("")}</div>` : `<p class="empty">Apps are unavailable right now.</p>`}`;
-  return { body, after: el => bindConnectorActs(el) };
+  return plain(body);
 }
 const PANELS = {
   activity: (_, composed) => plain(activityView(composed)),

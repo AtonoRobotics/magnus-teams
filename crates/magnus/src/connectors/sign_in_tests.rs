@@ -62,7 +62,28 @@ fn the_sign_in_address_carries_the_challenge_and_the_resource() {
     let q = query(&authorize_url(&plain, "c").unwrap());
     assert!(!q.contains_key("code_challenge") && !q.contains_key("code_challenge_method"), "a challenge without PKCE: {q:?}");
     assert!(!q.contains_key("resource") && !q.contains_key("scope"), "{q:?}");
-    assert_eq!((q["access_type"].as_str(), q["prompt"].as_str()), ("offline", "consent"), "Google's lasting refresh token");
+    assert_eq!(q["access_type"], "offline", "Google's lasting refresh token");
+    // Space-separated: Google shows its account picker, then asks for consent.
+    assert_eq!(q["prompt"], "select_account consent", "Google signs in with the browser's account, or gives no lasting refresh token");
+}
+
+/// Someone with a work and a personal Microsoft account picks which one to
+/// connect, or adds another, instead of being signed in silently with the
+/// one the browser has; and no other server is asked to show a picker.
+#[test]
+fn a_microsoft_sign_in_lets_the_person_pick_the_account() {
+    let ask = Authorize {
+        endpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        redirect_uri: "http://127.0.0.1:4711/callback",
+        state: "st",
+        verifier: Some("v"),
+        resource: "",
+        scopes: &[],
+    };
+    let q = query(&authorize_url(&ask, "c").unwrap());
+    assert_eq!(q.get("prompt").map(String::as_str), Some("select_account"), "Microsoft signs in with the browser's account: {q:?}");
+    let other = Authorize { endpoint: "https://auth.example.com/authorize", ..ask };
+    assert!(!query(&authorize_url(&other, "c").unwrap()).contains_key("prompt"));
 }
 
 #[test]

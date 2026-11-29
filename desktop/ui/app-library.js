@@ -169,9 +169,14 @@ function disconnected(r) {
 }
 
 // Connect, again or for the first time, and Disconnect, wherever a card is.
+// Which roots listen is kept by the element itself, never in an attribute:
+// each view's main is a copy of the last one (go), attributes and all, and
+// a copied mark said its buttons listened when nothing did (owner,
+// 2026-11-28: "Disconnect outlook does not work").
+const ConnActRoots = new WeakSet();
 function bindConnectorActs(root) {
-  if (root.dataset.connActs) return;
-  root.dataset.connActs = "1";
+  if (ConnActRoots.has(root)) return;
+  ConnActRoots.add(root);
   root.addEventListener("click", async e => {
     const tab = e.target.closest("[data-lib-tab]"), cat = e.target.closest("[data-lib-cat]");
     if (tab || cat) {
@@ -333,6 +338,9 @@ async function searchView(q) {
 // What can be done in the panel, whichever view it shows.
 function wirePanel() {
   const el = $("#detail");
+  // Connect and Disconnect in any panel view, answered once, by the same
+  // handler as the Apps page.
+  bindConnectorActs(el);
   el.addEventListener("click", async e => {
     if (e.target.closest("[data-act=close-panel]")) return closePanel(true);
     if (e.target.closest("[data-dismiss-routine]")) { save("routine-hint-dismissed", true); return drawPanel(); }
@@ -435,11 +443,6 @@ function wirePanel() {
         }
         case "pause-schedule": await Server.schedules.pause(id); toast("Schedule paused."); break;
         case "resume-schedule": await Server.schedules.resume(id); toast("Schedule resumed."); break;
-        case "connect": connectApp(a.dataset.app).catch(err => toast(err.message)); return;
-        case "connect-page": await Magnus.openExternal(a.dataset.url); return;
-        case "disconnect":
-          if (!await ask("Disconnect? Your sign-in is ended at the app, and Magnus can no longer use it for you until you connect again.", "Disconnect")) return;
-          disconnected(await Server.connectors.disconnect(a.dataset.app)); break;
         case "save-ins":
           await Server.projects.update(id, { instructions: $("#pin", el).value }); delete drafts[`pin-${id}`];
           toast("Instructions saved. New tasks here use them."); break;
