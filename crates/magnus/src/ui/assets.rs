@@ -100,6 +100,7 @@ const UI: &[(&str, &str, &[u8])] = &[
     ("admin-rules.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/admin-rules.js")),
     ("admin-security.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/admin-security.js")),
     ("admin-ops.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/admin-ops.js")),
+    ("onboarding-context.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/onboarding-context.js")),
     ("onboarding.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/onboarding.js")),
     ("onboarding.css", "text/css; charset=utf-8", include_bytes!("../../../../desktop/ui/onboarding.css")),
     ("welcome.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/welcome.js")),

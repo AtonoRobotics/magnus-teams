@@ -39,6 +39,17 @@ const COMPUTER_WORDS: &str = "Working on its computer";
 const PAGE_WORDS: &str = "Reading a page";
 const BROWSING: &str = "Browsing";
 
+/// One source of a noticed proposal (`onboarding::sources`): a mail,
+/// event or item read (`handle`, `quote`), or a field a profile or settings
+/// read states (`profile`: the tool called, `field`, `quote`: its value).
+fn noticed_source() -> Value {
+    json!({
+        "type": "object",
+        "properties": { "handle": { "type": "string" }, "profile": { "type": "string" }, "field": { "type": "string" }, "quote": { "type": "string" } },
+        "required": ["quote"]
+    })
+}
+
 fn target() -> Value {
     json!({ "type": "string", "description": "an element ref like e12 from the latest snapshot, or visible text" })
 }
@@ -144,18 +155,47 @@ pub(super) static DECLS: &[Decl] = &[
     // A remembered fact that is wrong or taken back, by the id shown with
     // it: into the person's trash, where they can restore it.
     Decl::tool("memory_forget", MEMORY, Exec::Core(Op::MemoryForget), ALWAYS, |_| obj(json!({ "id": { "type": "string" } }), &["id"])),
-    // A fact about the person that discovery noticed in their mail and
-    // calendar, for them to keep or call wrong: not memory until kept.
-    // Offered to their discovery run alone (`onboarding::placement`).
+    // A fact about the person (or, for an owner or admin, the company) that
+    // discovery noticed in their apps, for them to keep or call wrong: not
+    // memory until kept. Offered to their discovery run alone
+    // (`onboarding::placement`). A source is a mail, event or item read
+    // (handle, quote) or a stated profile or settings field (profile, field,
+    // quote).
     Decl::tool("notice_fact", MEMORY, Exec::Core(Op::NoticeFact), ALWAYS, |_| {
-        let source = obj(json!({ "handle": { "type": "string" }, "quote": { "type": "string" } }), &["handle", "quote"]);
         obj(
             json!({
                 "kind": { "type": "string", "enum": crate::onboarding::KINDS },
                 "statement": { "type": "string" },
-                "sources": { "type": "array", "minItems": crate::onboarding::MIN_NOTICED_SOURCES, "items": source }
+                "sources": { "type": "array", "minItems": 1, "items": noticed_source() }
             }),
             &["kind", "statement", "sources"],
+        )
+    }),
+    // How the person works, as typed preference values (`scheduling::Proposed`),
+    // from their calendar and settings: Keep writes them as their preferences.
+    Decl::tool("notice_schedule", MEMORY, Exec::Core(Op::NoticeSchedule), ALWAYS, |_| {
+        let window = obj(json!({ "rule": { "type": "string", "enum": ["prefer", "avoid", "never"] }, "start": { "type": "string" }, "end": { "type": "string" } }), &["rule", "start", "end"]);
+        let days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+        let scheduling = obj(
+            json!({
+                "meetings": { "type": "string", "enum": ["consolidate", "spread"] },
+                "lunch": window,
+                "focus": window,
+                "no_meeting_day": obj(json!({ "rule": { "type": "string", "enum": ["prefer", "avoid", "never"] }, "day": { "type": "string", "enum": days } }), &["rule", "day"]),
+                "buffer_minutes": { "type": "integer", "minimum": 0, "maximum": crate::scheduling::MAX_MEETING_BUFFER_MINUTES },
+                "max_meetings_per_day": { "type": "integer", "minimum": 1, "maximum": crate::scheduling::MAX_MEETINGS_PER_DAY },
+                "video": { "type": "string", "enum": ["google_meet", "zoom", "microsoft_teams", "none"] }
+            }),
+            &[],
+        );
+        obj(
+            json!({
+                "timezone": { "type": "string" },
+                "working_hours": obj(json!({ "start": { "type": "string" }, "end": { "type": "string" } }), &["start", "end"]),
+                "scheduling": scheduling,
+                "sources": { "type": "array", "minItems": 1, "items": noticed_source() }
+            }),
+            &["sources"],
         )
     }),
     // The person's relationship memory (behavior spec, Per-user

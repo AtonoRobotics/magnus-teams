@@ -153,6 +153,7 @@ mod schedule_sweep_tests;
 pub mod schedule_thread;
 #[cfg(test)]
 mod schedule_zone_tests;
+pub mod scheduling;
 pub(crate) mod secret_scope;
 pub mod security_ledger;
 pub mod settings;

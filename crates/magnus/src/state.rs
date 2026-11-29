@@ -407,7 +407,7 @@ impl State {
             Ev::PrefetchRecorded(crate::events::PrefetchRecordedPayload { run, person, label, .. }) => {
                 self.prefetches.insert(run.clone(), (person.clone(), e.seq, *label));
             }
-            Ev::WelcomeOpened(_) | Ev::FactNoticed(_) | Ev::NoticedKept(_) | Ev::NoticedWrong(_) => self.onboarding.apply(e),
+            Ev::WelcomeOpened(_) | Ev::FactNoticed(_) | Ev::ScheduleNoticed(_) | Ev::NoticedKept(_) | Ev::NoticedWrong(_) => self.onboarding.apply(e),
         }
         crate::outcomes::observe(self, e);
     }

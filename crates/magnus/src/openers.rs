@@ -58,30 +58,30 @@ pub fn title(o: &Opener) -> String {
 
 impl Kernel {
     /// After a sign-in: the welcome, at the person's cold start (they have
-    /// nothing here yet) with a mail or calendar app connected. Otherwise a
-    /// discovery the welcome waits on.
+    /// nothing here yet) with a mail or calendar app connected, and a
+    /// discovery that is due.
     pub fn open_after_sign_in(self: &Arc<Self>, person: &str) {
+        self.discover_if_due(person);
         if self.welcome_due(person) && self.reads_mail(person) {
             self.open(person, None);
-        } else {
-            self.discover_if_due(person);
         }
     }
 
     /// After an app is connected: its first connection by this person,
-    /// never a reconnection. A mail or calendar app's opens the welcome at
-    /// the cold start, in place of ideas in Explore, and starts a discovery
-    /// the welcome waits on.
+    /// never a reconnection. A mail or calendar app's starts a discovery
+    /// that is due, at once, so what it notices arrives while the person
+    /// goes through the onboarding, and opens the welcome at the cold
+    /// start, in place of ideas in Explore.
     pub fn open_after_connect(self: &Arc<Self>, person: &str, app: &str) {
         if !has_chat(person) {
             return;
         }
         let first = self.read(|s| s.apps.connections(person, app)) == Some(1);
         if crate::onboarding::is_mail_or_calendar(app) {
+            self.discover_if_due(person);
             if first && self.welcome_due(person) {
                 return self.open(person, None);
             }
-            self.discover_if_due(person);
         }
         if first {
             self.open(person, Some(app));

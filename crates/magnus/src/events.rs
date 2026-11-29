@@ -749,6 +749,8 @@ pub enum Ev {
     FactNoticed(FactNoticedPayload),
     NoticedKept(NoticedKeptPayload),
     NoticedWrong(NoticedWrongPayload),
+    /// How the person works, proposed from their calendar and settings (`onboarding::schedule`).
+    ScheduleNoticed(ScheduleNoticedPayload),
 }
 
 #[path = "events_content.rs"]

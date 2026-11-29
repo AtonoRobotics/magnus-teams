@@ -7,12 +7,14 @@
 //! running" (a schedule) or "Hand off now" (one task). Start and Not now on
 //! a card answer the item itself, so the two places show one state.
 //!
-//! When the welcome turn has ended and a mail or calendar app is
-//! connected, discovery starts: Magnus's own background run
-//! (`instructions/discovery.md`), once ever. When it ends having proposed
-//! what it noticed, the person gets one notice.
+//! Discovery starts as soon as a newcomer (or someone Magnus welcomed) has
+//! a mail or calendar app connected: at the connection on the onboarding's
+//! first screen, a sign-in with one connected, or the welcome turn's end,
+//! whichever comes first. It is Magnus's own background run
+//! (`instructions/discovery.md`), once ever, one at a time. When it ends
+//! having proposed what it noticed, the person gets one notice.
 
-use super::{cold_start_key, discovery_ids, is_discovery, is_mail_or_calendar, is_welcome_turn, DISCOVERY, DISCOVERY_NOTICE, STILL_READING, YOU_PAGE};
+use super::{cold_start_key, discovery_ids, is_cold, is_discovery, is_mail_or_calendar, is_welcome_turn, DISCOVERY, DISCOVERY_NOTICE, STILL_READING, YOU_PAGE};
 use crate::chat::CardRefusal;
 use crate::chat_thread::{Body, Entry, Kind};
 use crate::events::{ChatOrigin, Ev, Opener, WelcomeOpenedPayload};
@@ -63,9 +65,9 @@ impl Kernel {
         self.all_connectors().into_iter().any(|(c, _)| is_mail_or_calendar(&c.name) && self.connected(&c, person))
     }
 
-    /// A sign-in or a mail or calendar app's connection: a discovery the
-    /// welcome is waiting on (it had nothing to read, or a restart came
-    /// between the two) starts now.
+    /// A sign-in or a mail or calendar app's connection: a discovery that
+    /// is due (`discovery_waits`) starts now, beside the welcome if that
+    /// opens too.
     pub(crate) fn discover_if_due(self: &Arc<Self>, person: &str) {
         if !self.read(|s| discovery_waits(s, person)) || !self.reads_mail(person) {
             return;
@@ -78,8 +80,8 @@ impl Kernel {
         });
     }
 
-    /// After a run ends: the welcome's end starts discovery, and
-    /// discovery's end tells the person what it noticed.
+    /// After a run ends: the welcome's end starts a discovery not started
+    /// yet, and discovery's end tells the person what it noticed.
     pub(crate) async fn onboarding_after_end(self: &Arc<Self>, run: &str) -> anyhow::Result<()> {
         let Some((person, welcome, discovery)) = self.read(|s| {
             let r = s.runs.get(run).filter(|r| r.status.terminal())?;
@@ -96,8 +98,9 @@ impl Kernel {
         Ok(())
     }
 
-    /// The person's discovery, once ever: after their welcome turn, with a
-    /// mail or calendar app to read.
+    /// The person's discovery, once ever: when it is due, with a mail or
+    /// calendar app to read. What it may propose about the company is for
+    /// an owner or admin alone.
     pub(crate) async fn start_discovery(self: &Arc<Self>, person: &str) -> anyhow::Result<()> {
         if !self.cfg.proposals.openers || self.read(|s| s.vault.kill_switch()) || !self.reads_mail(person) {
             return Ok(());
@@ -108,8 +111,10 @@ impl Kernel {
             return Ok(());
         }
         let o = NewRun { ids: Some((task, run)), title: Some(DISCOVERY_TITLE.into()), ..Default::default() };
+        let company = if self.administers(person).await { crate::run::DISCOVERY_COMPANY } else { crate::run::DISCOVERY_NO_COMPANY };
+        let text = crate::run::DISCOVERY_INSTRUCTION.replace("{company}", company.trim_end());
         // Magnus's own background work, as a review is: no conversation.
-        match self.create_run("review", person, crate::run::DISCOVERY_INSTRUCTION.to_string(), vec![], o).await {
+        match self.create_run("review", person, text, vec![], o).await {
             Err(e) if !crate::halts::is_refusal(&e) => Err(e),
             _ => Ok(()),
         }
@@ -198,10 +203,12 @@ impl Kernel {
     }
 }
 
-/// Whether the person's welcome turn has ended and no discovery started.
+/// Whether the person's discovery is due: none started yet, and they are
+/// new here (nothing of theirs yet) or Magnus welcomed them. Someone already
+/// at work here when discovery came is not read through at their next
+/// sign-in.
 fn discovery_waits(s: &State, person: &str) -> bool {
-    let ended = s.onboarding.welcome(person).and_then(|w| s.tasks.get(&w.task)).and_then(|t| s.runs.get(&t.run_id)).is_some_and(|r| r.status.terminal());
-    ended && !s.tasks.contains_key(&discovery_ids(person).0)
+    !s.tasks.contains_key(&discovery_ids(person).0) && (s.onboarding.welcome(person).is_some() || is_cold(s, person))
 }
 
 /// The person's suggestion item `id`, when their welcome made it.

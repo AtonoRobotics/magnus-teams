@@ -61,8 +61,13 @@ pub const OPENER_APP: &str = include_str!("../../instructions/opener-app.md");
 
 /// The welcome turn's text, at the person's cold start (`onboarding`).
 pub const WELCOME_INSTRUCTION: &str = include_str!("../../instructions/welcome.md");
-/// Discovery's, after the welcome: what Magnus notices about the person.
+/// Discovery's, from the first mail or calendar connection: what Magnus
+/// notices about the person, with `{company}` replaced by what it may
+/// propose about the company: for an owner or admin, its fields; for
+/// anyone else, nothing.
 pub const DISCOVERY_INSTRUCTION: &str = include_str!("../../instructions/discovery.md");
+pub const DISCOVERY_COMPANY: &str = include_str!("../../instructions/discovery-company.md");
+pub const DISCOVERY_NO_COMPANY: &str = "Propose nothing about the company itself (the company_ kinds): its owners and admins keep that.";
 
 /// A chat turn's instructions, the welcome it may open with included, so a
 /// turn's version names the text it opened with.
@@ -77,7 +82,7 @@ pub const REVIEW_INSTRUCTIONS: &str = concat!(include_str!("../../instructions/r
 /// A review's, the openers it may run with included, so a run's version
 /// names the text it started with.
 pub fn review_instructions_version() -> String {
-    version_of("review.md", &[REVIEW_INSTRUCTIONS, OPENER, OPENER_APP, DISCOVERY_INSTRUCTION].concat())
+    version_of("review.md", &[REVIEW_INSTRUCTIONS, OPENER, OPENER_APP, DISCOVERY_INSTRUCTION, DISCOVERY_COMPANY, DISCOVERY_NO_COMPANY].concat())
 }
 
 /// The instructions a model call was sent, as each call logs them: the
@@ -365,9 +370,11 @@ impl Kernel {
         prune_old_images(&mut msgs, MAX_IMAGES_IN_CONTEXT);
         let system = self.run_kind(&run.id).prompt().text();
         let harness = self.harness_context(run);
+        // The company's context, the same for everyone here: not the person's.
+        let company = self.company_section(run).await?;
         let (person, relationship) = self.person_context(run).await?;
         let personal = !person.is_empty();
-        Ok((format!("{system}{harness}{person}"), msgs, relationship, personal))
+        Ok((format!("{system}{harness}{company}{person}"), msgs, relationship, personal))
     }
 
     /// What a run's system context says about its own harness (#270): what
@@ -398,6 +405,10 @@ impl Kernel {
             "\nCurrent local time for {who} when this run started: {} ({zone_name}; UTC: {utc_now}). Use this to resolve relative dates and times such as \"today\" or \"tomorrow at 9:00 AM\".\n",
             local_now.format("%A, %Y-%m-%d %H:%M")
         ));
+        // How they work, beside their zone, once they set it: what a calendar
+        // or scheduling action honours.
+        let set = self.read(|s| s.identity.preferences_of(&run.person).cloned());
+        text.push_str(&crate::scheduling::run_line(&who, set.as_ref()));
         text
     }
 

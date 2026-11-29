@@ -22,7 +22,7 @@ type K = State<Arc<Kernel>>;
 /// wait; problem reports leave the server only with consent.
 /// Without a zone of their own, theirs is the server's (`cadence::zone_of`).
 pub fn preferences(k: &Kernel, person: &str) -> Value {
-    let mut p = json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": k.cfg.server_zone, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": k.cfg.proactive.review_every_minutes, "interruptions_per_day": k.cfg.proactive.interruptions_per_day });
+    let mut p = json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": k.cfg.server_zone, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": k.cfg.proactive.review_every_minutes, "interruptions_per_day": k.cfg.proactive.interruptions_per_day, "scheduling": null });
     if let Some(set) = k.read(|s| s.identity.preferences_of(person).cloned()) {
         for (key, v) in set.as_object().into_iter().flatten() {
             p[key] = v.clone();
@@ -184,18 +184,33 @@ async fn get_preferences(State(k): K, h: HeaderMap) -> ApiResult {
     })
 }
 
-/// Change some of the person's own settings; each must be a known one,
-/// a yes or no or, for the proactive loop's, what the loop can use.
-async fn put_preferences(State(k): K, Caller(p): Caller, Json(b): Json<Value>) -> ApiResult {
-    let known = preferences(&k, &p.id);
-    let Some(set) = b.as_object().filter(|o| !o.is_empty()) else { return refuse(StatusCode::BAD_REQUEST, "give the settings to change") };
+/// Why `b` may not change the person's settings, if it may not: each must
+/// be a known one, a yes or no or, for the proactive loop's, what the loop
+/// can use, and `scheduling` its typed value or null (`scheduling.rs`).
+pub(crate) fn check(k: &Kernel, person: &str, b: &Value) -> Result<(), String> {
+    let known = preferences(k, person);
+    let Some(set) = b.as_object().filter(|o| !o.is_empty()) else { return Err("give the settings to change".into()) };
     for (key, v) in set {
         if known.get(key).is_none() {
-            return refuse(StatusCode::BAD_REQUEST, format!("no setting {key}"));
+            return Err(format!("no setting {key}"));
+        }
+        if key == "scheduling" {
+            if !v.is_null() {
+                crate::scheduling::Scheduling::parse(v)?;
+            }
+            continue;
         }
         if !v.is_boolean() && !proactive_ok(key, v) {
-            return refuse(StatusCode::BAD_REQUEST, format!("{key} holds the wrong shape"));
+            return Err(format!("{key} holds the wrong shape"));
         }
+    }
+    Ok(())
+}
+
+/// Change some of the person's own settings (`check`).
+async fn put_preferences(State(k): K, Caller(p): Caller, Json(b): Json<Value>) -> ApiResult {
+    if let Err(why) = check(&k, &p.id, &b) {
+        return refuse(StatusCode::BAD_REQUEST, why);
     }
     Ok(match k.emit(&format!("person:{}", p.id), Ev::PreferencesSet { person: p.id.clone(), prefs: b }).await {
         Ok(_) => Json(preferences(&k, &p.id)).into_response(),

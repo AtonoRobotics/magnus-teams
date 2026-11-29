@@ -1,8 +1,8 @@
 //! "Magnus learns about you" (decisions/2026-11-28-onboarding-in-magnus.md,
-//! decisions/2026-11-28-learn-about-you.md, 2026-11-28-when-the-welcome-opens.md):
-//! Magnus opens the person's main conversation with its welcome, then
-//! reads their recent sent mail and calendar and proposes what it noticed
-//! about them.
+//! decisions/2026-11-28-learn-about-you.md, 2026-11-28-when-the-welcome-opens.md,
+//! 2026-11-29-onboarding-gathers-context.md): Magnus opens the person's main
+//! conversation with its welcome, reads their apps and proposes what it
+//! noticed about them, and, for an owner or admin, about the company.
 //!
 //! - **The welcome** (`welcome.rs`) opens once ever, at the first of: a
 //!   sign-in at the cold start with a mail or calendar app connected; the
@@ -12,22 +12,35 @@
 //!   "Main thread". Its `suggest` calls are `suggestion` items, one each,
 //!   shown both as cards in that conversation and in Explore's For you: one
 //!   item, one state.
-//! - **Discovery** starts when the welcome turn has ended and a mail or
-//!   calendar app is connected, whichever comes last: a run of Magnus's
-//!   own, as a review is, that may call `notice_fact` (`noticed.rs`). When
-//!   it ends having proposed something, the person gets one notice,
+//! - **Discovery** starts at the first moment a newcomer (or someone with a
+//!   welcome) has a mail or calendar app connected: on the onboarding's
+//!   first screen, so its proposals arrive while they go through the next
+//!   ones. A run of Magnus's own, as a review is, once ever, that may call
+//!   `notice_fact` (`noticed.rs`) and `notice_schedule` (`schedule.rs`).
+//!   When it ends having proposed something, the person gets one notice,
 //!   "Here's what I know about you".
 //! - **A noticed fact is not memory** until the person keeps it: it is its
-//!   own kind (`Ev::FactNoticed`), never in a run's context nor in
-//!   `memory_search`. Keep writes a memory fact as the person's own; Wrong
-//!   keeps it from being proposed again from the same sources.
+//!   own kind (`Ev::FactNoticed`, `Ev::ScheduleNoticed`), never in a run's
+//!   context nor in `memory_search`. Keep writes where typing the answer
+//!   would: a memory fact as the person's own, their preferences, or the
+//!   company's context (`company.rs`); Wrong keeps it from being proposed
+//!   again from the same sources.
+//! - **About you** (`about.rs`) and **Your company** (`company.rs`) are the
+//!   onboarding's own reads and writes of those stores.
 
+mod about;
+mod company;
 mod noticed;
 mod routes;
+mod schedule;
+mod sources;
 mod welcome;
 mod wire;
 
+pub use about::AboutYou;
+pub use company::{Company, COMPANY_PATH};
 pub use routes::router;
+pub use sources::PROFILE_TOOLS;
 pub use wire::{Discovery, NoticedFact, NoticedList, NoticedSourceWire, OnboardingState};
 
 use crate::events::{Ev, NoticedSource};
@@ -38,8 +51,35 @@ use std::collections::BTreeMap;
 
 /// The tool discovery proposes a fact with.
 pub const NOTICE_TOOL: &str = "notice_fact";
-/// What a noticed fact may be about.
-pub const KINDS: [&str; 6] = ["role", "working_pattern", "priority", "preference", "style", "other"];
+/// The tool discovery proposes working hours, time zone and scheduling with.
+pub const SCHEDULE_TOOL: &str = "notice_schedule";
+/// What a noticed fact may be about: the person, then (`company_`, for an
+/// owner or admin alone) the company, one kind for each field of its context.
+pub const KINDS: [&str; 14] = [
+    "role",
+    "responsibility",
+    "priority",
+    "contact",
+    "working_pattern",
+    "preference",
+    "style",
+    "other",
+    "company_name",
+    "company_does",
+    "company_website",
+    "company_customers",
+    "company_suppliers",
+    "company_who",
+];
+/// The kind of a noticed role: one fact, so keeping one replaces the last.
+pub const ROLE: &str = "role";
+/// The kind a schedule proposal is listed under.
+pub const SCHEDULE: &str = "schedule";
+
+/// Whether a kind is about the company, not the person.
+pub fn is_company(kind: &str) -> bool {
+    kind.starts_with("company_")
+}
 /// A fact Magnus infers needs this many sources (proposal M3: "Patterns
 /// need more than one source").
 pub const MIN_NOTICED_SOURCES: usize = 2;
@@ -50,8 +90,11 @@ pub const MAX_NOTICED_SOURCES: usize = 6;
 pub const MIN_NOTICED_QUOTE_CHARS: usize = crate::commitments::MIN_QUOTE;
 /// The longest quote a source keeps.
 pub const MAX_NOTICED_QUOTE_CHARS: usize = 300;
-/// The most facts one discovery run proposes.
-pub const MAX_NOTICED_PER_RUN: usize = 12;
+/// The most proposals one discovery run makes. Twelve covered the six
+/// kinds about the person; discovery now also reads profiles, contacts,
+/// documents and work apps, proposes a schedule, and for an admin the
+/// company's six fields, so twice that.
+pub const MAX_NOTICED_PER_RUN: usize = 24;
 /// The longest name a source is shown under.
 pub const MAX_SOURCE_LABEL_CHARS: usize = 120;
 /// A notice's reason when discovery has proposed what it noticed.
@@ -103,6 +146,8 @@ pub struct Noticed {
     pub sources: Vec<NoticedSource>,
     pub at: DateTime<Utc>,
     pub answer: Option<Answer>,
+    /// A schedule's typed preference values (`scheduling::Proposed`).
+    pub prefs: Option<serde_json::Value>,
 }
 
 impl Noticed {
@@ -136,6 +181,21 @@ impl Ledger {
                     sources: p.sources.clone(),
                     at: e.at,
                     answer: None,
+                    prefs: None,
+                };
+                self.noticed.entry(p.id.clone()).or_insert(n);
+            }
+            Ev::ScheduleNoticed(p) => {
+                let n = Noticed {
+                    id: p.id.clone(),
+                    person: p.person.clone(),
+                    run: p.run.clone(),
+                    kind: SCHEDULE.into(),
+                    statement: p.statement.clone(),
+                    sources: p.sources.clone(),
+                    at: e.at,
+                    answer: None,
+                    prefs: Some(p.prefs.clone()),
                 };
                 self.noticed.entry(p.id.clone()).or_insert(n);
             }
@@ -214,10 +274,22 @@ pub fn is_welcome_turn(s: &State, run: &str) -> bool {
     s.runs.get(run).is_some_and(|r| s.onboarding.welcome(&r.person).is_some_and(|w| w.task == r.task))
 }
 
-/// Why `run` may not use `tool`, if it may not: `notice_fact` is for the
-/// person's discovery alone.
+/// Why `run` may not use `tool`, if it may not: `notice_fact` and
+/// `notice_schedule` are for the person's discovery alone.
 pub(crate) fn placement(run: &Run, tool: &str) -> Option<String> {
-    (tool == NOTICE_TOOL && !is_discovery(run)).then(|| format!("{NOTICE_TOOL} is only for Magnus's first reading of the person's mail and calendar, after their first sign-in."))
+    ((tool == NOTICE_TOOL || tool == SCHEDULE_TOOL) && !is_discovery(run))
+        .then(|| format!("{tool} is only for Magnus's first reading of the person's apps, as they start using Magnus."))
+}
+
+impl crate::kernel::Kernel {
+    /// Whether `person` is an owner or admin here: the one who keeps the
+    /// company's context for everyone.
+    pub(crate) async fn administers(&self, person: &str) -> bool {
+        match self.person(person) {
+            Some(p) => self.authority(&p).await.administers(),
+            None => false,
+        }
+    }
 }
 
 /// Where the person's discovery stands: running from the welcome (with a
@@ -246,3 +318,6 @@ mod noticed_tests;
 
 #[cfg(test)]
 mod welcome_tests;
+
+#[cfg(test)]
+mod context_tests;

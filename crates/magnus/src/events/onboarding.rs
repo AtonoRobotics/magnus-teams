@@ -67,3 +67,20 @@ pub struct NoticedWrongPayload {
     pub id: String,
     pub person: String,
 }
+
+/// Magnus proposed, from what it read, how the person works: typed
+/// preference values (`scheduling::Proposed`: time zone, working hours,
+/// scheduling) with the sources they rest on, and how they read
+/// (`statement`). Keep writes them as the person's preferences.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ScheduleNoticedPayload {
+    pub id: String,
+    pub person: String,
+    pub run: String,
+    #[serde(default)]
+    pub statement: String,
+    #[serde(default)]
+    pub prefs: serde_json::Value,
+    #[serde(default)]
+    pub sources: Vec<NoticedSource>,
+}

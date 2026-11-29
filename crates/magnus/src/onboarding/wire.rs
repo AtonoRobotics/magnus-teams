@@ -1,7 +1,9 @@
 //! The onboarding's wire types, defined once here: what `GET /v1/onboarding`
 //! and `/v1/memory/noticed` send the app (`desktop/ui/you.js`,
-//! `onboarding.js`). Keep returns the memory fact as `/v1/memory` does
-//! (`recall::MemoryFact`).
+//! `onboarding.js`, `onboarding-context.js`). Keep returns the memory fact
+//! as `/v1/memory` does (`recall::MemoryFact`), or the preferences a kept
+//! schedule wrote. About you and the company's context are in `about.rs`
+//! and `company.rs`.
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -24,6 +26,9 @@ pub struct OnboardingState {
     /// The welcome conversation, while the person has it.
     pub welcome_thread: Option<String>,
     pub discovery: Discovery,
+    /// The caller is an owner or admin and the company's context is empty:
+    /// the onboarding asks them for it ("Your company").
+    pub company_due: bool,
 }
 
 /// One source of a noticed fact, as the person sees it.
@@ -42,6 +47,9 @@ pub struct NoticedFact {
     pub statement: String,
     pub sources: Vec<NoticedSourceWire>,
     pub at: DateTime<Utc>,
+    /// A schedule's typed preference values, which Keep writes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefs: Option<serde_json::Value>,
 }
 
 /// `GET /v1/memory/noticed`: the open ones, newest first.
@@ -58,6 +66,7 @@ impl From<&super::Noticed> for NoticedFact {
             statement: n.statement.clone(),
             sources: n.sources.iter().map(|s| NoticedSourceWire { handle: s.handle.clone(), label: s.label.clone(), quote: s.quote.clone() }).collect(),
             at: n.at,
+            prefs: n.prefs.clone(),
         }
     }
 }

@@ -55,6 +55,8 @@ pub const ADMIN_CHANGES: &[(&str, &str, &str)] = &[
     ("POST", "/v1/slack/workspaces", "slack_workspace_added"),
     ("DELETE", "/v1/slack/workspaces/*", "slack_workspace_removed"),
     ("PUT", "/v1/slack/workspaces/*/report", "slack_report_channel_set"),
+    // The company's context, which enters everyone's runs (onboarding::company).
+    ("PUT", "/v1/onboarding/company", "company_context_set"),
 ];
 
 /// The app's own route to the server's kill switch.

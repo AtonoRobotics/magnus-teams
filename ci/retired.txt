@@ -6,7 +6,8 @@
 # zero. The exempt paths are the event readers a retired kind keeps, and
 # the connector manifests, whose apps (Linear, GitHub) have teams of their own,
 # and Magnus's Slack app, whose API names a workspace a team (team_id).
-teams | (?<![-\w])(?<!://)(?<!Magnus )[Tt]eams?(?![a-z])|(?<=[a-z])Teams?(?![a-z]) | ^(catalog|brokered|crates/magnus/src/channels/slack)/ | shared projects, then the personal chat with many people (2026-11-28-sharing-in-place)
+# Microsoft Teams, the video tool a person may pick, is a product name.
+teams | (?<![-\w])(?<!://)(?<!Magnus )(?<!Microsoft )[Tt]eams?(?![a-z])|(?<=[a-z])Teams?(?![a-z]) | ^(catalog|brokered|crates/magnus/src/channels/slack)/ | shared projects, then the personal chat with many people (2026-11-28-sharing-in-place)
 missions | (?<![A-Za-z])[Mm]issions?|(?<=[a-z])Missions? | ^crates/magnus/src/(events/mission|shared/missions|shared/copies|shared/copies_tests)\.rs$ | retired from projects (2026-11-27-retire-missions-from-projects)
 lanes | (?<![A-Za-z])[Ll]anes?(?![a-z])|(?<=[a-z])Lanes?(?![a-z]) | ^crates/magnus/src/(events/mission|shared/missions|shared/copies|shared/copies_tests)\.rs$ | went with missions (2026-11-27-retire-missions-from-projects)
 orchestrator | [Oo]rchestrat | - | went with missions (2026-11-27-retire-missions-from-projects)

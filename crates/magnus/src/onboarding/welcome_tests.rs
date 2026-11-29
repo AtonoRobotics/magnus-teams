@@ -108,7 +108,7 @@ fn a_cold_start_with_nothing_connected_opens_no_welcome() {
         a_moment().await;
         assert!(s.k.read(|st| st.onboarding.welcome("mo").is_none()));
         let (_, got) = s.get(&s.token("mo").await, "/v1/onboarding").await;
-        assert_eq!(got, json!({ "welcome_thread": null, "discovery": "none" }));
+        assert_eq!(got, json!({ "welcome_thread": null, "discovery": "none", "company_due": false }));
         s.done().await;
     });
 }
@@ -132,26 +132,30 @@ fn a_sign_in_with_mail_connected_opens_the_welcome_once() {
         assert_eq!(listed.iter().map(|t| (t["thread"].clone(), t["title"].clone())).collect::<Vec<_>>(), vec![(json!(w.thread), json!(super::MAIN_THREAD))]);
         let mo = s.token("mo").await;
         let (status, got) = s.get(&mo, "/v1/onboarding").await;
-        assert_eq!((status, got), (200, json!({ "welcome_thread": w.thread, "discovery": "running" })));
-        // Discovery follows the welcome, and ends.
+        assert_eq!((status, got), (200, json!({ "welcome_thread": w.thread, "discovery": "running", "company_due": false })));
+        // Discovery started with the sign-in, beside the welcome, and ends.
+        until(&s, "mo's discovery started", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
         end_welcome_turn(&s).await;
         until(&s, "mo's discovery ended", |st| ended(st, &discovery_ids("mo").0)).await;
         let (_, got) = s.get(&mo, "/v1/onboarding").await;
-        assert_eq!(got, json!({ "welcome_thread": w.thread, "discovery": "done" }));
+        assert_eq!(got, json!({ "welcome_thread": w.thread, "discovery": "done", "company_due": false }));
         s.k.open_after_sign_in("mo");
         s.k.open_after_sign_in("mo");
         a_moment().await;
         assert_eq!(tasks(&s).len(), 2, "a later sign-in opened more: {:?}", tasks(&s));
         assert_eq!(s.k.read(|st| st.onboarding.welcome("mo").cloned().unwrap().task), w.task);
         let (_, got) = s.get(&s.token("ana").await, "/v1/onboarding").await;
-        assert_eq!(got, json!({ "welcome_thread": null, "discovery": "none" }), "someone with work here was welcomed");
+        // An admin, asked for the company's context while it is empty.
+        assert_eq!(got, json!({ "welcome_thread": null, "discovery": "none", "company_due": true }), "someone with work here was welcomed");
+        assert!(!s.k.read(|st| st.tasks.contains_key(&discovery_ids("ana").0)), "someone already at work here was read through at a sign-in");
         s.done().await;
     });
 }
 
 /// (b) The first connection of a mail app at the cold start opens the
-/// welcome in place of its ideas in Explore. A second mail app's first
-/// connection opens no second welcome: its ideas go to Explore.
+/// welcome in place of its ideas in Explore, and starts discovery at once,
+/// while the welcome turn still runs. A second mail app's first connection
+/// opens no second welcome and no second discovery: its ideas go to Explore.
 #[test]
 fn the_first_mail_connection_opens_the_welcome_and_a_second_does_not() {
     on_big_stacks(async {
@@ -160,6 +164,9 @@ fn the_first_mail_connection_opens_the_welcome_and_a_second_does_not() {
         app(&s, "microsoft-outlook").await;
         connect(&s, "google-gmail").await;
         until(&s, "mo's welcome opened", |st| st.onboarding.welcome("mo").is_some()).await;
+        until(&s, "mo's discovery started at the connection", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
+        let welcome_ended = s.k.read(|st| ended(st, &st.onboarding.welcome("mo").unwrap().task));
+        assert!(!welcome_ended, "discovery waited for the welcome turn to end");
         a_moment().await;
         assert!(!s.k.read(|st| st.tasks.contains_key(&derived("task", "opener:mo:app:google-gmail"))), "Gmail's ideas went to Explore too");
         let w = s.k.read(|st| st.onboarding.welcome("mo").cloned().unwrap());
@@ -170,7 +177,7 @@ fn the_first_mail_connection_opens_the_welcome_and_a_second_does_not() {
         connect(&s, "google-gmail").await;
         a_moment().await;
         assert_eq!(s.k.read(|st| st.onboarding.welcome("mo").cloned().unwrap().task), w.task);
-        assert_eq!(tasks(&s).len(), 2, "{:?}", tasks(&s));
+        assert_eq!(tasks(&s).len(), 3, "the welcome, one discovery and Outlook's opener: {:?}", tasks(&s));
         assert_eq!(s.k.threads("mo").await.unwrap().len(), 1, "a second welcome was opened");
         s.done().await;
     });
@@ -191,7 +198,7 @@ fn finish_setup_opens_the_welcome_with_nothing_connected() {
         let w = s.k.read(|st| st.onboarding.welcome("mo").cloned().unwrap());
         assert!(!w.reads);
         let (_, got) = s.post(&mo, "/v1/onboarding/start", json!({})).await;
-        assert_eq!(got, json!({ "welcome_thread": w.thread, "discovery": "none" }), "nothing to read, so no discovery is under way");
+        assert_eq!(got, json!({ "welcome_thread": w.thread, "discovery": "none", "company_due": false }), "nothing to read, so no discovery is under way");
         a_moment().await;
         assert_eq!(tasks(&s), vec![w.task.clone()], "Finish setup again opened more");
         s.done().await;
@@ -226,6 +233,24 @@ fn discovery_waits_for_a_mail_or_calendar_connection() {
         s.done().await;
     });
 }
+/// The same with Microsoft: Outlook Calendar's first connection at the
+/// cold start opens the welcome and starts discovery at once; a sign-in
+/// after starts no second one.
+#[test]
+fn the_first_outlook_calendar_connection_starts_discovery_at_once() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "microsoft-calendar").await;
+        connect(&s, "microsoft-calendar").await;
+        until(&s, "mo's discovery started at the connection", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
+        until(&s, "mo's welcome opened", |st| st.onboarding.welcome("mo").is_some()).await;
+        s.k.open_after_sign_in("mo");
+        a_moment().await;
+        assert_eq!(tasks(&s).len(), 2, "the welcome and one discovery: {:?}", tasks(&s));
+        s.done().await;
+    });
+}
+
 /// When discovery ends having noticed something: one notice leading to the
 /// You page, however often it is told; none for a discovery that noticed
 /// nothing.
