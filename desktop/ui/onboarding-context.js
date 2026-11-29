@@ -19,7 +19,7 @@ const OnbContext = (() => {
    * @typedef {{ handle: string, label: string, quote: string }} NoticedSource
    * @typedef {{ id: string, kind: string, statement: string, sources: NoticedSource[], at: string, prefs?: SchedulePrefs }} Noticed
    * @typedef {{ role: string, looks_after: string, priorities: string[], deals_with: string, work_with: string }} AboutYou
-   * @typedef {{ name: string, does: string, website: string, customers: string, suppliers: string, who: string }} Company
+   * @typedef {{ name: string, does: string, website: string, customers: string, suppliers: string, who: string, projects: string, sales: string }} Company
    * @typedef {{ welcome_thread: ?string, discovery: "running"|"done"|"none", company_due?: boolean }} OnboardingState
    * @typedef {"about"|"company"|"work"} Screen
    */
@@ -28,7 +28,7 @@ const OnbContext = (() => {
   const NOTICED_POLL_MS = 4000;
   /** The most priorities About you takes. */
   const MAX_PRIORITIES = 3;
-  const READING = "Magnus is reading your mail and calendar. What it finds appears here.";
+  const READING = "Magnus is reading your connected apps. What it finds appears here.";
   /** Where each screen's answers go, and who sees them. */
   const WHERE = {
     about: "Only you see these, and Magnus when it works for you.",
@@ -38,14 +38,14 @@ const OnbContext = (() => {
   /** The noticed kinds each screen lists. */
   const KINDS = {
     about: ["role", "responsibility", "priority", "contact", "preference", "style", "other"],
-    company: ["company_name", "company_does", "company_website", "company_customers", "company_suppliers", "company_who"],
+    company: ["company_name", "company_does", "company_website", "company_customers", "company_suppliers", "company_who", "company_projects", "company_sales"],
     work: ["schedule", "working_pattern"],
   };
   /** The field a proposal of each kind fills when edited. */
   /** @type {Record<string, string>} */
   const FIELD = {
     role: "role", responsibility: "looks_after", priority: "priorities", contact: "deals_with", preference: "work_with", style: "work_with", other: "work_with",
-    company_name: "name", company_does: "does", company_website: "website", company_customers: "customers", company_suppliers: "suppliers", company_who: "who",
+    company_name: "name", company_does: "does", company_website: "website", company_customers: "customers", company_suppliers: "suppliers", company_who: "who", company_projects: "projects", company_sales: "sales",
     schedule: "schedule",
   };
   /** Each screen's fields: name, label, an example, and whether it takes a paragraph. */
@@ -63,6 +63,8 @@ const OnbContext = (() => {
     ["customers", "Main customers", "Who buys from you", true],
     ["suppliers", "Main suppliers or partners", "Who you buy from or work with", true],
     ["who", "Who handles what", "Ana: invoices and payments; Lee: purchasing", true],
+    ["projects", "Active projects and how they are going", "Spring range launch: on track", true],
+    ["sales", "How sales are going", "About 1,200 orders a month, up since September", true],
   ];
   const RULES = [["", "No rule"], ["prefer", "Prefer free"], ["avoid", "Avoid meetings"], ["never", "Never book"]];
   const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
@@ -172,7 +174,7 @@ const OnbContext = (() => {
   /** The proposals, then the reading line while Magnus reads. @param {Screen} k */
   function evidence(k) {
     const list = open(k);
-    const rows = list.length ? `<h2 class="onb-group">Magnus noticed from your mail and calendar</h2><ul class="onb-list">${list.map(n => row(n, true)).join("")}</ul>` : "";
+    const rows = list.length ? `<h2 class="onb-group">Magnus noticed from your apps</h2><ul class="onb-list">${list.map(n => row(n, true)).join("")}</ul>` : "";
     const reading = state.discovery === "running" ? `<p class="onb-wait">${icon("sparkles")}<span>${esc(READING)}</span></p>` : "";
     return `${rows}${reading}`;
   }
@@ -189,7 +191,7 @@ const OnbContext = (() => {
   }
 
   function companyBody() {
-    const c = state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "" };
+    const c = state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "", projects: "", sales: "" };
     const hide = covered("company");
     const fields = COMPANY.filter(([name]) => !hide.has(name)).map(([name, label, hint, long]) => field("company", /** @type {string} */ (name), /** @type {string} */ (label), /** @type {string} */ (hint), !!long, /** @type {any} */ (c)[/** @type {string} */ (name)])).join("");
     return `${evidence("company")}<div class="onb-form">${fields}</div><p class="onb-privacy">${icon("shield")}<span>${esc(WHERE.company)}</span></p>`;
@@ -279,7 +281,7 @@ const OnbContext = (() => {
       const lines = Array.from({ length: MAX_PRIORITIES }, (_, i) => d[`priority-${i}`] ?? a.priorities?.[i] ?? "").map(s => s.trim()).filter(Boolean);
       if (JSON.stringify(lines) !== JSON.stringify(a.priorities || [])) body.priorities = lines;
     } else {
-      const c = state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "" };
+      const c = state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "", projects: "", sales: "" };
       for (const n of names("company")) if (n in d && d[n].trim() !== (/** @type {any} */ (c)[n] || "")) body[n] = d[n].trim();
     }
     if (state.edited[k].length) body.kept = state.edited[k].slice();

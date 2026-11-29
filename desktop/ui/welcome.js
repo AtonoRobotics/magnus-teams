@@ -48,7 +48,7 @@ const Welcome = (() => {
   /** Whether `thread` is the person's welcome conversation. @param {?string} thread */
   const isWelcome = thread => !!thread && info?.welcome_thread === thread;
 
-  /** Whether discovery is still reading the person's mail and calendar. */
+  /** Whether discovery is still reading the person's apps. */
   const reading = () => info?.discovery === "running";
 
   const isOffer = (/** @type {any} */ e) => e?.kind === "suggestion_card";

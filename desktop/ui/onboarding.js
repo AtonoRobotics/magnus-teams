@@ -30,9 +30,20 @@ const Onboarding = (() => {
     { name: "microsoft-outlook", label: "Work Outlook", sub: "Your Microsoft mail" },
     { name: "microsoft-calendar", label: "Outlook Calendar", sub: "Your Microsoft calendar" },
   ];
+  /** The work apps the first screen offers after them: Magnus reads each one connected to learn the work. */
+  const WORK_APPS = [
+    { name: "asana", label: "Asana", sub: "Your tasks, projects and teams" },
+    { name: "shopify", label: "Shopify", sub: "Your store, products and sales" },
+    { name: "slack", label: "Slack", sub: "Your messages and channels" },
+    { name: "github", label: "GitHub", sub: "Your code, issues and teams" },
+    { name: "linear", label: "Linear", sub: "Your issues and projects" },
+    { name: "notion", label: "Notion", sub: "Your pages and notes" },
+    { name: "google-drive", label: "Google Drive", sub: "Your documents" },
+    { name: "microsoft-onedrive", label: "OneDrive", sub: "Your documents" },
+  ];
   /** The screens: the headline on the left, and what it is for. */
   const STEPS = [
-    { key: "accounts", title: "Connect your work.", sub: "Magnus works in your own mail and calendar: it reads what is waiting, drafts your replies and keeps your meetings straight." },
+    { key: "accounts", title: "Connect your work.", sub: "Magnus works in your own mail, calendar and work apps: it reads what is waiting, drafts your replies and keeps your meetings straight." },
     { key: "about", title: "About you.", sub: "Magnus does better work when it knows what you do, what matters now and who you work with. Keep what it found, or say it in your own words." },
     { key: "company", title: "Your company.", sub: "What the company does, who it works with and who handles what, so Magnus fits the work of everyone here." },
     { key: "reach", title: "Reach Magnus anywhere.", sub: "Answer what Magnus asks from your phone, or talk to it in the apps you already use." },
@@ -58,8 +69,11 @@ const Onboarding = (() => {
 
   const connectors = () => (Array.isArray(App.connectors) ? App.connectors : state.connectors).filter((/** @type {any} */ c) => c.for_you !== false);
 
-  /** The work accounts this server offers, with the connector each is. */
-  const accounts = () => ACCOUNTS.map(a => ({ ...a, c: connectors().find((/** @type {any} */ c) => c.name === a.name) })).filter(a => a.c);
+  /** The listed accounts this server offers the person, with the connector each is. @param {typeof ACCOUNTS} list */
+  const offered = list => list.map(a => ({ ...a, c: connectors().find((/** @type {any} */ c) => c.name === a.name) })).filter(a => a.c);
+  /** The mail and calendar accounts, then the work apps. */
+  const accounts = () => offered(ACCOUNTS);
+  const workApps = () => offered(WORK_APPS);
 
   /**
    * The channels the server offers (`Channels.list`), each with what the
@@ -121,10 +135,16 @@ const Onboarding = (() => {
   const keeps = d => (d?.group ? d.group === "keep_running" : !!(d?.every_minutes || d?.daily_at || d?.schedule));
 
   function accountsBody() {
-    const list = accounts();
+    const list = accounts(), apps = workApps();
     const privacy = `<p class="onb-privacy">${icon("shield")}<span>${esc(PRIVACY)}</span></p>`;
-    if (!list.length) return `<p class="onb-wait">Mail and calendar are not set up on this server yet. Your organisation's owner adds them.</p>${privacy}`;
-    const rows = list.map(({ c, label, sub }) => {
+    const more = apps.length ? `<h2 class="onb-group">Your work apps</h2><ul class="onb-list">${accountRows(apps)}</ul>` : "";
+    if (!list.length) return `<p class="onb-wait">Mail and calendar are not set up on this server yet. Your organisation's owner adds them.</p>${more}${privacy}`;
+    return `<ul class="onb-list">${accountRows(list)}</ul>${more}${privacy}`;
+  }
+
+  /** One row per account: its tile, name and Connect, or Connected. @param {ReturnType<typeof accounts>} list */
+  function accountRows(list) {
+    return list.map(({ c, label, sub }) => {
       const st = stateOf(c), on = st === "connected";
       const act = on ? `<span class="onb-ok">${icon("done")}Connected</span>`
         : st === "connecting" ? `<button type="button" data-act="connect-page" data-url="${esc(Connecting[c.name] || "")}">Finish sign-in</button>`
@@ -132,7 +152,6 @@ const Onboarding = (() => {
         : `<button type="button" class="primary" data-act="connect" data-app="${esc(c.name)}" aria-label="Connect ${esc(label)}">Connect</button>`;
       return `<li class="onb-row" data-account="${esc(c.name)}">${tile(c)}<div class="onb-row-text"><strong>${esc(on && c.account ? c.account : label)}</strong><span class="small muted">${esc(on ? label : sub)}</span></div>${act}</li>`;
     }).join("");
-    return `<ul class="onb-list">${rows}</ul>${privacy}`;
   }
 
   /** One idea, with the card's own answers. @param {any} i */
@@ -154,7 +173,7 @@ const Onboarding = (() => {
   function signature() {
     const k = key(), c = context();
     if (c) return JSON.stringify([k, OnbContext.signature(c)]);
-    if (k === "accounts") return JSON.stringify([k, accounts().map(a => [a.c.name, stateOf(a.c), a.c.account])]);
+    if (k === "accounts") return JSON.stringify([k, [...accounts(), ...workApps()].map(a => [a.c.name, stateOf(a.c), a.c.account])]);
     if (k === "reach") return JSON.stringify([k, state.channels]);
     if (k === "magnus") return JSON.stringify([k, ExploreIdeas.open(App.inbox).map(i => [i.id, i.can_respond])]);
     return k;
@@ -165,7 +184,7 @@ const Onboarding = (() => {
     const k = key();
     if (k === "magnus") return `<button type="button" class="primary" data-onb-finish>Finish setup</button>`;
     if (context()) return `<button type="button" data-onb-next>Skip for now</button><button type="button" class="primary" data-ctx-save>Save and continue</button>`;
-    const done = k === "accounts" ? accounts().some(a => stateOf(a.c) === "connected") : state.channels.some(c => c.linked);
+    const done = k === "accounts" ? [...accounts(), ...workApps()].some(a => stateOf(a.c) === "connected") : state.channels.some(c => c.linked);
     return done ? `<button type="button" class="primary" data-onb-next>Continue</button>` : `<button type="button" data-onb-next>Skip for now</button>`;
   }
 

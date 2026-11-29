@@ -65,10 +65,10 @@ const YouPage = (() => {
       const wh = prefs?.working_hours || { start: "09:00", end: "17:00" };
       const sched = OnbContext.scheduleLine(prefs?.scheduling || null);
       const routines = (App.schedules || []).filter((/** @type {any} */ sc) => !sc.ended);
-      const reading = Welcome.reading() ? `<p class="onb-wait">${icon("sparkles")}<span>Magnus is still reading your mail and calendar.</span></p>` : "";
+      const reading = Welcome.reading() ? `<p class="onb-wait">${icon("sparkles")}<span>Magnus is still reading your connected apps.</span></p>` : "";
       paint(main, `<div class="you-page"><h1>You</h1><p class="muted">What Magnus knows and uses about you. Change any of it here or in Settings.</p>
         ${section("Magnus noticed", "", `${reading}${seen.length ? `<ul class="onb-list">${seen.map(n => OnbContext.row(n)).join("")}</ul>`
-          : reading ? "" : `<p class="small muted">Nothing new. What Magnus notices in your mail and calendar waits here until you keep it or call it wrong.</p>`}`)}
+          : reading ? "" : `<p class="small muted">Nothing new. What Magnus notices in your apps waits here until you keep it or call it wrong.</p>`}`)}
         ${section("About you", `<a href="#/start">Edit</a>`, aboutList(mine))}
         ${section("How you work", `<a href="#/start">Edit</a>`, `<dl class="you-kv"><dt>Time zone</dt><dd>${esc(prefs?.timezone || "UTC")} <a href="#/settings/account">Edit</a></dd>
           <dt>Working hours</dt><dd>${esc(wh.start || "09:00")}–${esc(wh.end || "17:00")} <a href="#/settings/notifications">Edit</a></dd>${sched ? `<dt>Meetings</dt><dd>${esc(sched)}</dd>` : ""}</dl>`)}
