@@ -264,8 +264,8 @@ impl Kernel {
             Op::Relationship => Ok(self.relationship_tool(&a.run, &a.input).await?),
             Op::Disagreement => Ok(self.disagreement_tool(&a.run, &a.input).await?),
             Op::RecordCommitment => Ok(self.record_commitment_tool(a, key).await?),
-            Op::WorkStatus => Ok(self.work_status_tool(a, key).await?),
-            Op::PlanSend => Ok(self.plan_send_tool(a).await?),
+            Op::WorkStatus => Ok(Box::pin(self.work_status_tool(a, key)).await?),
+            Op::PlanSend => Ok(Box::pin(self.plan_send_tool(a)).await?),
             Op::UpdateCommitment => Ok(self.update_commitment_tool(&a.run, &a.input).await?),
             Op::KnowledgeAdd => Ok(self.knowledge_add(&a.run, &a.input).await?),
             Op::ProjectRead => {

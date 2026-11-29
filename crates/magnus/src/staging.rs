@@ -368,7 +368,7 @@ impl Kernel {
         let should_send = matches!(outcome, Resolution::Sent | Resolution::Edited);
         // A plan's Send is its approval: it goes at its time (`plan.rs`).
         if should_send && item.plan.as_ref().is_some_and(|p| p.approved_by.is_none()) {
-            return self.approve_plan(&item, by, outcome == Resolution::Edited).await;
+            return Box::pin(self.approve_plan(&item, by, outcome == Resolution::Edited)).await;
         }
         if should_send {
             match self.send_staged(&item, by).await? {

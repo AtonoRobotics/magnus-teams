@@ -293,8 +293,8 @@ impl crate::kernel::Kernel {
             // A reply first stops the plans it answers (staging/plan.rs) and
             // wakes the work they carry on.
             let news = crate::open_work::news(w, data, &fresh);
-            let mut replies = self.open_work_replies(person, app, &news, before).await;
-            let stopped = self.plans_replied(person, app, &news, &replies, before).await;
+            let mut replies = Box::pin(self.open_work_replies(person, app, &news, before)).await;
+            let stopped = Box::pin(self.plans_replied(person, app, &news, &replies, before)).await;
             for (work, fresh) in stopped {
                 let open = self.read(|s| s.open_work.get(&work).is_some_and(|i| i.status.open() && !i.woken.contains(&crate::open_work::Why::Replied)));
                 if open && !replies.iter().any(|(r, _)| r == &work) {
