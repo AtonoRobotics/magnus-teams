@@ -1,5 +1,5 @@
 //! The money ledger: what every paid model call cost, by month, person,
-//! agent, model, project and team channel (decisions/2026-11-23-one-ledger-for-money.md).
+//! agent, model, project and workspace (decisions/2026-11-23-one-ledger-for-money.md).
 //!
 //! A line is written when the cost is folded, from the usage events, and
 //! nothing that deletes content touches it: trashing a task, removing it
@@ -28,7 +28,7 @@ pub const ERASED: &str = "(erased)";
 pub const SERVER_AGENT: &str = "server";
 
 /// One line of the ledger. Empty strings mean none: no person (the server's
-/// own call, a workspace's), no project, no team channel.
+/// own call, a workspace's), no project, no workspace.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Line {
     /// `YYYY-MM`, the month the cost was folded in (UTC).
@@ -39,9 +39,9 @@ pub struct Line {
     /// `adapter/model`.
     pub model: String,
     pub project: String,
-    /// The workspace and channel whose team limits the cost counts against.
+    /// The workspace whose limit the cost counts against: one paying for
+    /// its own work, or an older release's team-agent run in it.
     pub workspace: String,
-    pub channel: String,
 }
 
 /// Dollars by line.
@@ -100,8 +100,8 @@ fn project_of(s: &State, run: &str) -> String {
 }
 
 /// The line a run's cost goes on at `at`: its person, its agent (a
-/// sub-agent's is its parent's), the model, its project and, for a team
-/// run, its workspace and channel.
+/// sub-agent's is its parent's), the model, its project and, for an older
+/// release's team-agent run, its workspace.
 pub fn line_for_run(s: &State, run: &str, model: Option<&str>, at: DateTime<Utc>) -> Line {
     let r = s.runs.get(run);
     let model = match (model, r) {
@@ -117,7 +117,6 @@ pub fn line_for_run(s: &State, run: &str, model: Option<&str>, at: DateTime<Utc>
         model,
         project: project_of(s, run),
         workspace: team.map(|t| t.workspace.clone()).unwrap_or_default(),
-        channel: team.map(|t| t.channel.clone()).unwrap_or_default(),
     }
 }
 
@@ -129,7 +128,7 @@ pub fn line_for_owner(owner: &str, model: &str, at: DateTime<Utc>) -> Line {
         Some(("workspace", w)) => (String::new(), format!("team:{w}"), w.to_string()),
         _ => (String::new(), SERVER_AGENT.to_string(), String::new()),
     };
-    Line { month: super::month::key(at), person, agent, model: model.into(), project: String::new(), workspace, channel: String::new() }
+    Line { month: super::month::key(at), person, agent, model: model.into(), project: String::new(), workspace }
 }
 
 impl State {

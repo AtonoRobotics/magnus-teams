@@ -99,22 +99,20 @@ struct MonthQ {
 }
 
 /// `GET /v1/admin/spend?month=YYYY-MM`: the limits, the month's spend by
-/// person, agent, model and project, the team agent's limits, the requests
-/// and the alerts.
+/// person, agent, model and project, the shared projects' limits, the
+/// requests and the alerts.
 async fn admin_spend(State(k): K, Query(q): Query<MonthQ>) -> Response {
     reply(k.spend_overview(q.month.as_deref()))
 }
 
 #[derive(Deserialize, serde::Serialize)]
 struct LimitB {
-    /// `server`, `default`, `person`, `workspace` or `channel`.
+    /// `server`, `default`, `person` or `workspace`.
     scope: String,
     #[serde(default)]
     person: Option<String>,
     #[serde(default)]
     workspace: Option<String>,
-    #[serde(default)]
-    channel: Option<String>,
     /// None lifts the limit.
     #[serde(default)]
     usd: Option<f64>,
@@ -122,17 +120,15 @@ struct LimitB {
 
 async fn admin_set_limit(State(k): K, Extension(a): Who, Json(b): Json<LimitB>) -> Response {
     let after = json!(b);
-    let target =
-        format!("spend/{}", [Some(b.scope.as_str()), b.person.as_deref(), b.workspace.as_deref(), b.channel.as_deref()].into_iter().flatten().collect::<Vec<_>>().join("/"));
+    let target = format!("spend/{}", [Some(b.scope.as_str()), b.person.as_deref(), b.workspace.as_deref()].into_iter().flatten().collect::<Vec<_>>().join("/"));
     let actor = a.actor();
     let change = async {
         reply(match (b.scope.as_str(), b.person, b.workspace) {
             ("server", ..) => k.set_spend_limit(&actor, Scope::Server, b.usd).await,
             ("default", ..) => k.set_spend_limit(&actor, Scope::Default, b.usd).await,
             ("person", Some(id), _) => k.set_spend_limit(&actor, Scope::Person(id), b.usd).await,
-            ("workspace", _, Some(ws)) => k.set_team_limit(&actor, &ws, None, b.usd).await,
-            ("channel", _, Some(ws)) if b.channel.is_some() => k.set_team_limit(&actor, &ws, b.channel, b.usd).await,
-            _ => Err((StatusCode::BAD_REQUEST, "scope is server, default, person (with person), workspace (with workspace) or channel (with workspace and channel)".into())),
+            ("workspace", _, Some(ws)) => k.set_workspace_limit(&actor, &ws, b.usd).await,
+            _ => Err((StatusCode::BAD_REQUEST, "scope is server, default, person (with person) or workspace (with workspace)".into())),
         })
     };
     audited(&k, &a, "spend_limit_set", target, after, change).await

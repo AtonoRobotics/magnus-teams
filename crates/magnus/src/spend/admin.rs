@@ -32,8 +32,8 @@ impl Kernel {
 
     /// Admin → Spend: the limits, the month's spend broken down by person,
     /// agent and model (not by project: a project's name is its person's or
-    /// its team's), the team agent's limits, the requests and
-    /// the alerts. `month` is `YYYY-MM`, this month when absent.
+    /// its team's), the shared projects' limits, the requests and the
+    /// alerts. `month` is `YYYY-MM`, this month when absent.
     pub fn spend_overview(&self, month: Option<&str>) -> Result<Value, Refusal> {
         let now = Utc::now();
         let m = month.map(String::from).unwrap_or_else(|| month::key(now));
@@ -45,12 +45,11 @@ impl Kernel {
                 .team
                 .all()
                 .map(|w| {
-                    let team = crate::team::spend::spent_this_month(s, &w.id, now);
                     // A workspace's total and its limit, never its channels' or
-                    // projects' names: those are its team's, whose Team
-                    // Admin sets their limits in the workspace (the owner,
+                    // projects' names: those are its team's (the owner,
                     // 2026-11-11).
-                    json!({ "id": w.id, "name": w.name, "limit_usd": w.chat.limit_usd, "spent_usd": team.total_usd, "channels": w.channels.len() })
+                    let spent = crate::team::spend::spent_this_month(s, &w.id, now);
+                    json!({ "id": w.id, "name": w.name, "limit_usd": w.chat.limit_usd, "spent_usd": spent, "channels": w.channels.len() })
                 })
                 .collect();
             (month::spent(s, &m), s.spend.clone(), workspaces)
@@ -119,21 +118,17 @@ impl Kernel {
         Ok(json!({ "scope": scope, "usd": usd }))
     }
 
-    /// Sets or lifts the team agent's limit for a workspace, or for one of
-    /// its channels: the same change a workspace owner makes.
-    pub async fn set_team_limit(&self, actor: &str, workspace: &str, channel: Option<String>, usd: Option<f64>) -> Result<Value, Refusal> {
+    /// Sets or lifts a shared project's monthly limit (`team::spend`).
+    pub async fn set_workspace_limit(&self, actor: &str, workspace: &str, usd: Option<f64>) -> Result<Value, Refusal> {
         if usd.is_some_and(|u| !valid_usd(u)) {
             return Err((StatusCode::BAD_REQUEST, format!("a limit is an amount of dollars from 0 to {}", super::MAX_LIMIT_USD)));
         }
-        let known = self.read(|s| s.team.workspace(workspace).map(|w| channel.as_ref().is_none_or(|c| w.channels.contains_key(c))));
-        match known {
-            None => return Err((StatusCode::NOT_FOUND, "no such workspace".into())),
-            Some(false) => return Err((StatusCode::NOT_FOUND, "no such channel".into())),
-            Some(true) => {}
+        if self.read(|s| s.team.workspace(workspace).is_none()) {
+            return Err((StatusCode::NOT_FOUND, "no such workspace".into()));
         }
-        let chat = crate::team::chat::Chat::SpendLimit { channel: channel.clone(), usd };
+        let chat = crate::team::chat::Chat::SpendLimit { channel: None, usd };
         self.emit(actor, Ev::Team(crate::team::Change::Chat { workspace: workspace.into(), chat })).await.map_err(failed)?;
-        Ok(json!({ "workspace": workspace, "channel": channel, "usd": usd }))
+        Ok(json!({ "workspace": workspace, "usd": usd }))
     }
 
     /// Admin → Models: the default model and who may use which (the

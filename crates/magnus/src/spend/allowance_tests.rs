@@ -29,17 +29,6 @@ fn world(more: Value) -> State {
     s
 }
 
-/// `r1` as a team run in workspace `w`, channel `c`, with these limits.
-fn team(s: &mut State, limit: Value) {
-    ev(s, 20, "person:ada", json!({ "kind": "team", "change": "created", "workspace": "w", "name": "W", "owner": "ada" }));
-    ev(s, 21, "person:ada", json!({ "kind": "team", "change": "run", "workspace": "w", "channel": "c", "thread": null, "task": "t1", "requester": "ada" }));
-    let mut chat = json!({ "what": "spend_limit" });
-    for (k, v) in limit.as_object().cloned().unwrap_or_default() {
-        chat[k] = v;
-    }
-    ev(s, 22, "person:ada", json!({ "kind": "team", "change": "chat", "workspace": "w", "chat": chat }));
-}
-
 fn month_limit(s: &mut State, scope: Value, usd: f64) {
     ev(s, 30, "person:admin", json!({ "kind": "spend", "change": "limit_set", "scope": scope, "usd": usd }));
 }
@@ -66,8 +55,8 @@ fn answers(s: &State, run: &str) -> Vec<String> {
 
 /// Every rule, and which spenders it binds: the call cap counts the agent's
 /// own steps for the agent and every call for an extra; the action cap binds
-/// only actions; the dollars, the grant's, the month's and the team's
-/// limits bind all three alike.
+/// only actions; the dollars, the grant's and the month's limits bind all
+/// three alike.
 #[test]
 fn one_allowance_holds_every_rule_for_every_spender() {
     type Setup = fn(&mut State);
@@ -112,30 +101,6 @@ fn one_allowance_holds_every_rule_for_every_spender() {
             },
             ["spend_limit:server", "spend_limit:server", "spend_limit:server"],
         ),
-        (
-            "the workspace's limit spent",
-            |s| {
-                team(s, json!({ "usd": 1.0 }));
-                spent(s, 1.0);
-            },
-            ["spend_limit:workspace", "spend_limit:workspace", "spend_limit:workspace"],
-        ),
-        (
-            "the channel's limit spent",
-            |s| {
-                team(s, json!({ "channel": "c", "usd": 0.5 }));
-                spent(s, 0.75);
-            },
-            ["spend_limit:channel", "spend_limit:channel", "spend_limit:channel"],
-        ),
-        (
-            "a team limit not yet spent",
-            |s| {
-                team(s, json!({ "usd": 3.0 }));
-                spent(s, 1.0);
-            },
-            ["ok", "ok", "ok"],
-        ),
     ];
     for (what, setup, want) in rows {
         let mut s = world(json!({}));
@@ -157,19 +122,6 @@ fn a_spent_grant_stops_every_spender_until_its_person_resumes_past_it() {
     assert_eq!(stop.notice, "Stopped: the grant g1 has spent its $2.00 for this week ($2.00).");
     w.runs.get_mut("r1").unwrap().past_grant = true;
     assert_eq!(answers(&w, "r1"), ["ok"; 3]);
-}
-
-/// A sub-agent is held to the team limits of the run at its top.
-#[test]
-fn a_sub_agent_is_held_to_its_top_runs_team_limit() {
-    let mut s = world(json!({}));
-    team(&mut s, json!({ "usd": 1.0 }));
-    ev(&mut s, 40, "kernel", json!({ "kind": "sub_agent", "child": "r2", "parent": "r1", "tools": [] }));
-    let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 3, "max_actions": 2, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
-    ev(&mut s, 41, "run:r1", json!({ "kind": "task_created", "task": "t2", "run": "r2", "person": "ada", "text": "x", "config": config }));
-    assert_eq!(answers(&s, "r2"), ["ok"; 3]);
-    spent(&mut s, 1.0);
-    assert_eq!(answers(&s, "r2"), ["spend_limit:workspace"; 3]);
 }
 
 /// The stops say what they always said: the app and the tests read them.
@@ -200,8 +152,7 @@ fn the_stops_keep_their_words_and_details() {
 }
 
 /// The boundary's budget stage asks the allowance: an action the model asks
-/// for stops at the person's month limit and at the team's, not only at the
-/// run's own budget.
+/// for stops at the person's month limit, not only at the run's own budget.
 mod boundary {
     use crate::admin_app::tests::{server_with, Server};
     use crate::boundary::{Action, Issuer, Verdict};
@@ -242,16 +193,6 @@ mod boundary {
         s.k.emit("kernel", Ev::MemoryPass(crate::events::MemoryPassPayload { run: run.into(), model: "m".into(), blocks: vec![], usage })).await.unwrap();
     }
 
-    async fn team(s: &Server, task: &str, limit_usd: f64) {
-        for e in [
-            json!({ "kind": "team", "change": "created", "workspace": "w", "name": "W", "owner": "sam" }),
-            json!({ "kind": "team", "change": "run", "workspace": "w", "channel": "c", "thread": null, "task": task, "requester": "mo" }),
-            json!({ "kind": "team", "change": "chat", "workspace": "w", "chat": { "what": "spend_limit", "usd": limit_usd } }),
-        ] {
-            s.k.emit("person:sam", serde_json::from_value::<Ev>(e).unwrap()).await.unwrap();
-        }
-    }
-
     /// The model's next action, on a run set running again.
     async fn act(s: &Server, run: &str) -> (Verdict, Run) {
         s.k.emit("person:mo", Ev::Resumed { run: run.into() }).await.unwrap();
@@ -277,23 +218,9 @@ mod boundary {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_action_stops_at_its_workspaces_limit() {
-        let s = server_with("", |_| Router::new()).await;
-        // A team run's spend counts against its workspace from when it is one.
-        let (task, run) = charged_run(&s, 0.0).await;
-        team(&s, &task, 2.0).await;
-        charge(&s, &run, 3.0).await;
-        let (v, r) = act(&s, &run).await;
-        assert!(matches!(v, Verdict::Suspended), "an action went on past its workspace's spent limit");
-        assert_eq!(r.reason.as_deref(), Some("spend_limit"), "{:?}", said(&s, &run));
-        s.done().await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
     async fn an_action_within_every_limit_is_not_stopped_for_budget() {
         let s = server_with("", |_| Router::new()).await;
-        let (task, run) = charged_run(&s, 0.5).await;
-        team(&s, &task, 2.0).await;
+        let (_, run) = charged_run(&s, 0.5).await;
         s.k.emit("person:sam", Ev::Spend(Change::LimitSet { scope: Scope::Person("mo".into()), usd: Some(1.0) })).await.unwrap();
         let (_, r) = act(&s, &run).await;
         assert_ne!(r.reason.as_deref(), Some("spend_limit"));

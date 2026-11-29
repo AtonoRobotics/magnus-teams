@@ -30,12 +30,8 @@ of it. Under "replaced means removed" (2026-11-28) it goes.
   reads as nothing, since no admin could release it now. Removing a member
   and deleting a shared project end the asks running there (a deleted
   project's asks were not ended before, only its team runs).
-- **Spend is next, on its own.** The allowance still reads a team run's
-  workspace and channel limits, and the money ledger still files a team
-  run's spend under its workspace and channel. Neither can apply to new
-  spend now; the workspace limit itself stays, since work the project pays
-  for counts against it. Removing the team-run paths and the channel limits
-  touches the money rules and their tests, so it is its own change.
+- **Spend is its own change** (`2026-11-28-team-run-spend-removed`): the
+  team-run paths of the allowance and the channel limits went there.
 - **The record stays.** `Change::Run` still folds into the team ledger, so old
   runs keep their workspace and channel for spend attribution, erasure and the
   history views. The test fixture `recorded_team_run` writes one as those

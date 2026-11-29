@@ -395,8 +395,6 @@ const Server = (() => {
       start: (w, body) => post(`${ws(w)}/start`, body),
       /** Invite by email, or make a link with no email. @param {Id} w @param {string} [email] */
       invite: (w, email) => post(`${ws(w)}/invites`, email === undefined ? {} : { email }),
-      /** @param {Id} w @param {{usd: number, channel?: Id}} body */
-      setLimit: (w, body) => post(`${ws(w)}/limit`, body),
       people: (/** @type {Id} */ w) => get(`${ws(w)}/people`),
       /** Add a member, or change their role. @param {Id} w @param {Id} who @param {string} role */
       setMember: (w, who, role) => post(`${ws(w)}/members`, { person: who, role }),

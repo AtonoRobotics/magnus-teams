@@ -26,15 +26,14 @@ pub const HELD_CALL_WAIT_SECS: Duration = Duration::from_secs(300);
 
 /// What a call in flight holds, and against which limits: the runs whose
 /// budget it spends (the run and those above it), the grant it acts under,
-/// the person whose month it counts in, and the team's workspace and
-/// channel. The server's month counts every hold.
+/// the person whose month it counts in, and the workspace that pays for it.
+/// The server's month counts every hold.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hold {
     pub runs: Vec<String>,
     pub grant: Option<String>,
     pub person: Option<String>,
     pub workspace: Option<String>,
-    pub channel: Option<String>,
     pub usd: f64,
     /// Actions held for a batch of the run's (`runs[0]`) calls made at
     /// once: they count against every other run whose limits the run
@@ -121,8 +120,7 @@ impl Holds {
 }
 
 /// The dollars held against the limits `scope` names: (its run's budget,
-/// its grant, its person's month, the server's month, its workspace, its
-/// channel).
+/// its grant, its person's month, the server's month, its workspace).
 pub fn held_for(holds: &[Hold], scope: &Hold) -> HeldFor {
     let mut out = HeldFor::default();
     for h in holds {
@@ -140,9 +138,6 @@ pub fn held_for(holds: &[Hold], scope: &Hold) -> HeldFor {
         if same(&h.workspace, &scope.workspace) {
             out.workspace += h.usd;
         }
-        if same(&h.workspace, &scope.workspace) && same(&h.channel, &scope.channel) {
-            out.channel += h.usd;
-        }
     }
     out
 }
@@ -155,7 +150,6 @@ pub struct HeldFor {
     pub person: f64,
     pub server: f64,
     pub workspace: f64,
-    pub channel: f64,
 }
 
 #[cfg(test)]

@@ -42,12 +42,11 @@ fn limit(seq: i64, scope: Value, usd: f64) -> Event {
     event(seq, "person:admin", json!({ "kind": "spend", "change": "limit_set", "scope": scope, "usd": usd }))
 }
 
-/// `task_1` as a team run in workspace `w`, channel `c`.
-fn team(seq: i64, channel_limit: f64) -> Vec<Event> {
+/// `task_1` as an older release's team-agent run in workspace `w`.
+fn team(seq: i64) -> Vec<Event> {
     vec![
         event(seq, "person:ada", json!({ "kind": "team", "change": "created", "workspace": "w", "name": "W", "owner": "ada" })),
         event(seq + 1, "person:ada", json!({ "kind": "team", "change": "run", "workspace": "w", "channel": "c", "thread": null, "task": "task_1", "requester": "ada" })),
-        event(seq + 2, "person:ada", json!({ "kind": "team", "change": "chat", "workspace": "w", "chat": { "what": "spend_limit", "channel": "c", "usd": channel_limit } })),
     ]
 }
 
@@ -82,15 +81,14 @@ fn trashing_a_task_does_not_give_its_spend_back() {
     assert_eq!(month::spent(&fold(&log), &m), month::spent(&s, &m), "a replay folds other totals");
 }
 
-/// A trashed team task's spend still counts against its channel.
+/// A trashed team task's spend still counts against its workspace.
 #[test]
-fn trashing_a_team_task_does_not_give_its_channels_spend_back() {
+fn trashing_a_team_task_does_not_give_its_workspaces_spend_back() {
     let mut log = task(1, "ada");
-    log.extend(team(2, 1.0));
+    log.extend(team(2));
     log.extend([cost(11, "r1", 1.0), finished(12, "r1"), event(13, "person:ada", json!({ "kind": "trashed", "item": "task_1", "person": "ada" }))]);
     let s = fold(&log);
-    let spent = crate::team::spend::spent_this_month(&s, "w", now());
-    assert_eq!((spent.total_usd, spent.channels_usd.get("c").copied()), (1.0, Some(1.0)), "the channel's spend went with the task");
+    assert_eq!(crate::team::spend::spent_this_month(&s, "w", now()), 1.0, "the workspace's spend went with the task");
 }
 
 /// Erasing a person takes their name off their spend, not the spend: the
@@ -107,17 +105,6 @@ fn erasing_a_person_keeps_their_spend_without_their_name() {
     assert!(!book.contains("zed"), "the ledger still names zed: {book}");
     let sp = month::spent(&s, &month::key(now()));
     assert_eq!((sp.total_usd, sp.by_person.get("amy").copied(), sp.by_person.len()), (10.0, Some(1.0), 1));
-}
-
-/// A call's allowance is the least any limit has left: here the channel's
-/// one dollar, though the run's budget and the month have more.
-#[test]
-fn a_channel_with_a_dollar_left_gives_a_call_at_most_a_dollar() {
-    let mut log = task(1, "ada");
-    log.extend(team(2, 3.0));
-    log.extend([limit(5, json!({ "person": "ada" }), 20.0), cost(11, "r1", 2.0)]);
-    let left = allowance(&fold(&log), "r1", Spender::Step, now()).unwrap();
-    assert_eq!((left.usd, left.of), (1.0, "channel"));
 }
 
 /// The person's month binds too, and an extended budget does not lift it.

@@ -12,10 +12,11 @@
 //! limited to the people who need them."
 //!
 //! What admins set travels as `spend` events and is read back here
-//! (decisions/2026-11-11-spend-and-models.md). The team agent's workspace
-//! and channel limits stay the team's own `spend_limit` change
-//! (`team::spend`); this module reads them for the cascade, the alerts and
-//! the breakdowns, and Admin → Spend sets them through the same change.
+//! (decisions/2026-11-11-spend-and-models.md). The team agent and its
+//! channel limits are gone (2026-11-28-team-run-spend-removed); a shared
+//! project's own limit stays the workspace's `spend_limit` change
+//! (`team::spend`), which this module reads for the cascade, the alerts and
+//! the breakdowns, and Admin → Spend sets.
 
 pub mod access;
 pub mod admin;
@@ -66,8 +67,8 @@ pub enum Change {
     /// A monthly limit in dollars was set, or lifted (None).
     LimitSet { scope: Scope, usd: Option<f64> },
     /// Admins were told that a limit's spend this month reached `percent`.
-    /// `limit` names it: `server`, `person:<id>`, `workspace:<ws>` or
-    /// `channel:<ws>/<channel>`.
+    /// `limit` names it: `server`, `person:<id>` or `workspace:<ws>` (an
+    /// older release's `channel:<ws>/<channel>` named a team channel's).
     Alerted { limit: String, month: String, percent: u8, spent_usd: f64, limit_usd: f64 },
     /// A person at their limit asked for more this month.
     IncreaseAsked {

@@ -29,7 +29,6 @@ pub mod at {
     pub struct Guest;
     pub struct Member;
     pub struct Admin;
-    pub struct Owner;
 
     impl Floor for Guest {
         const ROLE: Role = Role::Guest;
@@ -39,9 +38,6 @@ pub mod at {
     }
     impl Floor for Admin {
         const ROLE: Role = Role::Admin;
-    }
-    impl Floor for Owner {
-        const ROLE: Role = Role::Owner;
     }
 }
 

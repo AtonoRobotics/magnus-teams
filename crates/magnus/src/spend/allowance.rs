@@ -9,7 +9,6 @@
 //!   counted with its sub-agents', and the budget of every run above it;
 //! - its grant's budget for the period (#280, #286);
 //! - the month's limits, the person's and the server's (2026-11-10);
-//! - its team's, the workspace's and the channel's (2026-11-13).
 //!
 //! The limits hold partway through a run for every spender alike. Only the
 //! call cap differs by spender: the agent's steps are counted apart from the
@@ -20,8 +19,7 @@
 //!
 //! What is left is the least of what every limit has left, less what calls
 //! in flight hold against it (`holds`): the run's budget, its grant's, the
-//! person's month and the server's, its workspace's and its channel's. A
-//! call's worst case must fit that, so no limit is passed by one call, nor
+//! person's month and the server's. A call's worst case must fit that, so no limit is passed by one call, nor
 //! by two at once (2026-11-23).
 
 use super::holds::{held_for, Hold};
@@ -56,8 +54,8 @@ pub struct Left {
     /// The dollars left under every limit, which a call's worst case must
     /// fit; infinite when none applies.
     pub usd: f64,
-    /// The limit with least left: `task`, `grant`, `person`, `server`,
-    /// `workspace` or `channel`.
+    /// The limit with least left: `task`, `grant`, `person`, `server` or
+    /// `workspace`.
     pub of: &'static str,
 }
 
@@ -81,7 +79,6 @@ impl Left {
             "person" => "your spend limit for this month",
             "server" => "the server's spend limit for this month",
             "workspace" => "the workspace's spend limit for this month",
-            "channel" => "the channel's spend limit for this month",
             _ => "the task's budget",
         }
     }
@@ -128,16 +125,10 @@ pub fn allowance_held(s: &State, run_id: &str, spender: Spender, now: DateTime<U
         let why = stop.to_string();
         return Err(Box::new(Stop { reason: "spend_limit", notice: format!("Stopped: {why}"), why, details: super::enforce::details(&stop) }));
     }
-    // A team's, its workspace's and its channel's, when they are lowered or
-    // overrun; a sub-agent's through the run at its top.
-    if let Some((why, details)) = crate::team::spend::stop_partway(s, run_id, now) {
-        return Err(Box::new(Stop { reason: "spend_limit", notice: format!("Stopped: {why}"), why, details }));
-    }
     let h = held_for(held, &scope);
     let left = super::tree::left(s, &scope.runs, held, Left::none());
     let left = left.under(crate::grants::left_for_run(s, run_id, now).map(|l| l - h.grant), "grant");
-    let left = month_left(s, &run.person, now, h.person, h.server, left);
-    Ok(team_left(s, scope.workspace.as_deref(), scope.channel.as_deref(), now, h.workspace, h.channel, left))
+    Ok(month_left(s, &run.person, now, h.person, h.server, left))
 }
 
 /// The person's month and the server's, less what is held against them.
@@ -148,19 +139,15 @@ fn month_left(s: &State, person: &str, now: DateTime<Utc>, held_person: f64, hel
     left.under(s.spend.server_usd.map(|l| l - all - held_server), "server").under(theirs_left, "person")
 }
 
-/// A workspace's month and its channel's, less what is held against them.
-#[allow(clippy::too_many_arguments)]
-fn team_left(s: &State, ws: Option<&str>, channel: Option<&str>, now: DateTime<Utc>, held_ws: f64, held_channel: f64, left: Left) -> Left {
+/// A workspace's month, less what is held against it.
+fn workspace_left(s: &State, ws: Option<&str>, now: DateTime<Utc>, held_ws: f64, left: Left) -> Left {
     let Some(w) = ws.and_then(|ws| s.team.workspace(ws)) else { return left };
     let spent = crate::team::spend::spent_this_month(s, &w.id, now);
-    let whole = w.chat.limit_usd.map(|l| l - spent.total_usd - held_ws);
-    let here = channel.and_then(|c| Some(w.chat.channel_limits_usd.get(c)? - spent.channels_usd.get(c).copied().unwrap_or_default() - held_channel));
-    left.under(whole, "workspace").under(here, "channel")
+    left.under(w.chat.limit_usd.map(|l| l - spent - held_ws), "workspace")
 }
 
 /// The limits a run's calls count against, as a hold names them: the run
-/// and those above it, the grant it acts under, its person, and its team's
-/// workspace and channel.
+/// and those above it, the grant it acts under, and its person.
 pub fn scope_of_run(s: &State, run: &str) -> Hold {
     let mut runs = vec![run.to_string()];
     let mut at = run.to_string();
@@ -169,15 +156,7 @@ pub fn scope_of_run(s: &State, run: &str) -> Hold {
         runs.push(parent.clone());
         at = parent;
     }
-    let team = s.authority(run).and_then(|t| s.team.run_of(&t.task_id));
-    Hold {
-        runs,
-        grant: crate::grants::binding(s, run).map(|g| g.id.clone()),
-        person: s.runs.get(run).map(|r| r.person.clone()),
-        workspace: team.map(|t| t.workspace.clone()),
-        channel: team.map(|t| t.channel.clone()),
-        ..Hold::default()
-    }
+    Hold { runs, grant: crate::grants::binding(s, run).map(|g| g.id.clone()), person: s.runs.get(run).map(|r| r.person.clone()), ..Hold::default() }
 }
 
 /// Who pays for a call made for no run.
@@ -243,12 +222,12 @@ pub fn owner_allowance(s: &State, owner: &Owner, now: DateTime<Utc>, held: &[Hol
         _ => None,
     };
     if let Some(w) = ws.and_then(|w| s.team.workspace(w)) {
-        if let Some(why) = crate::team::spend::refusal(w, &crate::team::spend::spent_this_month(s, &w.id, now), "") {
+        if let Some(why) = crate::team::spend::refusal(w, crate::team::spend::spent_this_month(s, &w.id, now)) {
             return Err(stop(why, json!({ "which": "workspace", "workspace": w.id, "can_ask": false, "pending": false })));
         }
     }
     let left = month_left(s, person, now, h.person, h.server, Left::none());
-    Ok(team_left(s, ws, None, now, h.workspace, 0.0, left))
+    Ok(workspace_left(s, ws, now, h.workspace, left))
 }
 
 impl Kernel {

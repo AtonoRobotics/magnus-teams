@@ -207,7 +207,6 @@ const table = [
   ["workspaces.start", [W, { kind: "channel", name: "x" }], "POST", `${w}/start`, { kind: "channel", name: "x" }],
   ["workspaces.invite", [W, "a@b.c"], "POST", `${w}/invites`, { email: "a@b.c" }],
   ["workspaces.invite", [W], "POST", `${w}/invites`, {}],
-  ["workspaces.setLimit", [W, { usd: 3 }], "POST", `${w}/limit`, { usd: 3 }],
   ["workspaces.people", [W], "GET", `${w}/people`, undefined],
   ["workspaces.setMember", [W, "ada", "admin"], "POST", `${w}/members`, { person: "ada", role: "admin" }],
   ["workspaces.removeMember", [W, "a d"], "DELETE", `${w}/members/a%20d`, undefined],

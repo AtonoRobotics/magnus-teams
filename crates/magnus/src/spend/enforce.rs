@@ -2,7 +2,7 @@
 //! are checked: a model they may not use is refused with the ones they
 //! may, and work past a limit does not start. Work that starts gets no
 //! more budget than the tightest limit has left, so a limit holds partway
-//! through a run as well (as the team's channel limits do).
+//! through a run as well.
 
 use super::{access, month, Ledger};
 use crate::config::Budget;

@@ -1,8 +1,8 @@
 //! Admins are alerted when a limit's spend this month reaches 75% and 90%:
 //! once per limit, share and month, as a `spend` `alerted` event and a
 //! notice in each admin's inbox. Every limit is watched: the server's, each
-//! person's (with what admins approved this month), and the team agent's
-//! workspace and channel limits.
+//! person's (with what admins approved this month), and each shared
+//! project's.
 
 use super::{month, Change, ALERT_PERCENTS};
 use crate::events::Ev;
@@ -39,13 +39,8 @@ fn limits(s: &State, now: DateTime<Utc>) -> Vec<(String, String, f64, f64)> {
         }
     }
     for w in s.team.all() {
-        let team = crate::team::spend::spent_this_month(s, &w.id, now);
         if let Some(l) = w.chat.limit_usd {
-            out.push((format!("workspace:{}", w.id), format!("The team agent's limit in {}", w.name), team.total_usd, l));
-        }
-        for (c, l) in &w.chat.channel_limits_usd {
-            let name = w.channels.get(c).map(|x| x.name.as_str()).unwrap_or(c.as_str());
-            out.push((format!("channel:{}/{c}", w.id), format!("The team agent's limit in #{name} ({})", w.name), team.channels_usd.get(c).copied().unwrap_or_default(), *l));
+            out.push((format!("workspace:{}", w.id), format!("The shared project {}'s limit", w.name), crate::team::spend::spent_this_month(s, &w.id, now), l));
         }
     }
     out

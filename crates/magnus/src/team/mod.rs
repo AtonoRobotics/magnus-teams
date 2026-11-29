@@ -83,8 +83,6 @@ mod search;
 pub(crate) mod sign_in;
 pub mod spend;
 #[cfg(test)]
-mod spend_tests;
-#[cfg(test)]
 mod talk_tests;
 pub mod team_admin;
 #[cfg(test)]

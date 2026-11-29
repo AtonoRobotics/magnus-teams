@@ -48,7 +48,6 @@ pub fn router() -> Router<Arc<Kernel>> {
         .merge(super::project_routes::router())
         .merge(super::promote::router())
         .merge(super::chat_share::router())
-        .merge(super::spend::router())
         .merge(super::search::router())
         .merge(super::whisper::router())
         .merge(super::routines::router())
