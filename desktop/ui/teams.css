@@ -5,34 +5,26 @@
 .teams-page .team-list li { display: flex; align-items: center; gap: 8px; }
 .teams-page .team-list a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); color: var(--fg); text-decoration: none; background: var(--surface); }
 .teams-page .team-list a:hover { background: var(--row-sel); }
-.teams-page .team-list-del { flex: none; color: var(--muted); }
-.teams-page .team-list-del:hover { color: var(--bad, #d14343); }
 .teams-page .team-list .team-avatar { width: 36px; height: 36px; font-size: 14px; border-radius: var(--r-avatar); }
 .teams-page form { display: flex; gap: 8px; }
 .teams-page form input { flex: 1; }
-.team-count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--seg); color: var(--fg2); font-size: 12px; text-align: center; }
-.team-count.loud { background: var(--accent); color: var(--accent-fg); }
 .team-avatar { width: 24px; height: 24px; border-radius: var(--r-avatar); background: var(--seg); color: var(--fg2); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .team-avatar.agent { background: var(--accent-soft); color: var(--accent-text); }
 .shared-members-btn, .shared-autojoin-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--fg2); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .shared-members-btn:hover, .shared-autojoin-btn:hover { background: var(--row-sel); color: var(--fg); }
 .shared-autojoin-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .room-pick { display: inline-flex; align-items: center; gap: 4px; color: var(--fg2); cursor: pointer; }
-.team-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
-.team-head h1 { font-size: 18px; margin: 0; }
 .team-head-faces { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
 .team-face { position: relative; display: inline-flex; }
 .team-face.on::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); border: 1.5px solid var(--surface); }
-.team-scroll { flex: 1; overflow-y: auto; padding: 12px 20px; min-height: 0; }
 /* A post's controls sit under it, as the personal chat's do (owner, 2026-11-13). */
 .action-menu.reactions:not([hidden]) { display: flex; width: auto; gap: 2px; }
 .action-menu.reactions button { width: auto; min-width: 36px; text-align: center; padding: 6px 8px; font-size: 16px; }
 .dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
-.team-mini, .team-files, .team-activity-list, .team-list { list-style: none; padding: 0; margin: 0; }
-.team-mini li, .team-files li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; }
+.team-files, .team-activity-list, .team-list { list-style: none; padding: 0; margin: 0; }
+.team-files li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; }
 .team-activity-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .team-activity-list a { color: inherit; text-decoration: none; display: block; }
-.team-faces { display: flex; gap: 4px; flex-wrap: wrap; }
 .team-progress { display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--seg); overflow: hidden; vertical-align: middle; margin-right: 6px; }
 .team-progress span { display: block; height: 100%; background: var(--ok); }
 .team-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
@@ -59,7 +51,6 @@
 .team-kb-head form input { flex: 1; }
 .team-kb-new { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .team-kb-new select { align-self: flex-start; }
-.team-invite { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .team-search-form { display: flex; gap: 8px; padding: 12px 20px 0; }
 @media (max-width: 700px) {
   .team-board { grid-template-columns: 1fr; }
@@ -78,9 +69,7 @@
 @media (prefers-reduced-motion: reduce) { .notice { animation: none; } }
 @media (max-width: 700px) { #notices { right: 16px; left: 16px; width: auto; bottom: 16px; } }
 
-.team-companion { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .team-side-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.team-faces-box { padding: 10px 12px; }
 .team-head-faces .team-avatar { width: 24px; height: 24px; }
 .team-unread-divider { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--bad, #d93025); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .team-unread-divider::before, .team-unread-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: 0.35; }
@@ -89,9 +78,6 @@
 .user-avatar-lg { width: 40px; height: 40px; font-size: 14px; }
 .user-avatar.is-preset { color: #ffffff; border-color: transparent; }
 .user-avatar.is-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.avatar-picker { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.avatar-opt { padding: 2px; border-radius: var(--r-sm); border: 1px solid transparent; background: transparent; cursor: pointer; }
-.avatar-opt.on { border-color: var(--accent); }
 .shared-promote-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--fg2); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .shared-promote-btn:hover { background: var(--row-sel); color: var(--fg); }
 .share-dialog { width: min(520px, 94vw); padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised, var(--surface)); color: var(--fg); box-shadow: var(--shadow); }

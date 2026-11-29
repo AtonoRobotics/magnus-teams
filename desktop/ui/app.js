@@ -77,7 +77,7 @@ const App = {
   connectors: null,
   health: null,
   thread: null,
-  /** Active shared conversation context (`{ ws, channel, home, missions, panel }`) when viewing a shared conversation. */
+  /** Active shared conversation context (`{ ws, channel, project, home, panel }`) when viewing a shared conversation. */
   shared: null,
   /** The person closed this session's "Updates since your last session" notice. */
   feedDismissed: false,

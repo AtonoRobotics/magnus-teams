@@ -386,7 +386,7 @@ const Server = (() => {
       setInstructions: (/** @type {Id} */ w, /** @type {string} */ instructions) => put(`${ws(w)}/instructions`, { instructions }),
       capabilities: (/** @type {Id} */ w) => get(`${ws(w)}/capabilities`),
       activity: (/** @type {Id} */ w) => get(`${ws(w)}/activity`),
-      /** The side panel, for a project or the whole workspace. @param {Id} w @param {?Id} [project] */
+      /** What a shared project's views show, for a project or the whole workspace. @param {Id} w @param {?Id} [project] */
       panel: (w, project) => get(`${ws(w)}/panel${query({ project })}`),
       search: (/** @type {Id} */ w, /** @type {string} */ q) => get(`${ws(w)}/search${query({ q })}`),
       /** Open a direct conversation. @param {Id} w @param {{people: Id[]}} body */

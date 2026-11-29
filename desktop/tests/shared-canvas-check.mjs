@@ -1,8 +1,6 @@
-// Fast-tier tests for the unified multiplayer architecture (shared-canvas.js):
-// - SharedCanvas.boxes() surfaces private Release Airlock drafts ONLY to the lane owner;
-// - SharedCanvas.dockItems() exposes context-aware shared Views popover entries;
-// - SharedCanvas.view() renders Missions, Tasks, Files, Routines, Knowledge, and Project settings
-//   natively in the single Canvas (#detail).
+// A shared project's views in the Canvas (shared-canvas.js): SharedCanvas.view()
+// renders Tasks, Files, Routines, Knowledge and Project settings natively in
+// the single Canvas (#detail).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -30,18 +28,6 @@ const home = {
   spend: { spent_usd: 12, limit_usd: 50, channels: {} },
   apps: [],
 };
-const missions = [{
-  id: "m1",
-  goal: "Friday Board Update",
-  complete: false,
-  released_count: 1,
-  total_lanes: 2,
-  lanes: [
-    { id: "l1", kind: "member_agent", owner: "alice", objective: "Pipeline", status: "released", contribution: "$4.2M" },
-    { id: "l2", kind: "member_agent", owner: "bob", objective: "Blockers", scope: "weekly_blockers", status: "waiting_release", private_draft: "TOP_SECRET_BOB" },
-  ],
-}];
-
 const panelData = {
   project: home.projects[0],
   channels: ["c1"],
@@ -61,7 +47,7 @@ const ctx = {
   PANEL_TITLES: {},
   PANELS: {},
   Panel: { what: null },
-  App: { me: { id: "bob", name: "Bob" }, shared: { ws: "ws1", channel: "c1", project: "p1", home, missions } },
+  App: { me: { id: "bob", name: "Bob" }, shared: { ws: "ws1", channel: "c1", project: "p1", home } },
   route: () => {},
   esc,
   enc: encodeURIComponent,
@@ -80,7 +66,6 @@ const ctx = {
   Server: {
     workspaces: {
       panel: async () => panelData,
-      missions: async () => missions,
       capabilities: async () => [{ id: "alice", name: "Alice", apps: [{ name: "linear", title: "Linear" }] }],
       people: async () => [{ id: "carol", name: "Carol" }],
       knowledge: async () => [{ id: "k1", kind: "decision", statement: "Launch Tuesday", source: "chat", weight: "team", author: "bob", owner: "bob", thread: null, reviewed_at: "2026-11-22T00:00:00Z" }],
@@ -98,24 +83,13 @@ vm.createContext(ctx);
 for (const f of ["side-panel.js", "user-avatar.js", "coedit.js", "teams.js", "team-chat.js", "team-panel.js", "team-people.js", "team-command.js", "shared-canvas.js"]) {
   vm.runInContext(readFileSync(join(here, "../ui", f), "utf8"), ctx, { filename: f });
 }
-vm.runInContext("globalThis.__x = { SharedCanvas, Team, PANELS };", ctx);
-const { SharedCanvas, Team, PANELS } = /** @type {any} */ (ctx.__x);
+vm.runInContext("globalThis.__x = { Team, PANELS };", ctx);
+const { Team, PANELS } = /** @type {any} */ (ctx.__x);
 Team.home = home;
 Team.ws = "ws1";
 
-// 1. Native Bento tiles: Missions are retired, so shared conversations stay quiet like private chat.
-assert.equal(SharedCanvas.boxes().length, 0, "retired Missions must not emit Bento tiles");
-
-// 2. Context-aware Views popover focuses on Files and Project settings (no Missions/Kanban/KB clutter).
-const dock = SharedCanvas.dockItems("ws1");
-assert.deepEqual([...dock.map(d => d[0])], ["shared:files", "shared:settings"]);
-assert.deepEqual([...dock.map(d => d[3])], ["Files", "Project settings"]);
-
-// 4. Unified Canvas renders shared views via PANELS.shared; legacy "missions" falls back cleanly to Files.
+// The Canvas renders shared views via PANELS.shared.
 assert.equal(typeof PANELS.shared, "function", "PANELS.shared is registered");
-const vLegacy = await PANELS.shared("missions");
-assert.match(vLegacy.head, /Files/);
-assert.doesNotMatch(vLegacy.body, /data-mission-new/, "retired Start shared work mission form must not render");
 
 const vTasks = await PANELS.shared("tasks");
 assert.match(vTasks.head, /Tasks/);

@@ -103,10 +103,12 @@ assert.equal(focused.length, 2, "closing the team's dialog lost focus");
 // The team chat runs them through the server's routes for Share, Save to
 // Files and Retry, which keep the workspace's rules.
 const calls = [];
+let redrawn = 0;
 const sandbox = {
   UI: {}, route: () => {}, esc: s => String(s ?? ""), voice: { entry: null }, ICONS: new Proxy({}, { get: () => "" }), App: { canReadAloud: true }, enc: encodeURIComponent,
   $: () => ({ value: "dana" }), $$: () => [], paint: () => true, when: () => "", firstLine: s => String(s || "").split("\n")[0], icon: () => "", toast: () => {}, ask: async () => true,
-  Magnus: {}, Compose: { markdown: s => s, maskedText: s => s }, CSS: { escape: s => s }, TeamPanel: { refresh: () => {} },
+  Magnus: {}, Compose: { markdown: s => s, maskedText: s => s }, CSS: { escape: s => s },
+  Panel: { what: "shared:tasks" }, drawPanel: () => { redrawn++; },
   api: async (m, p, b) => { calls.push([m, p, b]); return {}; },
   document: { addEventListener: () => {} }, location: { hash: "" }, setTimeout, clearTimeout, console,
 };
@@ -129,6 +131,13 @@ for (const [act, route, body_] of [["save", "save", {}], ["share-send", "share",
   await sandbox.__x.MessageControls.run(act, conv.actions(answer, view, { disabled: false }, {}));
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ["POST", `/v1/workspaces/w/channels/c1/messages/agent%3At1/${route}`, body_], `${act} did not go to the server`);
 }
+
+// Putting a message on the board draws the open Tasks view again, so the
+// task shows there at once.
+calls.length = 0;
+await sandbox.teamTransport(state, sandbox.teamReader(state, null)).task(answer);
+assert.deepEqual(JSON.parse(JSON.stringify(calls.map(c => c.slice(0, 2)))), [["POST", "/v1/workspaces/w/tasks"]], "a message was not put on the board");
+assert.equal(redrawn, 1, "the open Tasks view was not drawn again after a task was added");
 
 // One adapter for both conversations, each with its own transport: the two
 // transports have the same keys, and every control has an adapter method.

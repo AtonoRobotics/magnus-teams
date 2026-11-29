@@ -87,8 +87,8 @@ vm.createContext(ctx);
 for (const f of ["projects.js", "teams.js", "team-chat.js"]) {
   vm.runInContext(readFileSync(join(here, "../ui", f), "utf8"), ctx, { filename: f });
 }
-vm.runInContext("globalThis.__x = { Projects, teamsPageHtml, sharedDeepLinkPanel, channelTools };", ctx);
-const { Projects, teamsPageHtml, sharedDeepLinkPanel, channelTools } = /** @type {any} */ (ctx.__x);
+vm.runInContext("globalThis.__x = { Projects, sharedDeepLinkPanel, channelTools };", ctx);
+const { Projects, sharedDeepLinkPanel, channelTools } = /** @type {any} */ (ctx.__x);
 
 // 1. Unified Projects list includes both personal and shared projects with direct delete buttons.
 const listHtml = Projects.listHtml(ctx.App.projects, ctx.App.workspaces);
@@ -129,11 +129,8 @@ assert.equal(await Projects.deleteShared("ws_team", "Team"), true);
 assert.equal(askTypedCalls, 1, "multi-member shared project delete should confirm by name");
 assert.deepEqual(calls[0], ["DELETE", "/v1/workspaces/ws_team"]);
 
-// 6. Legacy #/teams list includes direct delete for creators, and project deep link does not auto-open Missions.
-const teamsHtml = teamsPageHtml([{ id: "ws_1", name: "Launch", role: "owner" }, { id: "ws_2", name: "GuestProj", role: "member" }], true);
-assert.match(teamsHtml, /data-del-shared-ws="ws_1"/, "creator missing delete button on #/teams");
-assert.doesNotMatch(teamsHtml, /data-del-shared-ws="ws_2"/, "non-creator should not see delete button on #/teams");
-assert.equal(sharedDeepLinkPanel({ kind: "project", id: "p1", tab: "overview" }), null, "project deep link must not auto-open Missions panel");
+// 6. A project's overview link opens its conversation, with no view beside it.
+assert.equal(sharedDeepLinkPanel({ kind: "project", id: "p1", tab: "overview" }), null, "a project's overview link opened a view");
 
 // 7. Shared conversation header gives creator a direct delete button.
 const ownerHome = { id: "ws_1", name: "Launch", role: "owner", me: "sam", agent: { id: "agent:me", name: "My Magnus", mention: "Magnus" }, members: [{ id: "sam", name: "Sam", role: "owner", online: true }], channels: [{ id: "c1", name: "general", direct: null }] };

@@ -301,7 +301,7 @@ for (const file of readdirSync(uiDir).filter(f => f.endsWith(".js"))) {
   assert.ok(!/(?:^|[^\w.])(?:window\.)?(?:confirm|alert|prompt)\(/m.test(src), `${file} uses native confirm(), alert(), or prompt()`);
 }
 
-// 7. Personal and Team right side panels share SidePanel (side-panel.js).
+// 7. The right panel draws through SidePanel (side-panel.js).
 const teamHead = ctx.SidePanel.head({ letter: "M", dot: "run", tone: "run", label: "Working", titleHtml: "Magnus", subText: "1 running · 2 projects", topActs: false });
 assert.match(teamHead, /class="companion-row-left".*<h2>Magnus<\/h2>.*1 running · 2 projects/s);
 const teamCard = ctx.SidePanel.activeCard({
@@ -312,7 +312,6 @@ const teamCard = ctx.SidePanel.activeCard({
   footHtml: '<span class="mono">Running tests</span>',
 });
 assert.match(teamCard, /class="gbox companion-active-card".*Step 3.*Magnus is working for Dana.*aria-valuenow="50".*Running tests/s);
-assert.match(read("team-panel.js"), /SidePanel\.shell\(/, "team-panel.js renders through shared SidePanel");
 assert.match(app, /SidePanel\.head\(/, "app.js renders through shared SidePanel");
 
 assert.match(hdr, /data-admin-kill/);

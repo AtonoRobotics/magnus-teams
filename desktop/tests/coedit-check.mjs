@@ -123,8 +123,6 @@ assert.match(read("projects.js"), /Coedit\.click\(e, wsId/);
 const page = read("index.html");
 assert.ok(page.indexOf('src="coedit.js"') > 0 && page.indexOf('src="coedit.js"') < page.indexOf('src="team-panel.js"'));
 assert.match(readFileSync(join(here, "../../crates/magnus/src/ui/assets.rs"), "utf8"), /"coedit\.js"/);
-for (const f of ["team-panel.js", "shared-canvas.js"]) {
-  assert.match(read(f), /Coedit\.choice\(\)/, `${f} offers no share choice`);
-  assert.match(read(f), /Coedit\.upload\(/, `${f} uploads around co-editing`);
-}
+assert.match(read("shared-canvas.js"), /Coedit\.choice\(\)/, "shared-canvas.js offers no share choice");
+assert.match(read("shared-canvas.js"), /Coedit\.upload\(/, "shared-canvas.js uploads around co-editing");
 console.log("coedit-check: ok");

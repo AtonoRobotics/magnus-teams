@@ -6,19 +6,9 @@
  * @typedef {{ group: string, label: string, hint?: string, run: Object }} TeamCommandItem
  */
 
-const TEAM_SEARCH_DEBOUNCE_MS = 200, TEAM_COMMANDS_SHOWN = 12;
-
 /** A channel's name from what was typed, as the server makes it. */
 function channelSlug(typed) {
   return String(typed || "").trim().replace(/^#/, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w => w.toLowerCase()).join("-");
-}
-
-/** Dollars as a person reads them. */
-function teamUsd(n) { const v = Number(n || 0); return v > 0 && v < 0.01 ? "under $0.01" : `$${v.toFixed(v % 1 ? 2 : 0)}`; }
-
-/** Shared workspace spend limits are retired — each collaborator runs on their own personal budget. */
-function limitCommands() {
-  return [];
 }
 
 /**
@@ -93,7 +83,7 @@ const TeamCommand = {
         const sent = await Server.chat.send({ text: r.text });
         location.hash = sent?.thread ? `#/chat/${enc(sent.thread)}` : "#/chat/new";
       }
-      if (r.kind === "task") { await Server.workspaces.addTask(ws, { title: r.title, project: r.project || undefined }); toast("Added to the board."); TeamPanel.refresh(); }
+      if (r.kind === "task") { await Server.workspaces.addTask(ws, { title: r.title, project: r.project || undefined }); toast("Added to the board."); redrawSharedPanel(); }
       if (r.kind === "invite") { const x = await Server.workspaces.invite(ws, r.email); toast(inviteOutcome(r.email, x), 8000); }
       if (r.kind === "set" && place.kind === "channel") {
         await Server.channels.act(ws, place.id, r.what, r.body);
@@ -103,18 +93,6 @@ const TeamCommand = {
       }
       if (r.kind === "download") await Magnus.download(`${base}/files/${enc(r.name)}`, r.name);
     } catch (err) { toast(err.message); }
-  },
-
-  /** The full search, in the centre. */
-  async results(center, ws, q) {
-    const found = q.trim() ? await Server.workspaces.search(ws, q) : {};
-    const items = foundItems(found, Team.home);
-    paint(center, `<header class="team-head"><h1>Search</h1></header><form class="team-search-form" data-search><input value="${esc(q)}" aria-label="Search messages, files, tasks and knowledge" placeholder="Search messages, files, tasks and knowledge"><button class="primary">Search</button></form>
-      <div class="team-scroll">${items.length ? `<ul class="team-activity-list">${items.map((it, i) => `<li><button class="link" data-found="${i}"><strong>${esc(it.label)}</strong></button> <span class="small faint">${esc(it.hint || "")}</span></li>`).join("")}</ul>` : `<p class="empty">${q ? "Nothing found." : "Type what to look for."}</p>`}</div>`);
-    const side = $("#team-side");
-    if (side?.isConnected) TeamPanel.side(side, ws, null, null);
-    center.onsubmit = e => { if (e.target.matches("[data-search]")) { e.preventDefault(); location.hash = teamHref(ws, { kind: "search", q: $("input", e.target).value }); } };
-    center.onclick = e => { const b = e.target.closest("[data-found]"); if (b) this.run(items[Number(b.dataset.found)].run); };
   },
 };
 

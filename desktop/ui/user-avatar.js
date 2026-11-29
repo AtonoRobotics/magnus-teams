@@ -1,6 +1,5 @@
-// Shared user identity avatar renderer (default initials, preset avatars,
-// or uploaded photo) used across Rooms, chat, People rail, video tiles, and
-// Work lanes (teams_redesign_spec.md Phase 3).
+// A person's avatar as the app draws it: their initials, a preset, or an
+// uploaded photo, wherever a shared project shows who is there.
 "use strict";
 
 const UserAvatar = (() => {
@@ -37,19 +36,5 @@ const UserAvatar = (() => {
     return `<span class="user-avatar${sz}" aria-hidden="true" title="${esc(name)}">${letters}</span>`;
   }
 
-  /**
-   * Renders a compact inline avatar chooser (Default initials, Presets, or Photo).
-   * @param {string} name @param {any} current
-   */
-  function pickerHtml(name, current) {
-    const kind = current?.kind || "default";
-    const presetId = current?.id || "";
-    const opts = PRESETS.map(p => `<button type="button" class="avatar-opt${kind === "preset" && presetId === p.id ? " on" : ""}" data-avatar-preset="${esc(p.id)}" title="${esc(p.label)}">${html(name, { kind: "preset", id: p.id }, "sm")}</button>`).join("");
-    return `<div class="avatar-picker" role="group" aria-label="Choose your avatar">
-      <button type="button" class="avatar-opt${kind === "default" ? " on" : ""}" data-avatar-default title="Default initials">${html(name, { kind: "default" }, "sm")}</button>
-      ${opts}
-    </div>`;
-  }
-
-  return { PRESETS, initials, html, pickerHtml };
+  return { PRESETS, initials, html };
 })();
