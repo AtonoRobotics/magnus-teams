@@ -57,7 +57,6 @@ const ctx = {
   firstLine: s => String(s || "").split("\n")[0],
   load: () => false,
   displayTitle: s => String(s || "Untitled"),
-  guideNavItem: () => "",
   isDev: () => false,
   STATE: t => t.status || "done",
   WAITING: { approval: "waiting approval" },

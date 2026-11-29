@@ -291,7 +291,7 @@ async function accountSection(el) {
         <td class="small muted">signed in ${esc(when(x.created))} · until ${esc(new Date(x.expires).toLocaleDateString())}</td>
         <td>${x.current ? "" : `<button class="link" data-act="end" data-id="${esc(x.id)}">Sign out</button>`}</td></tr>`).join("")}</tbody></table>`
         : `<p class="empty">Signed in with an access key; no devices to list.</p>`}
-      <p class="small muted" data-guide-again>Setting up? <a href="#/start">Open the getting started guide</a>: connect your apps, set up team chat and schedule a first workflow.</p>
+      <p class="small muted" data-setup-again><a href="#/you">Your page</a> shows what Magnus knows and uses about you. <a href="#/start">Set up Magnus again</a> to connect your work, choose how to reach Magnus and set your hours.</p>
       ${administers() ? `<p class="small muted" data-roles-moved>People's roles are set in <a href="#/admin/people">Admin › People</a>.</p>` : ""}`);
     const pw = $("[data-password]", el);
     if (pw && !pw.childElementCount) { await passwordCard(pw); await mailCard($("[data-mail]", el)); if (typeof accountExtras === "function") await accountExtras(el); }

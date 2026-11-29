@@ -1,4 +1,4 @@
-teams 1962
+teams 1959
 missions 222
 lanes 152
 orchestrator 0
@@ -8,3 +8,7 @@ aurora 812
 obsidian 2
 appliance 2
 promote 0
+setup_wizard 2
+discovery_wizard 2
+wizard_tiers 0
+how_magnus_works 1

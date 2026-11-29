@@ -189,7 +189,7 @@ function schedulesView() {
         <div class="row"><button type="submit" class="primary">Create routine</button></div>
       </form>
     </details>`;
-  const header = `<div class="spread" style="margin-bottom:10px;"><span class="small muted">${list.length ? `${list.length} active or past routine${list.length === 1 ? "" : "s"}` : "Let Magnus find repetitive work you can hand off."}</span><button type="button" data-open-discovery>Discover automations</button></div>`;
+  const header = `<div class="spread" style="margin-bottom:10px;"><span class="small muted">${list.length ? `${list.length} active or past routine${list.length === 1 ? "" : "s"}` : "Let Magnus find repetitive work you can hand off."}</span><a class="button" href="#/routines">Browse routines</a></div>`;
   return header + creator + (list.length ? list.map(sc => `<div class="card flat sched" data-schedule="${esc(sc.id)}">
       <div class="spread"><a class="ttl" href="#/schedules" data-open="schedule:${esc(sc.id)}" title="${esc(sc.text)}">${esc(sc.title)}</a><span class="small muted">${esc(rule(sc))} ${scheduleButtons(sc)}</span></div>
       ${scheduleFacts(sc)}

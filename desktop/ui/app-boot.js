@@ -151,14 +151,12 @@ async function boot() {
     setInterval(pollVersionsTick, VERSION_POLL_MS),
     setInterval(pollNoticesTick, NOTICES_VISIBLE_MS),
   ];
-  await guideFirstRun().catch(() => {});
-  if (!document._wizardBound) {
-    document._wizardBound = true;
+  await Onboarding.firstRun().catch(() => {});
+  if (!document._noticesBound) {
+    document._noticesBound = true;
     document.addEventListener("click", async e => {
       const t = /** @type {HTMLElement} */ (e.target);
-      if (t.closest("[data-open-discovery]")) { e.preventDefault(); openDiscoveryWizard().catch(() => {}); }
-      else if (t.closest("[data-open-setup]")) { e.preventDefault(); openSetupWizard().catch(() => {}); }
-      else if (t.closest("[data-toggle-notices]")) {
+      if (t.closest("[data-toggle-notices]")) {
         e.preventDefault();
         const pop = $("#notice-center");
         const btn = t.closest("[data-toggle-notices]");

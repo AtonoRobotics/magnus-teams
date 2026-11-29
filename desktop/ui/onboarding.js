@@ -1,348 +1,261 @@
-// Onboarding Setup Wizard & Automation Discovery Wizard
-// Setup Wizard: 3-step dismissible modal (Connect Apps -> How Magnus Works -> Pick a Task).
-// Discovery Wizard: separate 3-step agent-led modal to discover & safely activate automations.
+// The onboarding flow (decisions/2026-11-28-onboarding-in-magnus.md): four
+// screens in a full window, shown once to a newcomer and reopened from
+// Settings › Account. Your accounts, Reach your Magnus, Your hours and Your
+// Magnus. Each saves through what the app already uses: the connect flow
+// (app-library.js), Channels, the preferences, and the card's own answers
+// for Magnus's ideas (app-inbox.js respond). Finishing lands in the welcome
+// conversation (welcome.js).
+"use strict";
 
-UI.start = '<path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/>';
+UI.back = '<path d="m15 6-6 6 6 6"/>';
+UI.phone = '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>';
 
-const GUIDE_PLATFORMS = [
-  { key: "google", title: "Google", match: (/** @type {string} */ n) => n.startsWith("google-"), unlocks: ["Triage inbox & draft replies", "Resolve calendar conflicts", "Pull Drive docs"] },
-  { key: "microsoft", title: "Microsoft", match: (/** @type {string} */ n) => n.startsWith("microsoft-"), unlocks: ["Morning inbox summary", "Rebook overlapping meetings", "Vendor thread tracking"] },
-  { key: "slack", title: "Slack", match: (/** @type {string} */ n) => n === "slack", unlocks: ["Catch up on quiet threads", "Extract decisions & owners", "Flag blockers"] },
-  { key: "github", title: "GitHub", match: (/** @type {string} */ n) => n === "github", unlocks: ["Daily PR review queue", "Summarize failing CI", "Track release blockers"] },
-];
-
-const WIZARD_TIERS = {
-  simple: {
-    tag: "Simple · Daily Hygiene", cls: "ok", title: "Check emails & resolve schedule conflicts",
-    desc: "Scans overnight email for meeting requests, spots double-bookings, proposes 2 open slots, and drafts replies.",
-    schedule: "Every weekday at 7:45 AM",
-    prompt: "Every weekday at 7:45 AM, check my overnight emails for meeting requests, spot any calendar conflicts, propose two conflict-free time slots, and draft replies for my approval.",
-    steps: [
-      { k: "1 · Trigger", v: "Runs automatically at 7:45 AM on weekdays." },
-      { k: "2 · Read & Check", v: "Scans Gmail/Outlook for requests & checks Calendar." },
-      { k: "3 · Approval Gate", v: "Asks your 1-click OK before moving invites or replying.", gate: true },
-      { k: "4 · Outcome", v: "Updates calendar & sends confirmations cleanly." },
-    ],
-  },
-  complex: {
-    tag: "Multi-Step · End-to-End", cls: "warn", title: "Research product, contact suppliers & order",
-    desc: "Finds top options, compares prices, emails suppliers for quotes/lead times, and pauses for your OK before ordering.",
-    schedule: "On-demand goal · Multi-step workflow",
-    prompt: "Help me research a product, compare prices across suppliers, draft quote request emails to the top 3 vendors, and pause for my approval before placing any order.",
-    steps: [
-      { k: "1 · Research", v: "Compares specs, reviews, and verified suppliers." },
-      { k: "2 · Outreach", v: "Drafts & sends RFQ emails for pricing and lead times." },
-      { k: "3 · Approval Gate", v: "Shows price comparison & pauses before ordering.", gate: true },
-      { k: "4 · Outcome", v: "Places approved order, saves receipt & tracks delivery." },
-    ],
-  },
-  long: {
-    tag: "Long-Running · Continuous", cls: "sch", title: "Multi-week vendor & project follow-up",
-    desc: "Monitors open threads for days or weeks, nudges silent contacts after 48h, updates a live brief, and escalates blockers.",
-    schedule: "Continuous · Checks every 4 hours",
-    prompt: "Monitor my active vendor and project threads for 14 days, draft polite follow-ups whenever a contact is silent for 48 hours, keep a live status brief updated, and ask me before escalating.",
-    steps: [
-      { k: "1 · Monitor", v: "Watches email & Slack threads tied to your project." },
-      { k: "2 · Follow Up", v: "Drafts polite nudges when replies stall > 48 hours." },
-      { k: "3 · Approval Gate", v: "Asks before escalating overdue items or scope changes.", gate: true },
-      { k: "4 · Outcome", v: "Keeps a live brief updated and only pings when needed." },
-    ],
-  },
-};
-
-const DISCOVERY_PROPOSALS = [
-  { id: "d-inbox", focus: "inbox", requires: ["google-gmail", "microsoft-outlook", "google-calendar", "microsoft-calendar"], needsLabel: "Gmail/Outlook", tier: "simple", badge: "Simple · Weekdays 7:45 AM", cls: "ok", title: "Inbox Triage & Schedule Conflict Resolver", desc: "Checks overnight email for meeting requests, resolves calendar overlaps with 2 open options, and prepares reply drafts.", mode: "ask", schedule: { weekdays_at: "07:45" }, on: true },
-  { id: "d-procure", focus: "vendors", requires: [], needsLabel: "", tier: "complex", badge: "Multi-Step · On Demand", cls: "warn", title: "Product Research, Supplier Quotes & Order Placement", desc: "Researches specs & pricing, drafts supplier quote requests, builds a comparison table, and pauses for approval before ordering.", mode: "ask", on: true },
-  { id: "d-followup", focus: "followup", requires: ["google-gmail", "microsoft-outlook", "slack"], needsLabel: "Email or Slack", tier: "long", badge: "Long-Running · Every 4h (14 days)", cls: "sch", title: "Continuous Vendor & Deliverable Follow-Up", desc: "Watches open threads for stalled replies (>48h), drafts polite follow-ups, updates your live status brief, and escalates blockers.", mode: "draft", schedule: { every_minutes: 240, max_runs: 84 }, on: true },
-  { id: "d-eng-pr", focus: "eng", requires: ["github"], needsLabel: "GitHub", tier: "simple", badge: "Simple · Weekdays 9:00 AM", cls: "ok", title: "Daily PR Review Queue & Blocker Triage", desc: "Ranks pull requests waiting on your review by age, CI status, and release impact without touching code.", mode: "draft", schedule: { weekdays_at: "09:00" }, on: true },
-  { id: "d-eng-ci", focus: "eng", requires: ["github"], needsLabel: "GitHub", tier: "long", badge: "Long-Running · Daily", cls: "sch", title: "CI Failure & Flaky Test Watcher", desc: "Tracks recurring CI failures across recent runs, groups root causes, and prepares draft issues for your 1-click confirmation.", mode: "ask", schedule: { daily_at: "08:30" }, on: false },
-];
-
-const Guide = {
-  /** @type {?any} */ facts: null,
-  /** @type {?number} */ done: null,
-  counted: 0,
-  setup: { step: 1, tier: "simple", sim: "" },
-  disc: { step: 1, filter: "all", focus: new Set(["inbox", "vendors", "followup"]), note: "", items: DISCOVERY_PROPOSALS.map(p => ({ ...p })) },
-};
-
-/** @param {any} f */
-function guideSteps(f) {
-  const mine = (f.connectors || []).filter((/** @type {any} */ c) => c.for_you !== false);
-  const platforms = GUIDE_PLATFORMS.map(p => {
-    const apps = mine.filter((/** @type {any} */ c) => p.match(c.name));
-    return { ...p, apps, connected: apps.filter((/** @type {any} */ c) => c.state === "connected").length };
-  });
-  const apps = { done: platforms.some(p => p.connected > 0), platforms };
-  const team = { done: (f.workspaces || []).length > 0 };
-  const workflow = { done: (f.schedules || []).length > 0 };
-  return { apps, team, workflow, done: [apps, team, workflow].filter(s => s.done).length };
-}
-
-async function guideFacts() {
-  const [connectors, workspaces] = await Promise.all([
-    Resources.read("Apps", "/v1/connectors", "connectors", true).then(c => c || []).catch(() => []),
-    Server.workspaces.list().catch(() => []),
-  ]);
-  return { connectors, workspaces, schedules: App.schedules || [], threads: App.threads || [] };
-}
-
-/** Not a sidebar menu item anymore; wizards open as dismissible modals. */
-function guideNavItem() { return ""; }
-
-const guideNewcomer = () => !(App.tasks || []).length && (App.threads || []).every((/** @type {any} */ t) => t.opener);
-
-async function guideFirstRun() {
-  if (load("guide-opened", false) || load("guide", {}).hidden || !guideNewcomer()) return;
-  save("guide-opened", true);
-  await openSetupWizard().catch(() => {});
-}
-
-/** @param {string} text */
-function guideAsk(text) {
-  save("guide-asked", text);
+/** Start a conversation with `text` sent, or the new chat with it written in. @param {string} text */
+async function startChatWith(text) {
+  try {
+    const res = await Server.chat.send({ text });
+    if (res?.thread) { location.hash = `#/chat/${enc(res.thread)}`; return; }
+  } catch { /* the box gets it instead */ }
   App.appSearch = text;
   location.hash = "#/chat/new";
 }
 
-function wizardDialog(id, label) {
-  let d = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
-  if (!d) {
-    d = document.createElement("dialog");
-    d.id = id;
-    d.className = "wizard-modal";
-    d.setAttribute("aria-label", label);
-    document.body.appendChild(d);
-    d.addEventListener("click", e => { if (e.target === d) d.close(); });
-  }
-  return d;
-}
+const Onboarding = (() => {
+  /** The work accounts the first screen connects, in its order. */
+  const ACCOUNTS = [
+    { name: "google-gmail", label: "Work Gmail", sub: "Your Google mail" },
+    { name: "google-calendar", label: "Google Calendar", sub: "Your Google calendar" },
+    { name: "microsoft-outlook", label: "Work Outlook", sub: "Your Microsoft mail" },
+    { name: "microsoft-calendar", label: "Outlook Calendar", sub: "Your Microsoft calendar" },
+  ];
+  /** The four screens: the headline on the left, and what it is for. */
+  const STEPS = [
+    { key: "accounts", title: "Connect your work.", sub: "Magnus works in your own mail and calendar: it reads what is waiting, drafts your replies and keeps your meetings straight." },
+    { key: "reach", title: "Reach Magnus anywhere.", sub: "Answer what Magnus asks from your phone, or talk to it in the apps you already use." },
+    { key: "hours", title: "Your hours.", sub: "Magnus works around your day: what needs you arrives in your working hours, and dates follow your time zone." },
+    { key: "magnus", title: "Let Magnus get to work.", sub: "What Magnus could take over, from what it saw in your apps. Start one now, or find them later in Explore." },
+  ];
+  const PRIVACY = "Magnus reads your mail where it is kept. It doesn't copy your mailbox, and nothing you connect trains a model.";
+  const IDEAS_WAIT = "Magnus is looking at your apps. Its ideas will appear here and in Explore.";
+  const FIND_PROMPT = "Look at my last few weeks of mail and calendar and suggest three things you could take over for me, each with the evidence.";
 
-function setupStepHtml(f) {
-  const s = guideSteps(f), step = Guide.setup.step;
-  if (step === 1) {
-    const connectedCount = s.apps.platforms.reduce((n, p) => n + p.connected, 0);
-    const cards = s.apps.platforms.map(p => {
-      const app = p.apps[0];
-      const st = app ? stateOf(app) : "unavailable";
-      const isConn = p.connected > 0;
-      let btn = `<span class="small muted">Not configured</span>`;
-      if (app) {
-        if (isConn) btn = `<span class="chip ok">${p.apps.length > 1 && p.connected < p.apps.length ? `Connected (${p.connected}/${p.apps.length})` : "Connected"}</span>`;
-        else if (st === "connecting") btn = `<button class="link" data-act="connect-page" data-url="${esc(Connecting[app.name] || "")}">Finish sign-in</button>`;
-        else if (st === "needs_attention") btn = `<button data-act="connect" data-app="${esc(app.name)}">Sign in again</button>`;
-        else if (app.ready !== false) btn = `<button class="primary" data-act="connect" data-app="${esc(app.name)}">Connect</button>`;
-      }
-      return `<div class="wiz-card${isConn ? " connected" : ""}">
-        <div class="wiz-card-top">
-          <div class="wiz-card-id">${app ? tile(app) : ""}<div style="min-width:0"><strong>${esc(p.title)}</strong><div class="small muted">${p.apps.length ? `${p.apps.length} app${p.apps.length > 1 ? "s" : ""}` : "Unavailable"}</div></div></div>
-          ${btn}
-        </div>
-        <div class="wiz-unlocks">${p.unlocks.map(u => `<span class="wiz-chip">${esc(u)}</span>`).join("")}</div>
-      </div>`;
-    }).join("");
-    return `<h2>Connect the apps Magnus works in</h2>
-      <p class="wiz-sub">Magnus isn’t just a search box—it reads context across your tools, resolves conflicts, and prepares drafts. Connect an app or skip ahead to test.</p>
-      <div class="wiz-grid-2">${cards}</div>
-      <div class="wiz-trust"><span><strong>Least-privilege &amp; vault-backed:</strong> OAuth tokens stay in your vault. Magnus never sends emails or spends money without your rule or approval.</span><strong>${connectedCount} connected</strong></div>`;
-  }
-  if (step === 2) {
-    const sim = Guide.setup.sim;
-    const simMsg = sim === "once" ? `<p class="wiz-note ok">Simulation only: Approved once. Magnus would send the quote request and log the receipt in Activity.</p>`
-      : sim === "always" ? `<p class="wiz-note ok">Simulation only — no real rule saved yet: Allow quote emails to @apexindustrial.com. Spending money still always asks.</p>`
-      : sim === "deny" ? `<p class="wiz-note bad">Simulation only: Declined. Magnus would pause and ask what you want changed.</p>` : "";
-    return `<h2>How Magnus works safely on your behalf</h2>
-      <p class="wiz-sub">Instead of waiting for you to type every prompt, Magnus runs tasks in the background and pauses at sensitive moments so you stay in control.</p>
-      <div class="wiz-grid-3">
-        <div class="wiz-card"><span class="small" style="color:var(--accent-text);font-weight:600;">1 · Trigger or Schedule</span><strong>Runs without you</strong><span class="small muted">Starts on a schedule, when a message arrives, or from a goal you hand off.</span></div>
-        <div class="wiz-card"><span class="small" style="color:var(--accent-text);font-weight:600;">2 · Cross-App Execution</span><strong>Does the legwork</strong><span class="small muted">Reads email &amp; calendar, compares quotes, drafts replies, and builds briefs.</span></div>
-        <div class="wiz-card"><span class="small" style="color:var(--accent-text);font-weight:600;">3 · Approval Gate</span><strong>Asks before acting</strong><span class="small muted">External actions—sending email, moving invites, or spending money—pause for your OK.</span></div>
-      </div>
-      <div class="wiz-sim">
-        <div><div class="small" style="color:var(--warn);font-weight:600;text-transform:uppercase;">Interactive Approval Gate</div>
-          <strong style="display:block;margin:4px 0;">You decide what needs permission</strong>
-          <p class="small muted" style="margin:0;">Test how Magnus pauses before sensitive actions. Spending money always asks, and every action is logged in Activity.</p></div>
-        <div class="wiz-sim-box">
-          <strong>Ready to send quote request to Apex Industrial</strong>
-          <div class="small muted" style="margin-top:4px;">To: <strong>quotes@apexindustrial.com</strong> · Drafted from your vendor comparison</div>
-          <div class="wiz-sim-btns">
-            <button class="primary" data-wiz-sim="once">Allow once</button>
-            <button data-wiz-sim="always">Allow @apexindustrial.com</button>
-            <button data-wiz-sim="deny">Decline</button>
-          </div>${simMsg}
-        </div>
-      </div>`;
-  }
-  const t = WIZARD_TIERS[/** @type {"simple"|"complex"|"long"} */ (Guide.setup.tier)];
-  const tierCards = Object.entries(WIZARD_TIERS).map(([k, v]) => `
-    <button type="button" class="wiz-card wiz-tier${Guide.setup.tier === k ? " selected" : ""}" data-wiz-tier="${k}">
-      <span class="chip ${v.cls}" style="align-self:flex-start;">${esc(v.tag)}</span>
-      <strong>${esc(v.title)}</strong>
-      <span class="small muted">${esc(v.desc)}</span>
-    </button>`).join("");
-  return `<h2>Pick a task to see what Magnus can take over</h2>
-    <p class="wiz-sub">From daily hygiene to multi-step procurement and long-running operations—select a tier to inspect its plan and launch it.</p>
-    <div class="wiz-grid-3">${tierCards}</div>
-    <div class="wiz-blueprint">
-      <div class="wiz-bp-head">
-        <div><div class="small" style="color:var(--accent-text);font-weight:600;">${esc(t.schedule)}</div><strong>${esc(t.title)}</strong></div>
-        <div class="wiz-actions"><button type="button" data-wiz-open-disc>Explore more automations</button><button type="button" class="primary" data-wiz-launch="${esc(Guide.setup.tier)}">Launch in Magnus</button></div>
-      </div>
-      <div class="wiz-bp-steps">${t.steps.map(st => `<div class="wiz-bp-step${st.gate ? " gate" : ""}"><div class="wiz-bp-k">${esc(st.k)}</div><div class="wiz-bp-v">${esc(st.v)}</div></div>`).join("")}</div>
-    </div>`;
-}
+  const state = { step: 0, connectors: /** @type {any[]} */ ([]), channels: /** @type {any[]} */ ([]), tz: "", drawn: "" };
 
-async function openSetupWizard() {
-  const d = wizardDialog("setup-wizard-modal", "Get started with Magnus");
-  const draw = async () => {
-    const f = await guideFacts();
-    Guide.facts = f;
-    const step = Guide.setup.step;
-    const pill = (n, label) => `<button type="button" class="wiz-pill${step === n ? " on" : ""}${step > n ? " done" : ""}" data-wiz-step="${n}"><span class="num">${n}</span>${label}</button>`;
-    paint(d, `<div class="wiz-head"><div class="wiz-stepper">${pill(1, "Connect Apps")}${pill(2, "How Magnus Works")}${pill(3, "Pick a Task")}</div><button type="button" class="link" data-wiz-close>Skip for now</button></div>
-      <div class="wiz-body">${setupStepHtml(f)}</div>
-      <div class="wiz-foot"><span class="small muted">Step ${step} of 3 · Reopen anytime from Settings, Account</span>
-        <div class="wiz-actions">${step > 1 ? `<button type="button" data-wiz-step="${step - 1}">Back</button>` : ""}${step < 3 ? `<button type="button" class="primary" data-wiz-step="${step + 1}">Continue</button>` : `<button type="button" class="primary" data-wiz-close>Finish Setup</button>`}</div>
-      </div>`);
-    bindConnectorActs(d);
-  };
-  d.onclick = e => {
-    const t = /** @type {HTMLElement} */ (e.target);
-    if (t.closest("[data-wiz-close]")) { save("guide", { hidden: true }); d.close(); return; }
-    const st = t.closest("[data-wiz-step]");
-    if (st) { Guide.setup.step = Number(st.dataset.wizStep); draw(); return; }
-    const sim = t.closest("[data-wiz-sim]");
-    if (sim) { Guide.setup.sim = sim.dataset.wizSim; draw(); return; }
-    const tier = t.closest("[data-wiz-tier]");
-    if (tier) { Guide.setup.tier = tier.dataset.wizTier; draw(); return; }
-    const launch = t.closest("[data-wiz-launch]");
-    if (launch) { d.close(); guideStartTurn(WIZARD_TIERS[/** @type {"simple"|"complex"|"long"} */ (launch.dataset.wizLaunch)].prompt); return; }
-    if (t.closest("[data-wiz-open-disc]")) { d.close(); openDiscoveryWizard(); }
-  };
-  await draw();
-  if (!d.open) d.showModal();
-}
+  /** A newcomer: no tasks yet, and no conversation but Magnus's own openers. */
+  const newcomer = () => !(App.tasks || []).length && (App.threads || []).every((/** @type {any} */ t) => t.opener);
 
-/** Filter discovery templates by selected focus areas and check connected app readiness. @param {any} f */
-function discMatchedProposals(f) {
-  const conn = (f.connectors || []).filter((/** @type {any} */ c) => c.state === "connected").map((/** @type {any} */ c) => c.name);
-  const focus = Guide.disc.focus;
-  return Guide.disc.items
-    .filter(p => !focus.size || focus.has(p.focus))
-    .map(p => {
-      const ready = !p.requires.length || p.requires.some(r => conn.some(cn => cn.startsWith(r)));
-      return { ...p, ready, active: p.on && ready };
-    });
-}
+  const connectors = () => (Array.isArray(App.connectors) ? App.connectors : state.connectors).filter((/** @type {any} */ c) => c.for_you !== false);
 
-/** Start an agent discovery or schedule creation turn immediately (falls back to draft if offline). @param {string} text @param {string[]} [files] */
-async function guideStartTurn(text, files = []) {
-  save("guide-asked", text);
-  if (typeof Server !== "undefined" && Server.chat?.send) {
+  /** The work accounts this server offers, with the connector each is. */
+  const accounts = () => ACCOUNTS.map(a => ({ ...a, c: connectors().find((/** @type {any} */ c) => c.name === a.name) })).filter(a => a.c);
+
+  /**
+   * The channels the server offers, from GET /v1/channels. None while the
+   * app has no Channels or the server answers 404: no row is drawn for them.
+   * @returns {Promise<Array<{ name: string, title: string, summary: string, linked: boolean }>>}
+   */
+  async function channels() {
+    if (typeof Channels === "undefined") return [];
     try {
-      const res = await Server.chat.send({ text, ...(files.length ? { files } : {}) });
-      if (res?.thread) { location.hash = `#/chat/${enc(res.thread)}`; return; }
-    } catch { /* fall through to pre-filled new chat */ }
+      const r = await Server.call("GET", "/v1/channels", undefined, { background: true });
+      const list = Array.isArray(r) ? r : r?.channels || [];
+      return list.filter((/** @type {any} */ c) => c?.available === true).map((/** @type {any} */ c) => ({
+        name: String(c.name || c.kind || c.id), title: String(c.title || c.label || c.name || c.kind),
+        summary: String(c.summary || ""), linked: !!(c.linked || c.connected),
+      }));
+    } catch { return []; }
   }
-  guideAsk(text);
-}
 
-function discStepHtml(f) {
-  const st = Guide.disc.step, connected = (f.connectors || []).filter((/** @type {any} */ c) => c.state === "connected");
-  const matched = discMatchedProposals(f);
-  if (st === 1) {
-    const focusBtn = (k, title, sub) => `<button type="button" class="wiz-focus${Guide.disc.focus.has(k) ? " on" : ""}" data-disc-focus="${k}"><strong>${title}</strong><span>${sub}</span></button>`;
-    return `<h2>Where should Magnus look for work to take off your plate?</h2>
-      <p class="wiz-sub">Pick your focus areas and connected apps. Magnus will tailor suggested automations—or run a live scan in a new conversation.</p>
-      <div class="wiz-grid-2">
-        <div class="wiz-card"><strong>Connected Apps (Read-Only)</strong><span class="small muted">Nothing is modified or sent during discovery.</span>
-          ${connected.length ? connected.map((/** @type {any} */ c) => `<div class="spread" style="padding:6px 0;border-bottom:1px solid var(--hair);"><span>${esc(c.title)}</span><span class="chip ok">Connected</span></div>`).join("") : `<p class="small muted">No apps connected yet. Connect one in Apps, or pick a web/research workflow.</p>`}
-        </div>
-        <div class="wiz-card"><strong>Focus Areas</strong><span class="small muted">Pick where you want to reclaim time, or add a note below.</span>
-          <div class="wiz-grid-2" style="margin-bottom:4px;">${focusBtn("inbox", "Inbox & Calendar", "Triage, conflicts, prep")}${focusBtn("vendors", "Purchasing & Vendors", "Research, RFQs, best price")}${focusBtn("followup", "Ongoing Follow-Ups", "Nudge silent threads")}${focusBtn("eng", "Engineering", "PR queues, CI blockers")}</div>
-          <textarea data-disc-note placeholder="Anything specific you are tired of doing manually? (Optional)" rows="2">${esc(Guide.disc.note)}</textarea>
-        </div>
-      </div>`;
+  /** The ways to reach Magnus: phone approvals, then each channel. @param {Awaited<ReturnType<typeof channels>>} list */
+  function reachHtml(list) {
+    const url = MobileApprove.approveUrl();
+    const phone = `<li class="onb-row"><span class="onb-ico">${icon("phone")}</span><div class="onb-row-text"><strong>Approve from your phone</strong>
+      <span class="small muted">Open this link on your phone to answer what Magnus asks, wherever you are.</span><code class="onb-link">${esc(url)}</code></div>
+      <button type="button" data-reach-copy>Copy link</button></li>`;
+    const rows = list.map(ch => `<li class="onb-row" data-channel="${esc(ch.name)}"><span class="onb-ico">${icon("chat")}</span><div class="onb-row-text"><strong>${esc(ch.title)}</strong>
+      <span class="small muted">${esc(ch.summary || `Talk to Magnus and answer what it asks in ${ch.title}.`)}</span></div>
+      ${ch.linked ? `<span class="onb-ok">${icon("done")}Connected</span>` : `<button type="button" class="primary" data-reach-connect="${esc(ch.name)}" aria-label="Connect ${esc(ch.title)}">Connect</button>`}</li>`).join("");
+    return `<ul class="onb-list">${phone}${rows}</ul>`;
   }
-  if (st === 2) {
-    const readyCount = matched.filter(p => p.ready).length;
-    const statusText = connected.length
-      ? `${matched.length} suggested template${matched.length === 1 ? "" : "s"} for your focus (${readyCount} ready with your connected apps)`
-      : `No apps connected yet · ${matched.length} template${matched.length === 1 ? "" : "s"} matched to your focus (${readyCount} ready without app sign-in)`;
-    return `<h2>Suggested automations for your focus</h2>
-      <p class="wiz-sub">Matched to your selected areas (${[...Guide.disc.focus].join(", ") || "all"}) and currently connected apps.</p>
-      <div class="wiz-trust" style="margin-bottom:14px;"><span>${esc(statusText)}</span><button type="button" data-disc-custom>Ask Magnus to scan live</button></div>
-      <div class="wiz-grid-3">
-        ${matched.map(p => `<div class="wiz-card"><span class="chip ${p.cls}" style="align-self:flex-start;">${esc(p.badge)}</span><strong>${esc(p.title)}</strong><span class="small muted">${esc(p.desc)}</span>${p.ready ? `<span class="small" style="color:var(--ok);">Ready</span>` : `<span class="small" style="color:var(--warn);">Requires ${esc(p.needsLabel)} connected</span>`}</div>`).join("")}
-      </div>`;
-  }
-  const items = matched.filter(p => Guide.disc.filter === "all" || p.tier === Guide.disc.filter);
-  const fBtn = (k, label) => `<button type="button" class="wiz-pill${Guide.disc.filter === k ? " on" : ""}" data-disc-filter="${k}">${label}</button>`;
-  return `<h2>Review safety rules &amp; start automations</h2>
-    <p class="wiz-sub">Every automation starts with clear guardrails. Starting sends these directly to Magnus to schedule and confirm.</p>
-    <div class="wiz-stepper" style="margin-bottom:12px;">${fBtn("all", `Matched (${matched.length})`)}${fBtn("simple", "Simple")}${fBtn("complex", "Multi-Step")}${fBtn("long", "Long-Running")}</div>
-    ${items.length ? items.map(p => `<div class="wiz-prop${p.active ? " on" : ""}">
-      <div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><span class="chip ${p.cls}">${esc(p.badge)}</span><strong>${esc(p.title)}</strong>${!p.ready ? `<span class="chip warn">Needs ${esc(p.needsLabel)}</span>` : ""}</div>
-        <p class="small muted" style="margin:0 0 6px;">${esc(p.desc)}</p>
-        <p class="small faint" style="margin:0;">Guardrail: Reads &amp; drafts autonomously; asks before sending external messages or spending money (manage anytime in Rules).</p></div>
-      <button type="button" class="${p.active ? "primary" : ""}" data-disc-toggle="${esc(p.id)}" ${p.ready ? "" : "disabled title=\"Connect required app first\""}>${p.active ? "Selected" : p.ready ? "Select" : "Needs app"}</button>
-    </div>`).join("") : `<p class="empty">No templates match this filter. Switch filters or click "Ask Magnus to scan live".</p>`}`;
-}
 
-async function openDiscoveryWizard() {
-  const d = wizardDialog("discovery-wizard-modal", "Automation Discovery Wizard");
-  const draw = async () => {
-    const f = Guide.facts || await guideFacts();
-    Guide.facts = f;
-    const st = Guide.disc.step, count = discMatchedProposals(f).filter(p => p.active).length;
-    const pill = (n, label) => `<button type="button" class="wiz-pill${st === n ? " on" : ""}${st > n ? " done" : ""}" data-disc-step="${n}"><span class="num">${n}</span>${label}</button>`;
-    paint(d, `<div class="wiz-head"><div class="wiz-stepper">${pill(1, "Scope & Focus")}${pill(2, "Suggested Plans")}${pill(3, "Safety & Start")}</div><button type="button" class="link" data-disc-close>Close</button></div>
-      <div class="wiz-body">${discStepHtml(f)}</div>
-      <div class="wiz-foot"><span class="small muted">Step ${st} of 3 · All actions logged in Activity</span>
-        <div class="wiz-actions">${st > 1 ? `<button type="button" data-disc-step="${st - 1}">Back</button>` : ""}${st < 3 ? `<button type="button" class="primary" data-disc-step="${st + 1}">${st === 1 ? "See Matching Plans" : "Review Guardrails"}</button>` : `<button type="button" class="primary" data-disc-activate ${count ? "" : "disabled"}>Start Selected (${count})</button>`}</div>
-      </div>`);
-  };
-  d.oninput = e => { const ta = /** @type {HTMLElement} */ (e.target).closest("[data-disc-note]"); if (ta) Guide.disc.note = /** @type {HTMLTextAreaElement} */ (ta).value; };
-  d.onclick = async e => {
+  /** A click on a reach row, wherever it is drawn; true when it was one. @param {Event} e @param {() => Promise<void>} after */
+  async function reachClick(e, after) {
     const t = /** @type {HTMLElement} */ (e.target);
-    if (t.closest("[data-disc-close]")) { d.close(); return; }
-    const st = t.closest("[data-disc-step]");
-    if (st) { Guide.disc.step = Number(st.dataset.discStep); draw(); return; }
-    const foc = t.closest("[data-disc-focus]");
-    if (foc) { const k = foc.dataset.discFocus; if (Guide.disc.focus.has(k)) Guide.disc.focus.delete(k); else Guide.disc.focus.add(k); draw(); return; }
-    const fil = t.closest("[data-disc-filter]");
-    if (fil) { Guide.disc.filter = fil.dataset.discFilter; draw(); return; }
-    const tog = t.closest("[data-disc-toggle]");
-    if (tog) { const it = Guide.disc.items.find(p => p.id === tog.dataset.discToggle); if (it) it.on = !it.on; draw(); return; }
-    if (t.closest("[data-disc-custom]")) { d.close(); await guideStartTurn(`Inspect my connected apps read-only and propose specific automations I can hand off safely. Focus: ${[...Guide.disc.focus].join(", ")}.${Guide.disc.note ? ` Context: ${Guide.disc.note}` : ""}`); return; }
-    if (t.closest("[data-disc-activate]")) {
-      const f = Guide.facts || await guideFacts();
-      const chosen = discMatchedProposals(f).filter(p => p.active);
-      d.close();
-      const scheds = chosen.filter(p => p.schedule && typeof Server !== "undefined" && Server.schedules?.create);
-      const onDemand = chosen.filter(p => !p.schedule || typeof Server === "undefined" || !Server.schedules?.create);
-      let created = 0;
-      for (const p of scheds) {
-        try {
-          await Server.schedules.create({ text: `${p.title}: ${p.desc}${Guide.disc.note ? ` Context: ${Guide.disc.note}` : ""}`, ...p.schedule });
-          created++;
-        } catch { onDemand.push(p); }
-      }
-      if (created && typeof refresh === "function") refresh().catch(() => {});
-      if (created && typeof toast === "function") toast(`Created ${created} schedule${created === 1 ? "" : "s"}.`);
-      if (onDemand.length) {
-        await guideStartTurn(`Set up and run:\n${onDemand.map(p => `- ${p.title} (${p.badge})`).join("\n")}${Guide.disc.note ? `\nExtra context: ${Guide.disc.note}` : ""}`);
-      } else if (created && typeof openPanel === "function") {
-        openPanel("schedules", { history: true, focus: true });
-      }
+    if (t.closest("[data-reach-copy]")) {
+      const url = MobileApprove.approveUrl();
+      try { await copyText(url); toast("Link copied. Open it on your phone."); } catch { toast(url); }
+      return true;
     }
-  };
-  await draw();
-  if (!d.open) d.showModal();
-}
+    const b = /** @type {?HTMLButtonElement} */ (t.closest("[data-reach-connect]"));
+    if (!b || typeof Channels === "undefined") return false;
+    b.disabled = true;
+    try { await Channels.connect(b.dataset.reachConnect); } catch (err) { toast(/** @type {Error} */ (err).message || String(err)); }
+    await after();
+    return true;
+  }
+
+  /** Whether an idea keeps running (a schedule) rather than one task. @param {any} d an idea's details or a card */
+  const keeps = d => !!(d?.schedule || d?.every_minutes || d?.daily_at);
+
+  function accountsBody() {
+    const list = accounts();
+    const privacy = `<p class="onb-privacy">${icon("shield")}<span>${esc(PRIVACY)}</span></p>`;
+    if (!list.length) return `<p class="onb-wait">Mail and calendar are not set up on this server yet. Your organisation's owner adds them.</p>${privacy}`;
+    const rows = list.map(({ c, label, sub }) => {
+      const st = stateOf(c), on = st === "connected";
+      const act = on ? `<span class="onb-ok">${icon("done")}Connected</span>`
+        : st === "connecting" ? `<button type="button" data-act="connect-page" data-url="${esc(Connecting[c.name] || "")}">Finish sign-in</button>`
+        : st === "needs_attention" ? `<button type="button" data-act="connect" data-app="${esc(c.name)}">Sign in again</button>`
+        : `<button type="button" class="primary" data-act="connect" data-app="${esc(c.name)}" aria-label="Connect ${esc(label)}">Connect</button>`;
+      return `<li class="onb-row" data-account="${esc(c.name)}">${tile(c)}<div class="onb-row-text"><strong>${esc(on && c.account ? c.account : label)}</strong><span class="small muted">${esc(on ? label : sub)}</span></div>${act}</li>`;
+    }).join("");
+    return `<ul class="onb-list">${rows}</ul>${privacy}`;
+  }
+
+  function hoursBody() {
+    const wh = App.prefs?.working_hours || { start: "09:00", end: "17:00" };
+    const zones = Array.from(new Set([state.tz, deviceTimezone(), ...COMMON_TIMEZONES]));
+    return `<div class="onb-hours">
+      <label for="onb-tz">Time zone</label>
+      <select id="onb-tz" data-onb-tz>${zones.map(z => `<option value="${esc(z)}"${z === state.tz ? " selected" : ""}>${esc(z)}</option>`).join("")}</select>
+      <label for="onb-start">Working hours</label>
+      <div class="onb-range"><input type="time" id="onb-start" data-onb-start value="${esc(wh.start || "09:00")}"><span class="muted">to</span><input type="time" aria-label="Working hours end" data-onb-end value="${esc(wh.end || "17:00")}"></div>
+      <p class="small muted">Schedules, morning briefings and quiet hours follow this time zone. Morning briefings run at the start of your working hours.</p>
+    </div>`;
+  }
+
+  /** One idea, with the card's own answers. @param {any} i */
+  function ideaRow(i) {
+    const d = i.details || {}, what = keeps(d) ? rule(d) : d.plan || d.text || "";
+    const acts = i.can_respond ? `<div class="onb-idea-acts"><button type="button" data-item="${esc(i.id)}" data-decision="reject">Not now</button><button type="button" class="primary" data-item="${esc(i.id)}" data-decision="accept">Start</button></div>` : "";
+    return `<li class="onb-row" data-idea="${esc(i.id)}"><span class="onb-ico">${icon(keeps(d) ? "calendar" : "tasks")}</span><div class="onb-row-text"><strong>${esc(d.title || i.summary)}</strong>${what ? `<span class="small muted">${esc(what)}</span>` : ""}</div>${acts}</li>`;
+  }
+
+  function magnusBody() {
+    const ideas = ExploreIdeas.open(App.inbox);
+    const group = (/** @type {string} */ title, /** @type {any[]} */ list) => list.length ? `<h2 class="onb-group">${esc(title)}</h2><ul class="onb-list">${list.map(ideaRow).join("")}</ul>` : "";
+    const shown = ideas.length ? group("Keep running", ideas.filter(i => keeps(i.details))) + group("Hand off now", ideas.filter(i => !keeps(i.details)))
+      : `<p class="onb-wait">${icon("sparkles")}<span>${esc(IDEAS_WAIT)}</span></p>`;
+    return `${shown}<div class="onb-more"><a href="#/routines" data-onb-routines>Browse routines</a><button type="button" data-onb-find>Find me something to take on</button></div>`;
+  }
+
+  /** What the current screen shows, to draw it again only when that changed. */
+  function signature() {
+    const k = STEPS[state.step].key;
+    if (k === "accounts") return JSON.stringify([k, accounts().map(a => [a.c.name, stateOf(a.c), a.c.account])]);
+    if (k === "reach") return JSON.stringify([k, state.channels]);
+    if (k === "magnus") return JSON.stringify([k, ExploreIdeas.open(App.inbox).map(i => [i.id, i.can_respond])]);
+    return k;
+  }
+
+  /** The button that leaves a screen: Continue once something is done there. */
+  function foot() {
+    const k = STEPS[state.step].key;
+    if (k === "magnus") return `<button type="button" class="primary" data-onb-finish>Finish setup</button>`;
+    if (k === "hours") return `<button type="button" data-onb-next>Skip for now</button><button type="button" class="primary" data-onb-hours>Confirm</button>`;
+    const done = k === "accounts" ? accounts().some(a => stateOf(a.c) === "connected") : state.channels.some(c => c.linked);
+    return done ? `<button type="button" class="primary" data-onb-next>Continue</button>` : `<button type="button" data-onb-next>Skip for now</button>`;
+  }
+
+  /** @param {HTMLDialogElement} d */
+  function draw(d) {
+    const s = STEPS[state.step], k = s.key;
+    const body = k === "accounts" ? accountsBody() : k === "reach" ? reachHtml(state.channels) : k === "hours" ? hoursBody() : magnusBody();
+    const dots = STEPS.map((_, n) => `<span class="onb-dot${n === state.step ? " on" : n < state.step ? " done" : ""}"></span>`).join("");
+    state.drawn = signature();
+    paint(d, `<div class="onb" data-step="${esc(k)}">
+      <header class="onb-top">${state.step ? `<button type="button" class="icon-btn onb-back" data-onb-back aria-label="Back">${icon("back")}</button>` : `<span class="onb-back"></span>`}
+        <div class="onb-dots" role="img" aria-label="Step ${state.step + 1} of ${STEPS.length}">${dots}</div>
+        <button type="button" class="icon-btn onb-close" data-onb-close aria-label="Close setup">${icon("close")}</button></header>
+      <section class="onb-lead"><p class="onb-step">Step ${state.step + 1} of ${STEPS.length}</p><h1>${esc(s.title)}</h1><p class="onb-sub">${esc(s.sub)}</p></section>
+      <section class="onb-pane">${body}</section>
+      <footer class="onb-foot">${foot()}</footer>
+    </div>`);
+  }
+
+  /** Show another screen; the channels are asked again on the way in. @param {HTMLDialogElement} d @param {number} step */
+  async function go(d, step) {
+    state.step = Math.max(0, Math.min(STEPS.length - 1, step));
+    if (STEPS[state.step].key === "reach") state.channels = await channels();
+    draw(d);
+  }
+
+  /** @param {HTMLDialogElement} d */
+  async function confirmHours(d) {
+    const tz = /** @type {HTMLSelectElement} */ ($("[data-onb-tz]", d)).value;
+    const start = /** @type {HTMLInputElement} */ ($("[data-onb-start]", d)).value || "09:00";
+    const end = /** @type {HTMLInputElement} */ ($("[data-onb-end]", d)).value || "17:00";
+    try {
+      App.prefs = await Server.preferences.set({ timezone: tz, working_hours: { start, end } });
+      state.tz = tz;
+      toast("Saved.");
+      await go(d, state.step + 1);
+    } catch (err) { toast(/** @type {Error} */ (err).message); }
+  }
+
+  /** Close, and land in the welcome conversation, or a new one. @param {HTMLDialogElement} d */
+  async function finish(d) {
+    d.close();
+    const info = typeof Welcome !== "undefined" ? await Welcome.refresh() : null;
+    location.hash = info?.welcome_thread ? `#/chat/${enc(info.welcome_thread)}` : "#/chat/new";
+  }
+
+  function dialog() {
+    let d = /** @type {?HTMLDialogElement} */ (document.getElementById("onboarding"));
+    if (d) return d;
+    d = document.createElement("dialog");
+    d.id = "onboarding";
+    d.className = "onb-dialog";
+    d.setAttribute("aria-label", "Set up Magnus");
+    document.body.appendChild(d);
+    bindConnectorActs(d);
+    const dlg = d;
+    d.addEventListener("click", async e => {
+      const t = /** @type {HTMLElement} */ (e.target);
+      if (t.closest("[data-onb-close]")) { dlg.close(); return; }
+      if (t.closest("[data-onb-back]")) { await go(dlg, state.step - 1); return; }
+      if (t.closest("[data-onb-next]")) { await go(dlg, state.step + 1); return; }
+      if (t.closest("[data-onb-hours]")) { await confirmHours(dlg); return; }
+      if (t.closest("[data-onb-finish]")) { await finish(dlg); return; }
+      if (t.closest("[data-onb-routines]")) { dlg.close(); return; }
+      if (t.closest("[data-onb-find]")) { dlg.close(); await startChatWith(FIND_PROMPT); return; }
+      await reachClick(e, async () => { state.channels = await channels(); draw(dlg); });
+    });
+    // Drawn again when what it shows changed: a sign-in finished, an idea
+    // arrived or was answered (every paint says so, app.js).
+    window.addEventListener("magnus-render", () => { if (dlg.open && signature() !== state.drawn) draw(dlg); });
+    return d;
+  }
+
+  /** Open the flow at its first screen. */
+  async function open() {
+    const [list, chans, explicit] = await Promise.all([
+      Resources.read("Apps", "/v1/connectors", "connectors", true).catch(() => null),
+      channels(),
+      Server.account.totp().then((/** @type {any} */ s) => !!s?.timezone_explicit).catch(() => false),
+    ]);
+    if (Array.isArray(list)) { state.connectors = list; App.connectors = list; }
+    state.channels = chans;
+    if (!App.prefs) App.prefs = await Server.preferences.get().catch(() => null);
+    // The zone the person chose stands; otherwise this device's.
+    state.tz = explicit && App.prefs?.timezone ? App.prefs.timezone : deviceTimezone();
+    state.step = 0;
+    const d = dialog();
+    draw(d);
+    if (!d.open) d.showModal();
+  }
+
+  /** Once, for a newcomer, as the first sign-in ends. */
+  async function firstRun() {
+    if (load("guide-opened", false) || load("guide", {}).hidden || !newcomer()) return;
+    save("guide-opened", true);
+    await open().catch(() => {});
+  }
+
+  return { open, firstRun, channels, reachHtml, reachClick, keeps, PRIVACY };
+})();
 
 route(/^#\/start$/, async () => {
-  if (load("guide", {}).hidden) save("guide", { hidden: false });
-  await openSetupWizard();
+  await Onboarding.open();
   if (location.hash === "#/start") location.hash = "#/home";
 });

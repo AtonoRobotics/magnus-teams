@@ -11,12 +11,12 @@ kind of style lives, so a change goes in one place and shows.
 | A colour, in either theme or for an accent | `theme.js`: the `LIGHT`, `DARK` and `ACCENTS` tokens. Sheets read them as `var(--name)` |
 | Fonts, base elements (buttons, inputs, links, tables, dialogs), focus rings, motion, high-contrast mode | `base.css` |
 | The window's frame: sidebar, top bar, the panel beside a conversation, the splitter, banners and toasts, and how they rearrange at each width | `layout.css` |
-| A conversation: its head, messages, the composer, the step timeline, results, task and schedule cards, questions and approvals | `chat.css` |
+| A conversation: its head, messages, the composer, the step timeline, results, task and schedule cards, the welcome conversation's offer groups, questions and approvals | `chat.css` |
 | The other pages: Library and connectors, Settings and Appearance, Files and projects, Activity, the Admin cards | `pages.css` |
 | A shared project and its conversation | `teams.css` |
 | The computer panel | `computer.css` |
 | The Admin section's own parts | `admin.css` |
-| Sign-in and first run | `onboarding.css` |
+| First run (the onboarding flow) and the You page | `onboarding.css` |
 | Consolidated UX Next components: composer chips, inline plan comments, assistant micro-actions, optimistic undo toast, keyboard triage ring, compact work queue strip, and split co-edit canvas | `ux-next.css` |
 | Nova: pitch-carbon / clean-light greenfield theme, dissolving midnight cobalt halo, prismatic editorial showcase, working-state tip carousel, risk-tiered approvals, borderless matte catalogs, and Project Hub 2.0 | `nova.css` |
 | Nova's standalone stage, artifact canvas, and Explore card media (zero dependency on Aurora CSS) | `nova-stage.css` |

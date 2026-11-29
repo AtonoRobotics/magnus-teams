@@ -311,8 +311,7 @@ function computerScreen(body, c, alive, opts = {}) {
     const reviewed = await reviewRecordedSteps(steps);
     if (!reviewed) { toast("Recording discarded."); return; }
     const prompt = `Learn this workflow from the steps I demonstrated on the computer and turn it into a repeatable automation:\n${reviewed}`;
-    if (typeof guideStartTurn === "function") await guideStartTurn(prompt);
-    else { App.appSearch = prompt; location.hash = "#/chat/new"; }
+    await startChatWith(prompt);
   };
   view.stopRecording = toggleRecord;
   const take = async () => {
