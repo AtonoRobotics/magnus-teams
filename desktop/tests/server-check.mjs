@@ -318,7 +318,7 @@ const table = [
   ["admin.setRole", ["a 1", "admin"], "PATCH", "/v1/admin/people/a%201", { role: "admin" }],
   ["admin.resendInvite", ["a1"], "POST", "/v1/admin/people/a1/invite", { send: true }],
   ["admin.cancelInvite", ["a1"], "POST", "/v1/admin/people/a1/cancel-invite", {}],
-  ["admin.setFirstPassword", ["a1", "pw"], "POST", "/v1/admin/people/a1/invite/password", { password: "pw" }],
+  ["admin.setOneTimePassword", ["a1", "pw"], "POST", "/v1/admin/people/a1/password", { password: "pw" }],
   ["admin.signOut", ["a1"], "POST", "/v1/admin/people/a1/sign-out", {}],
   ["admin.disable", ["a1"], "POST", "/v1/admin/people/a1/disable", {}],
   ["admin.enable", ["a1"], "POST", "/v1/admin/people/a1/enable", {}],

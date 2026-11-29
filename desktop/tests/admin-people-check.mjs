@@ -18,7 +18,8 @@ const answers = {
   "POST /v1/admin/people": b => ({ id: "new", email: b.email, invite_token: "t", link: "https://magnus.example/invite?token=t", emailed: b.send }),
   "POST /v1/admin/people/sam/disable": refused(409, { error: "last_owner", message: "This is the last owner: make someone else an owner first." }),
   "POST /v1/admin/people/mo/sign-out": { ended: 1 },
-  "POST /v1/admin/people/gus/invite/password": null,
+  "POST /v1/admin/people/gus/password": { ended: 0 },
+  "POST /v1/admin/people/mo/password": { ended: 1 },
 };
 
 const ctx = load("admin-people.js", answers);
@@ -33,13 +34,18 @@ assert.match(row("sam"), /<select data-people-role[^>]* disabled>/, "an admin co
 assert.match(row("gus"), /Withdraw/, "an invitation can be withdrawn");
 assert.match(row("mo"), /Sign out everywhere/);
 assert.match(row("gus"), /Set password/, "an invited person has no Set password");
-assert.doesNotMatch(row("mo"), /Set password/, "an active person's password can be set by an admin");
+assert.match(row("mo"), /Set password/, "an active person has no Set password");
+assert.match(row("sam"), /data-people-act="password" disabled/, "an admin could set an owner's password");
 
 // Set password: a one-time password for someone invited, set as typed.
 vm.runInContext("peoplePasswordSheet = async () => 'a-one-time-password';", ctx);
 await el.onclick({ target: node({ "data-people-act": "password" }, node({ "data-person": "gus" })) });
-same(ctx.calls.find(c => c[1] === "/v1/admin/people/gus/invite/password"), ["POST", "/v1/admin/people/gus/invite/password", { password: "a-one-time-password" }]);
+same(ctx.calls.find(c => c[1] === "/v1/admin/people/gus/password"), ["POST", "/v1/admin/people/gus/password", { password: "a-one-time-password" }]);
 assert.ok(ctx.toasts.some(t => t.includes("signs in with it once")), ctx.toasts.join(" | "));
+// For someone active, they are told they are signed out.
+await el.onclick({ target: node({ "data-people-act": "password" }, node({ "data-person": "mo" })) });
+same(ctx.calls.find(c => c[1] === "/v1/admin/people/mo/password"), ["POST", "/v1/admin/people/mo/password", { password: "a-one-time-password" }]);
+assert.ok(ctx.toasts.some(t => t.includes("Mo signs in with it once") && t.includes("signed out everywhere")), ctx.toasts.join(" | "));
 
 // Role.
 const moRow = node({ "data-person": "mo" });

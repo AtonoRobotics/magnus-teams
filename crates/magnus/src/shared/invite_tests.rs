@@ -409,22 +409,20 @@ async fn forgot_password_reaches_an_added_account() {
     s.done().await;
 }
 
-/// Admin, People, Set password: an admin gives someone invited a one-time
+/// Admin, People, Set password: an admin gives someone a one-time
 /// password. Signing in with it asks them to choose their own; they choose
 /// it with the one-time one, then sign in with theirs, and the one-time one
-/// is gone. An active person's password is never set this way.
+/// is gone. Someone invited gets in this way. Someone active loses their old
+/// password and every session, and is emailed that it was reset. Someone
+/// turned off is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_admin_sets_a_one_time_password_and_they_choose_their_own() {
-    let s = server_with("", |_| Router::new()).await;
+    let (port, sent) = smtp().await;
+    let s = server_with(&mail(port), |_| Router::new()).await;
     let ana = s.token("ana").await;
     crate::admin_app::guard::mark(&ana, chrono::Utc::now());
-    s.k.invite_account("dee", "Dee", "dee@example.com", crate::accounts::Role::Member).await.unwrap();
     const ONCE: &str = "a-one-time-password";
-    let (st, v) = s.post(&ana, "/v1/admin/people/dee/invite/password", json!({ "password": ONCE })).await;
-    assert!(st == 204 || st == 200, "the admin could not set it: {st} {v}");
-    let (st, v) = s.post(&ana, "/v1/admin/people/mo/invite/password", json!({ "password": ONCE })).await;
-    assert!(st >= 400, "an active person's password was set by an admin: {st} {v}");
-
+    const OLD: &str = "eli-own-old-password";
     let call = |path: &'static str, body: Value| {
         let base = s.base.clone();
         async move {
@@ -432,14 +430,44 @@ async fn an_admin_sets_a_one_time_password_and_they_choose_their_own() {
             (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
         }
     };
-    let (st, v) = call("/v1/sign-in", json!({ "person": "dee@example.com", "password": ONCE })).await;
-    assert_eq!((st, v["must_choose"].as_bool()), (401, Some(true)), "the one-time password did not ask them to choose: {v}");
-    let (st, v) = call("/v1/password", json!({ "person": "dee@example.com", "password": ONCE, "new_password": PW })).await;
-    assert_eq!(st, 200, "choosing with the one-time password failed: {v}");
-    let (st, v) = call("/v1/sign-in", json!({ "person": "dee@example.com", "password": PW })).await;
-    assert_eq!(st, 200, "their own password did not sign in: {v}");
+    let chooses = |who: &'static str| async move {
+        let (st, v) = call("/v1/sign-in", json!({ "person": who, "password": ONCE })).await;
+        assert_eq!((st, v["must_choose"].as_bool()), (401, Some(true)), "{who}: the one-time password did not ask them to choose: {v}");
+        let (st, v) = call("/v1/password", json!({ "person": who, "password": ONCE, "new_password": PW })).await;
+        assert_eq!(st, 200, "{who}: choosing with the one-time password failed: {v}");
+        let (st, v) = call("/v1/sign-in", json!({ "person": who, "password": PW })).await;
+        assert_eq!(st, 200, "{who}: their own password did not sign in: {v}");
+        let (st, v) = call("/v1/sign-in", json!({ "person": who, "password": ONCE })).await;
+        assert!(st == 401 && v["must_choose"].is_null(), "{who}: the one-time password still works: {v}");
+    };
+
+    // Someone invited.
+    s.k.invite_account("dee", "Dee", "dee@example.com", crate::accounts::Role::Member).await.unwrap();
+    let (st, v) = s.post(&ana, "/v1/admin/people/dee/password", json!({ "password": ONCE })).await;
+    assert_eq!((st, v["ended"].as_u64()), (200, Some(0)), "{v}");
+    chooses("dee@example.com").await;
     assert_eq!(s.k.accounts.status("dee").await, crate::accounts::Status::Active);
-    let (st, v) = call("/v1/sign-in", json!({ "person": "dee", "password": ONCE })).await;
-    assert!(st == 401 && v["must_choose"].is_null(), "the one-time password still works: {v}");
+    assert!(sent.lock().unwrap().is_empty(), "someone invited was told of a reset");
+
+    // Someone active: signed out, their old password gone, and told.
+    s.k.invite_account("eli", "Eli", "eli@example.com", crate::accounts::Role::Member).await.unwrap();
+    s.k.accounts.set_password("eli", OLD).await.unwrap();
+    let eli = s.token("eli").await;
+    assert_eq!(s.get(&eli, "/v1/me").await.0, 200);
+    let (st, v) = s.post(&ana, "/v1/admin/people/eli/password", json!({ "password": ONCE })).await;
+    assert_eq!((st, v["ended"].as_u64()), (200, Some(1)), "{v}");
+    assert_eq!(s.get(&eli, "/v1/me").await.0, 401, "their session outlived the reset");
+    let (st, _) = call("/v1/sign-in", json!({ "person": "eli", "password": OLD })).await;
+    assert_eq!(st, 401, "their old password still signs in");
+    let told = mails_once(&sent, 1).await;
+    assert!(told.len() == 1 && told[0].contains("one-time password") && told[0].contains("Ana"), "they were not told: {told:?}");
+    assert!(!told[0].contains(ONCE), "the one-time password was emailed");
+    chooses("eli").await;
+    assert!(s.audited("password_set").iter().all(|a| a["after"]["password"] == "(set)"), "the audit kept the password");
+
+    // Someone turned off.
+    s.k.accounts.set_status("eli", crate::accounts::Status::Disabled).await.unwrap();
+    let (st, v) = s.post(&ana, "/v1/admin/people/eli/password", json!({ "password": ONCE })).await;
+    assert_eq!((st, v["error"].as_str()), (409, Some("disabled")), "{v}");
     s.done().await;
 }

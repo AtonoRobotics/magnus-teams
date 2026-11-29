@@ -59,7 +59,7 @@ pub(crate) fn routes() -> Router<Arc<Kernel>> {
         .route("/v1/admin/people/{id}/enable", post(people::enable))
         .route("/v1/admin/people/{id}/cancel-invite", post(people::cancel_invite))
         .route("/v1/admin/people/{id}/invite", post(people::resend_invite))
-        .route("/v1/admin/people/{id}/invite/password", post(people::invite_password))
+        .route("/v1/admin/people/{id}/password", post(people::one_time_password))
         .route("/v1/admin/sign-in-policy", axum::routing::get(sign_in_policy).put(set_sign_in_policy))
         .route("/v1/people/{person}/schedules", axum::routing::get(person_schedules))
         .route("/v1/people/{person}/schedules/{id}/{change}", post(person_schedule))

@@ -130,15 +130,39 @@ impl Kernel {
         self.accounts.invite(id, None).await.map_err(store_refusal)
     }
 
-    /// Give an invited person a password to choose with once.
-    pub async fn set_invitation_password(&self, actor: &str, id: &str, password: &str) -> Result<(), Refusal> {
-        self.invitation(actor, id).await?;
-        self.accounts.set_temporary_password(id, password).await.map_err(|e| {
-            let message = format!("{e:#}");
-            if message.contains("not an invitation") {
-                return not_invited();
-            }
-            (StatusCode::BAD_REQUEST, "invalid", message)
-        })
+    /// Give `id` a password to sign in with once, as `actor`, which the
+    /// admin passes on; they choose their own at sign-in. Someone invited
+    /// gets in with it. Someone active loses their own password and every
+    /// session, and is told by email, so a password set over their head is
+    /// never silent; an authenticator they enrolled still guards their next
+    /// sign-in. Never someone turned off. Answers the sessions it ended.
+    pub async fn set_one_time_password(&self, actor: &str, id: &str, password: &str) -> Result<Vec<String>, Refusal> {
+        self.known(id)?;
+        self.may_change_account(actor, id).await?;
+        let status = self.accounts.status(id).await;
+        if status == Status::Disabled {
+            return Err((StatusCode::CONFLICT, "disabled", "Their account is turned off: turn it on first.".into()));
+        }
+        self.accounts.set_temporary_password(id, password).await.map_err(|e| (StatusCode::BAD_REQUEST, "invalid", format!("{e:#}")))?;
+        if status != Status::Active {
+            return Ok(vec![]);
+        }
+        let ended = self.accounts.end_all(id).await.map_err(store_refusal)?;
+        let mut evs = vec![(actor, Ev::PasswordChanged { person: id.to_string(), how: "one_time".into() })];
+        evs.extend(ended.iter().map(|session| (actor, Ev::SignedOut { person: id.to_string(), session: session.clone() })));
+        self.emit_all(evs).await.map_err(store_refusal)?;
+        self.tell_password_set(actor, id).await;
+        Ok(ended)
+    }
+
+    /// Email `id` that `actor` set a one-time password for them.
+    async fn tell_password_set(&self, actor: &str, id: &str) {
+        let Some(to) = self.accounts.local_person(id).and_then(|l| l.email) else { return };
+        let by = actor.split_once(':').map_or(actor, |(_, who)| who);
+        let by = self.person(by).map(|p| if p.name.is_empty() { p.id } else { p.name }).unwrap_or_else(|| by.to_string());
+        let text = format!("{by}, an administrator, set a one-time password for your Magnus account ({id}), and signed you out of every device. Your old password no longer works.\n\nAsk them for the one-time password, sign in with it, and choose your own.\n\nIf you did not ask for this, tell them or another administrator.");
+        if let Err(e) = crate::mailer::send(self, &to, "Your Magnus password was reset", text).await {
+            tracing::warn!("telling {id} their password was reset: {e:#}");
+        }
     }
 }

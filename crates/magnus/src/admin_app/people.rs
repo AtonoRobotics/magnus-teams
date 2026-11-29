@@ -32,7 +32,7 @@ pub(super) fn routes() -> Router<Arc<Kernel>> {
         .route("/v1/admin/people/{id}/sessions/{sid}", delete(end_session))
         .route("/v1/admin/people/{id}/invite", post(resend))
         .route("/v1/admin/people/{id}/cancel-invite", post(super::mount::pass(Some("invite_cancelled"))))
-        .route("/v1/admin/people/{id}/invite/password", post(super::mount::pass(Some("invite_password_set"))))
+        .route("/v1/admin/people/{id}/password", post(super::mount::pass(Some("password_set"))))
         .route("/v1/admin/people/{id}/schedules", get(schedules))
         .route("/v1/admin/people/{id}/schedules/{sid}/{change}", post(schedule))
 }

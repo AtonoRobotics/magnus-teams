@@ -595,18 +595,19 @@ impl Accounts {
         Ok(())
     }
 
-    /// Give an invited person a password to choose with once, for when no
-    /// invite link can reach them: it is temporary, so it never signs in
-    /// (the check answers `MustChoose`), and they stay invited until
-    /// they choose their own. Anyone else keeps their password.
+    /// Give someone a password to choose with once: it is temporary, so it
+    /// never signs in (the check answers `MustChoose`), and someone invited
+    /// stays invited until they choose their own. For someone active it
+    /// replaces their password; their authenticator, if any, stays. Someone
+    /// turned off keeps theirs.
     pub async fn set_temporary_password(&self, person: &str, password: &str) -> Result<()> {
         let person = key(person);
         phc::long_enough(password, self.cfg.min_password_length)?;
         let phc = phc::hash(password)?;
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
-        let n = c.execute("INSERT INTO public.account_passwords (person, phc, temporary) VALUES ($1, $2, true) ON CONFLICT (person) DO UPDATE SET phc = EXCLUDED.phc, temporary = true WHERE (SELECT status FROM public.account_statuses WHERE person = $1) IS NULL OR (SELECT status FROM public.account_statuses WHERE person = $1) = 'invited'", &[&person, &phc]).await?;
-        anyhow::ensure!(n == 1, "{person} is not an invitation waiting for its password");
+        let n = c.execute("INSERT INTO public.account_passwords (person, phc, temporary) VALUES ($1, $2, true) ON CONFLICT (person) DO UPDATE SET phc = EXCLUDED.phc, temporary = true WHERE (SELECT status FROM public.account_statuses WHERE person = $1) IS NULL OR (SELECT status FROM public.account_statuses WHERE person = $1) IN ('invited', 'active')", &[&person, &phc]).await?;
+        anyhow::ensure!(n == 1, "{person} is turned off");
         self.refresh_local(c).await?;
         Ok(())
     }

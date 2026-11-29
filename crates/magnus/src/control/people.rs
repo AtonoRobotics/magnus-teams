@@ -135,12 +135,13 @@ pub(super) async fn resend_invite(State(k): State<Arc<Kernel>>, Path(id): Path<S
     }
 }
 
-/// Give an invited person a password to choose with once, shown to the
-/// admin here only. It never signs in; choosing with it sets their own.
-pub(super) async fn invite_password(State(k): State<Arc<Kernel>>, Path(id): Path<String>, Body(b): Body<Value>) -> Response {
+/// Give someone invited or active a password to choose with once, which
+/// the admin passes on (`Kernel::set_one_time_password`). It never signs
+/// in; choosing with it sets their own.
+pub(super) async fn one_time_password(State(k): State<Arc<Kernel>>, Path(id): Path<String>, Body(b): Body<Value>) -> Response {
     let password = b["password"].as_str().unwrap_or_default();
-    match k.set_invitation_password(&who(&b), &id_of(&id), password).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    match k.set_one_time_password(&who(&b), &id_of(&id), password).await {
+        Ok(ended) => Json(json!({ "ended": ended.len() })).into_response(),
         Err(r) => refused(r),
     }
 }

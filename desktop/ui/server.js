@@ -564,8 +564,8 @@ const Server = (() => {
       setRole: (/** @type {Id} */ id, /** @type {string} */ role) => patch(person(id), { role }),
       resendInvite: (/** @type {Id} */ id) => post(`${person(id)}/invite`, { send: true }),
       cancelInvite: (/** @type {Id} */ id) => post(`${person(id)}/cancel-invite`),
-      /** A one-time password for someone invited: they sign in with it once, then choose their own. */
-      setFirstPassword: (/** @type {Id} */ id, /** @type {string} */ password) => post(`${person(id)}/invite/password`, { password }),
+      /** A one-time password for someone invited or active: they sign in with it once, then choose their own. */
+      setOneTimePassword: (/** @type {Id} */ id, /** @type {string} */ password) => post(`${person(id)}/password`, { password }),
       signOut: (/** @type {Id} */ id) => post(`${person(id)}/sign-out`),
       disable: (/** @type {Id} */ id) => post(`${person(id)}/disable`),
       enable: (/** @type {Id} */ id) => post(`${person(id)}/enable`),

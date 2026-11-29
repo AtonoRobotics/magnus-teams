@@ -545,8 +545,9 @@ async fn a_required_code_refuses_a_password_alone() {
 }
 
 /// A temporary password never signs in: the check answers `MustChoose`,
-/// choosing with it sets the permanent password and activates, and a
-/// temp for an account in use is refused (#508).
+/// choosing with it sets the permanent password and activates. One for an
+/// active account replaces its password, and one for an account turned
+/// off is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_temporary_password_only_chooses() {
     let (_db, url) = db().await;
@@ -567,7 +568,11 @@ async fn a_temporary_password_only_chooses() {
     assert_eq!(accounts.status("ada").await, Status::Active, "choosing did not activate");
     assert!(matches!(accounts.sign_in("ada", "a-long-password").await.unwrap(), Ok(())), "the chosen password does not sign in");
     assert!(matches!(accounts.sign_in("ada", "a-temporary-password").await.unwrap(), Err(SignInError::Rejected)), "the spent temp still answers MustChoose");
-    assert!(accounts.set_temporary_password("ada", "another-temp-password").await.is_err(), "a temp landed on an account in use");
+    accounts.set_temporary_password("ada", "another-temp-password").await.unwrap();
+    assert!(matches!(accounts.sign_in("ada", "a-long-password").await.unwrap(), Err(SignInError::Rejected)), "the replaced password still signs in");
+    assert!(matches!(accounts.sign_in("ada", "another-temp-password").await.unwrap(), Err(SignInError::MustChoose)), "an active account's temp signed in");
+    accounts.set_status("ada", Status::Disabled).await.unwrap();
+    assert!(accounts.set_temporary_password("ada", "a-third-temp-password").await.is_err(), "a temp landed on an account turned off");
 }
 
 /// Lockouts extend while failures continue, cap at the longest wait,
