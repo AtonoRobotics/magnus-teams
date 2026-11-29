@@ -41,28 +41,17 @@ const ORB_TURN_MS = 600;
 
   /** @type {Set<{ draw: (t: number) => void }>} */
   const live = new Set();
-  let frame = 0;
   let unsubCore = null;
   function tickAll(/** @type {number} */ now) {
     const sec = now / 1000;
     for (const o of live) o.draw(sec);
   }
-  function loop(/** @type {number} */ now) {
-    frame = 0;
-    if (document.hidden || !moving() || !live.size) return;
-    tickAll(now);
-    frame = requestAnimationFrame(loop);
-  }
+  // AuroraCore's one clock draws them, and pauses it while the window is hidden.
   const wake = () => {
-    if (typeof AuroraCore !== "undefined") {
-      if (live.size && !unsubCore) unsubCore = AuroraCore.onFrame(now => tickAll(now));
-      else if (!live.size && unsubCore) { unsubCore(); unsubCore = null; }
-      AuroraCore.wake();
-      return;
-    }
-    if (!frame && moving() && !document.hidden && live.size) frame = requestAnimationFrame(loop);
+    if (live.size && !unsubCore) unsubCore = AuroraCore.onFrame(now => tickAll(now));
+    else if (!live.size && unsubCore) { unsubCore(); unsubCore = null; }
+    AuroraCore.wake();
   };
-  document.addEventListener("visibilitychange", wake);
   window.addEventListener("magnus-theme", () => { wake(); tickAll(performance.now()); });
 
   AuroraAvatar.define("orb", (host, { size }) => {

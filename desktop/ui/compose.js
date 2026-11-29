@@ -115,18 +115,18 @@ const Compose = (() => {
     return `<div class="code-block"><div class="code-head"><span>${esc(language)}</span><button type="button" data-code-copy aria-label="Copy code" data-tooltip="Copy code">Copy code</button></div><pre class="code"><code>${highlighted}</code></pre></div>`;
   }
   const FILE_EXT = {
-    js: ["js", "JS"], mjs: ["js", "JS"], ts: ["ts", "TS"], tsx: ["ts", "TS"], jsx: ["js", "JS"],
-    html: ["html", "<>"], htm: ["html", "<>"], rs: ["rs", "RS"], css: ["css", "{}"],
-    md: ["md", "M↓"], json: ["json", "{}"], py: ["py", "PY"], sh: ["sh", ">_"],
-    yml: ["yml", "YML"], yaml: ["yml", "YML"], toml: ["toml", "TOML"], sql: ["sql", "SQL"],
-    pdf: ["pdf", "PDF"], pptx: ["pptx", "PPTX"], ppt: ["pptx", "PPT"],
-    docx: ["docx", "DOC"], doc: ["docx", "DOC"], xlsx: ["xlsx", "XLS"], xls: ["xlsx", "XLS"], csv: ["csv", "CSV"],
+    js: "js", mjs: "js", ts: "ts", tsx: "ts", jsx: "js",
+    html: "html", htm: "html", rs: "rs", css: "css",
+    md: "md", json: "json", py: "py", sh: "sh",
+    yml: "yml", yaml: "yml", toml: "toml", sql: "sql",
+    pdf: "pdf", pptx: "pptx", ppt: "pptx",
+    docx: "docx", doc: "docx", xlsx: "xlsx", xls: "xlsx", csv: "csv",
   };
   function inlineCode(raw) {
     const clean = raw.replace(/\n/g, " ");
     const fm = !raw.includes("\n") && !raw.includes(" ") && raw.match(/^(?:[\w./-]+\/)?([\w.-]+\.([a-z0-9]{1,5}))$/i);
-    const meta = fm && FILE_EXT[fm[2].toLowerCase()];
-    if (meta) return `<code class="fchip-inline" data-ext="${meta[0]}"><span class="fchip-tag" aria-hidden="true">${meta[1]}</span>${esc(clean)}</code>`;
+    const ext = fm && FILE_EXT[fm[2].toLowerCase()];
+    if (ext) return `<code class="fchip-inline" data-ext="${ext}">${esc(clean)}</code>`;
     return `<code>${esc(clean)}</code>`;
   }
   function markdownInline(text, depth = 0) {

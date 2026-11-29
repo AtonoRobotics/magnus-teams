@@ -1,5 +1,5 @@
-// Obsidian & Prism theme system: Dark & Light modes, matte tonal
-// hierarchy, 5 contrast-checked presets + custom hex accent picker.
+// The looks, Nova and Classic: dark and light modes, matte tonal
+// hierarchy, 5 contrast-checked accents + custom hex accent picker.
 "use strict";
 
 (function (root) {
@@ -62,29 +62,11 @@
     { id: "rose", label: "Rose", swatch: "#FB7185", light: { accent: "#BE123C", "accent-fg": "#FFFFFF", "accent-text": "#BE123C", "accent-soft": "#FFF1F2" }, dark: { accent: "#FB7185", "accent-fg": "#090A0D", "accent-text": "#FDA4AF", "accent-soft": "#31161D" } },
   ];
   const DEFAULTS = { style: "nova", mode: "dark", accent: "blue", motion: "full", background: "off", avatar: "pip" };
-  /** Maps retired legacy theme ids to their consolidated first-class replacement. */
-  const LEGACY_STYLE_ALIASES = {
-    obsidian: "classic",
-    "obsidian-2": "classic",
-    prism: "classic",
-    studio: "classic",
-    antigravity: "classic",
-    companion: "classic",
-    gemini: "classic",
-    aurora: "nova",
-    "obsidian-aurora": "nova",
-  };
-  const resolveStyle = s => LEGACY_STYLE_ALIASES[/** @type {keyof typeof LEGACY_STYLE_ALIASES} */ (s)] || s;
   const BASE_FEATURES = {
     stage: false,
     defaultAvatar: null,
-    docksSidebar: false,
     topBar: false,
-    pageCloseButton: true,
-    signedByline: false,
-    companionFooterInStage: false,
     hideDockPendingBadge: false,
-    railActiveOnlyBadge: false,
     introHeading: null,
   };
   /** @type {Record<string, any>} */
@@ -118,9 +100,8 @@
     defaultAccent: "blue",
     panelSurface: "panel",
     features: {
-      stage: true, defaultAvatar: "pip", docksSidebar: true, topBar: true,
-      pageCloseButton: false, signedByline: true, companionFooterInStage: true,
-      hideDockPendingBadge: true, railActiveOnlyBadge: true, introHeading: "Where should we start?",
+      stage: true, defaultAvatar: "pip", topBar: true,
+      hideDockPendingBadge: true, introHeading: "Where should we start?",
     },
   });
   register({
@@ -130,8 +111,8 @@
     defaultAccent: "graphite",
   });
 
-  const active = () => resolveStyle((typeof document !== "undefined" && document.documentElement?.dataset?.style) || DEFAULTS.style);
-  const get = style => THEMES[resolveStyle(style || active())] || THEMES[DEFAULTS.style];
+  const active = () => (typeof document !== "undefined" && document.documentElement?.dataset?.style) || DEFAULTS.style;
+  const get = style => THEMES[style || active()] || THEMES[DEFAULTS.style];
   const has = (feature, style) => Boolean(get(style)?.features?.[feature]);
   const stage = style => has("stage", style);
   const AVATAR_CHOICES = [["pip", "Pip"], ["mochi", "Mochi"], ["orb", "Luminous Orb"], ["prism", "Prism Sprite"]];
@@ -144,7 +125,7 @@
   const MODES = [["light", "Light"], ["dark", "Dark"], ["system", "Match computer"]];
   const BACKGROUNDS = [["off", "Off"], ["particles", "Particles"], ["ribbons", "Ribbons"], ["constellation", "Constellation"]];
   const BACKGROUND_HINTS = {
-    off: "Soft ambient color wash only.",
+    off: "Nothing moves behind the workspace.",
     particles: "Sparse translucent 3D depth motes drifting slowly behind the workspace.",
     ribbons: "Slow luminous silk ribbons flowing softly behind the workspace.",
     constellation: "Sparse 3D depth motes linked by faint near-plane filaments.",
@@ -200,8 +181,7 @@
     const dark = p.mode === "dark" || (p.mode === "system" && !!os.dark);
     const order = ["off", "reduced", "full"];
     const motion = os.reduceMotion && order.indexOf(p.motion) > 1 ? "reduced" : p.motion;
-    const resolved = resolveStyle(p.style);
-    const style = THEMES[resolved] ? resolved : DEFAULTS.style;
+    const style = THEMES[p.style] ? p.style : DEFAULTS.style;
     const accent = isHex(p.accent) ? p.accent : (ACCENTS.find(a => a.id === p.accent) || ACCENTS[0]).id;
     const background = BACKGROUNDS.some(b => b[0] === p.background) ? p.background : DEFAULTS.background;
     const companion = AVATAR_CHOICES.some(a => a[0] === p.avatar) ? p.avatar : DEFAULTS.avatar;
@@ -210,8 +190,7 @@
 
   function tokens(look) {
     const dark = look.mode === "dark";
-    const resolved = resolveStyle(look.style);
-    const def = get(THEMES[resolved] ? resolved : DEFAULTS.style);
+    const def = THEMES[look.style] || THEMES[DEFAULTS.style];
     const basePal = dark ? def.palettes.dark : def.palettes.light;
     const t = { ...basePal, ...def.radii };
     t.shell = t.bg;
@@ -229,7 +208,6 @@
       const mode = v.followComputer ? "system" : v.theme === "custom" ? v.mode : ["dark", "ember"].includes(v.theme) ? "dark" : "light";
       v = { ...v, style: DEFAULTS.style, mode, accent: v.theme === "custom" ? v.accent : DEFAULTS.accent };
     }
-    if (typeof v.style === "string") v = { ...v, style: resolveStyle(v.style) };
     // A record from before the Theme choice was written on first load, so its
     // "blue" is the old default (Indigo), not a choice: it takes today's.
     if (value && typeof value === "object" && !("style" in v) && v.accent === "blue") v = { ...v, accent: DEFAULTS.accent };
@@ -284,6 +262,11 @@
   // it moves to Off once; Ribbons or Constellation were chosen and stay
   // (decisions/2026-11-28-ui-without-ceremony.md).
   const LOOK = 3;
+  // A look-2 record may hold a style retired when the looks became Nova and
+  // Classic (decisions/2026-11-27-theme-consolidation-nova-and-classic.md);
+  // it takes the look that replaced it. Older records move to Nova above,
+  // and nothing since look 3 stores a retired style.
+  const REPLACED_IN_LOOK_3 = { obsidian: "classic", "obsidian-2": "classic", prism: "classic", studio: "classic", aurora: "nova", "obsidian-aurora": "nova" };
   const store = () => {
     if (!key) return;
     try { localStorage.setItem(key, JSON.stringify({ ...current, look: LOOK })); } catch { Theme.saved = false; }
@@ -293,7 +276,8 @@
     const saved = key && parse(key), legacy = key && !saved ? parse(LEGACY_KEY) : null;
     const before = !!saved && typeof saved === "object" && saved.look !== LOOK;
     const look = before ? Number(saved.look) || 0 : LOOK;
-    const moved = before ? { ...saved, ...(look < 2 ? { style: DEFAULTS.style } : {}), ...(saved.background === "particles" ? { background: DEFAULTS.background } : {}) } : null;
+    const replaced = look === 2 && Object.prototype.hasOwnProperty.call(REPLACED_IN_LOOK_3, saved.style) ? { style: REPLACED_IN_LOOK_3[/** @type {keyof typeof REPLACED_IN_LOOK_3} */ (saved.style)] } : {};
+    const moved = before ? { ...saved, ...(look < 2 ? { style: DEFAULTS.style } : replaced), ...(saved.background === "particles" ? { background: DEFAULTS.background } : {}) } : null;
     current = preferences(moved || saved || legacy);
     Theme.saved = true;
     // Only a choice is stored, or a record being migrated: defaults stay

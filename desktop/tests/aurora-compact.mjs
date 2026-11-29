@@ -48,7 +48,7 @@ function save() {}`;
 
 const html = `<!doctype html><html><head><style>${["base.css", "layout.css", "chat.css", "aurora.css", "aurora-compact.css"].map(read).join("\n")}
 .scroller { height: 120px; width: 300px; overflow: auto; }</style></head>
-<body><script>${read("theme.js")}</script><script>Theme.set({ style: "aurora", mode: "dark", motion: "reduced" });</script>
+<body><script>${read("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "reduced" });</script>
 <div class="scroller" id="scroller"><div style="height:900px">Lines</div></div><div id="away" style="height:60px">Elsewhere</div>
 <div id="composer" style="margin-top:260px;width:640px"></div>
 <script>${stubs}</script><script>${picker}</script><script>${read("chat-composer.js")}</script><script>${read("aurora-compact.js")}</script></body></html>`;
@@ -105,12 +105,12 @@ try {
   await p.click("#away");
   c = await chip();
   check("a click elsewhere shuts it", () => assert.equal(c.open, false));
-  await p.evaluate(() => Theme.set({ style: "obsidian" }));
+  await p.evaluate(() => Theme.set({ style: "classic" }));
   await p.waitForTimeout(50);
   c = await chip();
   const other = await bar();
   check("another style shows the two menus, and the system's scrollbars", () => assert.deepEqual([c.chips, c.labels, c.reasoning, other.width], [0, 2, "high", "auto"]));
-  await p.evaluate(() => Theme.set({ style: "aurora" }));
+  await p.evaluate(() => Theme.set({ style: "nova" }));
   await p.waitForTimeout(50);
   c = await chip();
   check("back in Aurora it is one chip again, saying the choice", () => assert.deepEqual([c.chips, c.words], [1, "claude-sonnet · High"]));

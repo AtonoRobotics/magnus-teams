@@ -118,7 +118,7 @@ try {
   check("with no conversation shown, a message is still a pop-up", () => assert.equal(noStage, 1));
 
   // Another style: pop-ups and cards as before.
-  await r.evaluate(() => Theme.set({ style: "obsidian" }));
+  await r.evaluate(() => Theme.set({ style: "classic" }));
   await r.waitForTimeout(100);
   await r.evaluate(() => Notices.show({ key: "team:w1:n2", title: "Elena", body: "Hi", system: "", href: "#/team/w1" }));
   await r.waitForTimeout(100);

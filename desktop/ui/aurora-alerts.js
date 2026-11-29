@@ -259,7 +259,7 @@ const AuroraAlerts = (() => {
   }
   function init() {
     const sync = () => { if (on()) { threadLines(); soon(); } else if (lines.size) off(); };
-    if (typeof AuroraCore !== "undefined") AuroraCore.onDom(handleDom);
+    AuroraCore.onDom(handleDom);
     if (typeof UIStore !== "undefined") UIStore.subscribe("*", sync);
     window.addEventListener("magnus-render", sync);
     window.addEventListener("magnus-theme", sync);

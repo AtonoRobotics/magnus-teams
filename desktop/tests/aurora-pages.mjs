@@ -82,7 +82,7 @@ try {
   await page.getByLabel("Password").fill(process.env.MAGNUS_PASSWORD || "");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator("#msg").waitFor();
-  await page.evaluate(() => Theme.set({ style: "aurora", mode: "dark", motion: "reduced" }));
+  await page.evaluate(() => Theme.set({ style: "nova", mode: "dark", motion: "reduced" }));
   await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach(d => /** @type {HTMLDialogElement} */ (d).close()));
   // The conversation the person is in.
   await page.locator("[data-open^='thread:'], a[href^='#/chat/thread']").first().click().catch(() => {});
@@ -128,7 +128,7 @@ try {
   check("Explore's close goes back to the conversation", () => assert.deepEqual(backTo, { hash: talk || backTo.hash, msg: true }));
 
   // Another style.
-  await page.evaluate(() => Theme.set({ style: "obsidian" }));
+  await page.evaluate(() => Theme.set({ style: "classic" }));
   await go("#/explore");
   l = await look();
   check("another style has no added close", () => assert.equal(l.closes, 0));

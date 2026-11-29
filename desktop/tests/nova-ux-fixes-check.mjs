@@ -114,7 +114,8 @@ assert.match(app, /if \(trigger\.closest\("nav\.side"\)\) \{\n\s+tip\.style\.lef
 // 4. One inbox count in Nova: not on the sidebar toggle, and the rail's
 // sidebar button counts only running work.
 assert.match(app, /pending && !Panel\.what && !\(typeof Theme !== "undefined" && Theme\.has\?\.\("hideDockPendingBadge"\)\)/, "Nova's sidebar toggle carries no waiting count");
-assert.match(rail, /const count = activeOnly \? active : waiting \|\| active;/, "Nova's rail button counts running work only");
+assert.match(rail, /const count = typeof App !== "undefined" && Array\.isArray\(App\.tasks\)/, "Nova's rail button counts running work");
+assert.doesNotMatch(rail, /needsMe/, "Nova's rail button counts no waiting decisions");
 assert.match(app, /inbox: "Inbox \/ Approvals", briefing: "Briefing & Routines", apps: "Apps & Skills"/, "Nova's rail labels follow the spec");
 
 // 5. Home title, and no Apps spotlight.

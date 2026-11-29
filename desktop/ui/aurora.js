@@ -1,43 +1,23 @@
-// Aurora & Obsidian 2 Aurora dynamic theme engine:
-// 1. Soft ambient aurora shader canvas + selectable 3D motion background
-//    (Particles, Ribbons, Constellation, or Off) behind floating bento islands
-// 2. Living liquid-glass presence orbs (sidebar, companion, mobile bar, hero)
-// 3. Real-time state engine (idle, listening, thinking, executing, takeover, needs)
-// 4. Choreographed view, tab, bento-card, and masked-stream entrances
-// 5. Tactile pointer/touch spotlights and gentle 3D depth parallax
-// Strictly gated on html[data-style="aurora"|"obsidian-aurora"]; zero cost elsewhere.
+// The stage look's motion (Theme.stage):
+// 1. The motion background the person picks (Particles, Ribbons,
+//    Constellation or Off), coloured by Magnus's state (AuroraCore)
+// 2. View, panel, card and streamed-answer entrances, once per thing shown
+// 3. Pointer and touch spotlights on cards, and a gentle depth parallax
+// 4. The side panel sliding in and out
+// Nothing of it runs under any other look.
 "use strict";
 
 (function () {
   const AURORA_STATES = {
-    idle:      { speed: 0.92, amp: 0.16, c1: [79, 157, 255],  c2: [56, 189, 248],  c3: [167, 139, 250] },
-    ready:     { speed: 0.92, amp: 0.16, c1: [79, 157, 255],  c2: [56, 189, 248],  c3: [167, 139, 250] },
-    listening: { speed: 1.65, amp: 0.26, c1: [52, 211, 153],  c2: [56, 189, 248],  c3: [167, 243, 208] },
-    thinking:  { speed: 2.65, amp: 0.28, c1: [155, 109, 255], c2: [56, 189, 248],  c3: [216, 180, 254] },
-    planning:  { speed: 1.80, amp: 0.20, c1: [129, 140, 248], c2: [94, 234, 212],  c3: [199, 210, 254] },
-    executing: { speed: 2.30, amp: 0.24, c1: [56, 189, 248],  c2: [129, 140, 248], c3: [94, 234, 212] },
-    working:   { speed: 2.30, amp: 0.24, c1: [56, 189, 248],  c2: [129, 140, 248], c3: [94, 234, 212] },
-    takeover:  { speed: 1.45, amp: 0.21, c1: [251, 191, 36],  c2: [245, 158, 11],  c3: [254, 243, 199] },
-    control:   { speed: 1.45, amp: 0.21, c1: [251, 191, 36],  c2: [245, 158, 11],  c3: [254, 243, 199] },
-    needs:     { speed: 1.10, amp: 0.18, c1: [251, 191, 36],  c2: [79, 157, 255],  c3: [253, 230, 138] },
-    waiting:   { speed: 1.10, amp: 0.18, c1: [251, 191, 36],  c2: [79, 157, 255],  c3: [253, 230, 138] },
-    done:      { speed: 0.72, amp: 0.12, c1: [52, 211, 153],  c2: [16, 185, 129],  c3: [209, 250, 229] },
-    failed:    { speed: 0.65, amp: 0.10, c1: [251, 113, 133], c2: [225, 29, 72],   c3: [254, 205, 211] },
-  };
-  const OBSIDIAN_STATES = {
-    idle:      { speed: 0.86, amp: 0.14, c1: [220, 224, 234], c2: [120, 136, 162], c3: [248, 250, 252] },
-    ready:     { speed: 0.86, amp: 0.14, c1: [220, 224, 234], c2: [120, 136, 162], c3: [248, 250, 252] },
-    listening: { speed: 1.58, amp: 0.24, c1: [52, 211, 153],  c2: [148, 163, 184], c3: [209, 250, 229] },
-    thinking:  { speed: 2.55, amp: 0.26, c1: [124, 140, 255], c2: [216, 220, 230], c3: [224, 231, 255] },
-    planning:  { speed: 1.75, amp: 0.19, c1: [124, 140, 255], c2: [148, 163, 184], c3: [224, 231, 255] },
-    executing: { speed: 2.25, amp: 0.23, c1: [96, 165, 250],  c2: [228, 230, 238], c3: [186, 230, 253] },
-    working:   { speed: 2.25, amp: 0.23, c1: [96, 165, 250],  c2: [228, 230, 238], c3: [186, 230, 253] },
-    takeover:  { speed: 1.40, amp: 0.20, c1: [251, 191, 36],  c2: [245, 158, 11],  c3: [254, 243, 199] },
-    control:   { speed: 1.40, amp: 0.20, c1: [251, 191, 36],  c2: [245, 158, 11],  c3: [254, 243, 199] },
-    needs:     { speed: 1.05, amp: 0.17, c1: [251, 191, 36],  c2: [148, 163, 184], c3: [253, 230, 138] },
-    waiting:   { speed: 1.05, amp: 0.17, c1: [251, 191, 36],  c2: [148, 163, 184], c3: [253, 230, 138] },
-    done:      { speed: 0.70, amp: 0.11, c1: [52, 211, 153],  c2: [148, 163, 184], c3: [209, 250, 229] },
-    failed:    { speed: 0.62, amp: 0.10, c1: [251, 113, 133], c2: [148, 163, 184], c3: [254, 205, 211] },
+    ready:     { speed: 0.92, c1: [79, 157, 255],  c2: [56, 189, 248],  c3: [167, 139, 250] },
+    listening: { speed: 1.65, c1: [52, 211, 153],  c2: [56, 189, 248],  c3: [167, 243, 208] },
+    thinking:  { speed: 2.65, c1: [155, 109, 255], c2: [56, 189, 248],  c3: [216, 180, 254] },
+    planning:  { speed: 1.80, c1: [129, 140, 248], c2: [94, 234, 212],  c3: [199, 210, 254] },
+    working:   { speed: 2.30, c1: [56, 189, 248],  c2: [129, 140, 248], c3: [94, 234, 212] },
+    control:   { speed: 1.45, c1: [251, 191, 36],  c2: [245, 158, 11],  c3: [254, 243, 199] },
+    waiting:   { speed: 1.10, c1: [251, 191, 36],  c2: [79, 157, 255],  c3: [253, 230, 138] },
+    done:      { speed: 0.72, c1: [52, 211, 153],  c2: [16, 185, 129],  c3: [209, 250, 229] },
+    failed:    { speed: 0.65, c1: [251, 113, 133], c2: [225, 29, 72],   c3: [254, 205, 211] },
   };
 
   const PARTICLE_COUNT_DESKTOP = 48;
@@ -50,14 +30,11 @@
   const lerpRgb = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a.toFixed(3)})`;
 
-  let rafId = 0;
   let unsubFrame = null;
-  let lastTs = 0;
   let phase = 0;
   let active = false;
   let currentState = "ready";
-  let cur = { speed: 0.92, amp: 0.16, c1: [...AURORA_STATES.idle.c1], c2: [...AURORA_STATES.idle.c2], c3: [...AURORA_STATES.idle.c3] };
-  let bgCanvas = null;
+  let cur = { speed: 0.92, c1: [...AURORA_STATES.ready.c1], c2: [...AURORA_STATES.ready.c2], c3: [...AURORA_STATES.ready.c3] };
   let fieldCanvas = null;
   let fieldW = 0;
   let fieldH = 0;
@@ -67,23 +44,10 @@
   let parX = 0;
   let parY = 0;
 
-  function styleName() { return document.documentElement.dataset.style || ""; }
-  function isDynamicStyle() { const s = styleName(); return typeof Theme !== "undefined" && typeof Theme.stage === "function" ? Theme.stage(s) : (s === "aurora" || s === "obsidian-aurora" || s === "nova"); }
-  function statePalette() { return styleName() === "obsidian-aurora" ? OBSIDIAN_STATES : AURORA_STATES; }
+  function isDynamicStyle() { return Theme.stage(document.documentElement.dataset.style || ""); }
   function isLight() { return document.documentElement.dataset.mode === "light"; }
   function motionMode() { return document.documentElement.dataset.motion || "full"; }
   function bgStyle() { return document.documentElement.dataset.background || "off"; }
-
-  function detectState() {
-    if (typeof AuroraCore !== "undefined") return AuroraCore.refreshState();
-    if (document.querySelector('.voice-in[aria-pressed="true"]')) return "listening";
-    if (document.querySelector('.state-pill[data-pill="mine"], .screen.held')) return "takeover";
-    if (document.querySelector('.st.need, .stage-tile[data-tone="needs"], .stage-decision, .detail-body[data-panel="needs"] .ask-answers, .aurora-reason[data-phase="needs"]')) return "needs";
-    if (document.querySelector('.st.working, .comp-dot.run, .tcard[data-status="running"], .tcard[data-status="working"], .state-pill[data-pill="working"], .state-pill[data-pill="waking"], .aurora-reason[data-phase="working"]')) return "executing";
-    // An answer being thought out or written (aurora-reasoning.js).
-    if (document.querySelector('.aurora-reason:is([data-phase="thinking"], [data-phase="writing"])')) return "thinking";
-    return "idle";
-  }
 
   function spawnParticle(randomZ) {
     const tint = Math.random();
@@ -108,20 +72,13 @@
   }
 
   function ensureCanvases() {
-    if (!bgCanvas || !bgCanvas.isConnected) {
-      bgCanvas = document.createElement("canvas");
-      bgCanvas.className = "aurora-bg-canvas";
-      bgCanvas.setAttribute("aria-hidden", "true");
-      document.body.insertBefore(bgCanvas, document.body.firstChild);
-    }
     const wantField = bgStyle() !== "off" && motionMode() !== "off";
     if (wantField) {
       if (!fieldCanvas || !fieldCanvas.isConnected) {
         fieldCanvas = document.createElement("canvas");
         fieldCanvas.className = "aurora-field-canvas";
         fieldCanvas.setAttribute("aria-hidden", "true");
-        if (bgCanvas.nextSibling) document.body.insertBefore(fieldCanvas, bgCanvas.nextSibling);
-        else document.body.appendChild(fieldCanvas);
+        document.body.insertBefore(fieldCanvas, document.body.firstChild);
       }
       ensureParticles();
     } else if (fieldCanvas) {
@@ -132,15 +89,6 @@
   }
 
   function resizeCanvases() {
-    if (bgCanvas) {
-      const scale = 0.25;
-      const bw = Math.max(160, Math.round(window.innerWidth * scale));
-      const bh = Math.max(120, Math.round(window.innerHeight * scale));
-      if (bgCanvas.width !== bw || bgCanvas.height !== bh) {
-        bgCanvas.width = bw;
-        bgCanvas.height = bh;
-      }
-    }
     if (fieldCanvas) {
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_FIELD_DPR);
       const cw = Math.max(1, window.innerWidth);
@@ -249,43 +197,11 @@
     watchDetail();
     noteDetailRect();
 
-    const next = detectState();
-    if (next !== currentState) {
-      currentState = next;
-      if (typeof AuroraCore === "undefined") document.documentElement.dataset.auroraState = next;
-    }
+    currentState = AuroraCore.refreshState();
   }
 
-  function drawAmbientBg() {
-    if (!bgCanvas || !bgCanvas.isConnected) return;
-    const ctx = bgCanvas.getContext("2d");
-    if (!ctx) return;
-    const w = bgCanvas.width;
-    const h = bgCanvas.height;
-    ctx.clearRect(0, 0, w, h);
-
-    const isObs = styleName() === "obsidian-aurora";
-    const alphaBoost = isLight() ? (isObs ? 0.24 : 0.34) : (isObs ? 0.40 : 0.56);
-    const blobs = [
-      { x: 0.22 + Math.sin(phase * 0.52) * 0.17, y: 0.16 + Math.cos(phase * 0.44) * 0.13, r: 0.58, col: cur.c1, a: alphaBoost },
-      { x: 0.80 + Math.cos(phase * 0.46) * 0.16, y: 0.24 + Math.sin(phase * 0.54) * 0.15, r: 0.54, col: cur.c2, a: alphaBoost * 0.92 },
-      { x: 0.50 + Math.sin(phase * 0.38 + 1.8) * 0.20, y: 0.84 + Math.cos(phase * 0.40) * 0.13, r: 0.56, col: cur.c3, a: alphaBoost * 0.76 },
-    ];
-    for (const b of blobs) {
-      const gx = b.x * w;
-      const gy = b.y * h;
-      const gr = Math.max(w, h) * b.r;
-      const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-      grad.addColorStop(0, rgba(b.col, b.a));
-      grad.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-    }
-  }
-
-  function fieldColor(tintIdx, light, isObs) {
+  function fieldColor(tintIdx, light) {
     if (light) {
-      if (isObs) return tintIdx === 0 ? [55, 65, 81] : tintIdx === 1 ? [71, 85, 105] : [59, 91, 219];
       return tintIdx === 0 ? [37, 99, 235] : tintIdx === 1 ? [14, 116, 144] : [109, 40, 217];
     }
     return tintIdx === 0 ? cur.c1 : tintIdx === 1 ? cur.c2 : cur.c3;
@@ -298,7 +214,6 @@
     const cy = h * 0.5;
     const scale = Math.min(w, h) * 0.82;
     const light = isLight();
-    const isObs = styleName() === "obsidian-aurora";
     const speedMul = 0.65 + cur.speed * 0.55;
     const projected = [];
 
@@ -322,17 +237,17 @@
       const fadeFar = Math.min(1, (1.02 - p.z) * 4.5);
       const fadeNear = Math.min(1, (p.z - 0.14) * 5.0);
       const twinkle = 0.78 + Math.sin(phase * 1.4 + p.twinkle) * 0.22;
-      const baseAlpha = light ? (isObs ? 0.36 : 0.42) : (isObs ? 0.62 : 0.74);
+      const baseAlpha = light ? 0.42 : 0.74;
       const alpha = Math.max(0, Math.min(0.92, baseAlpha * (0.28 + depth * 0.72) * fadeFar * fadeNear * twinkle));
       const r = Math.max(0.8, p.size * (0.55 + depth * 1.65));
-      const col = fieldColor(p.tint, light, isObs);
+      const col = fieldColor(p.tint, light);
       projected.push({ sx, sy, z: p.z, r, alpha, col });
     }
 
     if (withLines) {
       const maxDist = Math.min(w, h) * 0.22;
       const maxDistSq = maxDist * maxDist;
-      const lineBase = light ? (isObs ? 0.16 : 0.20) : (isObs ? 0.22 : 0.28);
+      const lineBase = light ? 0.20 : 0.28;
       ctx.lineWidth = 0.85;
       for (let i = 0; i < projected.length; i++) {
         const a = projected[i];
@@ -376,11 +291,10 @@
     const w = fieldW;
     const h = fieldH;
     const light = isLight();
-    const isObs = styleName() === "obsidian-aurora";
     const ribbons = [
-      { y: 0.24, amp: 0.085, freq: 1.85, speed: 0.62, width: 2.2, col: fieldColor(0, light, isObs), a: light ? 0.26 : (isObs ? 0.34 : 0.46) },
-      { y: 0.52, amp: 0.105, freq: 1.45, speed: -0.48, width: 2.6, col: fieldColor(1, light, isObs), a: light ? 0.24 : (isObs ? 0.30 : 0.42) },
-      { y: 0.78, amp: 0.075, freq: 2.20, speed: 0.52, width: 1.8, col: fieldColor(2, light, isObs), a: light ? 0.20 : (isObs ? 0.26 : 0.36) },
+      { y: 0.24, amp: 0.085, freq: 1.85, speed: 0.62, width: 2.2, col: fieldColor(0, light), a: light ? 0.26 : 0.46 },
+      { y: 0.52, amp: 0.105, freq: 1.45, speed: -0.48, width: 2.6, col: fieldColor(1, light), a: light ? 0.24 : 0.42 },
+      { y: 0.78, amp: 0.075, freq: 2.20, speed: 0.52, width: 1.8, col: fieldColor(2, light), a: light ? 0.20 : 0.36 },
     ];
     const segs = 44;
     for (let r = 0; r < ribbons.length; r++) {
@@ -437,11 +351,9 @@
   }
 
   function renderFrame(dt) {
-    const pal = statePalette();
-    const target = pal[currentState] || pal.idle;
+    const target = AURORA_STATES[currentState] || AURORA_STATES.ready;
     const blend = 1 - Math.exp(-dt * 4.5);
     cur.speed = lerp(cur.speed, target.speed, blend);
-    cur.amp = lerp(cur.amp, target.amp, blend);
     cur.c1 = lerpRgb(cur.c1, target.c1, blend);
     cur.c2 = lerpRgb(cur.c2, target.c2, blend);
     cur.c3 = lerpRgb(cur.c3, target.c3, blend);
@@ -452,17 +364,7 @@
 
     const mm = motionMode();
     if (mm === "full") phase += dt * cur.speed;
-    drawAmbientBg();
     drawField(dt, mm === "full");
-  }
-
-  function tick(now) {
-    if (!active || document.hidden) { rafId = 0; return; }
-    const dt = Math.min((now - lastTs) / 1000, 0.05);
-    lastTs = now;
-    renderFrame(dt);
-    if (motionMode() !== "full") { rafId = 0; return; }
-    rafId = requestAnimationFrame(tick);
   }
 
   // Tactile pointer/touch spotlight + gentle 3D background parallax
@@ -495,10 +397,7 @@
 
   function teardown() {
     active = false;
-    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (unsubFrame) { unsubFrame(); unsubFrame = null; }
-    if (typeof AuroraCore === "undefined") delete document.documentElement.dataset.auroraState;
-    if (bgCanvas) { bgCanvas.remove(); bgCanvas = null; }
     if (fieldCanvas) { fieldCanvas.remove(); fieldCanvas = null; }
     document.querySelectorAll(".aurora-executing").forEach((el) => el.classList.remove("aurora-executing"));
     document.querySelectorAll(".aurora-detail-ghost").forEach((el) => el.remove());
@@ -507,25 +406,16 @@
     detailRect = null;
   }
 
+  // AuroraCore's one clock draws each frame, and pauses while the window is
+  // hidden or motion is not full. With no motion background nothing is drawn.
   function startLoop() {
-    if (!active || document.hidden) return;
-    if (typeof AuroraCore !== "undefined") {
-      if (!unsubFrame) unsubFrame = AuroraCore.onFrame((_now, dt) => { if (active) renderFrame(dt); });
-      AuroraCore.wake();
-      return;
-    }
-    lastTs = performance.now();
-    if (motionMode() === "full") {
-      if (!rafId) rafId = requestAnimationFrame(tick);
-    } else {
-      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      drawAmbientBg();
-      drawField(0, false);
-    }
+    if (!active || !fieldCanvas) { if (unsubFrame) { unsubFrame(); unsubFrame = null; } return; }
+    if (!unsubFrame) unsubFrame = AuroraCore.onFrame((_now, dt) => { if (active) renderFrame(dt); });
+    AuroraCore.wake();
   }
 
   // ---------- The stage: the panel slides in and out like the mockup's ----------
-  // The shell's columns animate (aurora.css). Opening, the panel keeps its
+  // The shell's columns animate (layout.css). Opening, the panel keeps its
   // width and slides in as its column grows. Closing, app.js hides and
   // empties the panel at once; its last frame is kept where it was and slides
   // out while the column folds.
@@ -621,7 +511,6 @@
   function reconcile() {
     if (isDynamicStyle()) {
       active = true;
-      if (typeof AuroraCore === "undefined") document.documentElement.dataset.auroraState = currentState === "ready" ? "idle" : currentState;
       enhanceDynamicDom();
       startLoop();
     } else if (active) {
@@ -656,10 +545,8 @@
   }
 
   function init() {
-    if (typeof AuroraCore !== "undefined") {
-      AuroraCore.onDom(handleDom);
-      AuroraCore.onState((s) => { currentState = s; });
-    }
+    AuroraCore.onDom(handleDom);
+    AuroraCore.onState((s) => { currentState = s; });
     if (typeof UIStore !== "undefined") UIStore.subscribe("*", () => { if (active) enhanceDynamicDom(); });
     window.addEventListener("magnus-render", () => { if (active) { markEntrances(); enhanceDynamicDom(); } });
     window.addEventListener("magnus-theme", reconcile);
@@ -667,11 +554,6 @@
       detailRect = null;
       detailHash = "";
       clearDetailGhosts();
-    });
-    document.addEventListener("visibilitychange", () => {
-      if (!active) return;
-      if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      else if (!document.hidden) startLoop();
     });
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("pointerdown", onPointerMove, { passive: true });

@@ -105,10 +105,8 @@ const NovaUx = (() => {
     }
   });
 
-  if (typeof AuroraCore !== "undefined") {
-    AuroraCore.onDom(queueSync);
-    AuroraCore.onState(queueSync);
-  }
+  AuroraCore.onDom(queueSync);
+  AuroraCore.onState(queueSync);
   if (typeof UIStore !== "undefined") UIStore.subscribe("*", queueSync);
   window.addEventListener("magnus-render", queueSync);
   window.addEventListener("magnus-theme", queueSync);

@@ -88,7 +88,7 @@ function page() {
   const state = { /** @type {El[]} */ cards: [], /** @type {?El} */ entry: null };
   const document = {
     readyState: "complete",
-    documentElement: { dataset: { style: "aurora", motion: "off" } },
+    documentElement: { dataset: { style: "nova", motion: "off" } },
     body: new El(),
     addEventListener(type, fn, capture) { listeners.push({ type, fn, capture: !!capture }); },
     dispatchEvent(ev) {
@@ -115,7 +115,7 @@ function page() {
     document,
     window: { addEventListener() {} },
     location: { hash: "#/" },
-    Theme: { stage: s => s === "aurora" },
+    Theme: { stage: s => s === "nova" },
     AuroraCore: { onDom: fn => { onDom = fn; } },
     AuroraBoxes: { isClosed: () => false, sign: () => "" },
     MutationObserver: Observer,

@@ -123,7 +123,7 @@ async function drawPanel() {
   // An Aurora stage (aurora-stage.js) shows what is open as a canvas beside
   // the conversation and its cards, with the same top-bar tabs.
   const stage = typeof AuroraStage !== "undefined" && AuroraStage.on();
-  const markup = stage ? AuroraStage.shell({ kind, title, head, backBtn, tabsHtml, body, foot: isRootCompanion && typeof Theme !== "undefined" && Theme.has?.("companionFooterInStage") ? companionFooter() : "" }) : SidePanel.shell({ headHtml, panelKey: kind, bodyHtml: body, footHtml: isRootCompanion ? companionFooter() : "" });
+  const markup = stage ? AuroraStage.shell({ kind, title, head, backBtn, tabsHtml, body, foot: isRootCompanion ? companionFooter() : "" }) : SidePanel.shell({ headHtml, panelKey: kind, bodyHtml: body, footHtml: isRootCompanion ? companionFooter() : "" });
   if (n !== Panel.seq || !Panel.what) return;
   const changed = paint(el, markup); liveStatusLines(el);
   if (stage) AuroraStage.settle(el, changed);

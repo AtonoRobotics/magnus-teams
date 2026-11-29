@@ -19,7 +19,7 @@ for (const dep of ["aurora.js", "aurora-avatar.js", "aurora-orb.js", "aurora-rea
 }
 assert.ok(assets.includes('"aurora-core.js"'), "assets.rs embeds aurora-core.js");
 
-function makeHarness({ style = "aurora", motion = "full" } = {}) {
+function makeHarness({ style = "nova", motion = "full" } = {}) {
   let nowMs = 10_000;
   /** @type {Set<string>} */
   let activeSelectors = new Set();
@@ -71,7 +71,7 @@ function makeHarness({ style = "aurora", motion = "full" } = {}) {
     document,
     window: windowObj,
     globalThis: null,
-    Theme: { stage: s => s === "aurora" || s === "obsidian-aurora" },
+    Theme: { stage: s => s === "nova" },
     Date: DateProxy,
     performance: { now: () => nowMs },
     requestAnimationFrame: fn => { rafQueue.push(fn); return rafQueue.length; },
@@ -198,7 +198,7 @@ function makeHarness({ style = "aurora", motion = "full" } = {}) {
 
 // 2. Shared rAF clock pauses when hidden and draws once when motion is reduced.
 {
-  const h = makeHarness({ style: "obsidian-aurora", motion: "full" });
+  const h = makeHarness({ style: "nova", motion: "full" });
   let frames = 0;
   const off = h.core.onFrame(() => { frames++; });
   assert.equal(h.pendingFrames(), 1);
@@ -214,19 +214,19 @@ function makeHarness({ style = "aurora", motion = "full" } = {}) {
 
 // 3. Reduced motion draws a single frame and schedules no loop.
 {
-  const h = makeHarness({ style: "aurora", motion: "reduced" });
+  const h = makeHarness({ style: "nova", motion: "reduced" });
   let frames = 0;
   h.core.onFrame(() => { frames++; });
   assert.equal(frames, 1, "reduced motion draws one still frame immediately");
   assert.equal(h.pendingFrames(), 0, "reduced motion schedules no animation loop");
 }
 
-// 4. Switching away from Aurora clears data-aurora-state and data-aurora-avatar-state.
+// 4. Switching away from Nova clears data-aurora-state and data-aurora-avatar-state.
 {
-  const h = makeHarness({ style: "aurora", motion: "full" });
+  const h = makeHarness({ style: "nova", motion: "full" });
   h.core.refreshState();
   assert.equal(h.documentElement.dataset.auroraAvatarState, "ready");
-  h.documentElement.dataset.style = "obsidian-2";
+  h.documentElement.dataset.style = "classic";
   h.fireTheme();
   assert.equal(h.documentElement.dataset.auroraAvatarState, undefined);
   assert.equal(h.documentElement.dataset.auroraState, undefined);

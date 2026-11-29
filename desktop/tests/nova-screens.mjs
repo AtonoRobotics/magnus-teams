@@ -191,7 +191,6 @@ try {
         panelClear: clear(cs("aside.detail")) && clear(cs("aside.detail .stage-artifact")),
         panelShare: Math.round(100 * w("aside.detail") / (w("aside.detail") + w(".shell > main") + w("#workspace-splitter"))),
         queue: document.querySelector("aside.detail .appr-queue-head")?.textContent || "",
-        wash: cs(".aurora-bg-canvas")?.display || "none",
         bubbleRim: cs(".msg.me")?.borderTopWidth || "",
         faces: document.querySelectorAll("#thread .msg.magnus > .byline > .aurora-avatar").length,
         lastSigned: !![...document.querySelectorAll("#thread .msg.magnus > .byline")].pop()?.querySelector(":scope > .aurora-avatar"),
@@ -201,7 +200,6 @@ try {
     });
     check(`${mode}: the panel is the stage's own canvas, about 46% wide`, () => assert.ok(look.panelClear && look.panelShare >= 40 && look.panelShare <= 50, JSON.stringify(look)));
     check(`${mode}: Approvals opens on the queue head`, () => assert.match(look.queue, /^Approval queue\d+ waiting/, JSON.stringify(look)));
-    check(`${mode}: no aurora wash behind the stage`, () => assert.equal(look.wash, "none"));
     check(`${mode}: the person's bubble has no rim`, () => assert.equal(look.bubbleRim, "0px"));
     check(`${mode}: Magnus signs its latest answer with its face and name`, () => assert.ok(look.faces === 1 && look.lastSigned && Number(look.name) >= 600, JSON.stringify(look)));
     check(`${mode}: at rest nothing is said over the composer`, () => assert.equal(look.idle, 0, JSON.stringify(look)));

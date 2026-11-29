@@ -134,7 +134,7 @@ try {
   check("a decision's answers fit one row of a half-width box", () => assert.ok(half.answers <= 30 && half.width < 360, JSON.stringify(half)));
 
   // Another style: no frame.
-  await p.evaluate(() => Theme.set({ style: "obsidian" }));
+  await p.evaluate(() => Theme.set({ style: "classic" }));
   await p.waitForTimeout(200);
   const plain = await p.evaluate(() => ({ frame: getComputedStyle(document.querySelector(".shell"), "::before").content, bento: document.querySelectorAll(".stage-bento").length }));
   check("another style has no frame and no boxes", () => assert.deepEqual(plain, { frame: "none", bento: 0 }));

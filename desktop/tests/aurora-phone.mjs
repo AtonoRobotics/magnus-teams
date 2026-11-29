@@ -65,7 +65,7 @@ try {
   await page.getByLabel("Password").fill(process.env.MAGNUS_PASSWORD || "");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator("#msg").waitFor();
-  await page.evaluate(() => { Theme.set({ style: "aurora", mode: "dark", motion: "reduced" }); document.querySelectorAll("dialog[open]").forEach(d => /** @type {HTMLDialogElement} */ (d).close()); });
+  await page.evaluate(() => { Theme.set({ style: "nova", mode: "dark", motion: "reduced" }); document.querySelectorAll("dialog[open]").forEach(d => /** @type {HTMLDialogElement} */ (d).close()); });
   await page.locator("#conv-head .computer-chip").waitFor({ timeout: 20000 });
   await page.waitForTimeout(800);
   let h = await head();

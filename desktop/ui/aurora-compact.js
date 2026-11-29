@@ -83,7 +83,7 @@ const AuroraCompact = (() => {
   const checkBar = () => { if (on() && document.querySelector(".say-bar > label.model")) place(); };
   const start = () => {
     place();
-    if (typeof AuroraCore !== "undefined") AuroraCore.onDom(records => { if (records.some(r => r.addedNodes.length)) checkBar(); });
+    AuroraCore.onDom(records => { if (records.some(r => r.addedNodes.length)) checkBar(); });
     if (typeof UIStore !== "undefined") UIStore.subscribe("*", checkBar);
     window.addEventListener("magnus-render", checkBar);
   };

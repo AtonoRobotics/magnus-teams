@@ -309,10 +309,8 @@ const AuroraReasoning = (() => {
         }
       });
     }
-    if (typeof AuroraCore !== "undefined") {
-      AuroraCore.onDom(soon);
-      AuroraCore.onState(() => { if (on()) say(); });
-    }
+    AuroraCore.onDom(soon);
+    AuroraCore.onState(() => { if (on()) say(); });
     window.addEventListener("magnus-theme", soon);
     window.addEventListener("magnus-render", soon);
     soon();

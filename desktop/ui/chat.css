@@ -530,7 +530,6 @@ button.hello-card:hover .hello-card-go { color: var(--accent-text); transform: t
   border-top: 1px solid var(--line);
   margin-top: 4px;
 }
-.aurora-hello-chips { display: none; }
 button.hello-chip {
   min-height: 44px;
   width: 100%;
@@ -658,5 +657,3 @@ button.hello-chip:hover {
 }
 .ask-answers button[data-offer="allow_always"]:hover { color: var(--fg); }
 .voice-in.recording { color: var(--bad); background: var(--bad-soft); }
-/* Inline file-type badges (activated in Obsidian 2 via theme-obsidian2.css) */
-.fchip-tag { display: none; }

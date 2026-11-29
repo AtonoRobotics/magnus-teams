@@ -1,6 +1,6 @@
 // Aurora's Explore is the mockup's bento (decisions/2026-11-21-aurora-explore.md):
 // the first playbook a wide image card, the rest image cards in pairs
-// (aurora-stage.css). This script makes a filter change move: a playbook
+// (nova.css). This script makes a filter change move: a playbook
 // still shown slides from where it was to where it is, one leaving fades
 // out where it was, one arriving rises in. discover.js is unchanged in how
 // it draws: it repaints the page at once, and the change is played here.
@@ -83,7 +83,7 @@ const AuroraExplore = (() => {
       if (grid) return play(grid);
     }
   };
-  if (typeof AuroraCore !== "undefined") AuroraCore.onDom(onMutate);
+  AuroraCore.onDom(onMutate);
   window.addEventListener("magnus-render", () => {
     if (!before) return;
     const grid = document.querySelector(".explore-grid");

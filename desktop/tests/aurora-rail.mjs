@@ -70,7 +70,7 @@ try {
   await page.getByLabel("Password").fill(process.env.MAGNUS_PASSWORD || "");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator("#msg").waitFor();
-  await page.evaluate(() => Theme.set({ style: "aurora", mode: "dark", motion: "full" }));
+  await page.evaluate(() => Theme.set({ style: "nova", mode: "dark", motion: "full" }));
   await until(() => document.body.dataset.navigation === "compact", "the rail");
   await settled(64, "the rail's width");
 
@@ -167,7 +167,7 @@ try {
   await shot("4-new");
 
   // 7. Another style keeps the navigation as it was.
-  await page.evaluate(() => Theme.set({ style: "obsidian" }));
+  await page.evaluate(() => Theme.set({ style: "classic" }));
   await until(() => document.body.dataset.navigation === "expanded", "another style");
   assert.ok(await page.getByRole("button", { name: "Collapse navigation", exact: true }).isVisible(), "its collapse control");
   assert.ok(await page.locator(".aurora-rail-open, .aurora-rail-pin").evaluateAll(els => els.every(el => !(/** @type {HTMLElement} */ (el).offsetParent))), "no rail controls");
@@ -176,7 +176,7 @@ try {
   assert.equal((await state()).drawerOpen, false, "Ctrl+B is Aurora's");
 
   // 8. A narrow window keeps its drawer in Aurora.
-  await page.evaluate(() => Theme.set({ style: "aurora" }));
+  await page.evaluate(() => Theme.set({ style: "nova" }));
   await page.setViewportSize({ width: 390, height: 844 });
   await until(() => document.body.dataset.navigation === "drawer", "the narrow window");
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
