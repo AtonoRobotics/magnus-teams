@@ -51,6 +51,8 @@ pub const ADMIN_CHANGES: &[(&str, &str, &str)] = &[
     ("DELETE", "/v1/people/*/account", "account_unbound"),
     ("POST", "/v1/updates/check", "update_installed"),
     ("POST", "/v1/updates/rollback", "update_rolled_back"),
+    ("POST", "/v1/slack/install", "slack_install_started"),
+    ("DELETE", "/v1/slack/workspaces/*", "slack_workspace_removed"),
 ];
 
 /// The app's own route to the server's kill switch.

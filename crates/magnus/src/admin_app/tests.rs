@@ -55,6 +55,12 @@ pub(super) async fn server(extra: impl FnOnce(Arc<Kernel>) -> Router<Arc<Kernel>
 
 /// `server`, with more of the config after the people (a `[mail]`, say).
 pub(crate) async fn server_with(more: &str, extra: impl FnOnce(Arc<Kernel>) -> Router<Arc<Kernel>>) -> Server {
+    server_with_lines("", more, extra).await
+}
+
+/// As `server_with`, with `server` added to the `[server]` section (a
+/// public address, say).
+pub(crate) async fn server_with_lines(server: &str, more: &str, extra: impl FnOnce(Arc<Kernel>) -> Router<Arc<Kernel>>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let (url, db) = database().await;
     let p = dir.path().join("magnus.toml");
@@ -62,7 +68,7 @@ pub(crate) async fn server_with(more: &str, extra: impl FnOnce(Arc<Kernel>) -> R
     std::fs::write(
         &p,
         format!(
-            "[server]\nstate_dir = {state:?}\nlisten = \"127.0.0.1:0\"\n[database]\nurl = {url:?}\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}\
+            "[server]\nstate_dir = {state:?}\nlisten = \"127.0.0.1:0\"\n{server}\n[database]\nurl = {url:?}\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{LEGAL}\
              [[people]]\nid = \"sam\"\nname = \"Sam\"\nroles = [\"owner\"]\n[[people]]\nid = \"ana\"\nname = \"Ana\"\nroles = [\"admin\"]\n[[people]]\nid = \"mo\"\nname = \"Mo\"\n{more}"
         ),
     )

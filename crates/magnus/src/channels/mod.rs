@@ -21,7 +21,9 @@
 
 pub mod deliver;
 pub mod routes;
+pub mod slack;
 pub mod telegram;
+pub mod turn;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -63,6 +65,38 @@ pub enum Change {
     Answered { person: String, channel: String, item: String, decision: String },
     /// The ask's message on the channel shows how it was decided.
     AskSettled { person: String, channel: String, item: String },
+    /// The channel's app was added to `workspace` (Slack's install), by
+    /// `by`; its token is in the vault.
+    Installed { channel: String, workspace: String, name: String, by: String, at: DateTime<Utc> },
+    /// The app was taken out of `workspace`: by a person in Admin, or by
+    /// the channel ("channel", when Slack says it was removed).
+    Uninstalled { channel: String, workspace: String, by: String, at: DateTime<Utc> },
+    /// `person` asked Magnus in a place other people read (a Slack thread):
+    /// `task`'s answer goes back to `chat`, in `thread`, if it is fit for
+    /// them.
+    Asked { person: String, channel: String, task: String, workspace: String, chat: String, thread: String },
+    /// `task`'s answer went back where it was asked (`posted`), or to the
+    /// person alone, for `why`.
+    Replied { person: String, channel: String, task: String, posted: bool, why: Option<String> },
+}
+
+/// A workspace the channel's app is in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Install {
+    pub name: String,
+    pub by: String,
+    pub at: DateTime<Utc>,
+}
+
+/// An ask in a place other people read, and whether it was answered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskedIn {
+    pub person: String,
+    pub channel: String,
+    pub workspace: String,
+    pub chat: String,
+    pub thread: String,
+    pub replied: bool,
 }
 
 /// A linked account: who it is, where Magnus answers it, since when.
@@ -103,6 +137,10 @@ pub struct Ledger {
     asks: BTreeMap<(String, String), SentAsk>,
     /// (channel, item) to the decision taken there.
     answered: BTreeMap<(String, String), String>,
+    /// (channel, workspace) to the app's install there.
+    installs: BTreeMap<(String, String), Install>,
+    /// Task to the place it was asked in.
+    asked: BTreeMap<String, AskedIn>,
 }
 
 /// Their accounts, conversations and what was sent to them go with them.
@@ -115,6 +153,10 @@ impl crate::forget::Forget for Ledger {
         self.delivered.retain(|(p, _, _)| !mine(p));
         self.asks.retain(|(_, i), a| !mine(&a.person) && !who.items.contains(i));
         self.answered.retain(|(_, i), _| !who.items.contains(i));
+        self.asked.retain(|_, a| !mine(&a.person));
+        for i in self.installs.values_mut().filter(|i| mine(&i.by)) {
+            i.by = String::new();
+        }
     }
 }
 
@@ -154,6 +196,21 @@ impl Ledger {
             Change::AskSettled { channel, item, .. } => {
                 if let Some(a) = self.asks.get_mut(&(channel.clone(), item.clone())) {
                     a.settled = true;
+                }
+            }
+            Change::Installed { channel, workspace, name, by, at } => {
+                self.installs.insert((channel.clone(), workspace.clone()), Install { name: name.clone(), by: by.clone(), at: *at });
+            }
+            Change::Uninstalled { channel, workspace, .. } => {
+                self.installs.remove(&(channel.clone(), workspace.clone()));
+            }
+            Change::Asked { person, channel, task, workspace, chat, thread } => {
+                let a = AskedIn { person: person.clone(), channel: channel.clone(), workspace: workspace.clone(), chat: chat.clone(), thread: thread.clone(), replied: false };
+                self.asked.insert(task.clone(), a);
+            }
+            Change::Replied { task, .. } => {
+                if let Some(a) = self.asked.get_mut(task) {
+                    a.replied = true;
                 }
             }
         }
@@ -208,6 +265,32 @@ impl Ledger {
     pub fn answered_on(&self, channel: &str, item: &str) -> Option<&str> {
         self.answered.get(&(channel.to_string(), item.to_string())).map(String::as_str)
     }
+
+    /// The workspaces the channel's app is in, by id.
+    pub fn installs(&self, channel: &str) -> Vec<(String, Install)> {
+        self.installs.iter().filter(|((c, _), _)| c == channel).map(|((_, w), i)| (w.clone(), i.clone())).collect()
+    }
+
+    /// Where `task` was asked, if in a place other people read.
+    pub fn asked_in(&self, task: &str) -> Option<&AskedIn> {
+        self.asked.get(task)
+    }
+
+    /// The asks on a channel whose answer has not gone back yet.
+    pub fn waiting(&self, channel: &str) -> Vec<(String, AskedIn)> {
+        self.asked.iter().filter(|(_, a)| a.channel == channel && !a.replied).map(|(t, a)| (t.clone(), a.clone())).collect()
+    }
+}
+
+impl crate::state::State {
+    /// Whether `run`, or the run it is a sub-agent of, answers an ask made
+    /// in a place other people read (a Slack thread): as in a shared
+    /// project's channel, the person's own memory is neither loaded nor
+    /// added to there.
+    pub(crate) fn asked_in_shared_place(&self, run: &str) -> bool {
+        let top = self.sub_agents.top(run).unwrap_or_else(|| run.to_string());
+        self.runs.get(&top).is_some_and(|r| self.channels.asked_in(&r.task).is_some())
+    }
 }
 
 /// A conversation's title when it is a channel's: the channel's name.
@@ -219,6 +302,7 @@ pub fn thread_title(s: &crate::state::State, thread: &str) -> Option<&'static st
 pub fn title(channel: &str) -> &'static str {
     match channel {
         telegram::CHANNEL => "Telegram",
+        slack::CHANNEL => "Slack",
         _ => "Channel",
     }
 }
@@ -296,7 +380,7 @@ pub struct Ask {
     pub open_url: Option<String>,
 }
 
-/// How Magnus reaches a linked account on a channel. Slack implements it next.
+/// How Magnus reaches a linked account on a channel.
 #[async_trait::async_trait]
 pub trait Outbound: Send + Sync {
     /// The channel's id, as events and routes name it.
@@ -311,7 +395,8 @@ pub trait Outbound: Send + Sync {
 
 /// Start every configured channel.
 pub fn schedule(k: std::sync::Arc<crate::kernel::Kernel>) {
-    telegram::schedule(k);
+    telegram::schedule(k.clone());
+    slack::schedule(k);
 }
 
 #[cfg(test)]

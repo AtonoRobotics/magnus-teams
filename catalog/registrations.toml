@@ -64,6 +64,9 @@ name = "Magnus by Alpha Vector"
 web = "vercel"
 returns = ["https://teams.pyrallon.ai/connected"]
 
+# The same app is Magnus's own Slack app, with a bot user: Add to Slack asks
+# for its bot scopes (crates/magnus/src/channels/slack, BOT_SCOPES) and comes
+# back to <public_url>/oauth/slack/install (2026-11-28-slack-channel).
 [slack]
 client_id = "11834120966001.12476293303073"
 kind = "confidential"

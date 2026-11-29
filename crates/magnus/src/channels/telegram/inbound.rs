@@ -5,7 +5,7 @@
 
 use super::api::{FileRef, Message, Update, User};
 use super::{Telegram, CHANNEL};
-use crate::channels::{deliver, Binding, Change};
+use crate::channels::{deliver, turn, Binding, Change};
 use crate::events::Ev;
 use crate::kernel::Kernel;
 use anyhow::Result;
@@ -127,7 +127,7 @@ async fn said(k: &Arc<Kernel>, tg: &Telegram, b: &Binding, m: &Message) -> Resul
         tg.bot.send(&b.chat, NOT_LINKED, &[]).await?;
         return Ok(());
     };
-    let thread = k.read(|s| s.channels.thread_of(&p.id, CHANNEL).map(String::from)).filter(|t| !k.thread_gone(t));
+    let thread = turn::conversation(k, CHANNEL, &p.id);
     let mut text = m.text.clone().or_else(|| m.caption.clone()).unwrap_or_default().trim().to_string();
     if let Some(voice) = m.voice.as_ref().or(m.audio.as_ref()) {
         match heard(k, tg, voice).await {
@@ -179,22 +179,8 @@ async fn said(k: &Arc<Kernel>, tg: &Telegram, b: &Binding, m: &Message) -> Resul
     if m.forward_origin.is_some() {
         text = format!("I forwarded this message from someone else:\n\n{text}");
     }
-    let mut asked = k.chat_say(&p.id, text.clone(), thread.clone(), None, None, files.clone(), None).await;
-    if matches!(asked, Ok(None)) {
-        asked = k.chat_say(&p.id, text, None, None, None, files, None).await;
-    }
-    match asked {
-        Ok(Some((t, _task))) => {
-            if thread.as_deref() != Some(t.as_str()) {
-                let c = Change::ThreadStarted { person: p.id.clone(), channel: CHANNEL.into(), thread: t };
-                k.emit(&format!("person:{}", p.id), Ev::Channel(c)).await?;
-            }
-        }
-        Ok(None) => tg.bot.send(&b.chat, NOT_TAKEN, &[]).await.map(|_| ())?,
-        Err(e) => {
-            tracing::info!("telegram: a message from {} was not taken: {e:#}", p.id);
-            tg.bot.send(&b.chat, NOT_TAKEN, &[]).await?;
-        }
+    if !turn::say(k, CHANNEL, &p, text, files).await? {
+        tg.bot.send(&b.chat, NOT_TAKEN, &[]).await?;
     }
     Ok(())
 }
@@ -234,35 +220,12 @@ async fn button(k: &Arc<Kernel>, tg: &Telegram, q: &super::api::CallbackQuery) -
     let Some(b) = k.read(|s| s.channels.bound(CHANNEL, &q.from.id.to_string()).cloned()) else {
         return tg.bot.answer(&q.id, "This Telegram account is not linked to Magnus.").await;
     };
-    let sent = k.read(|s| s.channels.ask(CHANNEL, item).cloned());
     let here = q.message.as_ref().map(|m| (m.chat.id.to_string(), m.message_id.to_string()));
-    let mine = k.read(|s| s.inbox.items().get(item).is_some_and(|i| i.person == b.person));
-    let Some(sent) = sent.filter(|a| mine && a.person == b.person && here.as_ref().is_none_or(|(c, m)| *c == a.chat && *m == a.message)) else {
+    let Some(sent) = turn::may_decide(k, CHANNEL, &b, item, here.as_ref().map(|(c, m)| (c.as_str(), m.as_str()))) else {
         return tg.bot.answer(&q.id, "This is not an ask of yours.").await;
     };
-    let Some(p) = k.person(&b.person) else {
-        return tg.bot.answer(&q.id, "This Telegram account is not linked to Magnus.").await;
-    };
-    let answer = k.respond(&p, item, &json!({ "decision": decision, "scope": "once" })).await;
-    let note = match answer {
-        Ok(crate::inbox::Answer::Ok) => {
-            let answered = Change::Answered { person: p.id.clone(), channel: CHANNEL.into(), item: item.into(), decision: decision.into() };
-            k.emit(&format!("person:{}", p.id), Ev::Channel(answered)).await?;
-            if decision == "approve" {
-                "Approved."
-            } else {
-                "Rejected."
-            }
-        }
-        Ok(crate::inbox::Answer::Conflict(m) | crate::inbox::Answer::Forbidden(m)) => m,
-        Ok(crate::inbox::Answer::NotFound) => "This ask is gone.",
-        Ok(crate::inbox::Answer::Invalid(_)) => "Decide this one in the app.",
-        Err(e) => {
-            tracing::warn!("telegram: an answer to {item} was not recorded: {e:#}");
-            "Magnus could not record that. Try again in the app."
-        }
-    };
-    tg.bot.answer(&q.id, note).await?;
+    let note = turn::decide(k, CHANNEL, &b, item, decision).await?;
+    tg.bot.answer(&q.id, &note).await?;
     // The message shows the outcome now, if there is one.
     let to = Binding { chat: sent.chat.clone(), ..b };
     deliver::settle_one(k, tg, &to, item, &sent.message).await

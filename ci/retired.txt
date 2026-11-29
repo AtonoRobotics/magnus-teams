@@ -4,8 +4,9 @@
 # Fields are separated by " | "; a pattern's own | has no spaces round it.
 # ci/ratchet.sh retired holds each count at ci/retired-baseline until it is
 # zero. The exempt paths are the event readers a retired kind keeps, and
-# the connector manifests, whose apps (Linear, GitHub) have teams of their own.
-teams | (?<![-\w])(?<!://)(?<!Magnus )[Tt]eams?(?![a-z])|(?<=[a-z])Teams?(?![a-z]) | ^(catalog|brokered)/ | shared projects, then the personal chat with many people (2026-11-28-sharing-in-place)
+# the connector manifests, whose apps (Linear, GitHub) have teams of their own,
+# and Magnus's Slack app, whose API names a workspace a team (team_id).
+teams | (?<![-\w])(?<!://)(?<!Magnus )[Tt]eams?(?![a-z])|(?<=[a-z])Teams?(?![a-z]) | ^(catalog|brokered|crates/magnus/src/channels/slack)/ | shared projects, then the personal chat with many people (2026-11-28-sharing-in-place)
 missions | (?<![A-Za-z])[Mm]issions?|(?<=[a-z])Missions? | - | retired from projects (2026-11-27-retire-missions-from-projects)
 lanes | (?<![A-Za-z])[Ll]anes?(?![a-z])|(?<=[a-z])Lanes?(?![a-z]) | - | went with missions (2026-11-27-retire-missions-from-projects)
 orchestrator | [Oo]rchestrat | - | went with missions (2026-11-27-retire-missions-from-projects)

@@ -211,4 +211,4 @@ fn refreshed<'a>(k: &Kernel, held: &'a mut Option<(String, Telegram)>) -> anyhow
 
 #[cfg(test)]
 #[path = "telegram_tests.rs"]
-mod tests;
+pub(crate) mod tests;

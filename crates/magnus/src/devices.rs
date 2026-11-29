@@ -158,6 +158,11 @@ pub fn admit(on: bool, peer: SocketAddr, headers: &axum::http::HeaderMap, method
     if crate::a2a::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p) {
         return Ok(());
     }
+    // Slack posts its events and the admin's browser comes back from
+    // installing; each is checked by the route (a signature, a one-time state).
+    if crate::channels::slack::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p) {
+        return Ok(());
+    }
     if live {
         Ok(())
     } else {

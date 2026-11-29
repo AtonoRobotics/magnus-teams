@@ -1,6 +1,7 @@
 //! The app's channel routes: which channels the server offers and whether
 //! the person linked each, a one-time link to connect, and unlinking.
 
+use super::slack;
 use super::telegram::{self, CHANNEL};
 use super::Change;
 use crate::api_error::{refuse, ApiResult};
@@ -30,6 +31,9 @@ pub struct ChannelView {
     pub id: &'static str,
     /// The server offers it: it is on and its bot's token is in the vault.
     pub available: bool,
+    /// The server has it turned on, though it may not be offered yet (Slack
+    /// waits for an admin to add Magnus to the workspace).
+    pub configured: bool,
     /// The person linked an account on it.
     pub linked: bool,
     /// That account, as the channel names it (a Telegram @username).
@@ -51,14 +55,18 @@ pub struct Unlinked {
 }
 
 pub fn router() -> Router<Arc<Kernel>> {
-    Router::new().route("/v1/channels", get(list)).route("/v1/channels/telegram/link", post(link)).route("/v1/channels/telegram", delete(unlink))
+    Router::new().route("/v1/channels", get(list)).route("/v1/channels/telegram/link", post(link)).route("/v1/channels/telegram", delete(unlink)).merge(super::slack::router())
 }
 
 /// The channels for `person` on this server.
 pub fn channels(k: &Kernel, person: &str) -> Channels {
     let b = k.read(|s| s.channels.binding_of(person, CHANNEL).cloned());
     let account = b.as_ref().map(|b| b.name.as_ref().map_or_else(|| b.account.clone(), |n| format!("@{n}")));
-    Channels { channels: vec![ChannelView { id: CHANNEL, available: telegram::available(k), linked: b.is_some(), account }] }
+    let telegram = ChannelView { id: CHANNEL, configured: telegram::settings(k).is_some(), available: telegram::available(k), linked: b.is_some(), account };
+    let on_slack = k.read(|s| s.channels.binding_of(person, slack::CHANNEL).is_some());
+    let slack =
+        ChannelView { id: slack::CHANNEL, configured: slack::settings(k).is_some(), available: slack::available(k), linked: on_slack, account: slack::linking::shown(k, person) };
+    Channels { channels: vec![telegram, slack] }
 }
 
 async fn list(State(k): K, Caller(p): Caller) -> ApiResult {

@@ -23,11 +23,11 @@ use std::time::Duration;
 const TOKEN: &str = "123456:test-token";
 const NO_WAIT: Duration = Duration::from_secs(0);
 const EMPTY_POLL_MS: Duration = Duration::from_millis(20);
-const WAIT_TICK: Duration = Duration::from_millis(50);
-const WAIT_TICKS: u32 = 400;
+pub(crate) const WAIT_TICK: Duration = Duration::from_millis(50);
+pub(crate) const WAIT_TICKS: u32 = 400;
 const SOCKET_TICK: Duration = Duration::from_millis(10);
 /// What the stand-in model answers a chat turn with.
-const ANSWER: &str = "Here is your plan for Lisbon.";
+pub(crate) const ANSWER: &str = "Here is your plan for Lisbon.";
 
 /// The stand-in Bot API: updates queued for the bot, and every call it got.
 #[derive(Clone, Default)]
@@ -129,7 +129,8 @@ async fn a_link_binds_once_and_an_expired_or_used_one_does_not() {
     let (s, f, tg) = server().await;
     let mo = s.token("mo").await;
     let (_, v) = s.get(&mo, "/v1/channels").await;
-    assert_eq!(v, json!({ "channels": [{ "id": "telegram", "available": true, "linked": false }] }));
+    let slack = json!({ "id": "slack", "configured": false, "available": false, "linked": false });
+    assert_eq!(v, json!({ "channels": [{ "id": "telegram", "configured": true, "available": true, "linked": false }, slack] }));
     link(&s, &f, &tg, 42).await;
     assert_eq!(f.texts_to(42).last().map(String::as_str), Some(LINKED));
     assert_eq!(s.k.read(|st| st.channels.bound(CHANNEL, "42").map(|b| b.person.clone())), Some("mo".into()));
@@ -200,7 +201,7 @@ async fn answer(req: Request, mut sink: proto::Sink) -> anyhow::Result<()> {
 }
 
 /// The server's model (`a`), served here.
-async fn serve_model(s: &Server) {
+pub(crate) async fn serve_model(s: &Server) {
     let socket = std::env::temp_dir().join(format!("tg-{}.sock", crate::kernel::new_id("a")));
     let path = socket.clone();
     tokio::spawn(async move { proto::serve(&path, answer).await });
@@ -256,8 +257,21 @@ async fn a_message_runs_as_the_person_and_the_answer_goes_back() {
     s.done().await;
 }
 
-/// An approval waiting on mo, on a run of theirs.
-async fn approval(s: &Server, item: &str) {
+/// Noon today in UTC: outside the default quiet hours (22:00 to 07:00),
+/// whenever the test runs.
+pub(crate) fn midday() -> chrono::DateTime<Utc> {
+    Utc::now().date_naive().and_hms_opt(12, 0, 0).unwrap().and_utc()
+}
+
+/// An approval waiting on mo, on a run of theirs; mo keeps UTC hours, so
+/// it is due at `midday()`.
+pub(crate) async fn approval(s: &Server, item: &str) {
+    let mo = s.token("mo").await;
+    let prefs = s.get(&mo, "/v1/preferences").await.1;
+    if prefs["timezone"] != "UTC" {
+        let (st, v) = s.call(&mo, reqwest::Method::PUT, "/v1/preferences", Some(json!({ "timezone": "UTC" }))).await;
+        assert_eq!(st, 200, "{v}");
+    }
     let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 1, "max_actions": 1, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
     let created = json!({ "kind": "task_created", "task": format!("t-{item}"), "run": format!("r-{item}"), "person": "mo", "text": "Send the invoice", "config": config });
     s.k.emit("person:mo", serde_json::from_value(created).unwrap()).await.unwrap();
@@ -282,7 +296,7 @@ async fn a_button_press_decides_an_ask_once() {
     let (s, f, tg) = server().await;
     link(&s, &f, &tg, 42).await;
     approval(&s, "item_tg1").await;
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), Utc::now()).await;
+    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
     let sent = f.calls("sendMessage").into_iter().find(|b| b["reply_markup"].is_object()).expect("the ask went out with buttons");
     assert!(sent["text"].as_str().unwrap().contains("Send the invoice to ana@example.com"), "{sent}");
     assert!(sent["text"].as_str().unwrap().contains("cannot be undone"), "{sent}");
@@ -291,7 +305,7 @@ async fn a_button_press_decides_an_ask_once() {
     assert_eq!(buttons[1]["callback_data"], "rj:item_tg1");
     let message = s.k.read(|st| st.channels.ask(CHANNEL, "item_tg1").map(|a| a.message.clone())).unwrap().parse::<i64>().unwrap();
     // Sent once, however many sweeps.
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), Utc::now()).await;
+    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
     assert_eq!(f.calls("sendMessage").iter().filter(|b| b["reply_markup"].is_object()).count(), 1);
 
     // A stranger's press does nothing.
@@ -323,11 +337,11 @@ async fn an_ask_decided_in_the_app_shows_so_on_telegram() {
     let (s, f, tg) = server().await;
     link(&s, &f, &tg, 42).await;
     approval(&s, "item_tg2").await;
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), Utc::now()).await;
+    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
     let mo = s.token("mo").await;
     let (st, v) = s.post(&mo, "/v1/inbox/item_tg2", json!({ "decision": "reject" })).await;
     assert_eq!(st, 200, "{v}");
-    deliver::sweep(&s.k, &tg, &mut Seen::default(), Utc::now()).await;
+    deliver::sweep(&s.k, &tg, &mut Seen::default(), midday()).await;
     assert!(f.calls("editMessageText").iter().any(|b| b["text"].as_str().unwrap_or_default().ends_with("Rejected in the app.")), "{:?}", f.calls("editMessageText"));
     s.done().await;
 }

@@ -76,6 +76,19 @@ fn a_link_works_once_on_its_channel_before_it_expires() {
     assert_eq!(links.take(&second, "telegram", now), Some(mo()));
 }
 
+/// A link offered to an account on the channel is claimed in the app once.
+#[test]
+fn a_link_offered_to_an_account_is_taken_once() {
+    let links = Links::default();
+    let now = Utc::now();
+    let a = Account { account: "T1:U1".into(), chat: "DU1".into(), name: None };
+    let first = links.make(Holder::Account(a.clone()), "slack", now);
+    let second = links.make(Holder::Account(a.clone()), "slack", now);
+    assert_eq!(links.take(&first, "slack", now), None, "an earlier offer still worked");
+    assert_eq!(links.take(&second, "slack", now), Some(Holder::Account(a)));
+    assert_eq!(links.take(&second, "slack", now), None, "used twice");
+}
+
 #[test]
 fn erasing_a_person_takes_their_accounts_and_sends() {
     let mut l = Ledger::default();
