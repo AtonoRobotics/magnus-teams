@@ -2,7 +2,7 @@
 
 **Retired (spec rev 141, Administration).** Administration lives in the app,
 not in a separate console: an owner or admin opens **Admin** in the same app
-the team uses, on desktop and in the browser (`desktop/ui/admin*.js`, server
+everyone uses, on desktop and in the browser (`desktop/ui/admin*.js`, server
 side `crates/magnus/src/admin_app/`). The VPN-only console built for the
 retired server (`magnus-admin`, `crates/magnus/src/admin/`,
 `desktop/admin/`) is removed, and so is its Knowledge section, at the owner's
