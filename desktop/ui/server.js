@@ -494,7 +494,6 @@ const Server = (() => {
       typing: (/** @type {Id} */ w, /** @type {Id} */ c) => post(`${channel(w, c)}/typing`),
       /** @param {Id} w @param {Id} c @param {{text: string, thread?: Id, whisper?: boolean, model?: string}} body */
       post: (w, c, body) => post(`${channel(w, c)}/messages`, body),
-      archive: (/** @type {Id} */ w, /** @type {Id} */ c, /** @type {boolean} */ on) => post(`${channel(w, c)}/archive`, { on }),
       clear: (/** @type {Id} */ w, /** @type {Id} */ c) => post(`${channel(w, c)}/clear`),
       /** A channel action the command bar or the header names (rename, topic, members...).
        * @param {Id} w @param {Id} c @param {string} what @param {any} body */

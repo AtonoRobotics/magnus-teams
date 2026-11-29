@@ -16,7 +16,7 @@ const CommandBar = (() => {
     for (const w of (App.workspaces || [])) {
       const h = homes[w.id];
       if (!h) continue;
-      for (const c of (h.channels || []).filter(x => !x.direct && !x.archived && !x.deleted)) {
+      for (const c of (h.channels || []).filter(x => !x.direct && !x.deleted)) {
         sharedChats.push({ label: `${w.name} / ${c.name}`, kind: "Shared chat", run: () => { location.hash = `#/shared/${enc(w.id)}/c/${enc(c.id)}`; } });
       }
       for (const m of (h.members || []).filter(x => x.id !== h.me)) {

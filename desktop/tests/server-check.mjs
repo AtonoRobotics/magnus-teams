@@ -264,7 +264,6 @@ const table = [
   ["channels.read", [W, C], "POST", `${c}/read`, {}],
   ["channels.typing", [W, C], "POST", `${c}/typing`, {}],
   ["channels.post", [W, C, { text: "hi" }], "POST", `${c}/messages`, { text: "hi" }],
-  ["channels.archive", [W, C, true], "POST", `${c}/archive`, { on: true }],
   ["channels.clear", [W, C], "POST", `${c}/clear`, {}],
   ["channels.act", [W, C, "rename", { name: "x" }], "POST", `${c}/rename`, { name: "x" }],
   ["channels.react", [W, C, M, "👍", true], "POST", `${m}/react`, { emoji: "👍", on: true }],

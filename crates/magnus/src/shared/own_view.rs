@@ -1,6 +1,6 @@
 //! What each person keeps of the shared chat: deleting a message they sent
-//! (gone for everyone, its text out of the log and the backups), and putting
-//! a conversation away or deleting it from their own list, which leaves
+//! (gone for everyone, its text out of the log and the backups), and
+//! deleting a direct conversation from their own list, which leaves
 //! everyone else's as it was.
 use super::caller::{at, Member};
 use super::chat::Chat;
@@ -17,7 +17,6 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
-use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -27,20 +26,13 @@ type At = chrono::DateTime<chrono::Utc>;
 pub const MESSAGE: &str = "message:";
 
 pub fn router() -> Router<Arc<Kernel>> {
-    Router::new().route("/v1/workspaces/{ws}/channels/{channel}/archive", post(archive)).route("/v1/workspaces/{ws}/channels/{channel}/clear", post(clear))
+    Router::new().route("/v1/workspaces/{ws}/channels/{channel}/clear", post(clear))
 }
 
 impl Workspace {
     /// Up to when this person deleted the conversation for themselves.
     pub fn cleared(&self, channel: &str, person: &str) -> Option<At> {
         self.chat.cleared.get(person).and_then(|c| c.get(channel)).copied()
-    }
-
-    /// Whether this person put the conversation away and nobody else has
-    /// written in it since.
-    pub fn archived(&self, channel: &str, person: &str) -> bool {
-        let Some(at) = self.chat.archived.get(person).and_then(|c| c.get(channel)) else { return false };
-        !self.channels.get(channel).is_some_and(|ch| ch.messages.iter().any(|m| m.sender != person && m.at > *at && !self.chat.unsent.contains(&m.id)))
     }
 
     /// Whether a conversation this person deleted has had nothing new since,
@@ -104,31 +96,16 @@ fn actor(p: &Person) -> String {
     format!("person:{}", p.id)
 }
 
-#[derive(Deserialize)]
-struct Archive {
-    on: bool,
-}
-
-/// Put a conversation away, or bring it back. Only the caller's list changes.
-async fn archive(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, channel)): Path<(String, String)>, Json(b): Json<Archive>) -> ApiResult {
-    if !has_channel(&k, &ws, &channel, &p.id) {
-        return refuse(StatusCode::NOT_FOUND, "no such channel");
-    }
-    let chat = Chat::Archived { channel, person: p.id.clone(), on: b.on, at: chrono::Utc::now() };
-    send(&k, &p, Change::Chat { workspace: ws, chat }).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
-}
-
 /// Delete a direct conversation from the caller's own list and view. The
 /// other people in it keep theirs; it comes back, from then on only, when
-/// someone writes in it again. A channel is the workspace's, so it is put
-/// away instead.
+/// someone writes in it again. A channel is everyone's in the shared
+/// project, so it is not deleted for one person.
 async fn clear(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, channel)): Path<(String, String)>) -> ApiResult {
     if !has_channel(&k, &ws, &channel, &p.id) {
         return refuse(StatusCode::NOT_FOUND, "no such channel");
     }
     if !k.read(|s| s.shared.workspace(&ws).is_some_and(|w| w.chat.direct.contains_key(&channel))) {
-        return refuse(StatusCode::BAD_REQUEST, "only a direct conversation is deleted for one person; put a channel away instead");
+        return refuse(StatusCode::BAD_REQUEST, "only a direct conversation is deleted for one person");
     }
     let chat = Chat::Cleared { channel, person: p.id.clone(), at: chrono::Utc::now() };
     send(&k, &p, Change::Chat { workspace: ws, chat }).await?;

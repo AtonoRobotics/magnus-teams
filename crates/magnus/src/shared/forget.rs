@@ -37,7 +37,6 @@ impl Forget for Ledger {
             }
             c.notify.remove(p);
             c.read.remove(p);
-            c.archived.remove(p);
             c.cleared.remove(p);
             for by in c.reactions.values_mut() {
                 for people in by.values_mut() {

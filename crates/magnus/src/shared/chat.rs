@@ -164,8 +164,10 @@ pub enum Chat {
         thread: Option<String>,
         at: At,
     },
-    /// One person put a conversation away (`on`), or brought it back. It
-    /// comes back on its own once someone else writes in it after `at`.
+    /// One person put a conversation away (`on`), or brought it back, as
+    /// releases before 2026-11-29 let them. Read and changes nothing: a
+    /// conversation is no longer put away
+    /// (2026-11-29-conversations-are-not-archived).
     Archived {
         channel: String,
         person: String,
@@ -207,8 +209,6 @@ pub struct ChatState {
     pub invites: BTreeMap<String, Invite>,
     /// Messages their senders deleted.
     pub unsent: BTreeSet<String>,
-    /// Person, then channel, then when they put it away.
-    pub archived: BTreeMap<String, BTreeMap<String, At>>,
     /// Person, then channel, then up to when they deleted it for themselves.
     pub cleared: BTreeMap<String, BTreeMap<String, At>>,
 }
@@ -299,14 +299,7 @@ pub(super) fn apply(w: &mut Workspace, c: &Chat) {
             s.reactions.remove(id);
             s.pins.remove(id);
         }
-        Chat::Archived { channel, person, on, at } => {
-            let mine = s.archived.entry(person.clone()).or_default();
-            if *on {
-                mine.insert(channel.clone(), *at);
-            } else {
-                mine.remove(channel);
-            }
-        }
+        Chat::Archived { .. } => {}
         Chat::Cleared { channel, person, at } => {
             let mark = s.cleared.entry(person.clone()).or_default().entry(channel.clone()).or_insert(*at);
             *mark = (*mark).max(*at);
@@ -328,7 +321,7 @@ pub(super) fn drop_channels(w: &mut Workspace, gone: &[String]) {
         }
         s.modes.remove(channel);
         s.direct.remove(channel);
-        for per in [&mut s.read, &mut s.archived, &mut s.cleared] {
+        for per in [&mut s.read, &mut s.cleared] {
             per.values_mut().for_each(|c| {
                 c.remove(channel);
             });

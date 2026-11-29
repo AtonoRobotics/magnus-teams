@@ -1,5 +1,5 @@
-// What each person keeps of a workspace, as the UI draws it: archived and
-// deleted conversations off the rail, a deleted message's place, deleting
+// What each person keeps of a shared project, as the UI draws it: deleted
+// conversations off the rail, a deleted message's place, deleting
 // one's own message, the people page's rules (add, remove, leave, delete),
 // the Admin › People › Workspaces list, and the pop-ups with what they say.
 import assert from "node:assert/strict";
@@ -37,15 +37,17 @@ const home = {
   members: [{ id: "sam", name: "Sam", role: "admin", online: true }, { id: "dana", name: "Dana", role: "owner", online: true }, { id: "leo", name: "Leo", role: "member", online: false }],
   channels: [
     { id: "c1", name: "general", project: null, mode: "mentions", notify: "all", unread: 0, mentions: 0, direct: null },
-    { id: "c2", name: "random", project: null, mode: "mentions", notify: "all", unread: 2, mentions: 0, direct: null, archived: true },
+    { id: "c2", name: "random", project: null, mode: "mentions", notify: "all", unread: 2, mentions: 0, direct: null },
     { id: "d1", name: "", project: null, mode: "mentions", notify: "all", unread: 0, mentions: 0, direct: { people: ["dana", "sam"], agent: false }, deleted: true },
   ],
   projects: [],
 };
 Shared.home = home; Shared.ws = "w";
 
-// Opening a shared project skips archived and deleted conversations.
-assert.equal(sandbox.firstChannel({ ...home, channels: [home.channels[1], home.channels[0]] }), "c1", "a shared project opened on an archived conversation");
+// Opening a shared project skips deleted conversations. Nothing is put away
+// any more (2026-11-29-conversations-are-not-archived): an older server's
+// archived flag hides nothing.
+assert.equal(sandbox.firstChannel({ ...home, channels: [{ ...home.channels[1], archived: true }] }), "c2", "an archived flag still hides a conversation");
 assert.equal(sandbox.firstChannel({ ...home, channels: [home.channels[2], home.channels[0]] }), "c1", "a shared project opened on a deleted conversation");
 assert.equal(sandbox.sharedDeepLinkPanel({ kind: "people" }), "shared:settings", "legacy #/shared/:ws/people deep link opens shared settings Canvas");
 

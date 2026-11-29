@@ -63,7 +63,7 @@ const navCtx = {
     channels: [
       { id: "c1", name: "general", last_at: new Date().toISOString(), unread: 2 },
       { id: "c2", name: "site-copy", last_at: old },
-      { id: "c3", name: "old", archived: true },
+      { id: "c3", name: "old", deleted: true },
       { id: "d1", name: "dm", direct: { people: ["sam", "mo"], agent: false }, last_at: newer },
     ] } } },
   Projects: { inlineNewHtml: () => "" },
@@ -91,12 +91,12 @@ assert.doesNotMatch(projects, /data-nav-project="[^"]*"[^>]*\stitle=/, "the proj
 assert.match(projects.slice(projects.indexOf('data-nav-project="p:p1"')), /href="#\/chat\/t2"[^>]*>.*Quarter plan/s, "a project's chat is under it");
 assert.match(projects, /data-nav-project="w:w1" aria-expanded="false"/, "another project is closed");
 assert.doesNotMatch(projects, /c\/c1"/, "a closed project's chats are not shown");
-// Opening it shows its chats, newest first, and not an archived or direct one.
+// Opening it shows its chats, newest first, and not a deleted or direct one.
 vm.runInContext('navProjectShown("w:w1", true)', navCtx);
 const opened = section(vm.runInContext("nav()", navCtx), 'data-nav-project="w:w1"', 'aria-label="Recents"');
 const inShared = ['href="#/shared/w1/c/c1"', 'href="#/shared/w1/c/c2"'].map(h => opened.indexOf(h));
 assert.ok(inShared.every((v, i) => v >= 0 && (!i || inShared[i - 1] < v)), `a shared project's chats, newest first: ${inShared}`);
-assert.doesNotMatch(opened, /c\/c3"|c\/d1"/, "an archived chat or a direct one is not a project's chat");
+assert.doesNotMatch(opened, /c\/c3"|c\/d1"/, "a deleted chat or a direct one is not a project's chat");
 assert.match(opened, /<span class="ttl">general<\/span>/, "a project's chat is named by its own name under it");
 assert.ok(JSON.parse(navCtx.localStorage.store["magnus.nav.projects.open"]).includes("w:w1"), "an opened project stays open");
 // Closing the open chat's project keeps it closed.

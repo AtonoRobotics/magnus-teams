@@ -186,8 +186,8 @@ assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 2))), [
   ["POST", "/v1/workspaces/ws_1/channels/ch_general", { text: "@Magnus hello" }],
 ], "with no chat, the message goes to the project's general chat");
 calls.length = 0;
-const archived = { ...ownerHome, channels: [{ id: "c9", name: "general", archived: true, direct: null }] };
-assert.equal(await Projects.askShared("ws_1", archived, "status?"), "#/shared/ws_1/c/c9", "the default channel the server made");
+const onlyGeneral = { ...ownerHome, channels: [{ id: "c9", name: "general", direct: null }] };
+assert.equal(await Projects.askShared("ws_1", onlyGeneral, "@Magnus ???"), "#/shared/ws_1/c/c9", "a message that names no chat goes to the general chat the server made");
 assert.deepEqual(calls.map(c => c[0]), ["POST"]);
 
 // 12. Sharing in place (decisions/2026-11-28-sharing-in-place.md): a personal

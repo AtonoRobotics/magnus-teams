@@ -322,7 +322,7 @@ const Projects = (() => {
     const ws = home.id;
     const edit = home.role !== "guest";
     const admin = home.role === "owner" || home.role === "admin";
-    const chats = (home.channels || []).filter(c => !c.direct && !c.archived && !c.deleted);
+    const chats = (home.channels || []).filter(c => !c.direct && !c.deleted);
     const files = panel?.files || [];
     const members = home.members || [];
     const role = m => typeof sharedRoleLabel === "function" ? sharedRoleLabel(m.role) : m.role;
@@ -359,7 +359,7 @@ const Projects = (() => {
 
   /** The conversation everyone in a shared project has: general. */
   function defaultChannel(home) {
-    const open = (home.channels || []).filter(c => !c.direct && !c.archived && !c.deleted);
+    const open = (home.channels || []).filter(c => !c.direct && !c.deleted);
     return open.find(c => c.name === "general")?.id || (typeof firstChannel === "function" ? firstChannel(home) : open[0]?.id) || null;
   }
 
@@ -372,7 +372,7 @@ const Projects = (() => {
   async function askShared(ws, home, text) {
     const agentName = home?.agent?.mention || "Magnus";
     const body = new RegExp(`^@${agentName}\\b`, "i").test(text) ? text : `@${agentName} ${text}`;
-    const open = (home.channels || []).filter(c => !c.direct && !c.archived && !c.deleted);
+    const open = (home.channels || []).filter(c => !c.direct && !c.deleted);
     const name = chatName(text);
     let ch = null;
     if (open.length && name) ch = await Server.workspaces.start(ws, { kind: "channel", name }).then(r => r?.channel || null, () => null);

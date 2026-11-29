@@ -149,7 +149,7 @@ function navigationTree() {
     ...(App.projects || []).map(p=>project(`p:${p.id}`,`#/project/${enc(p.id)}`,p.name,{},del("data-nav-del-project",p.id,p.name),
       (App.threads || []).filter(t=>t.project?.id===p.id).map(t=>ownChat(t,false)))),
     ...(App.workspaces || []).filter(w=>!w.chat).map(w=>{const home=homes[w.id];return project(`w:${w.id}`,`#/shared/${enc(w.id)}`,w.name,{tail:`${shared}${sharedBadge(w)}`},(w.role==="owner" || w.role==="admin") ? del("data-nav-del-shared",w.id,w.name) : "",
-      [...(home ? (home.channels || []).filter(c=>!c.archived && !c.deleted && !c.direct).map(c=>sharedChat(w,home,c)) : []),
+      [...(home ? (home.channels || []).filter(c=>!c.deleted && !c.direct).map(c=>sharedChat(w,home,c)) : []),
         ...(App.threads || []).filter(t=>t.project?.shared_as===w.id).map(t=>ownChat(t,true))]);}),
   ].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>x.html).join("");
   // Recents: the chats in no project, newest first, and the direct ones
@@ -158,7 +158,7 @@ function navigationTree() {
   for (const w of (App.workspaces || [])) {
     const home=homes[w.id];
     if (!home) continue;
-    for (const c of (home.channels || []).filter(x=>!x.archived && !x.deleted && x.direct && !x.direct.agent)) {
+    for (const c of (home.channels || []).filter(x=>!x.deleted && x.direct && !x.direct.agent)) {
       const chat=sharedChat(w,home,c);
       recents.push({at:chat.at,html:chat.html()});
     }

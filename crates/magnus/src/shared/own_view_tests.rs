@@ -136,25 +136,23 @@ async fn deleting_a_conversation_is_for_the_one_who_deletes_it() {
     s.done().await;
 }
 
-/// Archiving puts a conversation away for its archiver only, until someone
-/// else writes in it or they bring it back.
+/// A conversation is no longer put away (2026-11-29-conversations-are-not-archived):
+/// the app offered it last before 2026-11-23 and since then only hid what
+/// someone had archived, with no way back. A put-away recorded then hides
+/// nothing, and there is no route to put one away.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_archived_conversation_comes_back_when_someone_writes() {
+async fn a_conversation_put_away_before_is_on_the_list() {
     let s = server_with("", |_| Router::new()).await;
-    let (ws, sam, mo, _) = workspace(&s).await;
+    let (ws, sam, _, _) = workspace(&s).await;
     let c = general(&s, &ws);
-    let flag = |v: Value| v["channels"].as_array().unwrap().iter().find(|x| x["id"] == json!(c)).map(|x| x["archived"].clone()).unwrap();
-    assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{c}/archive"), json!({ "on": true })).await.0, 200);
-    assert_eq!(flag(s.get(&sam, &format!("/v1/workspaces/{ws}/home")).await.1), json!(true));
-    assert_eq!(flag(s.get(&mo, &format!("/v1/workspaces/{ws}/home")).await.1), json!(false), "mo's list changed");
-    say(&s, &sam, &ws, &c, "my own note").await;
-    assert_eq!(flag(s.get(&sam, &format!("/v1/workspaces/{ws}/home")).await.1), json!(true), "their own message brought it back");
-    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    say(&s, &mo, &ws, &c, "hello all").await;
-    assert_eq!(flag(s.get(&sam, &format!("/v1/workspaces/{ws}/home")).await.1), json!(false), "a new message left it away");
-    assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{c}/archive"), json!({ "on": true })).await.0, 200);
-    assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{c}/archive"), json!({ "on": false })).await.0, 200);
-    assert_eq!(flag(s.get(&sam, &format!("/v1/workspaces/{ws}/home")).await.1), json!(false));
+    let chat = Chat::Archived { channel: c.clone(), person: "sam".into(), on: true, at: chrono::Utc::now() };
+    s.k.emit("person:sam", crate::events::Ev::Shared(Change::Chat { workspace: ws.clone(), chat })).await.unwrap();
+    let home = s.get(&sam, &format!("/v1/workspaces/{ws}/home")).await.1;
+    let row = home["channels"].as_array().unwrap().iter().find(|x| x["id"] == json!(c)).cloned().unwrap();
+    assert!(row.get("archived").is_none(), "a put-away is still told: {row}");
+    assert_eq!(row["deleted"], json!(false));
+    let (st, _) = s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{c}/archive"), json!({ "on": true })).await;
+    assert!(st == 404 || st == 405, "a conversation can still be put away: {st}");
     s.done().await;
 }
 

@@ -11,7 +11,7 @@ const sharedRoleLabel = r => ({ owner: "Creator", admin: "Collaborator", member:
 
 /**
  * @typedef {{ id: string, name: string, role: string, online: boolean }} SharedMember
- * @typedef {{ id: string, name: string, project: ?string, mode: "mentions"|"when_helpful", notify: "all"|"mentions"|"off", unread: number, mentions: number, direct: ?{ people: string[], agent: boolean }, archived?: boolean, deleted?: boolean }} SharedChannel
+ * @typedef {{ id: string, name: string, project: ?string, mode: "mentions"|"when_helpful", notify: "all"|"mentions"|"off", unread: number, mentions: number, direct: ?{ people: string[], agent: boolean }, deleted?: boolean }} SharedChannel
  * @typedef {{ id: string, name: string, owner: string, members: string[], progress: { done: number, total: number }, channels: string[] }} SharedProject
  * @typedef {{ name: string, title: string, roles: string[], signs_in: boolean, signed_in: boolean, web_sign_in?: boolean, web_return?: ?string }} SharedApp
  * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: SharedMember[], channels: SharedChannel[], projects: SharedProject[], apps?: SharedApp[] }} SharedHome
@@ -88,8 +88,8 @@ function channelTitle(home, c) { return c.direct ? directName(home, c) : c.name;
 
 /** The conversation a shared project opens on: the first with mentions, else general. */
 function firstChannel(home) {
-  const open = home.channels.filter(c => !c.direct && !c.archived && !c.deleted);
-  return (open.find(c => c.mentions) || open.find(c => c.name === "general") || open[0] || home.channels.find(c => !c.archived && !c.deleted) || home.channels[0])?.id;
+  const open = home.channels.filter(c => !c.direct && !c.deleted);
+  return (open.find(c => c.mentions) || open.find(c => c.name === "general") || open[0] || home.channels.find(c => !c.deleted) || home.channels[0])?.id;
 }
 
 async function loadHome(ws) {

@@ -236,7 +236,7 @@ async function postToSharedModal(entry) {
     sendBtn.disabled = true;
     try {
       const home = await Server.workspaces.home(wsSel.value);
-      const chs = (home?.channels || []).filter(c => !c.archived && !c.deleted && !c.direct);
+      const chs = (home?.channels || []).filter(c => !c.deleted && !c.direct);
       chSel.innerHTML = chs.length ? chs.map(c => `<option value="${esc(c.id)}">#${esc(c.name)}</option>`).join("") : `<option value="">No open channels</option>`;
       sendBtn.disabled = !chs.length;
     } catch (err) { chSel.innerHTML = `<option value="">Could not load channels</option>`; toast(err.message); }
