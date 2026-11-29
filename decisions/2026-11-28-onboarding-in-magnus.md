@@ -50,9 +50,14 @@ Choice:
 - **Telegram is the first channel.** It is a bot. Each Telegram account is
   bound to one person with a one-time link. A message from a bound account
   is that person's chat. Asks reach the person in Telegram with buttons.
-- **Magnus's own Slack app comes next**, on the same channel core. Turning
-  it on needs bot scopes, an events URL and an interactivity URL added to
-  the Slack app registration. That is the owner's step.
+- **Magnus's own Slack app is built now** (owner: "add the Slack bot
+  too"), on the same channel core as Telegram. It runs as an app with its
+  own bot user, the way Claude's Slack app works. People can DM it,
+  @mention it in a thread, or use "Send to Magnus" on any message. Asks
+  arrive with buttons. A Slack user is linked by verified email, or by a
+  one-time link. Turning it on needs bot scopes, an events URL, an
+  interactivity URL and the shortcut added to the Slack app registration.
+  That is the owner's step.
 - **iMessage waits for a macOS build.** It needs an Apple Developer
   account, which is the owner's step.
 
