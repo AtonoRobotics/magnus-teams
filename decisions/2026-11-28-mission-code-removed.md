@@ -17,14 +17,16 @@ check lived in `lane_release.rs` beside its dead auto-release half. Under
   classifier, Auto Review) is `team/post_check.rs`. A shared chat's answer
   is judged as `shared_chat_answer`, no longer `team_lane_release`. Its
   tests now drive a shared chat's ask (`post_check_tests.rs`), since that
-  is the path that is live. The two routes that were still used went to
-  `team/profiles.rs`: a project's members' apps, and setting an avatar.
+  is the path that is live. The one route still used, a project's
+  members' apps, went to `team/profiles.rs`. Setting an avatar went too:
+  its only caller was the side panel's People tab, which nothing opened
+  (removed with the dead team views, the same day).
 - **The reader stays:** `team/missions.rs` now only reads the old
   `team_mission` events. Event kinds are never deleted, and the old events
   still matter for three things: whose words each one holds, so erasing a
   person reaches them; the workspace they go with; and two profile choices
-  recorded under this kind (the avatar, and apps hidden in an older
-  release). Every view, release, steer and standing-release path is gone.
+  recorded under this kind in older releases (the avatar, and apps
+  hidden). Every view, release, steer and standing-release path is gone.
 - **Co-editing speaks of the ask:** an agent's edit waits with a shared
   chat ask's answer (`Coedits::of_ask`, `coedit_land_ask`). The proposal
   event keeps the two field names lanes wrote (`mission`, `lane`), since

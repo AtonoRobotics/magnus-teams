@@ -3,8 +3,8 @@
 //! Nothing starts a mission now. What the old events still matter for:
 //! whose words each one holds, so erasing a person reaches them
 //! (`content_owner`, `copies`); the workspace they go with; and two profile
-//! choices recorded under this kind, a person's avatar (still written, by
-//! `profiles`) and the apps they hid (no longer written).
+//! choices recorded under this kind, a person's avatar and the apps they
+//! hid (neither written now).
 
 use crate::events::{ProfileAvatar, TeamMissionEvent};
 use std::collections::{BTreeMap, BTreeSet};

@@ -12,7 +12,7 @@
 /** @typedef {{ at: string, before?: ?string, after?: ?string }} CoeditEdit  merge::Edit */
 /** @typedef {{ at: string, base?: ?string, mine?: ?string, theirs?: ?string }} CoeditConflict  merge::Conflict */
 /** @typedef {{ person: string, run?: string }} CoeditAuthor  coedit::Author */
-/** @typedef {{ id: string, name: string, base: number, author: CoeditAuthor, at: string, mission: ?string, lane: ?string, conflicts: CoeditConflict[], diff: CoeditEdit[] }} CoeditChange  coedit::Open */
+/** @typedef {{ id: string, name: string, base: number, author: CoeditAuthor, at: string, ask: ?string, conflicts: CoeditConflict[], diff: CoeditEdit[] }} CoeditChange  coedit::Open */
 /** @typedef {{ version: number, format: "text"|"sheet"|"records"|"binary", checked_out: ?{ person: string, until: string }, open_changes: number }} CoeditListed  coedit::listed */
 /** @typedef {{ name: string, coedit?: ?CoeditListed }} CoeditFile */
 

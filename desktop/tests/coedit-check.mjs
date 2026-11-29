@@ -41,7 +41,7 @@ const ctx = {
   Magnus: { putBytes: async (path, bytes) => { calls.push(["PUT", path, bytes.length]); if (path.includes("base=1")) throw Object.assign(new Error("conflict"), { status: 409 }); } },
   Server: {
     workspaces: {
-      coeditChanges: async () => ({ changes: [{ id: "e1", name: "sow.md", base: 1, author: { person: "mo" }, at: "", mission: null, lane: null, diff: [], conflicts: [{ at: "paragraph 2", base: "Price: 40,000.", mine: "Price: <41,000>.", theirs: "Price: 39,000." }] }] }),
+      coeditChanges: async () => ({ changes: [{ id: "e1", name: "sow.md", base: 1, author: { person: "mo" }, at: "", ask: null, diff: [], conflicts: [{ at: "paragraph 2", base: "Price: 40,000.", mine: "Price: <41,000>.", theirs: "Price: 39,000." }] }] }),
       landChange: async (w, id, choices) => { calls.push(["land", w, id, choices]); return { ok: true, version: 3 }; },
       discardChange: async (w, id) => { calls.push(["discard", w, id]); },
       checkOut: async (w, n) => { calls.push(["checkout", w, n]); },

@@ -1,22 +1,20 @@
 //! What a shared project's members show each other: the apps each has
-//! connected (names only, never credentials or data) and their avatar.
+//! connected (names only, never credentials or data) and the avatar each
+//! chose in an older release (nothing sets one now).
 
 use super::caller::{at, Member};
 use super::routes::K;
-use crate::api::who;
 use crate::api_error::ApiResult;
-use crate::events::{Ev, ProfileAvatar, TeamMissionEvent};
 use crate::kernel::Kernel;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::{get, put};
+use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 pub fn router() -> Router<Arc<Kernel>> {
-    Router::new().route("/v1/workspaces/{ws}/capabilities", get(workspace_capabilities)).route("/v1/profile/avatar", put(set_avatar))
+    Router::new().route("/v1/workspaces/{ws}/capabilities", get(workspace_capabilities))
 }
 
 /// Returns each workspace member's advertised app names and `ProfileAvatar`,
@@ -39,13 +37,4 @@ async fn workspace_capabilities(State(k): K, Member { .. }: Member<at::Guest>, P
         })
         .collect();
     Ok(Json(out).into_response())
-}
-
-async fn set_avatar(State(k): K, h: HeaderMap, Json(avatar): Json<ProfileAvatar>) -> ApiResult {
-    let p = who(&k, &h).await?;
-    let actor = format!("person:{}", p.id);
-    k.emit(&actor, Ev::TeamMission(TeamMissionEvent::AvatarSet { person: p.id.clone(), avatar: avatar.clone() }))
-        .await
-        .map_err(|e| Box::new(crate::api::err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))))?;
-    Ok(Json(json!({ "avatar": avatar })).into_response())
 }
