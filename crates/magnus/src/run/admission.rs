@@ -46,7 +46,7 @@ impl<'a> Admission<'a> {
         if let Some((reason, said)) = crate::halts::halt(self.s, self.run, Some(tool)) {
             return Err(Refusal::Halted { reason, said });
         }
-        if let Some(why) = placement::placement(&self.kind, tool) {
+        if let Some(why) = placement::placement(&self.kind, tool).or_else(|| crate::onboarding::placement(self.run, tool)) {
             return Err(Refusal::Denied { why, rule: None });
         }
         if tools::RECORDS.contains(&tool) {

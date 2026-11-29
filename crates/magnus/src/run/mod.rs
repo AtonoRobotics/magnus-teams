@@ -54,14 +54,20 @@ pub fn character_version() -> String {
 }
 
 /// What Magnus looks around with by itself, as its own background work with
-/// no conversation (`openers.rs`): at the person's cold start, and for an
-/// app they connected (`{app}` its name).
+/// no conversation (`openers.rs`): when the person asks Explore for ideas,
+/// and for an app they connected (`{app}` its name).
 pub const OPENER: &str = include_str!("../../instructions/opener.md");
 pub const OPENER_APP: &str = include_str!("../../instructions/opener-app.md");
 
-/// A chat turn's instructions.
+/// The welcome turn's text, at the person's cold start (`onboarding`).
+pub const WELCOME_INSTRUCTION: &str = include_str!("../../instructions/welcome.md");
+/// Discovery's, after the welcome: what Magnus notices about the person.
+pub const DISCOVERY_INSTRUCTION: &str = include_str!("../../instructions/discovery.md");
+
+/// A chat turn's instructions, the welcome it may open with included, so a
+/// turn's version names the text it opened with.
 pub fn chat_instructions_version() -> String {
-    version_of("chat.md", CHAT_INSTRUCTIONS)
+    version_of("chat.md", &[CHAT_INSTRUCTIONS, WELCOME_INSTRUCTION].concat())
 }
 
 /// What a proactive review run runs under: read the person's state, decide
@@ -71,7 +77,7 @@ pub const REVIEW_INSTRUCTIONS: &str = concat!(include_str!("../../instructions/r
 /// A review's, the openers it may run with included, so a run's version
 /// names the text it started with.
 pub fn review_instructions_version() -> String {
-    version_of("review.md", &[REVIEW_INSTRUCTIONS, OPENER, OPENER_APP].concat())
+    version_of("review.md", &[REVIEW_INSTRUCTIONS, OPENER, OPENER_APP, DISCOVERY_INSTRUCTION].concat())
 }
 
 /// The instructions a model call was sent, as each call logs them: the

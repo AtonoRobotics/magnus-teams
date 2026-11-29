@@ -4,7 +4,7 @@
 #[test]
 fn the_content_list_names_real_kinds_and_fields() {
     let src = include_str!("events.rs");
-    let payloads = include_str!("events/payloads.rs");
+    let payloads = concat!(include_str!("events/payloads.rs"), include_str!("events/onboarding.rs"));
     let end = src.find("pub const CONTENT").or_else(|| src.find("#[path = \"events_content.rs\"]")).unwrap();
     let src = &src[src.find("pub enum Ev {").unwrap()..end];
     for (kind, fields) in super::CONTENT.iter().filter(|(k, _)| !["team", "team_mission", "rule", "spend", "evidence", "staged", "outside_agent"].contains(k)) {

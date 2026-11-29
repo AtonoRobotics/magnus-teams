@@ -45,11 +45,12 @@ pub(crate) enum Op {
     Playbook,
     PlaybookSearch,
     CommitmentsSearch,
+    NoticeFact,
 }
 
 /// Every op, for the test that each is declared: a new one is added here too.
 #[cfg(test)]
-pub(crate) const ALL: [Op; 32] = [
+pub(crate) const ALL: [Op; 33] = [
     Op::WebFetch,
     Op::WebSearch,
     Op::CreateTask,
@@ -82,6 +83,7 @@ pub(crate) const ALL: [Op; 32] = [
     Op::Playbook,
     Op::PlaybookSearch,
     Op::CommitmentsSearch,
+    Op::NoticeFact,
 ];
 
 /// The op that carries out a core tool, by its name.
@@ -102,6 +104,7 @@ impl Kernel {
             Op::CreateTask => self.chat_task(a, key).await,
             Op::CreateSchedule => self.chat_schedule(a, key).await,
             Op::Suggest => self.suggest(a, key).await,
+            Op::NoticeFact => self.notice_fact(a).await,
             Op::RevokeGrant => Ok(self.revoke_grant_tool(&a.run, &a.input).await),
             Op::FindTools => {
                 let Some(run) = self.read(|s| s.runs.get(&a.run).cloned()) else { return Ok(("no such run".into(), true, None)) };

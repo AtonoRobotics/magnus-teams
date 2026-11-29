@@ -198,7 +198,7 @@ pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
         .merge(crate::relationship::router())
         .merge(crate::reactions::router().merge(crate::a2a::router()))
         .merge(crate::grants::router().merge(crate::computer::router()).merge(crate::rules::router()))
-        .merge(crate::commitments::router())
+        .merge(crate::commitments::router().merge(crate::onboarding::router()))
         .merge(crate::knowledge::router().merge(crate::chat_actions::router()).merge(crate::spend::routes::router()))
         .merge(crate::trash::router().merge(crate::admin_app::router(k.clone())))
         .layer(axum::middleware::from_fn(gzip::gzip_json)) // JSON answers gzipped for a client that asks
@@ -310,13 +310,7 @@ fn controlled(r: Result<Value, crate::controls::Refused>) -> Response {
 async fn memory(State(k): K, Caller(p): Caller) -> ApiResult {
     // Recalled for the person, through their wall.
     let items: Vec<Value> = match k.remembered(&p.id, |_| true).await {
-        Ok(r) => r
-            .into_iter()
-            .map(|r| {
-                let m = r.entry;
-                json!({ "id": m.id, "fact": r.fact, "topic": r.topic, "label": m.label, "run": m.run, "by": m.by.as_deref().unwrap_or("model"), "at": m.at })
-            })
-            .collect(),
+        Ok(r) => r.into_iter().map(|r| json!(r.wire())).collect(),
         Err(e) => return Ok(internal(e)),
     };
     Ok(Json(json!({ "memory": items })).into_response())

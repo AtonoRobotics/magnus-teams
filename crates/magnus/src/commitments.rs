@@ -168,7 +168,7 @@ fn one_line(s: &str) -> String {
 }
 
 /// Every string in `v`, at any depth.
-fn strings(v: &Value, out: &mut Vec<String>) {
+pub(crate) fn strings(v: &Value, out: &mut Vec<String>) {
     match v {
         Value::String(s) => out.push(s.clone()),
         Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
@@ -178,7 +178,7 @@ fn strings(v: &Value, out: &mut Vec<String>) {
 }
 
 /// Whether `quote` is in one of `texts`, verbatim but for case and spacing.
-fn quoted(quote: &str, texts: &[String]) -> bool {
+pub(crate) fn quoted(quote: &str, texts: &[String]) -> bool {
     let q = norm(quote);
     texts.iter().any(|t| norm(t).contains(&q))
 }

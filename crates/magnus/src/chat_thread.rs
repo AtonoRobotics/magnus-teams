@@ -81,7 +81,12 @@ impl Kernel {
                 out.extend(self.turn_message(t, w));
                 out.extend(self.turn_cards(person, t, r));
                 out.extend(self.sub_agents_entry(t, r, w));
-                out.push(self.turn_reply(t, r));
+                let mut reply = self.turn_reply(t, r);
+                self.end_welcome(t, &mut reply.2);
+                // The welcome's cards follow its message (`onboarding`).
+                let after = (reply.0, reply.1);
+                out.push(reply);
+                out.extend(self.welcome_cards(person, t, r).into_iter().map(|e| (after.0, after.1, e)));
             } else {
                 let title = crate::api::title_of(t, Some(r), w);
                 let (start_shows, result_shows) = self.read(|s| (crate::outcomes::start_shows(s, t), crate::outcomes::result_shows(s, &started_by, t)));
@@ -150,7 +155,7 @@ impl Kernel {
                 kind: Kind::Opener.as_str(),
                 app: o.app.clone(),
                 app_title: o.app_title.clone(),
-                text: crate::openers::title(o),
+                text: self.read(|s| crate::openers::thread_title(s, t, o)),
                 at: Some(t.created_at),
                 task_id: Some(t.task_id.clone()),
                 ..Default::default()

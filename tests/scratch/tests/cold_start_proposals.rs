@@ -1,14 +1,18 @@
 //! Openers (behavior spec, Suggestions and proposals: "at cold start, and
 //! for each newly connected app, Magnus looks at what it may see and
 //! proposes two or three things it could take over"; behavior.md step 4;
-//! #255), as they are since 2026-11-21 (`decisions/2026-11-21-ideas-go-to-explore.md`,
-//! owner: "Put them in Explore, no new threads"). A person's first sign-in
-//! with nothing here yet, and their first connection of an app, each start
-//! one run of Magnus's own, as a review is. It opens no conversation: its
-//! suggestions cite what it read and wait as ideas for Explore's For you,
-//! where they are started or dismissed. The person is told once that they
-//! are there. Nothing opens twice (a second sign-in, a restart, a
-//! reconnection), and nothing opens while the kill switch is on.
+//! #255). The onboarding's Finish setup opens the person's main
+//! conversation, "Main thread", with Magnus's welcome
+//! (`decisions/2026-11-28-learn-about-you.md`, `2026-11-28-when-the-welcome-opens.md`);
+//! a sign-in with no mail or calendar connected opens nothing by itself.
+//! The welcome's offers cite what it read and are the same ideas Explore's
+//! For you lists, started or dismissed in either place. The first
+//! connection of an app other than mail or calendar starts one run of
+//! Magnus's own, as a review is, that opens no conversation
+//! (`decisions/2026-11-21-ideas-go-to-explore.md`): its ideas wait in For
+//! you, and the person is told once that they are there.
+//! Nothing opens twice (a second sign-in, a restart, a reconnection), and
+//! nothing opens while the kill switch is on.
 
 use magnus_invariants::*;
 use magnus_scratch::{reconfigure, set_password, FakeOAuthApp, PASSWORD};
@@ -18,8 +22,13 @@ use std::time::Duration;
 const PASS: &str = "You keep the person's long-term memory";
 /// From the review's instructions (`instructions/review.md`).
 const REVIEW: &str = "reviewing one person's state on your own initiative";
-/// From the opener's instruction (`instructions/opener.md`, `opener-app.md`).
+/// From the openers' instructions (`instructions/welcome.md`, `opener-app.md`).
 const OPENS: &str = "nobody has written yet";
+/// From a chat turn's instructions (`instructions/chat.md`).
+const CHAT: &str = "talking with the person you work for in a chat";
+/// From discovery's (`instructions/discovery.md`), which starts after the
+/// welcome and is no opener: here it notices nothing.
+const DISCOVERS: &str = "get to know them";
 const SUGGESTED: &str = "Sort your week (open-sug-12)";
 const PROPOSED: &str = "Chase the overdue invoice (open-prop-4)";
 const GOAL: &str = "Each Monday, lay out the week.";
@@ -44,12 +53,13 @@ fn call_of(c: &Conversation, tool: &str) -> Value {
 }
 
 fn opening(c: &Conversation) -> bool {
-    said(c).contains(OPENS)
+    said(c).contains(OPENS) && !said(c).contains(DISCOVERS)
 }
 
 /// An opener reads (the app's events, or the person's schedules), puts two
 /// suggestions citing that read and finishes; a chat turn answers in a
-/// line; a task plans and ends; the memory pass writes nothing.
+/// line; a task plans and ends; a review (discovery among them) finishes;
+/// the memory pass writes nothing.
 fn model() -> model::Script {
     script(|c| async move {
         let sys = system(&c);
@@ -72,6 +82,8 @@ fn model() -> model::Script {
                 "suggest",
                 json!({ "title": PROPOSED, "goal": "Draft a reminder to Acme about invoice 1042.", "evidence": evidence(), "permissions": ["Drafts an email; sends nothing"] }),
             ),
+            // The welcome is a chat turn, which answers in text.
+            _ if sys.contains(CHAT) => Reply::Text("Suggested two things.".into()),
             _ => complete("Suggested two things."),
         }
     })
@@ -85,6 +97,12 @@ async fn start(m: &FakeModel) -> TestServer {
     })
     .await;
     app
+}
+
+/// The onboarding's Finish setup.
+async fn finish_setup(api: &Api) {
+    let (st, v) = api.post("/v1/onboarding/start", json!({})).await;
+    assert!(st.is_success(), "{v}");
 }
 
 async fn sign_in(app: &TestServer, who: &str) {
@@ -111,7 +129,16 @@ async fn told(api: &Api) -> Vec<Value> {
     api.inbox().await.into_iter().filter(|i| i["kind"] == "notice" && i["details"]["reason"] == "ideas").collect()
 }
 
-/// Wait for an opener's two ideas and its one notice.
+/// Wait for the welcome's two ideas.
+async fn the_welcomes(api: &Api) -> Vec<Value> {
+    eventually("the welcome's ideas", PATIENCE, || async {
+        let i = ideas(api).await;
+        (i.len() == 2).then_some(i)
+    })
+    .await
+}
+
+/// Wait for an app opener's two ideas and its one notice.
 async fn the_ideas(api: &Api) -> Vec<Value> {
     eventually("Magnus's ideas and the notice that they are in Explore", PATIENCE, || async {
         let (i, t) = (ideas(api).await, told(api).await);
@@ -140,29 +167,34 @@ async fn a_moment() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_first_sign_in_opens_no_conversation_and_its_ideas_wait_in_explore() {
+async fn finish_setup_opens_the_welcome_and_its_offers_are_ideas_for_you_too() {
     let m = FakeModel::start(model()).await;
     let mut app = start(&m).await;
     let carol = app.api("carol");
     assert!(set_password(&app, "carol", PASSWORD));
+    // Her first sign-in, with no mail or calendar to read, opens nothing.
     sign_in(&app, "carol").await;
-    let list = the_ideas(&carol).await;
+    a_moment().await;
+    assert_eq!(m.requests().into_iter().filter(opening).count(), 0, "a sign-in with nothing connected opened the welcome");
+    finish_setup(&carol).await;
+    let list = the_welcomes(&carol).await;
 
-    // No conversation, and Magnus's own run, under the review's instructions.
-    assert!(conversations(&carol).await.is_empty(), "the opener opened a conversation: {:?}", conversations(&carol).await);
-    let run = m.requests().into_iter().find(opening).expect("the opener reached the model");
-    assert!(system(&run).contains(REVIEW), "the opener ran as a chat turn");
-    assert!(!carol.tasks().await["tasks"].as_array().unwrap().iter().any(|t| t["review"] != true), "the opener is listed as her task");
-    // Its ideas cite what it read, and are hers alone.
+    // One conversation, the welcome, in which Magnus spoke first as a chat turn.
+    let threads = conversations(&carol).await;
+    assert_eq!(threads.len(), 1, "{threads:?}");
+    assert_eq!(threads[0]["title"], "Main thread", "{threads:?}");
+    let (st, onboarding) = carol.get("/v1/onboarding").await;
+    assert!(st.is_success(), "{onboarding}");
+    assert_eq!(onboarding["welcome_thread"], threads[0]["thread"], "{onboarding}");
+    let run = m.requests().into_iter().find(opening).expect("the welcome reached the model");
+    assert!(!system(&run).contains(REVIEW), "the welcome ran as a review");
+    // Its offers cite what it read, and are hers alone.
     for i in &list {
         assert_eq!((&i["details"]["evidence"][0]["tool"], &i["person"]), (&json!("list_schedules"), &json!("carol")), "{i}");
     }
     assert!(ideas(&app.api("alice")).await.is_empty(), "another person has carol's ideas");
-    // One notice says where they are, and nothing else is in front of her.
-    let notice = &told(&carol).await[0];
-    assert_eq!((&notice["summary"], &notice["details"]["ideas"]), (&json!("Magnus has 2 ideas for you in Explore"), &json!(2)), "{notice}");
-    let other: Vec<Value> = carol.inbox().await.into_iter().filter(|i| i["status"] == "open" && i["kind"] != "suggestion" && i["details"]["reason"] != "ideas").collect();
-    assert!(other.is_empty(), "the opener put more in front of her: {other:?}");
+    // She is in the conversation: no notice sends her to Explore.
+    assert!(told(&carol).await.is_empty(), "the welcome sent her to Explore");
 
     // Starting one starts its task for her; dismissing the other leaves none.
     let path = |i: &Value| format!("/v1/inbox/{}", i["id"].as_str().unwrap());
@@ -174,15 +206,16 @@ async fn a_first_sign_in_opens_no_conversation_and_its_ideas_wait_in_explore() {
     assert!(st.is_success(), "{v}");
     assert!(ideas(&carol).await.is_empty());
 
-    // Signing in again, and after a restart, runs nothing more and tells her nothing more.
-    let turns = m.requests().into_iter().filter(opening).count();
+    // Signing in or finishing setup again, and after a restart, opens nothing more.
+    let (turns, before) = (m.requests().into_iter().filter(opening).count(), conversations(&carol).await.len());
     sign_in(&app, "carol").await;
+    finish_setup(&carol).await;
     app.restart().await;
     sign_in(&app, "carol").await;
+    finish_setup(&carol).await;
     a_moment().await;
-    assert_eq!(m.requests().into_iter().filter(opening).count(), turns, "the opener ran again");
-    assert_eq!(told(&carol).await.len(), 1, "she was told again");
-    assert!(conversations(&carol).await.is_empty());
+    assert_eq!(m.requests().into_iter().filter(opening).count(), turns, "the welcome ran again");
+    assert_eq!(conversations(&carol).await.len(), before, "a later sign-in opened a conversation");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -237,11 +270,12 @@ async fn nothing_opens_while_the_kill_switch_is_on() {
     assert!(set_password(&app, "carol", PASSWORD));
     assert!(alice.post("/v1/kill-switch", json!({ "engaged": true })).await.0.is_success());
     sign_in(&app, "carol").await;
+    finish_setup(&carol).await;
     a_moment().await;
     assert_eq!(m.requests().into_iter().filter(opening).count(), 0, "an opener reached the model under the kill switch");
 
-    // Released, her next sign-in is still her cold start: she has nothing here yet.
+    // Released, Finish setup still opens her welcome: it never opened.
     assert!(alice.post("/v1/kill-switch", json!({ "engaged": false })).await.0.is_success());
-    sign_in(&app, "carol").await;
-    the_ideas(&carol).await;
+    finish_setup(&carol).await;
+    the_welcomes(&carol).await;
 }

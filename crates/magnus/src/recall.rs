@@ -125,7 +125,27 @@ pub struct Remembered {
     pub topic: Option<String>,
 }
 
+/// A remembered fact as the app gets it (`GET /v1/memory`, and a noticed
+/// fact kept), defined once.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct MemoryFact {
+    pub id: String,
+    pub fact: String,
+    pub topic: Option<String>,
+    pub label: crate::tools::Label,
+    pub run: String,
+    /// Who filed it: `person`, `memory_pass` or the run's `model`.
+    pub by: String,
+    pub at: chrono::DateTime<chrono::Utc>,
+}
+
 impl Remembered {
+    /// What the app is sent of it.
+    pub fn wire(self) -> MemoryFact {
+        let m = self.entry;
+        MemoryFact { id: m.id, fact: self.fact, topic: self.topic, label: m.label, run: m.run, by: m.by.unwrap_or_else(|| "model".into()), at: m.at }
+    }
+
     /// A memory with what its content says; None when the content has no fact.
     pub fn from_content(entry: crate::state::MemoryEntry, content: &Value) -> Option<Remembered> {
         let fact = content["fact"].as_str()?.to_string();
