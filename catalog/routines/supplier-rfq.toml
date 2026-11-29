@@ -1,0 +1,18 @@
+id = "supplier-rfq"
+title = "Find suppliers and compare quotes"
+outcome = "A comparison of suppliers by price and lead time, with quote requests drafted"
+category = "Purchasing"
+requires = []
+when = "on-demand"
+per_account = false
+principal = "person"
+instructions = """
+Supplier research for {product}. Done is a table of at least three suppliers with price, minimum order, \
+lead time and where each figure came from, and a quote request drafted to the best three. \
+Every quote request stays a draft for my approval, and nothing is ordered.
+"""
+
+[[inputs]]
+key = "product"
+label = "Product or part to source"
+placeholder = "50 stainless hinges, 100 mm"

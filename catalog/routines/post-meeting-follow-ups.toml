@@ -1,0 +1,13 @@
+id = "post-meeting-follow-ups"
+title = "Post-meeting follow-ups"
+outcome = "Each of today's external meetings has a follow-up email drafted"
+category = "Meetings"
+requires = ["google-calendar", "microsoft-calendar"]
+when = "weekdays 17:00"
+per_account = false
+principal = "person"
+instructions = """
+Today's meetings with people outside the company. Done is a follow-up email drafted to the attendees of each, \
+with what was agreed and the next steps taken from the meeting notes or invitation, and a list of meetings \
+that had no notes. Every follow-up stays a draft for my approval; nothing is sent.
+"""

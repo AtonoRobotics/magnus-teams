@@ -1,0 +1,13 @@
+id = "monday-ar-summary"
+title = "Monday receivables summary"
+outcome = "One view each Monday of who owes what and how late it is"
+category = "Receivables"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekly mon 08:30"
+per_account = false
+principal = "person"
+instructions = """
+A receivables summary from the invoices, reminders and remittances in my mailbox. \
+Done is one message with the total outstanding, each customer's open invoices grouped as not yet due, \
+up to 30 days late and over 30 days late, and the payments that came in last week. Nothing is sent.
+"""

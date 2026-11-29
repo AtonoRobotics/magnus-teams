@@ -87,6 +87,7 @@ async fn restore(args: &[String]) -> Result<()> {
 /// A new release proves it can read this server before it is switched to.
 async fn check(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
+    crate::routines::load().map_err(anyhow::Error::msg)?;
     if let Some(browser) = &cfg.browser {
         crate::browser::check_jail(&browser.bwrap)?;
     }
@@ -195,6 +196,8 @@ async fn run(cfg: Config) -> Result<()> {
     // handed to an adapter, and the harness is already holding its own copy.
     let inherited = take_listen_fd(&listen, cfg.host.listen_fd)?;
     crate::reap::reap_inherited();
+    // A broken routine catalogue entry stops the server, naming its file.
+    crate::routines::load().map_err(anyhow::Error::msg)?;
     let k = crate::kernel::Kernel::boot(cfg).await?;
     let plain = match inherited {
         Some(l) => l,

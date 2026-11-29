@@ -1,0 +1,14 @@
+id = "decline-cold-outreach"
+title = "Decline cold outreach"
+outcome = "Sales pitches get a polite no drafted instead of sitting in the inbox"
+category = "Inbox"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 11:00"
+per_account = true
+principal = "person"
+instructions = """
+Unsolicited sales and partnership pitches that came in since the last sweep, from senders I have never written to. \
+Done is a short, friendly decline drafted for each, and a list of them for me to approve or skip. \
+Mail from customers, suppliers and anyone I have written to before is left alone. \
+Every decline stays a draft for my approval; nothing is sent.
+"""

@@ -1,0 +1,13 @@
+id = "late-delivery-sweep"
+title = "Late-delivery sweep"
+outcome = "Every overdue delivery has a supplier chaser drafted with the new date asked for"
+category = "Purchasing"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 14:00"
+per_account = false
+principal = "person"
+instructions = """
+Orders whose confirmed delivery date has passed with no delivery or dispatch notice in my mailbox. \
+Done is a chaser drafted to each supplier asking for a new date and a tracking number, and a list of the late orders \
+with how late each one is. Every chaser stays a draft for my approval; nothing is sent.
+"""

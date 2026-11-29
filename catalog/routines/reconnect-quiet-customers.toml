@@ -1,0 +1,19 @@
+id = "reconnect-quiet-customers"
+title = "Reconnect with quiet customers"
+outcome = "Customers who have gone quiet get a personal check-in drafted"
+category = "Customers"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "monthly 1 10:00"
+per_account = false
+principal = "person"
+instructions = """
+Customers I used to write to often who have not ordered or written in {weeks} weeks. \
+Done is a short, personal check-in drafted to each, referring to the last thing we worked on, \
+and a list of them with when we last spoke. Every check-in stays a draft for my approval; nothing is sent.
+"""
+
+[[inputs]]
+key = "weeks"
+label = "Weeks of silence"
+placeholder = "8"
+default = "8"

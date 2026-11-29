@@ -1,0 +1,13 @@
+id = "weekly-status-digest"
+title = "Weekly status digest"
+outcome = "A Friday brief of what moved, what is late and what is at risk"
+category = "Office ops"
+requires = ["slack", "google-gmail", "microsoft-outlook"]
+when = "weekly fri 16:00"
+per_account = false
+principal = "person"
+instructions = """
+A status digest of this week's work from my mail and messages: what was finished, what is overdue, \
+the risks raised and the decisions made. Done is one brief I can forward, each point linked to its thread. \
+It stays a draft for my approval; nothing is sent or posted.
+"""

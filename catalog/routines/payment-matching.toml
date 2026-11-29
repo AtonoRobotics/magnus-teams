@@ -1,0 +1,13 @@
+id = "payment-matching"
+title = "Match payments received"
+outcome = "Every remittance and payment notice is matched to its invoice"
+category = "Receivables"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 16:00"
+per_account = false
+principal = "person"
+instructions = """
+Remittance advice, payment notices and bank payment emails that arrived today. \
+Done is a list matching each payment to the invoice it pays, with any short payment, overpayment or \
+payment that matches no invoice called out. Nothing is sent, and no invoice is marked paid.
+"""

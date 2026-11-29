@@ -1,0 +1,20 @@
+id = "unanswered-customers"
+title = "Unanswered customer threads"
+outcome = "No customer waits more than a day for a reply"
+category = "Customers"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 10:30"
+per_account = true
+principal = "person"
+instructions = """
+Customer emails that have waited more than {hours} hours for a reply from us. \
+Done is a reply drafted in each thread from what the earlier mail and our documents say, \
+the questions I must answer myself marked as such, and a list of the threads oldest first. \
+Every reply stays a draft for my approval; nothing is sent.
+"""
+
+[[inputs]]
+key = "hours"
+label = "Hours a customer has waited"
+placeholder = "24"
+default = "24"

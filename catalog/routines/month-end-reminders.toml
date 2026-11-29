@@ -1,0 +1,19 @@
+id = "month-end-reminders"
+title = "Month-end reminders"
+outcome = "Everyone who owes you something for the month end is reminded in time"
+category = "Office ops"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "monthly 25 09:00"
+per_account = false
+principal = "person"
+instructions = """
+The month-end close: {items}. Done is a checklist of what is still outstanding and a reminder drafted \
+to each person or supplier who owes something before the last working day. \
+Every reminder stays a draft for my approval; nothing is sent.
+"""
+
+[[inputs]]
+key = "items"
+label = "What month end needs"
+placeholder = "timesheets, supplier statements, expense claims"
+default = "timesheets, supplier statements and expense claims"

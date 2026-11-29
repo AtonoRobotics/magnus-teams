@@ -1,0 +1,13 @@
+id = "bills-due-this-week"
+title = "Bills due this week"
+outcome = "A Monday list of every supplier bill falling due this week"
+category = "Payables"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekly mon 09:00"
+per_account = false
+principal = "person"
+instructions = """
+Supplier bills and invoices in my mailbox that fall due this week or are already overdue. \
+Done is one list with supplier, invoice number, amount, due date and the email it came in, \
+overdue ones first, with the week's total. Nothing is paid and nothing is sent.
+"""

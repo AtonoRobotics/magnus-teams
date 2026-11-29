@@ -1,0 +1,17 @@
+id = "market-matrix"
+title = "Competitor and pricing matrix"
+outcome = "A table of the main competitors' prices, features and recent launches"
+category = "Office ops"
+requires = []
+when = "on-demand"
+per_account = false
+principal = "person"
+instructions = """
+A comparison of the four main competitors in {market}: their price tiers, key features and launches in the last six months. \
+Done is one table with the source of each figure, saved to my Files.
+"""
+
+[[inputs]]
+key = "market"
+label = "Market or category"
+placeholder = "commercial cleaning supplies"

@@ -1,0 +1,20 @@
+id = "overdue-invoices"
+title = "Overdue invoice sweep"
+outcome = "Every overdue invoice has a reminder drafted to the customer"
+category = "Receivables"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 09:00"
+per_account = false
+principal = "person"
+instructions = """
+Invoices I sent to customers by email that are more than {days} days past their due date with no payment \
+confirmation or remittance in my mailbox. Done is a polite reminder drafted in each invoice's thread, \
+firmer for a second reminder, and a list of the overdue invoices with amount and days late. \
+Every reminder stays a draft for my approval; nothing is sent.
+"""
+
+[[inputs]]
+key = "days"
+label = "Days past due before a reminder"
+placeholder = "7"
+default = "7"

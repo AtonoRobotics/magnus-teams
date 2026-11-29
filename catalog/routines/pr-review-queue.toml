@@ -1,0 +1,13 @@
+id = "pr-review-queue"
+title = "Pull request review queue"
+outcome = "A morning list of pull requests waiting on you and builds that are failing"
+category = "Office ops"
+requires = ["github"]
+when = "weekdays 09:00"
+per_account = false
+principal = "person"
+instructions = """
+The pull requests on GitHub waiting for my review, oldest first, with their size and failing checks, \
+and the failing builds on the main branches of my repositories with the error each one shows. \
+Done is one list. Nothing is merged, approved or commented on.
+"""

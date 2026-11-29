@@ -1,0 +1,13 @@
+id = "invoice-po-match"
+title = "Match supplier invoices to POs"
+outcome = "Every supplier invoice is checked against its purchase order"
+category = "Payables"
+requires = ["google-gmail", "microsoft-outlook"]
+when = "weekdays 15:00"
+per_account = false
+principal = "person"
+instructions = """
+Supplier invoices that arrived today, each checked against the purchase order and delivery notes in my mailbox. \
+Done is a list of invoices marked as matching, or with the difference in quantity, price or terms spelled out \
+and a query to the supplier drafted. Every query stays a draft for my approval; nothing is paid or sent.
+"""
