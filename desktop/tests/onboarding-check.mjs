@@ -163,28 +163,36 @@ assert.match(html, /data-onb-finish>Finish setup/);
 await click({ "data-onb-find": "" });
 same(calls.filter(c => c[0] === "chat").at(-1), ["chat", "Look at my last few weeks of mail and calendar and suggest three things you could take over for me, each with the evidence."]);
 assert.equal(sandbox.location.hash, "#/chat/t-find");
-//    Finish setup lands in the welcome conversation, or a new chat without one.
-answers["GET /v1/onboarding"] = { welcome_thread: "t-welcome", discovery: "running" };
+//    Finish setup asks the server to open the welcome and lands in it.
+answers["POST /v1/onboarding/start"] = { welcome_thread: "t-welcome", discovery: "running" };
 await click({ "data-onb-finish": "" });
+assert.ok(calls.some(c => c[0] === "POST" && c[1] === "/v1/onboarding/start"), "Finish setup did not ask for the welcome");
 assert.equal(sandbox.location.hash, "#/chat/t-welcome");
 assert.equal(dlg().open, false);
-answers["GET /v1/onboarding"] = { welcome_thread: null, discovery: "done" };
+//    The thread may open a moment later: Finish waits for it.
+answers["POST /v1/onboarding/start"] = { welcome_thread: null, discovery: "running" };
+answers["GET /v1/onboarding"] = { welcome_thread: "t-late", discovery: "running" };
+await click({ "data-onb-finish": "" });
+assert.equal(sandbox.location.hash, "#/chat/t-late");
+//    A server without the route and without a welcome: a new chat.
+delete answers["POST /v1/onboarding/start"];
+answers["GET /v1/onboarding"] = { welcome_thread: null, discovery: "none" };
 await click({ "data-onb-finish": "" });
 assert.equal(sandbox.location.hash, "#/chat/new");
 
 // 6. The welcome conversation groups its offers; other conversations are left as they are.
 const entries = [
   { id: "m", kind: "message", text: "Welcome" },
-  { id: "a", kind: "suggestion_card", title: "Chase" },
-  { id: "b", kind: "suggestion_card", title: "Brief", daily_at: "08:00" },
-  { id: "c", kind: "suggestion_card", title: "Sync", schedule: "sch-1" },
+  { id: "a", kind: "suggestion_card", title: "Chase", group: "hand_off", schedule: "sch-9" },
+  { id: "b", kind: "suggestion_card", title: "Brief", group: "keep_running", daily_at: "08:00" },
+  { id: "c", kind: "suggestion_card", title: "Sync", group: "keep_running" },
   { id: "z", kind: "message", text: "I'm still reading your mail." },
 ];
 answers["GET /v1/onboarding"] = { welcome_thread: "t-welcome", discovery: "running" };
 await Welcome.refresh();
 const welcome = Welcome.wrap({ load: async () => entries.slice() }, "t-welcome");
 const shown = await welcome.load({});
-same([...shown.map(e => e.id)], ["m", "b", "c", "a", "z"], "offers that keep running come first, then those to hand off");
+same([...shown.map(e => e.id)], ["m", "b", "c", "a", "z"], "the card's group decides: keep_running first, then hand_off, whatever schedule says");
 const heads = shown.map((e, i) => welcome.beforeItem(e, i, shown, {}));
 same([...heads].map(h => (h.match(/>([^<]+)<\/h2>/) || [])[1] || ""), ["", "Keep running", "", "Hand off now", ""]);
 const other = Welcome.wrap({ load: async () => entries.slice() }, "t-other");

@@ -1,8 +1,8 @@
 // The welcome conversation (decisions/2026-11-28-onboarding-in-magnus.md):
 // at first sign-in the opener posts Magnus's welcome in the person's main
 // conversation, and finishing the onboarding lands there. In that
-// conversation only, Magnus's offers are grouped: "Keep running" (an offer
-// with a schedule) and then "Hand off now" (one task). Every other
+// conversation only, Magnus's offers are grouped by the card's `group`:
+// "Keep running" (keep_running) and then "Hand off now" (hand_off). Every other
 // conversation is drawn as it always is.
 "use strict";
 
@@ -17,6 +17,27 @@ const Welcome = (() => {
   async function refresh() {
     try { info = await Server.call("GET", "/v1/onboarding", undefined, { background: true }); }
     catch (err) { if (/** @type {any} */ (err)?.status === 404) info = { welcome_thread: null, discovery: "none" }; }
+    return info;
+  }
+
+  /** How long Finish setup waits for the welcome conversation to open. */
+  const WELCOME_WAIT_MS = 20000;
+  /** How often it looks again while it waits. */
+  const WELCOME_POLL_MS = 1000;
+
+  /**
+   * Ask the server to open the welcome (POST /v1/onboarding/start; once
+   * ever, even with nothing connected), then wait a little for its thread.
+   * A server without the route falls back to reading the state.
+   */
+  async function start() {
+    try { info = await Server.call("POST", "/v1/onboarding/start", undefined, { background: true }); }
+    catch (err) { if (/** @type {any} */ (err)?.status !== 404) throw err; await refresh(); }
+    for (let waited = 0; !info?.welcome_thread && info?.discovery !== "none" && waited < WELCOME_WAIT_MS; waited += WELCOME_POLL_MS) {
+      await new Promise(r => setTimeout(r, WELCOME_POLL_MS));
+      await refresh();
+    }
+    asking = Promise.resolve(info);
     return info;
   }
 
@@ -69,5 +90,5 @@ const Welcome = (() => {
     return conv;
   }
 
-  return { refresh, ready, isWelcome, reading, arrange, heading, wrap };
+  return { refresh, start, ready, isWelcome, reading, arrange, heading, wrap };
 })();

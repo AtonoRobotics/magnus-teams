@@ -94,8 +94,12 @@ const Onboarding = (() => {
     return true;
   }
 
-  /** Whether an idea keeps running (a schedule) rather than one task. @param {any} d an idea's details or a card */
-  const keeps = d => !!(d?.schedule || d?.every_minutes || d?.daily_at);
+  /**
+   * Whether an idea keeps running rather than being one task. A welcome card
+   * says so in `group` (where `schedule` already means the schedule it made);
+   * an idea in For you says so by its timing. @param {any} d an idea's details or a card
+   */
+  const keeps = d => (d?.group ? d.group === "keep_running" : !!(d?.every_minutes || d?.daily_at || d?.schedule));
 
   function accountsBody() {
     const list = accounts();
@@ -196,7 +200,7 @@ const Onboarding = (() => {
   /** Close, and land in the welcome conversation, or a new one. @param {HTMLDialogElement} d */
   async function finish(d) {
     d.close();
-    const info = typeof Welcome !== "undefined" ? await Welcome.refresh() : null;
+    const info = typeof Welcome !== "undefined" ? await Welcome.start().catch(() => null) : null;
     location.hash = info?.welcome_thread ? `#/chat/${enc(info.welcome_thread)}` : "#/chat/new";
   }
 
