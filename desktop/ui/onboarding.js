@@ -32,10 +32,10 @@ const Onboarding = (() => {
   ];
   /** The work apps the first screen offers after them: Magnus reads each one connected to learn the work. */
   const WORK_APPS = [
-    { name: "asana", label: "Asana", sub: "Your tasks, projects and teams" },
+    { name: "asana", label: "Asana", sub: "Your tasks and projects" },
     { name: "shopify", label: "Shopify", sub: "Your store, products and sales" },
     { name: "slack", label: "Slack", sub: "Your messages and channels" },
-    { name: "github", label: "GitHub", sub: "Your code, issues and teams" },
+    { name: "github", label: "GitHub", sub: "Your code and issues" },
     { name: "linear", label: "Linear", sub: "Your issues and projects" },
     { name: "notion", label: "Notion", sub: "Your pages and notes" },
     { name: "google-drive", label: "Google Drive", sub: "Your documents" },

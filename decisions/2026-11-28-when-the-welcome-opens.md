@@ -32,7 +32,10 @@ Choice:
 - **Discovery follows the welcome once a mail or calendar app is
   connected**: when the welcome turn ends with one connected, or, if it
   ended with none, at the first connection of one (a sign-in also starts a
-  discovery that is due).
+  discovery that is due). Superseded by
+  2026-11-29-onboarding-gathers-context: discovery starts at the first
+  connection of any app it can read, without waiting for the welcome, and
+  an app connected in the first week gets a reading of its own.
 - **What the welcome says depends on that.** With a mail or calendar app
   connected it ends with "I'm still reading your mail. I'll tell you when
   your page is ready.", which the server adds if the model leaves it out.

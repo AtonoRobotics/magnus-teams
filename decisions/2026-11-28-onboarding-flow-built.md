@@ -10,7 +10,9 @@ Builds `2026-11-28-onboarding-in-magnus`. Choices the spec left open:
 - **"Skip for now" turns into "Continue"** on the first two screens once
   something there is connected. Your hours has "Confirm", which saves the
   zone and the hours in one `PUT /v1/preferences`, and "Skip for now".
-  Nothing is saved by skipping.
+  Nothing is saved by skipping. (Your hours is now How you work, with
+  About you and Your company before it:
+  2026-11-29-onboarding-gathers-context.)
 - **The zone filled in** is the device's, unless the person chose one
   themselves (`timezone_explicit`). Their choice is not overwritten by a tap.
 - **Phone approvals are a link with Copy.** The app has no QR library, and

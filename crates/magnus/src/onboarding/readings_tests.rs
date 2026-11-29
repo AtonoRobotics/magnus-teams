@@ -67,7 +67,7 @@ fn connecting_asana_alone_starts_discovery_and_a_later_app_is_read_once() {
     });
 }
 
-/// Asana tells an admin how the company works: its teams (two of them, a
+/// Asana tells an admin how the company works: its groups (two of them, a
 /// pattern) say who handles what, and its status overview (stated by the
 /// projects' owners) how a project is going. Kept, they are the company's.
 #[test]
@@ -76,8 +76,8 @@ fn asana_tells_an_admin_who_handles_what_and_how_projects_go() {
         let s = boot().await;
         app(&s, "asana", &["get_teams", "get_status_overview"]).await;
         let run = discovery_of(&s, "ana").await;
-        let teams = json!({ "data": [{ "gid": "tm1", "name": "Finance and payments" }, { "gid": "tm2", "name": "Purchasing and suppliers" }] });
-        read_as(&s, &run, "a1", "asana__get_teams", teams).await;
+        let groups = json!({ "data": [{ "gid": "tm1", "name": "Finance and payments" }, { "gid": "tm2", "name": "Purchasing and suppliers" }] });
+        read_as(&s, &run, "a1", "asana__get_teams", groups).await;
         let status = json!({ "data": [{ "gid": "p1", "name": "Spring range launch", "status": "On track" }] });
         read_as(&s, &run, "a2", "asana__get_status_overview", status).await;
         let who = json!({ "kind": "company_who", "statement": "Finance: payments; Purchasing: suppliers", "sources": [mail("tm1", "Finance and payments"), mail("tm2", "Purchasing and suppliers")] });
@@ -136,7 +136,7 @@ fn shopify_tells_an_admin_the_shop_what_it_sells_and_how_sales_go() {
 }
 
 /// A member's reading proposes nothing about the company, from Asana as
-/// from anywhere: their teams read, a company kind is refused, and their
+/// from anywhere: their groups read, a company kind is refused, and their
 /// own priority from their Asana tasks is taken.
 #[test]
 fn a_members_reading_proposes_no_company_facts_from_asana() {
@@ -144,8 +144,8 @@ fn a_members_reading_proposes_no_company_facts_from_asana() {
         let s = boot().await;
         app(&s, "asana", &["get_teams", "get_my_tasks"]).await;
         let run = discovery_of(&s, "mo").await;
-        let teams = json!({ "data": [{ "gid": "tm1", "name": "Finance and payments" }, { "gid": "tm2", "name": "Purchasing and suppliers" }] });
-        read_as(&s, &run, "a1", "asana__get_teams", teams).await;
+        let groups = json!({ "data": [{ "gid": "tm1", "name": "Finance and payments" }, { "gid": "tm2", "name": "Purchasing and suppliers" }] });
+        read_as(&s, &run, "a1", "asana__get_teams", groups).await;
         let who = json!({ "kind": "company_who", "statement": "Finance: payments; Purchasing: suppliers", "sources": [mail("tm1", "Finance and payments"), mail("tm2", "Purchasing and suppliers")] });
         let (text, is_error) = act(&s, &run, 0, "notice_fact", who).await;
         assert!(is_error && text.contains("owner or admin"), "a member's reading proposed the company: {text}");

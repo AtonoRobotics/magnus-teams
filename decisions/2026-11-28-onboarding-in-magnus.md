@@ -9,8 +9,11 @@ Choice:
 
 - **One onboarding flow replaces both wizards** in `desktop/ui/onboarding.js`:
   the setup wizard (Connect Apps, How Magnus Works, Pick a Task) and the
-  discovery wizard. The flow has four screens. Every screen but the last can
-  be skipped.
+  discovery wizard. The flow had four screens. Every screen but the last can
+  be skipped. (Superseded in part by 2026-11-29-onboarding-gathers-context:
+  six screens now, with About you, Your company for an admin, and How you
+  work in place of Your hours; discovery starts at the first connection
+  of any app it can read.)
   1. **Your accounts.** Connect work mail and calendar. Each connected
      account shows its address, and one line of privacy terms sits under
      the buttons.

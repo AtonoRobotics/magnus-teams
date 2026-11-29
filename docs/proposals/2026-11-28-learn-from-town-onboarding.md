@@ -448,6 +448,8 @@ share each one with the company, as the spec says.
 
 ### P4. Working hours and time zone, and nothing else
 
+*Superseded 2026-11-29 (decisions/2026-11-29-onboarding-gathers-context.md): the owner asked for the context Town gathers, so How you work also takes a typed scheduling preference.*
+
 Town has a whole scheduling screen. A back office needs only these:
 
 - **Time zone and working hours.** Guessed from the calendar and from when
