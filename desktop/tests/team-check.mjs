@@ -201,6 +201,9 @@ assert.match(failed, /could not be sent \(connection refused\)\. Send them this 
 const noMail = sandbox.inviteOutcome("ann@example.com", { invited: "ann", emailed: false, mail: false, link: null, path: "/invite?token=t" });
 assert.match(noMail, /does not send email[^]*Send them this link yourself: https:\/\/server\/invite\?token=t/, "with no mail the link to copy is missing");
 assert.match(sandbox.inviteOutcome("leo@example.com", { added: "leo" }), /leo@example\.com is in/);
+// Added by an admin but no password yet: emailed the page to choose one, or given its link.
+assert.match(sandbox.inviteOutcome("dee@example.com", { added: "dee", no_password: true, emailed: true }), /emailed them a link to choose one/);
+assert.match(sandbox.inviteOutcome("dee@example.com", { added: "dee", no_password: true, emailed: false, mail: false, link: "https://server/invite?token=t" }), /has not chosen a password yet.*https:\/\/server\/invite\?token=t/);
 assert.equal(sandbox.serverLink({ code: "c", link: null, path: "/join?code=c" }), "https://server/join?code=c", "a copied link is not one a newcomer can open");
 const found = sandbox.foundItems({ messages: [{ channel: "c1", channel_name: "magnus-alpha", id: "m1", thread: null, sender: "dana", text: "the deck" }], tasks: [{ id: "t", title: "Deck", status: "todo", project: "p1" }], files: [], knowledge: [] }, home);
 assert.deepEqual(plain(found.map(f => f.run.place?.kind)), ["channel", "project"]);

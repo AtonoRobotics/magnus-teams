@@ -186,7 +186,7 @@ function leftWorkspace(ws) {
 }
 
 /**
- * @typedef {{ added?: string, already?: boolean, invited?: string, emailed?: boolean, mail?: boolean, email_error?: ?string, link?: ?string, path?: string, code?: string }} TeamInvited
+ * @typedef {{ added?: string, already?: boolean, no_password?: boolean, invited?: string, emailed?: boolean, mail?: boolean, email_error?: ?string, link?: ?string, path?: string, code?: string }} TeamInvited
  */
 
 /** A link the server gave: whole when it knows its public address, else below the address this app talks to. @param {TeamInvited} r */
@@ -198,6 +198,11 @@ function serverLink(r) {
 
 /** What inviting `email` did, said plainly: in at once, emailed, or the link to send when no email went. @param {string} email @param {TeamInvited} r */
 function inviteOutcome(email, r) {
+  if (r.added && r.no_password && r.emailed) return `${email} is in. They have not chosen a password yet, so we emailed them a link to choose one.`;
+  if (r.added && r.no_password) {
+    const why = r.email_error ? `The email could not be sent (${r.email_error}).` : r.mail === false ? "This server does not send email yet." : "No email went.";
+    return `${email} is in, but has not chosen a password yet. ${why} Send them this link to choose one: ${serverLink(r)}`;
+  }
   if (r.added) return r.already ? `${email} is already in this workspace.` : `${email} is in. The workspace is in their app now.`;
   if (r.emailed) return `Invitation emailed to ${email}. They join when they choose their password.`;
   const why = r.email_error ? `The email to ${email} could not be sent (${r.email_error}).` : r.mail === false ? "This server does not send email yet, so nothing was emailed." : `No email went to ${email}.`;

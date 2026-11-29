@@ -156,12 +156,48 @@ async fn invite(State(k): K, Member { person: p, role: mine, .. }: Member<at::Me
     if let Some(person) = holder(&k, &email) {
         let already = k.read(|s| s.team.role(&ws, &person)).is_some();
         if !already {
-            send(&k, &p, Change::Member { workspace: ws, person: person.clone(), role }).await?;
+            send(&k, &p, Change::Member { workspace: ws.clone(), person: person.clone(), role }).await?;
+        }
+        if k.accounts.status(&person).await == crate::accounts::Status::Invited {
+            return Ok(no_password_yet(&k, &p, &ws, &person, &email, already).await);
         }
         return Ok(Json(json!({ "added": person, "already": already })).into_response());
     }
     let name = b.name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && n.chars().count() <= MAX_NAME_CHARS);
     Ok(newcomer(&k, &p, ws, role, email, name).await)
+}
+
+/// Email `person`'s invitation `token` to `email`, from `p`, into the
+/// workspace `ws`: its link, and whether it went.
+async fn mail_invitation(k: &Arc<Kernel>, p: &Person, ws: &str, email: &str, person: &str, token: &str) -> (Option<String>, Delivery) {
+    let link = invite_link(&k.cfg, token);
+    let inviter = if p.name.is_empty() { p.id.clone() } else { p.name.clone() };
+    let workspace = k.read(|s| s.team.workspace(ws).map(|w| w.name.clone())).unwrap_or_default();
+    let sent = match (&link, k.cfg.mail.is_some()) {
+        (Some(l), _) => crate::invitations::email(k, &inviter, email, person, &format!("the {workspace} workspace in Magnus"), l).await,
+        (None, true) => Delivery { emailed: false, error: Some("the server has no address to put in the link: set [appliance] public_url".into()) },
+        (None, false) => Delivery::default(),
+    };
+    (link, sent)
+}
+
+/// Someone an admin added who has not chosen a password yet: they are in
+/// the workspace, but cannot sign in to see it, so they get a fresh
+/// invitation by email, whose page only asks for their password.
+async fn no_password_yet(k: &Arc<Kernel>, p: &Person, ws: &str, person: &str, email: &str, already: bool) -> axum::response::Response {
+    let token = match k.accounts.invite(person, Some(email)).await {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::error!("a fresh invitation for {person}: {e:#}");
+            return Json(json!({ "added": person, "already": already, "no_password": true, "emailed": false, "mail": k.cfg.mail.is_some() })).into_response();
+        }
+    };
+    let (link, sent) = mail_invitation(k, p, ws, email, person, &token).await;
+    Json(json!({
+        "added": person, "already": already, "no_password": true, "emailed": sent.emailed, "mail": k.cfg.mail.is_some(),
+        "email_error": sent.error, "link": link, "path": invite_path(&token),
+    }))
+    .into_response()
 }
 
 /// Someone new to the server: their account invitation, bound to this
@@ -177,15 +213,8 @@ async fn newcomer(k: &Arc<Kernel>, p: &Person, ws: String, role: Role, email: St
     };
     let expires = chrono::Utc::now() + chrono::Duration::days(crate::accounts::INVITE_DAYS);
     let invite = Invite { code: new_id(), role: Some(if guest { Role::Guest } else { role }), email: Some(email.clone()), by: p.id.clone(), expires: Some(expires) };
-    let workspace = k.read(|s| s.team.workspace(&ws).map(|w| w.name.clone())).unwrap_or_default();
-    ok_or_return!(send(k, p, Change::Chat { workspace: ws, chat: Chat::Invite { invite } }).await);
-    let link = invite_link(&k.cfg, &token);
-    let inviter = if p.name.is_empty() { p.id.clone() } else { p.name.clone() };
-    let sent = match (&link, k.cfg.mail.is_some()) {
-        (Some(l), _) => crate::invitations::email(k, &inviter, &email, &id, &format!("the {workspace} workspace in Magnus"), l).await,
-        (None, true) => Delivery { emailed: false, error: Some("the server has no address to put in the link: set [appliance] public_url".into()) },
-        (None, false) => Delivery::default(),
-    };
+    ok_or_return!(send(k, p, Change::Chat { workspace: ws.clone(), chat: Chat::Invite { invite } }).await);
+    let (link, sent) = mail_invitation(k, p, &ws, &email, &id, &token).await;
     Json(json!({
         "invited": id, "emailed": sent.emailed, "mail": k.cfg.mail.is_some(), "email_error": sent.error,
         "link": link, "path": invite_path(&token), "expires": expires,

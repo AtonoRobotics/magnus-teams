@@ -117,26 +117,55 @@ pub struct Signup {
     pub password: String,
 }
 
-/// A sign-up form's fields, or what to tell them to fix.
-pub fn signup(k: &Kernel, f: &std::collections::HashMap<String, String>) -> Result<Signup, String> {
+/// Why a sign-up form makes no account.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotSignedUp {
+    /// What to fix in the form.
+    Fix(String),
+    /// The address already has an account here, perhaps one an admin added
+    /// that has no password yet.
+    Held(String),
+}
+
+impl NotSignedUp {
+    /// What the form tells them. For an address with an account, its holder
+    /// is emailed a link to choose their password, as "Forgot password?"
+    /// does: an account an admin added never meets a sign-up dead end.
+    pub async fn answer(self, k: &std::sync::Arc<Kernel>) -> String {
+        match self {
+            NotSignedUp::Fix(why) => why,
+            NotSignedUp::Held(email) => {
+                if let Err(e) = crate::passwords::email_password_link(k, &email).await {
+                    tracing::error!("a password link for a held address: {e:#}");
+                }
+                "That address already has an account here, so there is nothing to sign up for. We emailed it a link to choose your password: follow it, then sign in to Magnus."
+                    .into()
+            }
+        }
+    }
+}
+
+/// A sign-up form's fields, or why it makes no account.
+pub fn signup(k: &Kernel, f: &std::collections::HashMap<String, String>) -> Result<Signup, NotSignedUp> {
     let field = |n: &str| f.get(n).map(|s| s.trim().to_string()).unwrap_or_default();
     let (name, email) = (field("name"), field("email").to_lowercase());
+    let fix = |why: String| Err(NotSignedUp::Fix(why));
+    if !valid_email(&email) {
+        return fix("That is not an email address.".into());
+    }
+    if holder(k, &email).is_some() {
+        return Err(NotSignedUp::Held(email));
+    }
     let password = f.get("password").cloned().unwrap_or_default();
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        return Err("Give the name people here will know you by.".into());
-    }
-    if !valid_email(&email) {
-        return Err("That is not an email address.".into());
+        return fix("Give the name people here will know you by.".into());
     }
     if f.get("confirm") != Some(&password) {
-        return Err("The two passwords do not match.".into());
+        return fix("The two passwords do not match.".into());
     }
     let min = k.cfg.sign_in.min_password_length;
     if password.chars().count() < min {
-        return Err(format!("A password needs at least {min} characters."));
-    }
-    if holder(k, &email).is_some() {
-        return Err("That address already has an account here. Sign in to Magnus instead.".into());
+        return fix(format!("A password needs at least {min} characters."));
     }
     Ok(Signup { name, email, password })
 }

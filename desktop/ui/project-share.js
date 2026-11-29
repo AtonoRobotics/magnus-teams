@@ -35,7 +35,7 @@ const ProjectShare = (() => {
       try {
         const r = await Server.workspaces.invite(workspace, email);
         // Only what the person must do: send a link no email carried.
-        if (!r?.added && !r?.emailed && typeof inviteOutcome === "function") notes.push(inviteOutcome(email, r));
+        if ((!r?.added || r?.no_password) && !r?.emailed && typeof inviteOutcome === "function") notes.push(inviteOutcome(email, r));
       } catch (err) { notes.push(`${email}: ${err.message}`); }
     }
     if (notes.length) toast(notes.join(" "), 10000);
