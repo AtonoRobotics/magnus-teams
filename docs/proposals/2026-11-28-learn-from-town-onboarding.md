@@ -119,6 +119,29 @@ person is and what they are responsible for. Town fills that gap with its
 wiki. The spec fills the company's half with the company page. The person's
 half, P3 below, is still missing from both.
 
+## The onboarding, end to end
+
+This is the order a new person goes through. Each step points to the
+proposal that defines it. It replaces today's 3-step setup wizard and the
+separate discovery wizard (`desktop/ui/onboarding.js`). Both are removed in
+the same change, including the "How Magnus Works" simulator and "Pick a
+Task". Every step except sign-in can be skipped. Whatever is skipped comes
+back later, inside the work (P2's "Remind me later", and the spec's "after
+the first day").
+
+| # | Screen | What it does | Defined in |
+| --- | --- | --- | --- |
+| 1 | Sign in | Google or Microsoft. One consent covers mail, calendar, contacts and files. One line of privacy terms sits under the consent. | Exists; P8 |
+| 2 | Your accounts | Lists the mailboxes and shared mailboxes it found, each labelled, with the ones carrying work already ticked. "Add another account" connects one more. | P5 |
+| 3 | Reach your Magnus | One row each: the app on your phone (approvals), Telegram (Connect), iMessage (Mac only: Install), and Slack (Connect when an admin has installed it, otherwise "Ask your admin"). A connected row shows ✓. | P2, C2, C3 |
+| 4 | Your hours | Time zone and working hours, already guessed from the calendar and from when the person sends mail. One tap confirms. | P4 |
+| 5 | Your Magnus | Lands in the main conversation. The opening message groups offers drawn from evidence into "Hand off now" and "Keep running", each startable with one tap. Below them: "Find me something to take on" and "Browse routines". It ends with: "I'm still reading your mail. I'll tell you when your page is ready." | P6, C1 |
+| 6 | Later, once | One message when discovery is done: "Here's what I know about you". It links to the "You" page, where Magnus noticed items each have Keep and Wrong buttons. | P3, M3 |
+
+An organization's first person also sees the spec's company page and its
+Decide screen between steps 4 and 5. Teammates who sign in later skip
+those, because their cases are already assigned.
+
 ## First: the owner's three
 
 ### C1. A routine catalogue
