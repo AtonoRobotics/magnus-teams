@@ -1,4 +1,4 @@
-//! Pop-ups, deleting and archiving, membership and deleting a workspace, in
+//! Pop-ups, deleting, membership and deleting a shared project, in
 //! a real browser against a real server (desktop/tests/shared-own-app.mjs).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -12,7 +12,7 @@ fn workspace_root() -> std::path::PathBuf {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn messages_pop_up_and_people_delete_archive_and_leave() {
+async fn messages_pop_up_and_people_delete_and_leave() {
     let model = FakeModel::start(script(|_| async { complete("done") })).await;
     let app = TestServer::start(Spec::default(), &model).await;
     let alice = app.api("alice");

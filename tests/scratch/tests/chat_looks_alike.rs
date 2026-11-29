@@ -1,4 +1,4 @@
-//! The personal chat and a team channel are one chat view (owner,
+//! The personal chat and a shared conversation are one chat view (owner,
 //! 2026-11-13: "Teams is a multi user version of the single chat
 //! interface"): in a real browser against a real server, the same request in
 //! each is drawn with the same message, answer, composer and styles, and
@@ -12,6 +12,9 @@ use magnus_scratch::*;
 use serde_json::json;
 use std::time::Duration;
 
+/// What the agent answers, in either place.
+const ANSWER: &str = "Here is the plan: **three** steps.\n\n1. Draft\n2. Review\n3. Ship";
+
 /// How long the model takes, so a request is seen while it works.
 const THINKING: Duration = Duration::from_millis(2500);
 
@@ -20,10 +23,16 @@ fn workspace_root() -> std::path::PathBuf {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_personal_chat_and_a_team_channel_draw_alike() {
-    let model = FakeModel::start(script(|_| async {
+async fn the_personal_chat_and_a_shared_conversation_draw_alike() {
+    // The same answer in each: a chat turn says it, and a run asked from a
+    // shared conversation finishes with it.
+    let model = FakeModel::start(script(|c| async move {
         tokio::time::sleep(THINKING).await;
-        Reply::Text("Here is the plan: **three** steps.\n\n1. Draft\n2. Review\n3. Ship".into())
+        if c.offered_tools().iter().any(|t| t == "task_complete") {
+            complete(ANSWER)
+        } else {
+            Reply::Text(ANSWER.into())
+        }
     }))
     .await;
     let app = TestServer::start(Spec::default(), &model).await;

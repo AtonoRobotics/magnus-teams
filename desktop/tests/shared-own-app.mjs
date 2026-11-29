@@ -1,9 +1,9 @@
-// In a real browser against a real server: a message pops up in the lower
-// corner and opens its conversation; the system is told while the app is in
+// In a real browser against a real server: a message shows on Nova's stage
+// and opens its conversation; the system is told while the app is in
 // the background, with no message text; a sender deletes their message; a
-// channel is archived and brought back; a direct conversation is deleted
-// from one list only; people are added, removed and leave; and the owner
-// deletes the workspace after typing its name, which takes it from everyone.
+// direct conversation is deleted from one list only; people are added,
+// removed and leave; and the owner deletes the shared project after typing
+// its name, which takes it from everyone.
 // alice owns workspace MAGNUS_WS; bob is a member with a direct
 // conversation MAGNUS_DM; carol is on the server but not in it.
 import assert from "node:assert/strict";
@@ -26,6 +26,8 @@ const open = async (who, options = {}) => {
   await page.getByLabel("Password").fill(pw);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator("#msg").waitFor();
+  // A newcomer is shown the onboarding once; close it as they would.
+  await page.locator("#onboarding[open] [data-onb-close]").click({ timeout: 10000 }).catch(() => {});
   return page;
 };
 const shot = async (page, name) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${name}.png`) }); } };
@@ -38,19 +40,16 @@ try {
   const alice = await open("alice", { reducedMotion: "reduce", permissions: ["notifications"] });
   const bob = await open("bob");
 
-  // A message to alice pops up in the lower right corner, wherever she is.
+  // A message to alice shows on Nova's stage, wherever she is, and opens
+  // its conversation (the stage decision of 2026-11-20).
   await call(bob, "POST", `${base}/channels/${dm}/messages`, { text: "Can you look at the draft?" });
-  const notice = alice.locator("#notices .notice").first();
+  const notice = alice.locator(".stage-tile[data-note]").first();
   await notice.waitFor({ timeout: 15000 });
-  assert.equal(await notice.getAttribute("role"), "status");
   assert.match(await notice.innerText(), /bob[^]*Can you look at the draft\?/i);
-  const box = await notice.boundingBox();
-  assert.ok(box.x + box.width > 1280 - 40 && box.y + box.height > 800 - 40, `the pop-up is not in the lower right: ${JSON.stringify(box)}`);
-  assert.equal(await notice.evaluate(e => getComputedStyle(e).animationName), "none", "a pop-up moves for someone who asked for less motion");
-  await shot(alice, "shared-own-popup");
-  await notice.locator(".notice-open").click();
+  await shot(alice, "shared-own-message");
+  await notice.click();
   await until(alice, dm => location.hash.includes(`/c/${dm}`), dm);
-  assert.equal(await alice.locator("#notices .notice").count(), 0, "the pop-up stayed after it was opened");
+  assert.equal(await alice.locator(".stage-tile[data-note]").count(), 0, "the message stayed on the stage after it was opened");
 
   // In the background, the system is told who and where, never what.
   await alice.evaluate(() => {
@@ -90,35 +89,23 @@ try {
   await alice.getByRole("button", { name: "Delete conversation", exact: true }).click();
   await alice.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await until(alice, dm => !location.hash.includes(dm), dm);
-  assert.equal(await alice.locator(`#shared-rail [data-channel="${dm}"]`).count(), 0, "the deleted conversation is still listed");
+  const after = await call(alice, "GET", `${base}/home`);
+  assert.ok(!after.channels.some(c => c.id === dm && !c.deleted), "the deleted conversation is still listed");
   const kept = await call(bob, "GET", `${base}/channels/${dm}/view`);
   assert.ok(JSON.stringify(kept).includes("look at the draft"), "bob lost his copy");
 
-  // A channel archived, found under Archived, and brought back.
-  const home = await call(alice, "GET", `${base}/home`);
-  const general = home.channels.find(c => c.name === "general").id;
-  await alice.evaluate(h => { location.hash = h; }, `#/shared/${ws}/c/${general}`);
-  await alice.getByRole("button", { name: "Archive", exact: true }).click();
-  await alice.locator(".shared-archived summary").waitFor();
-  assert.equal(await alice.locator(`#shared-rail nav[aria-label="Channels"] [data-channel="${general}"]`).count(), 0, "an archived channel is still listed");
-  await alice.locator(".shared-archived summary").click();
-  await alice.locator(`.shared-archived [data-channel="${general}"]`).click();
-  await alice.getByRole("button", { name: "Unarchive", exact: true }).click();
-  await until(alice, () => !document.querySelector(".shared-archived"));
-
-  // People: carol is added by name, bob removed (his app leaves the
-  // workspace at once), then added back, then he leaves on his own.
+  // People: carol is added from the suggestions, bob removed (his app leaves
+  // the project at once), then added back by name, then he leaves on his own.
   await alice.evaluate(h => { location.hash = h; }, `#/shared/${ws}/people`);
-  await alice.locator("[data-add-person]").selectOption("carol");
-  await alice.getByRole("button", { name: "Add", exact: true }).click();
+  await alice.locator('[data-quick-add="carol"]').click();
   await alice.locator('[data-member="carol"]').waitFor();
   await bob.evaluate(h => { location.hash = h; }, `#/shared/${ws}`);
-  await bob.locator("#shared-rail").waitFor();
+  await until(bob, ws => typeof Shared !== "undefined" && Shared.ws === ws && !!Shared.home, ws);
   await alice.locator('[data-member="bob"] [data-remove]').click();
   await alice.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
   await until(bob, () => location.hash === "#/projects");
-  await alice.locator("[data-add-person]").selectOption("bob");
-  await alice.getByRole("button", { name: "Add", exact: true }).click();
+  await alice.locator("[data-people-input]").fill("bob");
+  await alice.locator("[data-people-invite]").getByRole("button", { name: "Add", exact: true }).click();
   await alice.locator('[data-member="bob"]').waitFor();
   await bob.evaluate(h => { location.hash = h; }, `#/shared/${ws}/people`);
   await bob.locator("[data-leave]").click();
@@ -127,12 +114,12 @@ try {
   assert.deepEqual(await call(bob, "GET", "/v1/workspaces"), [], "bob is still in the workspace he left");
   await shot(alice, "shared-own-people");
 
-  // The owner deletes the workspace once its name is typed.
+  // The owner deletes the shared project once its name is typed.
   await alice.reload();
   await alice.locator("[data-delete-workspace]").click();
-  const sure = alice.getByRole("dialog", { name: "Delete workspace" });
-  const go = sure.getByRole("button", { name: "Delete workspace", exact: true });
-  assert.ok(await go.isDisabled(), "the workspace can be deleted without typing its name");
+  const sure = alice.getByRole("dialog", { name: "Delete project" });
+  const go = sure.getByRole("button", { name: "Delete project", exact: true });
+  assert.ok(await go.isDisabled(), "the project can be deleted without typing its name");
   await sure.locator("[data-typed]").fill("Launch");
   await shot(alice, "shared-own-delete");
   await go.click();

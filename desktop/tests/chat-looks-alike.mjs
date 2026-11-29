@@ -37,6 +37,8 @@ try {
   await page.getByLabel("Password").fill(pw);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator("#msg").waitFor();
+  // A newcomer is shown the onboarding once; close it as they would.
+  await page.locator("#onboarding[open] [data-onb-close]").click({ timeout: 10000 }).catch(() => {});
 
   // The personal chat.
   await page.evaluate(() => { location.hash = "#/chat/new"; });
@@ -53,15 +55,15 @@ try {
   const home = await page.evaluate(w => Magnus.api("GET", `/v1/workspaces/${w}/home`), ws);
   const general = home.channels.find(c => c.name === "general").id;
   await page.evaluate(h => { location.hash = h; }, `#/shared/${ws}/c/${general}`);
-  await page.locator("#shared-center #msg").waitFor();
+  await page.locator("#main #say #msg").waitFor();
   await page.locator("#msg").fill("@Magnus Plan the launch");
   await page.locator("#msg").press("Enter");
   await page.locator("#thread .entry.me", { hasText: "Plan the launch" }).waitFor({ timeout: 30000 });
   await until(page, () => !!document.querySelector("#thread [data-chat-work], #thread .msg.magnus"));
-  await shot(page, "3-team-working");
+  await shot(page, "3-shared-working");
   await page.locator("#thread .msg.magnus .answer-body", { hasText: "three" }).waitFor({ timeout: 30000 });
   await page.mouse.move(0, 0);
-  await shot(page, "4-team-answered");
+  await shot(page, "4-shared-answered");
   const shared = await looks(page);
 
   for (const k of Object.keys(personal)) {
@@ -69,7 +71,7 @@ try {
     assert.equal(shared[k], personal[k], `a shared conversation's ${k} looks different from the personal chat's`);
   }
   // One composer, one list: the shared conversation has no other.
-  assert.equal(await page.locator("#shared-center form").count(), 1, "a shared conversation has a second composer");
+  assert.equal(await page.locator("#main form.say").count(), 1, "a shared conversation has a second composer");
   assert.deepEqual(errors, [], "the page threw");
   console.log("chat looks alike ok");
 } finally {
