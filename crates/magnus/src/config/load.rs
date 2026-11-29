@@ -24,6 +24,8 @@ impl Config {
             anyhow::bail!("[knowledge.embeddings] usd_per_mtok is a number of US dollars, zero or more, not {usd}");
         }
         cfg.relay.as_ref().map(|r| r.check()).transpose()?;
+        cfg.telegram.as_ref().map(|t| t.check()).transpose()?;
+        cfg.slack_bot.as_ref().map(|s| s.check()).transpose()?;
         for f in &cfg.model.fallbacks {
             let Some((a, _m)) = f.split_once('/').map(|(a, m)| (a.trim(), m.trim())).filter(|(a, m)| !a.is_empty() && !m.is_empty()) else {
                 anyhow::bail!("[model] fallbacks: {f:?} must be \"adapter/model\"");

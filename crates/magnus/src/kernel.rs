@@ -77,6 +77,10 @@ pub struct Kernel {
     pub(crate) invalidations: tokio::sync::broadcast::Sender<crate::api::events_sse::Invalidation>,
     /// Per-person latest committed sequence number (`(global_seq, person_id -> seq)`) for `ETag` watermarks.
     person_seq: Mutex<(i64, HashMap<String, i64>)>,
+    /// The one-time links people made to connect a channel account.
+    pub(crate) channel_links: crate::channels::Links,
+    /// Slack events taken lately and installs on their way.
+    pub(crate) slack: crate::channels::slack::Pending,
 }
 
 impl Kernel {
@@ -138,6 +142,8 @@ impl Kernel {
             capture: Mutex::new(Capture::default()),
             invalidations: tokio::sync::broadcast::channel(crate::api::events_sse::INVALIDATION_CHANNEL_CAPACITY).0,
             person_seq: Mutex::new((initial_seq, HashMap::new())),
+            channel_links: Default::default(),
+            slack: Default::default(),
             cfg,
         });
         k.emit("kernel", Ev::KernelBoot { version: HARNESS_VERSION.into(), pid: std::process::id(), instructions: crate::run::instructions_version() }).await?;

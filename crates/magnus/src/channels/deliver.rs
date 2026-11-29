@@ -1,0 +1,164 @@
+//! What goes out on a channel, for each linked account: what Magnus says in
+//! the person's channel conversation (its answers and the results of the
+//! work they started there), the asks waiting on them, and, once an ask is
+//! decided anywhere, the outcome on its message.
+//!
+//! Asks keep the app's hours (`proactive::settings`): none goes out in the
+//! person's quiet hours, and one whose notice is held (`notify_at`: an
+//! interruption posted in quiet hours, or past the day's interruption
+//! budget, which the loop already turned into an observation that never
+//! goes out) waits until then. An ask made before the account was linked
+//! stays in the app.
+
+use super::{Ask, Binding, Change, Outbound};
+use crate::chat_thread::Kind;
+use crate::events::Ev;
+use crate::kernel::Kernel;
+use crate::state::{Item, State};
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How often each channel looks for what to send.
+pub const DELIVER_EVERY_SECS: Duration = Duration::from_secs(3);
+/// The most of an ask's own words a channel message carries.
+const ASK_SUMMARY_MAX_CHARS: usize = 3000;
+
+/// The state each linked person's conversation was last read at, so a
+/// sweep reads only those that may have changed.
+#[derive(Default)]
+pub struct Seen(HashMap<String, i64>);
+
+/// One look at everything a channel should send now.
+pub async fn sweep(k: &Arc<Kernel>, out: &dyn Outbound, seen: &mut Seen, now: DateTime<Utc>) {
+    for b in k.read(|s| s.channels.bindings(out.id())) {
+        let seq = k.seq_for_person(&b.person);
+        if seen.0.get(&b.person) != Some(&seq) {
+            match replies(k, out, &b).await {
+                Ok(()) => {
+                    seen.0.insert(b.person.clone(), seq);
+                }
+                Err(e) => tracing::warn!("{}: what Magnus said to {} was not sent: {e:#}", out.id(), b.person),
+            }
+        }
+        if let Err(e) = asks(k, out, &b, now).await {
+            tracing::warn!("{}: an ask for {} was not sent: {e:#}", out.id(), b.person);
+        }
+        if let Err(e) = settle(k, out, &b).await {
+            tracing::warn!("{}: a decided ask for {} was not shown: {e:#}", out.id(), b.person);
+        }
+    }
+}
+
+/// Magnus's messages in the person's channel conversation since they
+/// linked: each answer once its turn ended, and each result of work it
+/// started. Sent once each.
+async fn replies(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding) -> Result<()> {
+    let Some(thread) = k.read(|s| s.channels.thread_of(&b.person, out.id()).map(String::from)) else { return Ok(()) };
+    let Some(entries) = k.thread_entries(&b.person, &thread).await? else { return Ok(()) };
+    for e in entries.iter().filter(|e| matches!(e.kind, Kind::Answer | Kind::Turn | Kind::Result) && e.at.is_some_and(|at| at >= b.at)) {
+        if k.read(|s| s.channels.was_delivered(&b.person, out.id(), &e.id)) {
+            continue;
+        }
+        let text = e.text();
+        if !text.trim().is_empty() {
+            out.say(b, &text).await?;
+        }
+        let c = Change::Delivered { person: b.person.clone(), channel: out.id().into(), entry: e.id.clone() };
+        k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;
+    }
+    Ok(())
+}
+
+/// Whether an item is an ask a channel carries: an approval, an
+/// interruption, or anything a run is stopped waiting on.
+fn carried(s: &State, i: &Item) -> bool {
+    i.kind == "approval" || i.kind == "interrupt" || crate::inbox::blocking(s, i)
+}
+
+/// The asks to send the account now: open, theirs, made since they linked,
+/// not sent yet, and due by the person's hours.
+pub fn due(s: &State, proactive: &crate::config::Proactive, channel: &str, b: &Binding, now: DateTime<Utc>) -> Vec<Item> {
+    let prefs = s.identity.preferences_of(&b.person).cloned().unwrap_or(serde_json::Value::Null);
+    let hours = crate::proactive::settings(proactive, &prefs);
+    if crate::proactive::quiet_ends_at(now, hours.tz, hours.quiet).is_some() {
+        return vec![];
+    }
+    let held = |i: &Item| i.details["notify_at"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).is_some_and(|t| t > now);
+    let mut v: Vec<Item> = s
+        .inbox
+        .items()
+        .values()
+        .filter(|i| i.person == b.person && i.resolution.is_none() && i.created_at >= b.at && s.channels.ask(channel, &i.id).is_none())
+        .filter(|i| carried(s, i) && !held(i))
+        .cloned()
+        .collect();
+    v.sort_by_key(|i| i.created_at);
+    v
+}
+
+/// The ask as a channel puts it.
+pub fn ask_of(k: &Kernel, i: &Item) -> Ask {
+    let summary: String = i.summary.chars().take(ASK_SUMMARY_MAX_CHARS).collect();
+    let decide = i.kind == "approval";
+    let text = if decide {
+        let consequence = crate::inbox::consequence(i).map(|c| format!("\n\n{c}")).unwrap_or_default();
+        format!("Magnus asks you to allow this:\n{summary}{consequence}")
+    } else if i.kind == "interrupt" {
+        format!("Magnus: {summary}")
+    } else {
+        format!("Magnus needs you: {summary}\n\nAnswer it in the Magnus app.")
+    };
+    let open_url = k.cfg.server.public_url.as_ref().map(|u| if decide { format!("{}/#/approve?ask={}", u.as_str(), i.id) } else { format!("{}/#/inbox", u.as_str()) });
+    Ask { item: i.id.clone(), text, decide, open_url }
+}
+
+async fn asks(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now: DateTime<Utc>) -> Result<()> {
+    for i in k.read(|s| due(s, &k.cfg.proactive, out.id(), b, now)) {
+        let message = out.ask(b, &ask_of(k, &i)).await?;
+        let c = Change::AskSent { person: b.person.clone(), channel: out.id().into(), item: i.id.clone(), chat: b.chat.clone(), message };
+        k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;
+    }
+    Ok(())
+}
+
+/// How a decided item's message reads now, on `channel`: its ask and the
+/// outcome. None while it is open.
+pub fn settled_text(k: &Kernel, channel: &str, item: &str) -> Option<String> {
+    k.read(|s| {
+        let i = s.inbox.items().get(item)?;
+        let (decision, _, text, _) = i.resolution.as_ref()?;
+        let outcome = if text.as_deref() == Some(crate::state::inbox::RUN_ENDED_TEXT) {
+            "Closed: the task this was for has ended.".to_string()
+        } else {
+            let done = match decision.as_str() {
+                "approve" => "Approved",
+                "reject" => "Rejected",
+                "dismiss" => "Dismissed",
+                _ => "Answered",
+            };
+            let place = if s.channels.answered_on(channel, item).is_some() { super::title(channel) } else { "the app" };
+            format!("{done} in {place}.")
+        };
+        Some(format!("{}\n\n{outcome}", ask_of(k, i).text))
+    })
+}
+
+/// Show the outcome on one ask's message, once it is decided.
+pub async fn settle_one(k: &Arc<Kernel>, out: &dyn Outbound, to: &Binding, item: &str, message: &str) -> Result<()> {
+    let Some(text) = settled_text(k, out.id(), item) else { return Ok(()) };
+    out.settle(to, message, &text).await?;
+    let c = Change::AskSettled { person: to.person.clone(), channel: out.id().into(), item: item.into() };
+    k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;
+    Ok(())
+}
+
+async fn settle(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding) -> Result<()> {
+    for (item, sent) in k.read(|s| s.channels.unsettled(&b.person, out.id())) {
+        let to = Binding { chat: sent.chat.clone(), ..b.clone() };
+        settle_one(k, out, &to, &item, &sent.message).await?;
+    }
+    Ok(())
+}

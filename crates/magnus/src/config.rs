@@ -50,6 +50,12 @@ pub struct Config {
     pub updates: Updates,
     #[serde(default)]
     pub proactive: Proactive,
+    /// `[telegram]`: Telegram as a channel to Magnus. None: off.
+    #[serde(default)]
+    pub telegram: Option<crate::channels::telegram::Settings>,
+    /// `[slack_bot]`: Magnus's own Slack app, which people DM and @mention. None: off.
+    #[serde(default)]
+    pub slack_bot: Option<crate::channels::slack::Settings>,
     #[serde(default)]
     pub outcomes: crate::outcomes::Settings,
     /// The file this was read from: a new release is checked against it.

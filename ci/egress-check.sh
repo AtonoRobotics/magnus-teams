@@ -22,6 +22,8 @@ crates/magnus/src/knowledge.rs: the embeddings server the config names
 crates/magnus/src/payments/link.rs: Link, at the API and login addresses the config names
 crates/magnus/src/push_subs/mod.rs: Microsoft Graph and Google, at fixed addresses, for catalog apps only
 crates/magnus/src/ui/images.rs: the image provider the config names
+crates/magnus/src/channels/telegram/api.rs: the Telegram Bot API at the address the config names
+crates/magnus/src/channels/slack/api.rs: the Slack Web API at the address the config names
 crates/adapter-anthropic/src/lib.rs: a model adapter, reaching the model provider the operator configured
 crates/adapter-openai/src/lib.rs: a model adapter, reaching the model provider the operator configured
 crates/local/src/lib.rs: the local program on a computer, reaching its own server

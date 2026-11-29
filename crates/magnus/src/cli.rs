@@ -220,6 +220,7 @@ async fn run(cfg: Config) -> Result<()> {
     crate::unattended::schedule(k.clone());
     crate::team::schedule(k.clone());
     crate::spend::schedule(k.clone());
+    crate::channels::schedule(k.clone());
     tokio::spawn(k.clone().sweep());
     // The admin console's way to the kernel: a local socket, never the
     // network, listening before the network is answered.

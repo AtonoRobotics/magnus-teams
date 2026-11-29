@@ -50,20 +50,27 @@ const Onboarding = (() => {
   const accounts = () => ACCOUNTS.map(a => ({ ...a, c: connectors().find((/** @type {any} */ c) => c.name === a.name) })).filter(a => a.c);
 
   /**
-   * The channels the server offers, from GET /v1/channels. None while the
-   * app has no Channels or the server answers 404: no row is drawn for them.
-   * @returns {Promise<Array<{ name: string, title: string, summary: string, linked: boolean }>>}
+   * The channels the server offers (`Channels.list`), each with what the
+   * person reads about it. None while the app has no Channels or the server
+   * has no channels: no row is drawn for them.
+   * @returns {Promise<Array<{ name: string, title: string, summary: string, privacy: string, connect: string, available: boolean, linked: boolean, account: string }>>}
    */
   async function channels() {
     if (typeof Channels === "undefined") return [];
     try {
-      const r = await Server.call("GET", "/v1/channels", undefined, { background: true });
-      const list = Array.isArray(r) ? r : r?.channels || [];
-      return list.filter((/** @type {any} */ c) => c?.available === true).map((/** @type {any} */ c) => ({
-        name: String(c.name || c.kind || c.id), title: String(c.title || c.label || c.name || c.kind),
-        summary: String(c.summary || ""), linked: !!(c.linked || c.connected),
-      }));
+      return (await Channels.list()).map(c => {
+        const t = Channels.text(c.id);
+        return { name: c.id, title: t.title, summary: t.about, privacy: t.privacy, connect: t.connect,
+          available: !!c.available, linked: !!c.linked, account: c.account || "" };
+      });
     } catch { return []; }
+  }
+
+  /** A channel row's right side: Connected, its button, or what it waits for. @param {Awaited<ReturnType<typeof channels>>[number]} ch */
+  function reachState(ch) {
+    if (ch.linked) return `<span class="onb-ok">${icon("done")}Connected${ch.account ? ` as ${esc(ch.account)}` : ""}</span>`;
+    if (!ch.available) return `<span class="small muted">${esc(Channels.notAdded)}</span>`;
+    return `<button type="button" class="primary" data-reach-connect="${esc(ch.name)}" aria-label="${esc(ch.connect)} ${esc(ch.title)}">${esc(ch.connect)}</button>`;
   }
 
   /** The ways to reach Magnus: phone approvals, then each channel. @param {Awaited<ReturnType<typeof channels>>} list */
@@ -73,8 +80,8 @@ const Onboarding = (() => {
       <span class="small muted">Open this link on your phone to answer what Magnus asks, wherever you are.</span><code class="onb-link">${esc(url)}</code></div>
       <button type="button" data-reach-copy>Copy link</button></li>`;
     const rows = list.map(ch => `<li class="onb-row" data-channel="${esc(ch.name)}"><span class="onb-ico">${icon("chat")}</span><div class="onb-row-text"><strong>${esc(ch.title)}</strong>
-      <span class="small muted">${esc(ch.summary || `Talk to Magnus and answer what it asks in ${ch.title}.`)}</span></div>
-      ${ch.linked ? `<span class="onb-ok">${icon("done")}Connected</span>` : `<button type="button" class="primary" data-reach-connect="${esc(ch.name)}" aria-label="Connect ${esc(ch.title)}">Connect</button>`}</li>`).join("");
+      <span class="small muted">${esc(ch.summary || `Talk to Magnus and answer what it asks in ${ch.title}.`)}</span>${ch.privacy ? `<span class="small muted">${esc(ch.privacy)}</span>` : ""}</div>
+      ${reachState(ch)}</li>`).join("");
     return `<ul class="onb-list">${phone}${rows}</ul>`;
   }
 

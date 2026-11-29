@@ -73,7 +73,7 @@ mod project_share;
 mod project_share_tests;
 #[cfg(test)]
 mod recorded_run;
-mod reply;
+pub(crate) mod reply;
 mod routes;
 mod routine_sweep;
 #[cfg(test)]

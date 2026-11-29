@@ -288,7 +288,7 @@ fn stopped_reason(r: &crate::state::Run) -> String {
     }
 }
 
-pub(super) fn reply_summary(r: &crate::state::Run) -> String {
+pub(crate) fn reply_summary(r: &crate::state::Run) -> String {
     let deliverable = r.outcome_view.as_ref().map(crate::sub_agents::render_deliverable).unwrap_or_default();
     let raw_summary = r.summary.clone().or_else(|| r.replies.last().map(|m| m.text().to_string())).unwrap_or_default();
     if !deliverable.is_empty() {

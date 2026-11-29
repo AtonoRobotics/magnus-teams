@@ -126,7 +126,10 @@ async function notificationsSection(el) {
           <a class="button small" href="#/approve">Open Mobile Approvals</a>
           <button type="button" class="small" data-copy-mobile-approve>Copy mobile link</button>
         </div>
-      </div>`);
+      </div>
+      <div data-channels-card></div>`);
+    const channels = $("[data-channels-card]", el);
+    if (channels) await Channels.card(channels);
   };
   el.onclick = async e => {
     if (e.target.closest("[data-copy-mobile-approve]")) {

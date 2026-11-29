@@ -119,21 +119,31 @@ assert.match(html, /https:\/\/m\.example\/#\/approve/);
 assert.doesNotMatch(html, /data-reach-connect/, "a channel row was drawn with no Channels");
 await click({ "data-reach-copy": "" });
 same(copied, ["https://m.example/#/approve"]);
-//    With Channels, only the ones the server offers; Connect calls it.
+//    With Channels, each one the server offers, read from Channels.list; Connect calls it.
 const linked = [];
-sandbox.Channels = { connect: async n => { linked.push(n); answers["GET /v1/channels"].channels[0].linked = true; } };
-answers["GET /v1/channels"] = { channels: [{ name: "telegram", title: "Telegram", available: true, linked: false }, { name: "slack", title: "Slack", available: false }] };
-same([...(await Onboarding.channels()).map(c => c.name)], ["telegram"]);
+const rowsNow = [{ id: "telegram", configured: true, available: true, linked: false }, { id: "slack", configured: true, available: false, linked: false }];
+const TEXT = { telegram: { title: "Telegram", about: "Write to Magnus from Telegram.", privacy: "Telegram bot chats are not end-to-end encrypted.", connect: "Connect" },
+  slack: { title: "Slack", about: "DM Magnus in Slack.", privacy: "", connect: "Link" } };
+sandbox.Channels = {
+  list: async () => rowsNow, text: id => TEXT[id], notAdded: "Ask your admin to add Magnus to Slack.",
+  connect: async id => { linked.push(id); rowsNow[0].linked = true; rowsNow[0].account = "@ann"; return true; },
+};
+same([...(await Onboarding.channels()).map(c => c.name)], ["telegram", "slack"]);
 await click({ "data-onb-back": "" });
 await click({ "data-onb-next": "" });
-assert.match(dlg().innerHTML, /data-reach-connect="telegram"/);
+html = dlg().innerHTML;
+assert.match(html, /data-reach-connect="telegram"[^>]*>Connect</);
+assert.match(html, /Telegram bot chats are not end-to-end encrypted\./, "the channel's privacy line is shown");
+assert.match(html, /data-channel="slack".*Ask your admin to add Magnus to Slack\./s, "Slack waiting for an admin says so");
+assert.doesNotMatch(html, /data-reach-connect="slack"/, "a channel the admin has not added has no button");
 await click({ "data-reach-connect": "telegram" });
 same(linked, ["telegram"]);
 html = dlg().innerHTML;
-assert.match(html, /data-channel="telegram".*Connected/s, "a linked channel shows Connected");
+assert.match(html, /data-channel="telegram".*Connected as @ann/s, "a linked channel shows Connected and the account");
 assert.match(html, /class="primary" data-onb-next>Continue/);
-delete answers["GET /v1/channels"];
+sandbox.Channels.list = async () => { throw Object.assign(new Error("no"), { status: 404 }); };
 assert.equal((await Onboarding.channels()).length, 0, "a server without channels draws none");
+sandbox.Channels.list = async () => [];
 
 // 4. Your hours: filled from the device and the saved hours, saved with one tap.
 await click({ "data-onb-next": "" });

@@ -1,0 +1,124 @@
+// Channels: other places a person reaches their own Magnus (Telegram and
+// Slack). The Settings card shows each channel the server offers, with
+// Connect or Link, or Unlink, and `Channels` is what the onboarding screen
+// calls too. Admin's Connectors section shows Magnus's Slack app, with Add
+// to Slack (`Channels.slackAdmin`).
+"use strict";
+
+/** @typedef {{id: string, configured: boolean, available: boolean, linked: boolean, account?: string}} ChannelRow */
+/** @typedef {{linked: boolean, account?: string, url?: string}} SlackLink */
+/** @typedef {{id: string, name: string, by: string, at: string}} SlackWorkspace */
+/** @typedef {{enabled: boolean, public: boolean, signing_secret: boolean, client_secret: boolean, workspaces: SlackWorkspace[], urls?: {events: string, interactivity: string, redirect: string}}} SlackAdmin */
+
+/** A channel's name and what the person reads about it before connecting. */
+const CHANNEL_TEXT = {
+  telegram: { title: "Telegram", about: "Write to Magnus, send voice notes and files, and answer approvals from Telegram.", privacy: "Telegram bot chats are not end-to-end encrypted.", connect: "Connect" },
+  slack: { title: "Slack", about: "DM Magnus or @mention it in a thread, send it any message, and answer approvals in Slack.", privacy: "Your messages with Magnus are kept by Slack, in your company's workspace.", connect: "Link" },
+};
+
+/** What a Slack row says before Magnus is in the workspace. */
+const SLACK_NOT_ADDED = "Ask your admin to add Magnus to Slack.";
+
+const Channels = {
+  /** The channels this server offers, each with whether the person linked
+   * it; Slack also while it waits for an admin to add it.
+   * @returns {Promise<ChannelRow[]>} */
+  async list() {
+    const r = await Server.channels.list();
+    return (r.channels || []).filter(c => c.available || (c.id === "slack" && c.configured));
+  },
+  /** Link the channel: Telegram opens its one-time link; Slack links at
+   * once by the person's email, else opens Magnus's DM in Slack, where
+   * writing brings a link. Whether it is linked now.
+   * @param {string} id @returns {Promise<boolean>} */
+  async connect(id) {
+    /** @type {{url?: string, linked?: boolean}} */
+    const r = await Server.channels.link(id);
+    if (r.linked) return true;
+    if (r.url) await Magnus.openExternal(r.url);
+    return false;
+  },
+  /** @param {string} id */
+  unlink: id => Server.channels.unlink(id),
+  /** A channel's name, for any screen that lists them. @param {string} id */
+  title: id => CHANNEL_TEXT[id]?.title || id,
+  /** What a person reads about a channel: its name, what it does, its
+   * privacy line and its button. @param {string} id */
+  text: id => CHANNEL_TEXT[id] || { title: id, about: "", privacy: "", connect: "Connect" },
+  /** What a channel says while it waits for an admin to add Magnus. */
+  notAdded: SLACK_NOT_ADDED,
+  /** The card in Settings, drawn into `el`. Nothing shows while the server
+   * offers no channel. @param {HTMLElement} el */
+  async card(el) {
+    let rows = [];
+    try { rows = await Channels.list(); } catch { rows = []; }
+    if (!rows.length) { el.innerHTML = ""; return; }
+    paint(el, `<h3>Channels</h3><div class="card">${rows.map(c => {
+      const t = Channels.text(c.id);
+      const state = c.linked ? `Linked${c.account ? ` as ${esc(c.account)}` : ""}.` : c.available ? esc(t.about) : esc(SLACK_NOT_ADDED);
+      const act = c.linked ? `<button type="button" class="small" data-channel-unlink="${esc(c.id)}">Unlink</button>`
+        : c.available ? `<button type="button" class="small" data-channel-connect="${esc(c.id)}">${esc(t.connect)}</button>` : "";
+      return `<div class="row" style="flex-wrap:wrap" data-channel-row="${esc(c.id)}"><span><span>${esc(t.title)}</span>
+        <span class="small muted" style="display:block">${state}</span>
+        <span class="small faint" style="display:block">${esc(t.privacy)}</span></span>${act}</div>`;
+    }).join("")}</div>`);
+    el.onclick = async e => {
+      const t = /** @type {HTMLElement} */ (e.target);
+      const connect = /** @type {?HTMLElement} */ (t.closest("[data-channel-connect]"));
+      const unlink = /** @type {?HTMLElement} */ (t.closest("[data-channel-unlink]"));
+      try {
+        if (connect) {
+          const id = connect.dataset.channelConnect || "";
+          if (await Channels.connect(id)) { toast("Linked."); await Channels.card(el); }
+          else toast(id === "slack" ? "Write to Magnus in Slack: it sends you a link to finish." : `Finish linking in ${Channels.title(id)}, then come back here.`);
+        } else if (unlink) { await Channels.unlink(unlink.dataset.channelUnlink || ""); toast("Unlinked."); await Channels.card(el); }
+      } catch (err) { toast(err.message); }
+    };
+  },
+
+  /** Admin › Connectors: Magnus's Slack app, with Add to Slack and the
+   * addresses to give Slack. Nothing shows while it is off.
+   * @param {HTMLElement} el */
+  async slackAdmin(el) {
+    /** @type {?SlackAdmin} */
+    let v = null;
+    try { v = await Server.slack.status(); } catch { v = null; }
+    if (!v || !v.enabled) { el.innerHTML = ""; return; }
+    const missing = [!v.public && "a public address", !v.signing_secret && "the signing secret (slack_signing_secret)", !v.client_secret && "the Slack client secret"].filter(Boolean);
+    const rows = v.workspaces.map(w => `<div class="row" data-slack-workspace="${esc(w.id)}"><span>${esc(w.name)}
+      <span class="small muted" style="display:block">Added by ${esc(w.by || "someone no longer here")}</span></span>
+      <button type="button" class="small" data-slack-remove="${esc(w.id)}">Remove</button></div>`).join("");
+    const urls = v.urls ? `<p class="small muted">Slack posts to ${esc(v.urls.events)} (events) and ${esc(v.urls.interactivity)} (interactivity), and comes back to ${esc(v.urls.redirect)}.</p>` : "";
+    paint(el, `<h2>Magnus in Slack</h2>
+      <p class="small muted">People DM Magnus or @mention it in a thread; each request runs as the person who asked.</p>
+      ${missing.length ? `<p class="small">Still needed: ${esc(missing.join(", "))}.</p>` : ""}
+      ${rows ? `<div class="card">${rows}</div>` : ""}${urls}
+      <button type="button" data-slack-add${missing.length ? " disabled" : ""}>Add to Slack</button>`);
+    el.onclick = async e => {
+      const t = /** @type {HTMLElement} */ (e.target);
+      const remove = /** @type {?HTMLElement} */ (t.closest("[data-slack-remove]"));
+      try {
+        if (t.closest("[data-slack-add]")) {
+          const r = await Server.slack.install();
+          await Magnus.openExternal(r.url);
+          toast("Finish in Slack, then come back here.");
+        } else if (remove) {
+          await Server.slack.remove(remove.dataset.slackRemove || "");
+          toast("Magnus is out of that workspace.");
+          await Channels.slackAdmin(el);
+        }
+      } catch (err) { if (!err.cancelled) toast(err.body?.error || err.message); }
+    };
+  },
+};
+
+// The one-time link Magnus sent in Slack, opened in the app: it links the
+// Slack account to the person signed in, then shows Settings.
+route(/^#\/link\/slack\?code=([^&]+)$/, async (main, code) => {
+  paint(main, `<p class="muted">Linking your Slack account…</p>`);
+  try {
+    await Server.channels.claim(decodeURIComponent(code));
+    toast("Slack is linked to your Magnus account.");
+  } catch (err) { toast(err.body?.error || err.message); }
+  location.replace("#/settings");
+});

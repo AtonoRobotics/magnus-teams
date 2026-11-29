@@ -75,7 +75,7 @@ impl Kernel {
         // below; a grant's, the month's and the team's limits bound it too.
         // Nor a person's agent in a project's channel: the project is its
         // people's, and their memory outlasts their place in it.
-        if !run.config.module("memory_pass") || self.read(|s| s.in_project_channel(&run.id)) {
+        if !run.config.module("memory_pass") || self.read(|s| s.in_project_channel(&run.id) || s.asked_in_shared_place(&run.id)) {
             return Ok(());
         }
         let Some(text) = self.exchange(&run).await? else { return Ok(()) };

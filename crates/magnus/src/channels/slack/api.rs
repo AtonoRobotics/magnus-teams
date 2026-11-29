@@ -1,0 +1,191 @@
+//! Slack's Web API, at the address the config names (`[slack_bot]
+//! api_url`, Slack's own by default): installing (`oauth.v2.access`), who
+//! a user is (`users.info`), reading the thread Magnus was mentioned in
+//! (`conversations.replies`), the person's direct messages
+//! (`conversations.open`), and posting, posting to one person, and
+//! updating a message. A bot token is never in an error from here.
+
+use anyhow::{anyhow, Result};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+
+/// How long any call to Slack may take.
+const CALL_TIMEOUT_SECS: Duration = Duration::from_secs(20);
+/// The longest text one Slack message section takes, in characters.
+pub const SECTION_MAX_CHARS: usize = 3000;
+/// The most messages of a thread read for a mention.
+pub const THREAD_MAX_MESSAGES: usize = 50;
+
+/// An error said without the address it was for.
+fn plain(e: reqwest::Error) -> anyhow::Error {
+    anyhow!("{}", e.without_url())
+}
+
+/// Slack's Web API at one address.
+#[derive(Clone)]
+pub struct Web {
+    base: String,
+    http: reqwest::Client,
+}
+
+/// A workspace's install: the bot's token, its user and the app.
+#[derive(Deserialize, Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Install {
+    pub workspace: String,
+    pub name: String,
+    pub bot_token: String,
+    pub bot_user: String,
+    #[serde(default)]
+    pub app: String,
+}
+
+/// A Slack user as `users.info` gives them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Person {
+    pub name: String,
+    /// Their email, only when Slack has confirmed it.
+    pub email: Option<String>,
+    pub is_bot: bool,
+}
+
+/// One message of a thread: who wrote it and what it says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub user: String,
+    pub text: String,
+}
+
+impl Web {
+    /// The Web API at `api_url`.
+    pub fn new(api_url: &str) -> Result<Web> {
+        // The address the config names: Slack's, or a test's (ci/egress-check.sh).
+        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(CALL_TIMEOUT_SECS).build().map_err(plain)?;
+        Ok(Web { base: api_url.trim_end_matches('/').to_string(), http })
+    }
+
+    async fn answer(r: reqwest::Response, method: &str) -> Result<Value> {
+        let v: Value = r.json().await.map_err(plain)?;
+        if v["ok"] != true {
+            return Err(anyhow!("Slack refused {method}: {}", v["error"].as_str().unwrap_or("no reason given")));
+        }
+        Ok(v)
+    }
+
+    /// A call with a form body, as Slack's read methods take it.
+    async fn form(&self, token: Option<&str>, method: &str, form: &[(&str, &str)]) -> Result<Value> {
+        let mut r = self.http.post(format!("{}/{method}", self.base)).form(form);
+        if let Some(t) = token {
+            r = r.bearer_auth(t);
+        }
+        Self::answer(r.send().await.map_err(plain)?, method).await
+    }
+
+    /// A call with a JSON body, as Slack's write methods take it.
+    async fn post(&self, token: &str, method: &str, body: Value) -> Result<Value> {
+        let r = self.http.post(format!("{}/{method}", self.base)).bearer_auth(token).json(&body).send().await.map_err(plain)?;
+        Self::answer(r, method).await
+    }
+
+    /// Trade an install's code for its bot token (OAuth v2).
+    pub async fn install(&self, client_id: &str, secret: &str, code: &str, redirect: &str) -> Result<Install> {
+        let v = self.form(None, "oauth.v2.access", &[("client_id", client_id), ("client_secret", secret), ("code", code), ("redirect_uri", redirect)]).await?;
+        let s = |p: &str| v.pointer(p).and_then(Value::as_str).unwrap_or_default().to_string();
+        let i = Install { workspace: s("/team/id"), name: s("/team/name"), bot_token: s("/access_token"), bot_user: s("/bot_user_id"), app: s("/app_id") };
+        if i.workspace.is_empty() || i.bot_token.is_empty() {
+            return Err(anyhow!("Slack's install gave no workspace or bot token"));
+        }
+        Ok(i)
+    }
+
+    /// Who `user` is.
+    pub async fn person(&self, token: &str, user: &str) -> Result<Person> {
+        let v = self.form(Some(token), "users.info", &[("user", user)]).await?;
+        let u = &v["user"];
+        let email = u.pointer("/profile/email").and_then(Value::as_str).filter(|_| u["is_email_confirmed"] == true).map(str::to_lowercase);
+        let name = [u.pointer("/profile/display_name"), u.pointer("/profile/real_name"), u.get("name")]
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find(|n| !n.trim().is_empty())
+            .unwrap_or_default()
+            .to_string();
+        Ok(Person { name, email, is_bot: u["is_bot"] == true })
+    }
+
+    /// The user whose email Slack has confirmed is `email`, if there is one.
+    pub async fn lookup(&self, token: &str, email: &str) -> Result<Option<String>> {
+        match self.form(Some(token), "users.lookupByEmail", &[("email", email)]).await {
+            Ok(v) => Ok(v["user"]["id"].as_str().filter(|_| v["user"]["is_email_confirmed"] == true && v["user"]["is_bot"] != true).map(String::from)),
+            Err(e) if e.to_string().contains("users_not_found") => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The thread whose first message is `ts` in `channel`, oldest first.
+    pub async fn thread(&self, token: &str, channel: &str, ts: &str) -> Result<Vec<Said>> {
+        let limit = THREAD_MAX_MESSAGES.to_string();
+        let v = self.form(Some(token), "conversations.replies", &[("channel", channel), ("ts", ts), ("limit", &limit)]).await?;
+        Ok(v["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|m| Said { user: m["user"].as_str().or(m["bot_id"].as_str()).unwrap_or_default().to_string(), text: m["text"].as_str().unwrap_or_default().to_string() })
+            .collect())
+    }
+
+    /// The direct-message conversation with `user`.
+    pub async fn direct(&self, token: &str, user: &str) -> Result<String> {
+        let v = self.form(Some(token), "conversations.open", &[("users", user)]).await?;
+        v.pointer("/channel/id").and_then(Value::as_str).map(String::from).ok_or_else(|| anyhow!("Slack opened no conversation"))
+    }
+
+    /// Post `text` (with `blocks`, if any) in `channel`, in a thread when
+    /// `thread` names one; the message's `ts`.
+    pub async fn say(&self, token: &str, channel: &str, thread: Option<&str>, text: &str, blocks: Option<Value>) -> Result<String> {
+        let mut body = json!({ "channel": channel, "text": text, "unfurl_links": false });
+        if let Some(t) = thread {
+            body["thread_ts"] = json!(t);
+        }
+        if let Some(b) = blocks {
+            body["blocks"] = b;
+        }
+        let v = self.post(token, "chat.postMessage", body).await?;
+        Ok(v["ts"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// Show `text` (and `blocks`) to `user` alone in `channel`.
+    pub async fn whisper(&self, token: &str, channel: &str, user: &str, text: &str, blocks: Option<Value>) -> Result<()> {
+        let mut body = json!({ "channel": channel, "user": user, "text": text });
+        if let Some(b) = blocks {
+            body["blocks"] = b;
+        }
+        self.post(token, "chat.postEphemeral", body).await.map(|_| ())
+    }
+
+    /// Put `text` in place of the message at `ts`, without its buttons.
+    pub async fn update(&self, token: &str, channel: &str, ts: &str, text: &str) -> Result<()> {
+        let body = json!({ "channel": channel, "ts": ts, "text": text, "blocks": [section(text)] });
+        self.post(token, "chat.update", body).await.map(|_| ())
+    }
+}
+
+/// A Block Kit section of plain text, cut to what a section takes.
+pub fn section(text: &str) -> Value {
+    json!({ "type": "section", "text": { "type": "plain_text", "text": text.chars().take(SECTION_MAX_CHARS).collect::<String>() } })
+}
+
+/// A Block Kit button: sent back to the bot with `action` and `value`, or a link.
+pub fn button(text: &str, action: &str, value: Option<&str>, url: Option<&str>, style: Option<&str>) -> Value {
+    let mut b = json!({ "type": "button", "text": { "type": "plain_text", "text": text }, "action_id": action });
+    if let Some(v) = value {
+        b["value"] = json!(v);
+    }
+    if let Some(u) = url {
+        b["url"] = json!(u);
+    }
+    if let Some(s) = style {
+        b["style"] = json!(s);
+    }
+    b
+}
