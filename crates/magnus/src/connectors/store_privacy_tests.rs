@@ -39,11 +39,11 @@ async fn standing(s: &Server, person: &str) -> Standing {
 
 #[test]
 fn a_signature_is_the_bodys_with_the_apps_secret() {
-    let body = br#"{"shop_domain":"acme.myshopify.com"}"#;
+    let body = br#"{"shop_domain":"gone.myshopify.com"}"#;
     let given = signature(std::str::from_utf8(body).unwrap(), SECRET);
     assert!(signed(body, &given, SECRET));
     assert!(!signed(body, &given, "another-secret"));
-    assert!(!signed(br#"{"shop_domain":"other.myshopify.com"}"#, &given, SECRET), "another body");
+    assert!(!signed(br#"{"shop_domain":"stays.myshopify.com"}"#, &given, SECRET), "another body");
     assert!(!signed(body, "", SECRET) && !signed(body, "not base64!", SECRET));
 }
 
@@ -52,43 +52,43 @@ fn a_signature_is_the_bodys_with_the_apps_secret() {
 /// store's redaction ends the sign-ins to that store and no other.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stores_privacy_requests_are_answered_and_its_redaction_ends_its_sign_ins() {
-    store("acme.myshopify.com").await;
-    store("other.myshopify.com").await;
+    store("gone.myshopify.com").await;
+    store("stays.myshopify.com").await;
     let s = server().await;
-    connected(&s, "mo", "acme.myshopify.com").await;
-    connected(&s, "sam", "acme.myshopify.com").await;
-    connected(&s, "ana", "other.myshopify.com").await;
+    connected(&s, "mo", "gone.myshopify.com").await;
+    connected(&s, "sam", "gone.myshopify.com").await;
+    connected(&s, "ana", "stays.myshopify.com").await;
 
-    assert_eq!(webhook(&s, "shop/redact", &redact("acme.myshopify.com"), None).await, 401, "unsigned");
-    assert_eq!(webhook(&s, "shop/redact", &redact("acme.myshopify.com"), Some("not-the-secret")).await, 401, "forged");
+    assert_eq!(webhook(&s, "shop/redact", &redact("gone.myshopify.com"), None).await, 401, "unsigned");
+    assert_eq!(webhook(&s, "shop/redact", &redact("gone.myshopify.com"), Some("not-the-secret")).await, 401, "forged");
     assert_eq!(standing(&s, "mo").await, Standing::Connected);
     assert!(s.audited(ACTION).is_empty());
 
     for topic in ["customers/data_request", "customers/redact"] {
-        assert_eq!(webhook(&s, topic, &customer("acme.myshopify.com"), Some(SECRET)).await, 200, "{topic}");
+        assert_eq!(webhook(&s, topic, &customer("gone.myshopify.com"), Some(SECRET)).await, 200, "{topic}");
     }
     assert_eq!((standing(&s, "mo").await, standing(&s, "sam").await), (Standing::Connected, Standing::Connected), "a customer's request ends no sign-in");
     let recorded = s.audited(ACTION);
     assert_eq!(recorded.len(), 2);
     assert_eq!(
         (recorded[0]["target"].as_str(), recorded[0]["after"]["topic"].as_str(), recorded[0]["after"]["request"].as_u64()),
-        (Some("acme.myshopify.com"), Some("customers/data_request"), Some(9999))
+        (Some("gone.myshopify.com"), Some("customers/data_request"), Some(9999))
     );
     let all = Value::Array(recorded).to_string();
     assert!(!all.contains("john@example.com") && !all.contains("555-625-1199") && !all.contains("191167"), "the customer is not recorded: {all}");
 
     assert_eq!(webhook(&s, "shop/redact", &json!({ "shop_domain": "evil.com" }), Some(SECRET)).await, 400, "not a store");
-    assert_eq!(webhook(&s, "shop/redact", &redact("acme.myshopify.com"), Some(SECRET)).await, 200);
+    assert_eq!(webhook(&s, "shop/redact", &redact("gone.myshopify.com"), Some(SECRET)).await, 200);
     assert_ne!(standing(&s, "mo").await, Standing::Connected);
     assert_ne!(standing(&s, "sam").await, Standing::Connected);
     assert_eq!(s.k.connection_store("shopify", "mo"), None);
     assert_eq!(standing(&s, "ana").await, Standing::Connected, "another store's sign-in stands");
     assert_eq!(s.audited(ACTION).last().unwrap()["after"]["sign_ins_ended"], 2);
     // Shopify may send it again: nothing is left to end.
-    assert_eq!(webhook(&s, "shop/redact", &redact("acme.myshopify.com"), Some(SECRET)).await, 200);
+    assert_eq!(webhook(&s, "shop/redact", &redact("gone.myshopify.com"), Some(SECRET)).await, 200);
     assert_eq!(s.audited(ACTION).last().unwrap()["after"]["sign_ins_ended"], 0);
     // Another topic is acknowledged and nothing is done.
-    assert_eq!(webhook(&s, "products/update", &redact("other.myshopify.com"), Some(SECRET)).await, 200);
+    assert_eq!(webhook(&s, "products/update", &redact("stays.myshopify.com"), Some(SECRET)).await, 200);
     assert_eq!(standing(&s, "ana").await, Standing::Connected);
     s.done().await;
 }

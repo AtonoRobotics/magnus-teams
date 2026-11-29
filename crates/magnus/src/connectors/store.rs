@@ -145,7 +145,9 @@ impl Kernel {
 
 #[cfg(test)]
 pub(crate) mod stand_in {
-    //! A test's stand-in for a store, by its host.
+    //! A test's stand-in for a store, by its host. The map is shared by
+    //! every test in the process, which run at once: a host stands in for
+    //! one test alone, so no test's sign-in reaches another test's store.
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
 
@@ -154,8 +156,15 @@ pub(crate) mod stand_in {
         M.get_or_init(Default::default)
     }
 
-    pub(crate) fn set(host: &str, origin: &str) {
-        all().lock().unwrap().insert(host.to_string(), origin.to_string());
+    /// Stand `origin` in for `host`; refused when another test has it.
+    pub(crate) fn set(host: &str, origin: &str) -> Result<(), String> {
+        match all().lock().unwrap().entry(host.to_string()) {
+            std::collections::hash_map::Entry::Occupied(o) => Err(format!("{host} already stands in for another test, at {}: name a store of your own", o.get())),
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(origin.to_string());
+                Ok(())
+            }
+        }
     }
 
     pub(super) fn get(host: &str) -> Option<String> {

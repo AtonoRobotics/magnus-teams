@@ -35,7 +35,7 @@ async fn token(State(f): State<Arc<Fake>>, axum::Form(form): axum::Form<HashMap<
 pub(crate) async fn store(host: &str) -> Arc<Fake> {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let f = Arc::new(Fake::default());
-    stand_in::set(host, &format!("http://{}", l.local_addr().unwrap()));
+    stand_in::set(host, &format!("http://{}", l.local_addr().unwrap())).unwrap();
     let app = Router::new().route("/admin/oauth/access_token", post(token)).with_state(f.clone());
     tokio::spawn(async move { axum::serve(l, app).await });
     f
@@ -82,6 +82,17 @@ pub(crate) async fn connected(s: &Server, person: &str, host: &str) {
     came_back_to(s, &answer).await;
     s.k.connector_sign_in_complete("shopify", person, &state, "the-code", None).await.unwrap();
     assert_eq!(s.k.connection_store("shopify", person).as_deref(), Some(host));
+}
+
+/// A store stands in for one test alone: a second test naming the same
+/// store would send its sign-in to the first test's store, at random, as
+/// the tests run at once.
+#[test]
+fn a_store_stands_in_for_one_test_alone() {
+    stand_in::set("only-here.myshopify.com", "http://127.0.0.1:1").unwrap();
+    let e = stand_in::set("only-here.myshopify.com", "http://127.0.0.1:2").unwrap_err();
+    assert!(e.contains("already stands in for another test"), "{e}");
+    assert_eq!(stand_in::get("only-here.myshopify.com").as_deref(), Some("http://127.0.0.1:1"));
 }
 
 /// Shopify's signature is checked over the fields as they came and as
