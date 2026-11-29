@@ -2,11 +2,11 @@
 // (decisions/2026-11-21-aurora-alerts.md). In a real browser, with the app's
 // theme and sheets, asks.js, notices.js and the Nova scripts, on a page
 // shaped like the app's:
-// - a decision about this conversation opens beside it with its answers;
-//   the thread keeps one line for it instead of the card, and it is not also
-//   a box;
-// - a decision from elsewhere is a box under the conversation, with its
-//   answers in the box;
+// - a decision waits in a box with its answers, the panel shut until asked
+//   for (decisions/2026-11-24-autonomous-stage-and-waves-abc.md); the
+//   thread keeps one line for it instead of the card;
+// - opened, it is made beside the conversation with its answers, and is not
+//   also a box; the next decision, from elsewhere, takes the box;
 // - a teammate's message is a box, not a pop-up; opened, it goes;
 // - answered beside the conversation, the card says the answer, the line
 //   above the composer says what a toast would, and the canvas then closes
@@ -41,24 +41,33 @@ try {
   // A decision here and one from elsewhere arrive.
   await p.evaluate(([a, b]) => { FX.pending = [a, b]; drawThread(); }, [ask("i1", "c1", "Book the Lisbon flight for $412?"), ask("i2", "c9", "Pay the $912 deposit?")]);
   await p.waitForTimeout(400);
-  const first = await p.evaluate(() => {
+  /** The conversation's decision, its thread line, the stage's boxes and the decision box shown. */
+  const look = () => p.evaluate(() => {
     const thread = document.querySelector('#thread .card.item[data-id="i1"]');
     const line = document.querySelector("#thread .nova-decision-line");
     const tiles = [...document.querySelectorAll(".stage-bento > .stage-tile:not(.stage-tile-leaving)")];
-    const box = document.querySelector('.stage-tile[data-tile="approval:i2"]');
+    const box = document.querySelector('.stage-tile[data-tile^="approval:"]:not(.stage-tile-leaving)');
     return {
-      opened: FX.opened,
+      opened: [...FX.opened],
       beside: !!document.querySelector('#detail .stage-artifact .card.item[data-id="i1"] .ask-answers button'),
       cardShown: thread ? getComputedStyle(thread).display !== "none" : null,
       line: line && { state: line.dataset.state, said: line.querySelector(".nova-decision-said").textContent, what: line.querySelector(".nova-decision-what").textContent, opens: line.querySelector(".nova-decision-open")?.dataset.open },
       tiles: tiles.map(t => t.dataset.tile),
-      box: box && { tag: box.tagName, answers: [...box.querySelectorAll(".ask-answers button")].map(b => b.textContent), title: box.querySelector("a.stage-tile-title")?.dataset.open },
+      box: box && { tag: box.tagName, answers: [...box.querySelectorAll(".ask-answers button")].map(b => b.textContent), title: box.querySelector("a.stage-tile-link")?.dataset.open },
     };
   });
-  check("a decision about this conversation opens beside it, with its answers", () => assert.deepEqual([first.opened, first.beside], [["item:i1 (auto)"], true]));
+  const first = await look();
+  check("a decision waits in its box, the panel shut until asked for", () => assert.deepEqual([first.opened, first.box], [[], { tag: "DIV", answers: ["Allow", "Don't allow"], title: "item:i1" }], JSON.stringify(first)));
   check("the thread keeps a line for it instead of the card", () => assert.deepEqual([first.cardShown, first.line], [false, { state: "waiting", said: "Needs your decision", what: "Book the Lisbon flight for $412?", opens: "item:i1" }]));
-  check("the decision beside the conversation is not also a box", () => assert.ok(!first.tiles.includes("approval:i1"), JSON.stringify(first.tiles)));
-  check("a decision from elsewhere is a box with its answers in it", () => assert.deepEqual(first.box, { tag: "DIV", answers: ["Allow", "Don't allow"], title: "item:i2" }));
+
+  // The person opens it, as its box's Full details link does.
+  await p.evaluate(() => openPanel("item:i1"));
+  await p.evaluate(() => NovaStage.refresh());
+  await p.waitForTimeout(400);
+  const opened = await look();
+  check("opened, the decision is made beside the conversation, with its answers", () => assert.ok(opened.beside, JSON.stringify(opened)));
+  check("the decision beside the conversation is not also a box", () => assert.ok(!opened.tiles.includes("approval:i1"), JSON.stringify(opened.tiles)));
+  check("the next decision, from elsewhere, takes the box with its answers in it", () => assert.deepEqual(opened.box, { tag: "DIV", answers: ["Allow", "Don't allow"], title: "item:i2" }));
 
   // A teammate writes: a box, not a pop-up.
   await p.evaluate(() => Notices.show({ key: "team:w1:n1", title: "Elena in #launch", body: "Can you check the deck?", system: "", href: "#/team/w1" }));
@@ -109,8 +118,8 @@ try {
   await r.waitForTimeout(150);
   await r.evaluate(a => { FX.pending = [a]; drawThread(); }, ask("i3", "c1", "Send the invite?"));
   await r.waitForTimeout(300);
-  const still = await r.evaluate(() => ({ beside: Panel.what, line: !!document.querySelector("#thread .nova-decision-line") }));
-  check("with reduced motion, decisions are in the same places", () => assert.deepEqual(still, { beside: "item:i3", line: true }));
+  const still = await r.evaluate(() => ({ beside: Panel.what, box: !!document.querySelector('.stage-tile[data-tile="approval:i3"]'), line: !!document.querySelector("#thread .nova-decision-line") }));
+  check("with reduced motion, decisions are in the same places", () => assert.deepEqual(still, { beside: null, box: true, line: true }));
 
   // A page with no conversation, so no stage: a message is a pop-up.
   await r.evaluate(() => { const c = document.querySelector("#main > section.conv"); const settings = document.createElement("section"); settings.textContent = "Settings"; c.replaceWith(settings); Notices.show({ key: "team:w1:n3", title: "Elena", body: "Hi", system: "", href: "#/team/w1" }); settings.replaceWith(c); });

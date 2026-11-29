@@ -70,7 +70,10 @@ html[data-style="nova"] nav.side .brand .logo > svg {
     box-shadow: none;
   }
 
+  /* The panel keeps its own width while its column grows, so it slides in
+     from the right edge (nova-shell.css). */
   html[data-style="nova"] body[data-workspace=split]:not([data-navigation=drawer]) .shell > aside.detail {
+    min-width: var(--panel-width, 360px);
     border-left: 0;
     background: transparent;
   }
@@ -244,6 +247,14 @@ html[data-style="nova"] .card {
   border-radius: var(--r-lg);
   background: var(--surface);
   padding: 14px 16px;
+}
+
+/* The computer's card holds what is in it: nothing touches its edge.
+   Full screen keeps computer.css's. */
+html[data-style="nova"] .computer-view:not(:fullscreen) {
+  padding: 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
 }
 
 html[data-style="nova"] .appearance .seg {

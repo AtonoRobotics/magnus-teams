@@ -18,6 +18,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sheets, scripts } from "./nova-kit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (/** @type {string} */ n) => readFileSync(join(here, "../ui", n), "utf8");
@@ -46,12 +47,12 @@ function toast(m) { FX.toasts.push(m); }
 function load(k, d) { return d; }
 function save() {}`;
 
-const html = `<!doctype html><html><head><style>${["base.css", "layout.css", "chat.css", "nova.css", "nova-compact.css"].map(read).join("\n")}
+const html = `<!doctype html><html><head><style>${sheets()}
 .scroller { height: 120px; width: 300px; overflow: auto; }</style></head>
 <body><script>${read("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "reduced" });</script>
 <div class="scroller" id="scroller"><div style="height:900px">Lines</div></div><div id="away" style="height:60px">Elsewhere</div>
 <div id="composer" style="margin-top:260px;width:640px"></div>
-<script>${stubs}</script><script>${picker}</script><script>${read("chat-composer.js")}</script><script>${read("nova-compact.js")}</script></body></html>`;
+<script>${stubs}</script><script>${picker}</script>${scripts(["chat-composer.js", "nova-compact.js"])}</body></html>`;
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 /** @type {string[]} */

@@ -261,7 +261,15 @@ const NovaReasoning = (() => {
    */
   function tell(msg, ms) {
     if (!on()) return false;
-    const line = /** @type {HTMLElement|undefined} */ ([...document.querySelectorAll(".nova-say-state")].find(l => /** @type {HTMLElement} */ (l).offsetParent !== null));
+    // At rest the line is hidden until it has something to say (nova.css), so
+    // a line counts as shown if it shows once it is saying this.
+    const line = /** @type {HTMLElement|undefined} */ ([...document.querySelectorAll(".nova-say-state")].find(l => {
+      const had = l.hasAttribute("data-told");
+      l.setAttribute("data-told", "");
+      const shown = /** @type {HTMLElement} */ (l).offsetParent !== null;
+      if (!had) l.removeAttribute("data-told");
+      return shown;
+    }));
     const told = line?.querySelector(".nova-say-told");
     if (!line || !told) return false;
     told.textContent = msg;

@@ -715,3 +715,25 @@ html[data-style="nova"] dialog::backdrop {
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
+
+/* ---------- The workspace slides open and closed ----------
+   The shell keeps four columns whether or not work is open (splitter and
+   panel at 0px when closed): grid tracks only animate between lists of the
+   same length. The panel keeps its own width while its column grows, so it
+   slides in from the right edge; closing, nova.js slides its last frame out
+   (novaPanelLeave) while the column folds. */
+@media (min-width: 761px) {
+  html[data-style="nova"] body:not([data-navigation=drawer]):not([data-workspace=split]) .shell {
+    grid-template-columns: var(--nav-width) minmax(0, 1fr) 0px 0px;
+  }
+
+  html[data-style="nova"][data-motion="full"] body:not([data-navigation=drawer]) .shell {
+    transition: grid-template-columns .52s var(--ease);
+  }
+
+  /* Dragging the splitter or resizing the window follows the pointer. */
+  html[data-style="nova"][data-motion="full"] body:not([data-navigation=drawer]) .shell:has(> #workspace-splitter:active),
+  html[data-style="nova"][data-motion="full"][data-nova-resizing] body:not([data-navigation=drawer]) .shell {
+    transition: none;
+  }
+}

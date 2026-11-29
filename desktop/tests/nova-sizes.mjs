@@ -1,5 +1,8 @@
 // Nova's sizes move (decisions/2026-11-21-aurora-sizes.md). In a real
-// browser, on the page nova-alerts.mjs checks (nova-alerts-page.mjs):
+// browser, on the page nova-alerts.mjs checks (nova-alerts-page.mjs), at a
+// width where the bento sits under the conversation (a conversation under
+// 820px; wider, it is a column beside it,
+// decisions/2026-11-24-side-and-bottom-bento-stage.md):
 // - a box arriving under the conversation grows the bento over time, and
 //   the conversation shrinks with it, instead of both jumping in one frame;
 // - a conversation read to its end stays at its end while it shrinks;
@@ -22,6 +25,8 @@ const { chromium } = createRequire(import.meta.url)(join(root, "browser/node_mod
 const exe = process.env.MAGNUS_CHROMIUM;
 if (!exe) { console.error("MAGNUS_CHROMIUM is not set"); process.exit(2); }
 
+/** A window whose conversation is under 820px wide beside the 228px sidebar. */
+const UNDER = { width: 1000, height: 900 };
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const failures = [];
 const check = (what, fn) => { try { fn(); console.log(`ok - ${what}`); } catch (e) { failures.push(`${what}: ${e.message}`); console.log(`not ok - ${what}`); } };
@@ -35,7 +40,7 @@ const long = () => {
 };
 const atEnd = () => { const t = document.getElementById("thread"); return t.scrollHeight - t.scrollTop - t.clientHeight < 4; };
 try {
-  const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const p = await browser.newPage({ viewport: UNDER });
   p.on("pageerror", e => failures.push(`page error: ${e.message}`));
   await p.setContent(page("full"));
   await p.waitForTimeout(300);
@@ -76,7 +81,7 @@ try {
   check("its room closes after the box has faded, not before", () => assert.ok(back - full < (whole - full) / 2, JSON.stringify({ full, back, whole })));
 
   // Reduced motion: at once.
-  const r = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const r = await browser.newPage({ viewport: UNDER });
   r.on("pageerror", e => failures.push(`reduced page error: ${e.message}`));
   await r.setContent(page("reduced"));
   await r.waitForTimeout(300);

@@ -10,42 +10,40 @@
 // - a task with a plan shows the plan's steps;
 // - when the answer comes the pill sits above it, mint, says how many steps
 //   in how long, and folds over time; a click opens it again;
-// - above the composer a line says the state, in its colour; the composer
-//   glows on focus and grows over time as the person types;
+// - above the composer a line says the state, in its colour (working in the
+//   accent's text colour); the composer's rim brightens on focus, and it
+//   grows over time as the person types;
 // - other styles have none of it.
 //
 // MAGNUS_CHROMIUM  Chrome to drive
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sheets, scripts, nova } from "./nova-kit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
-const ui = name => readFileSync(join(here, "../ui", name), "utf8");
 const { chromium } = createRequire(import.meta.url)(join(root, "browser/node_modules/playwright-core"));
 const exe = process.env.MAGNUS_CHROMIUM;
 if (!exe) { console.error("MAGNUS_CHROMIUM is not set"); process.exit(2); }
 
-// What the page gives the pill: the theme's stage test, and the task as the
-// server says it now (TASK, changed by the test).
+// What the page gives the pill: the task as the server says it now (TASK,
+// changed by the test).
 const stubs = `
-var Theme = { stage: s => ["nova", "nova"].includes(s) };
 var TASK = { task_id: "t4", status: "running", created_at: new Date(Date.now() - 12000).toISOString(), status_line: null, plan: null };
 var Server = { tasks: { get: async () => JSON.parse(JSON.stringify(TASK)) } };`;
 
 const running = `<div class="entry agent" data-entry="a:t4" data-kind="turn"><div class="msg magnus"><div class="small faint">Working on an answer…</div><div class="pre" data-live="t4"></div></div></div>`;
 const answered = `<div class="entry agent" data-entry="a:t4" data-kind="answer"><div class="msg magnus" data-answer data-task="t4"><div class="byline small faint">Magnus</div><div class="answer-body"><p>The flights are compared.</p></div></div></div>`;
 
-const page = `<!doctype html><html data-style="nova" data-mode="dark" data-motion="full" data-background="off"
-  style="--bg:#05070E;--surface:#0E1424;--main:#0B1020;--fg:#E8EEF9;--fg2:#B5C0D4;--muted:#8592A8;--faint:#6B7891;--line-strong:rgba(255,255,255,.2);--warn:#F5B544;--ok:#34D399;--shadow:0 20px 50px rgba(0,0,0,.4);--nova-glass:rgba(13,19,34,.62);--nova-glass-strong:rgba(15,22,40,.82);--nova-rim:rgba(186,215,255,.12);--nova-beam-a:#38BDF8;--nova-beam-b:#9B6DFF;--nova-spot:rgba(79,157,255,.2);--nova-mx:50%;--nova-my:50%;--ease:cubic-bezier(.22,1,.36,1);--r-sm:10px;--r-md:16px;--r-lg:22px;--r-xl:26px;--r-pill:999px;--r-composer:22px">
-<head><style>${ui("base.css")}${ui("layout.css")}${ui("chat.css")}${ui("nova.css")}${ui("nova-widgets.css")}</style></head>
-<body><div class="shell"><main id="main"><section class="conv"><header class="conv-head"><div class="row"></div></header>
+const page = `<!doctype html><html>
+<head><style>${sheets()}</style></head>
+<body>${nova()}<div class="shell"><main id="main"><section class="conv"><header class="conv-head"><div class="row"></div></header>
   <div class="thread" id="thread">${running}</div>
   <div class="composer-slot" id="slot"><form class="say"><textarea id="msg" rows="1"></textarea><div class="say-bar"></div></form></div>
 </section></main></div>
-<script>${stubs}</script><script>${ui("nova.js")}</script><script>${ui("nova-reasoning.js")}</script>
+<script>${stubs}</script>${scripts(["nova.js", "nova-reasoning.js"])}
 <script>const box = document.getElementById("msg"); box.addEventListener("input", () => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; });</script></body></html>`;
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -114,7 +112,7 @@ try {
   const reopened = await p.evaluate(() => Math.round(document.querySelector(".nova-reason-body").getBoundingClientRect().height));
   check("a click opens it again", () => assert.ok(reopened > 0, String(reopened)));
 
-  // The composer: the state above it, a glow on focus, growth over time.
+  // The composer: the state above it, its rim on focus, growth over time.
   const line = await p.evaluate(() => { const l = document.querySelector("#slot > .nova-say-state"); return { text: l?.textContent, next: l?.nextElementSibling?.matches(".say"), color: l && getComputedStyle(l).color }; });
   // Work running elsewhere has its own card: under this conversation, whose
   // answer is in, the line stays at rest (installed app, test.427: "pong",
@@ -127,16 +125,16 @@ try {
   check("work elsewhere does not say this answered conversation is working", () => assert.deepEqual([elsewhere.app, elsewhere.line], ["working", "Ready · standing by"], JSON.stringify(elsewhere)));
   await p.evaluate(() => { document.getElementById("thread").insertAdjacentHTML("beforeend", '<span class="st working"></span>'); });
   await p.waitForTimeout(450);
-  const working = await p.evaluate(() => { const l = document.querySelector(".nova-say-state"); return { text: l.textContent, color: getComputedStyle(l).color }; });
+  const working = await p.evaluate(() => { const l = document.querySelector(".nova-say-state"), probe = document.createElement("i"); probe.style.color = "var(--accent-text)"; document.body.append(probe); const accent = getComputedStyle(probe).color; probe.remove(); return { text: l.textContent, color: getComputedStyle(l).color, accent }; });
   check("above the composer a line says the state Magnus is in", () => assert.deepEqual([line.text, line.next, working.text], ["Ready · standing by", true, "Working…"]));
-  check("the line takes the state's colour", () => assert.deepEqual([line.color !== working.color, working.color], [true, "rgb(56, 189, 248)"]));
-  const glowBefore = await p.evaluate(() => getComputedStyle(document.getElementById("slot"), "::before").opacity);
+  check("the line takes the state's colour", () => assert.deepEqual([line.color !== working.color, working.color], [true, working.accent]));
+  const rim = () => p.evaluate(() => getComputedStyle(document.querySelector("#slot .say")).borderTopColor);
+  const rimBefore = await rim();
   await p.focus("#msg");
   await p.waitForTimeout(150);
-  const glowMid = await p.evaluate(() => Number(getComputedStyle(document.getElementById("slot"), "::before").opacity));
-  await p.waitForTimeout(500);
-  const glowAfter = await p.evaluate(() => getComputedStyle(document.getElementById("slot"), "::before").opacity);
-  check("the composer glows on focus, over time", () => assert.ok(glowBefore === "0" && glowMid > 0 && glowMid < 1 && glowAfter === "1", JSON.stringify({ glowBefore, glowMid, glowAfter })));
+  const rimFocused = await rim();
+  const strong = await p.evaluate(() => { const probe = document.createElement("i"); probe.style.color = "var(--line-strong)"; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; });
+  check("the composer's rim brightens on focus", () => assert.deepEqual([rimBefore !== rimFocused, rimFocused], [true, strong]));
   // Each height change the composer is given, as it is asked for.
   await p.evaluate(() => { window.GREW = []; const animate = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (this.id === "msg") window.GREW.push(k.map(x => x.height)); return animate.call(this, k, o); }; });
   await p.keyboard.type("Line one");

@@ -52,7 +52,7 @@ try {
       ? NovaStage.shell({ kind: "item", title: "Item", backBtn: b, body: i ? card(i) : '<p class="empty">This decision is gone.</p>' })
       : NovaStage.shell({ kind: "task", title: "Plan the trip", head: null, backBtn: b, body: "<p>The plan</p>" });
   }, /** @type {const} */ ([what, back]));
-  const open = { ...ask("i1", "c1", sentence), consequence: "It is sent as you and cannot be taken back.", ask: { sentence, offers: ["allow", "dont_allow"], content: { to: "sales@tubes.example", body: "Please quote 40 tubes." } } };
+  const open = { ...ask("i1", "c1", sentence), consequence: "It is sent as you and cannot be taken back.", details: { input: { to: "sales@tubes.example", body: "Please quote 40 tubes." } } };
   await p.evaluate(i => { FX.pending = [i]; }, open);
   await show("item:i1", '<button type="button" class="back">← Back</button>');
   await p.waitForTimeout(200);
@@ -67,7 +67,8 @@ try {
 
   const body = await p.evaluate(() => {
     const c = /** @type {HTMLElement} */ (document.querySelector("#detail .stage-artifact"));
-    const more = [...c.querySelectorAll("details")];
+    // The answers' own options (edit, a note when declining) are disclosures of their own.
+    const more = [...c.querySelectorAll("details.ask-content")];
     const seen = (/** @type {Element|null} */ el) => !!el && /** @type {HTMLElement} */ (el).offsetParent !== null && el.getBoundingClientRect().height > 0;
     return {
       disclosures: more.length,

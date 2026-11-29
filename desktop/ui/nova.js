@@ -182,16 +182,6 @@
     if (!active) return;
     ensureCanvases();
 
-    // Mark active tool/work containers for rotating conic-gradient execution beams
-    // (skip borderless inline task lists inside the thread; their bento box carries the beam).
-    document.querySelectorAll(".tcard:not(.reqgroup.chatcard .tcard), .companion-active-card").forEach((el) => {
-      const running =
-        el.matches(".companion-active-card") ||
-        el.matches('.tcard[data-status="running"], .tcard[data-status="working"], .tcard[data-status="queued"]') ||
-        !!el.querySelector('.st.working, .comp-dot.run, [data-status="running"], [data-status="working"]');
-      el.classList.toggle("nova-executing", running);
-    });
-
     // Entrances, keyed on what is shown (see markEntrances)
     markEntrances();
     watchDetail();
@@ -399,7 +389,6 @@
     active = false;
     if (unsubFrame) { unsubFrame(); unsubFrame = null; }
     if (fieldCanvas) { fieldCanvas.remove(); fieldCanvas = null; }
-    document.querySelectorAll(".nova-executing").forEach((el) => el.classList.remove("nova-executing"));
     document.querySelectorAll(".nova-detail-ghost").forEach((el) => el.remove());
     if (detailObs) { detailObs.disconnect(); detailObs = null; }
     detailEl = null;

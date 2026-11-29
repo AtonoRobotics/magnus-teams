@@ -364,7 +364,6 @@ const NovaStage = (() => {
         if (moving()) { b.classList.add("stage-tile-enter"); b.addEventListener("animationend", () => b.classList.remove("stage-tile-enter"), { once: true }); }
       }
       b.classList.add("stage-tile");
-      b.classList.toggle("nova-executing", c.tone === "run");
       b.dataset.tone = c.tone;
       if (c.tier) b.dataset.tier = c.tier; else delete b.dataset.tier;
       if (tag === "A") {
@@ -414,7 +413,9 @@ const NovaStage = (() => {
     if (conv && bento.classList.contains("stage-bento") && conv.dataset.stageMode === "composed" && conv.getBoundingClientRect().width >= 820) return;
     const now = sizeOf(bento);
     if (Math.abs(now.height - was.height) < 1 && Math.abs(now.margin - was.margin) < 1) return;
-    const a = bento.animate([{ height: `${was.height}px`, marginTop: `${was.margin}px` }, { height: `${now.height}px`, marginTop: `${now.margin}px` }], { duration: MOVE_MS, easing: now.height < was.height ? FOLD_EASE : MOVE_EASE });
+    // max-height moves too: an emptied bento's is 0 (nova-stage.css), which
+    // would shut its room at once, before the leaving box has faded.
+    const a = bento.animate([{ height: `${was.height}px`, maxHeight: `${was.height}px`, marginTop: `${was.margin}px` }, { height: `${now.height}px`, maxHeight: `${now.height}px`, marginTop: `${now.margin}px` }], { duration: MOVE_MS, easing: now.height < was.height ? FOLD_EASE : MOVE_EASE });
     a.id = "stage-grow";
     const thread = conv?.querySelector(":scope > .thread");
     if (!thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight > END_PX) return;

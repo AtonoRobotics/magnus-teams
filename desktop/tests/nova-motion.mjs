@@ -10,7 +10,6 @@
 // - a panel showing something new enters;
 // - the hero arriving does not move the conversation's scroll;
 // - focusing the composer does not change Nova's state;
-// - a card that starts working keeps its own surface;
 // - the stage slides like the mockup's: opening work grows the panel's column
 //   over time (not in one jump) with the panel at its own width, so it slides
 //   in; closing leaves the panel's last frame sliding out, then gone.
@@ -18,13 +17,12 @@
 // MAGNUS_CHROMIUM  Chrome to drive
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sheets, scripts, nova } from "./nova-kit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
-const ui = name => readFileSync(join(here, "../ui", name), "utf8");
 const { chromium } = createRequire(import.meta.url)(join(root, "browser/node_modules/playwright-core"));
 const exe = process.env.MAGNUS_CHROMIUM;
 if (!exe) { console.error("MAGNUS_CHROMIUM is not set"); process.exit(2); }
@@ -33,17 +31,15 @@ const answer = blocks => `<div class="entry agent" data-entry="a1" data-kind="an
 const message = `<div class="entry me" data-entry="m1" data-kind="message"><div class="msg me">Plan the trip</div></div>`;
 const card = status => `<div class="tcard" data-status="${status}"><span class="st">${status}</span></div>`;
 const panel = key => `<div class="detail-head"></div><div class="detail-body" data-panel="${key}"><div class="layer"><h3>${key}</h3></div></div>`;
-const page = `<!doctype html><html data-style="nova" data-mode="dark" data-motion="full" data-background="off"
-  style="--bg:#05070E;--surface:#0E1424;--nova-glass:rgba(13,19,34,.62);--nova-glass-strong:rgba(15,22,40,.82);--nova-rim:rgba(186,215,255,.12);--nova-beam-a:#38BDF8;--nova-beam-b:#9B6DFF;--nova-spot:rgba(79,157,255,.2);--ease:cubic-bezier(.22,1,.36,1);--r-md:16px">
-<head><style>${ui("nova.css")}</style></head>
-<body><div class="shell">
+const page = `<!doctype html><html>
+<head><style>${sheets()}</style></head>
+<body>${nova()}<div class="shell">
   <nav class="side"><div class="brand"><span class="logo"><svg></svg></span></div></nav>
   <main id="main"><section class="conv"><div class="conv-head"><div class="row"></div></div>
     <div class="thread" id="thread" style="height:300px;overflow:auto">${message}${answer(["One", "Two"])}${card("done")}</div>
     <div id="composer"><div class="say"><textarea id="msg"></textarea></div></div></section></main>
   <aside class="detail" id="detail">${panel("activity")}</aside>
-  <div class="computer-view"><span class="state-pill" data-pill="asleep">Asleep</span></div>
-</div><script>${ui("nova.js")}</script></body></html>`;
+</div>${scripts(["nova.js"])}</body></html>`;
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const failures = [];
@@ -80,42 +76,31 @@ try {
   await p.evaluate(detail => { document.getElementById("detail").innerHTML = detail; }, panel("files"));
   await p.waitForTimeout(600);
   const entered = await took();
-  check("a panel showing something new enters", () => assert.ok(entered.some(a => a.startsWith("novaViewIn")), JSON.stringify(entered)));
+  check("a panel showing something new enters", () => assert.ok(entered.some(a => a.endsWith("nova-view-in")), JSON.stringify(entered)));
 
   // The hero arrives in a scrolled conversation.
   const scroll = await p.evaluate(async () => {
     const t = document.getElementById("thread");
-    t.insertAdjacentHTML("afterbegin", `<div style="height:900px"></div>`);
+    t.insertAdjacentHTML("afterbegin", `<div style="height:900px;flex:none"></div>`);
     t.scrollTop = 200;
+    window.__probe = { sh: t.scrollHeight, ch: t.clientHeight, top: t.scrollTop, ov: getComputedStyle(t).overflowY, d: getComputedStyle(t).display, h: getComputedStyle(t).height };
     t.insertAdjacentHTML("beforeend", `<div class="hello-head"><h1 class="hello-title">Hello</h1></div>`);
     await new Promise(r => setTimeout(r, 300));
     return t.scrollTop;
   });
-  check("the hero arriving keeps the conversation where it was scrolled", () => assert.equal(scroll, 200));
+  const probe = await p.evaluate(() => JSON.stringify(window.__probe));
+  check("the hero arriving keeps the conversation where it was scrolled", () => assert.equal(scroll, 200, probe));
 
   // Focusing the composer is not the agent thinking.
   const state = await p.evaluate(async () => { document.getElementById("msg").focus(); await new Promise(r => setTimeout(r, 300)); return document.documentElement.dataset.novaState; });
   check("focusing the composer leaves Nova's state idle", () => assert.equal(state, "idle"));
 
-  // A card or computer that starts working keeps its surface; the beam is a
-  // ring drawn over its edge.
-  const surface = q => p.evaluate(q => { const s = getComputedStyle(document.querySelector(q)); return `${s.backgroundColor} ${s.backgroundImage}`; }, q);
-  const cardBefore = await surface(".tcard"), screenBefore = await surface(".computer-view");
-  await p.evaluate(() => { document.querySelector(".tcard").dataset.status = "running"; document.querySelector(".computer-view .state-pill").dataset.pill = "working"; });
-  await p.waitForTimeout(300);
-  const running = await p.evaluate(() => document.querySelector(".tcard").classList.contains("nova-executing"));
-  const ring = await p.evaluate(() => getComputedStyle(document.querySelector(".computer-view"), "::before").backgroundImage);
-  const cardAfter = await surface(".tcard"), screenAfter = await surface(".computer-view");
-  check("a card that starts working is marked working", () => assert.ok(running));
-  check("a card that starts working keeps its own surface", () => assert.equal(cardAfter, cardBefore));
-  check("a computer that starts working keeps its own surface", () => assert.equal(screenAfter, screenBefore));
-  check("a computer that starts working wears the beam ring", () => assert.match(ring, /conic-gradient/));
-
-  // The stage, with the app's layout.css under Nova's.
+  // The stage, in the app's shell.
   const sp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   sp.on("pageerror", e => failures.push(`page error: ${e.message}`));
-  await sp.setContent(page.replace(`<style>${ui("nova.css")}</style>`, `<style>${ui("layout.css")}${ui("nova.css")}</style>`)
-    .replace('<body><div class="shell">', '<body data-navigation="expanded" data-workspace="conversation"><div class="shell" style="--nav-width:228px;--panel-width:360px;--splitter-width:16px;--conversation-min-width:560px;--workspace-height:900px;height:900px"><div class="workspace-bar"></div>')
+  await sp.setContent(page
+    .replace("<body>", '<body data-navigation="expanded" data-workspace="conversation">')
+    .replace('<div class="shell">', '<div class="shell" style="--nav-width:228px;--panel-width:360px;--splitter-width:16px;--conversation-min-width:560px;--workspace-height:900px;height:900px"><div class="workspace-bar"></div>')
     .replace('<aside class="detail" id="detail">', '<div id="workspace-splitter" hidden></div><aside class="detail" id="detail" hidden>'));
   await sp.waitForTimeout(400);
   const track = () => sp.evaluate(() => getComputedStyle(document.querySelector(".shell")).gridTemplateColumns.split(" ").map(parseFloat));

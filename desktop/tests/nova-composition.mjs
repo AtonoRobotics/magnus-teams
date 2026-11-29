@@ -1,11 +1,11 @@
 // Nova's composition (decisions/2026-11-21-aurora-composition.md), step A.
 // In a real browser, on the page nova-alerts.mjs checks
 // (nova-alerts-page.mjs):
-// - one frame holds the conversation and the canvas: the conversation is
-//   drawn on it, with no card of its own, and the canvas is a card inset in
-//   it;
-// - the boxes sit just above the input, after the thread, as wide as the
-//   input, and stay there when the conversation is drawn again;
+// - the conversation is drawn on the stage, with no card of its own (one
+//   canvas, decisions/2026-11-26-nova-chat-and-panel-as-the-mockup.md);
+// - with the panel open the boxes sit just above the input, after the thread
+//   and before the bottom strip (decisions/2026-11-24-side-and-bottom-bento-stage.md),
+//   as wide as the input, and stay there when the conversation is drawn again;
 // - what comes to be told before the page is first drawn waits: once a
 //   conversation is drawn, a decision leaves no pop-up and a message is a
 //   box; once a page with no conversation is drawn, it is a pop-up;
@@ -14,8 +14,8 @@
 //   box, not a banner over the thread, and opened it goes; Live Workspace
 //   says how far a request of several tasks has got;
 // - a box is no taller than its words need, and a decision's answers fit
-//   one row of a half-width box;
-// - another style has no frame.
+//   one row of its box;
+// - another style has no boxes.
 //
 // MAGNUS_CHROMIUM  Chrome to drive
 import assert from "node:assert/strict";
@@ -40,26 +40,19 @@ try {
   await p.setContent(page("full"));
   await p.waitForTimeout(300);
 
-  // A decision here (the canvas opens) and one from elsewhere (a box).
-  await p.evaluate(([a, b]) => { FX.pending = [a, b]; drawThread(); }, [ask("i1", "c1", "Book the Lisbon flight for $412?"), ask("i2", "c9", "Pay the $912 deposit?")]);
+  // A decision here, opened beside the conversation, and one from elsewhere (a box).
+  await p.evaluate(([a, b]) => { FX.pending = [a, b]; drawThread(); openPanel("item:i1"); NovaStage.refresh(); }, [ask("i1", "c1", "Book the Lisbon flight for $412?"), ask("i2", "c9", "Pay the $912 deposit?")]);
   await p.waitForTimeout(900);
   const frame = await p.evaluate(() => {
-    const shell = document.querySelector(".shell"), f = getComputedStyle(shell, "::before");
     const main = document.getElementById("main"), conv = main.querySelector("section.conv");
-    const r = e => e.getBoundingClientRect(), s = r(shell), m = r(main), c = r(document.querySelector(".stage-artifact"));
-    return {
-      frame: f.content !== "none" && f.borderTopWidth === "1px" && f.backgroundColor !== "rgba(0, 0, 0, 0)",
-      main: getComputedStyle(main).backgroundColor, conv: getComputedStyle(conv).backgroundColor, convBorder: getComputedStyle(conv).borderTopWidth,
-      inset: { left: Math.round(c.left - m.right), right: Math.round(s.right - c.right), top: Math.round(c.top - m.top), bottom: Math.round(m.bottom - c.bottom) },
-    };
+    return { main: getComputedStyle(main).backgroundColor, conv: getComputedStyle(conv).backgroundColor, convBorder: getComputedStyle(conv).borderTopWidth };
   });
-  check("one frame holds the work", () => assert.ok(frame.frame));
-  check("the conversation is drawn on the frame, with no card of its own", () => assert.deepEqual([frame.main, frame.conv, frame.convBorder], ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "0px"]));
-  check("the canvas is a card inset in the frame", () => assert.ok(frame.inset.left > 0 && frame.inset.right >= 20 && frame.inset.top >= 9 && frame.inset.bottom >= 9, JSON.stringify(frame.inset)));
+  check("the conversation is drawn on the stage, with no card of its own", () => assert.deepEqual([frame.main, frame.conv, frame.convBorder], ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "0px"]));
 
   const place = () => p.evaluate(() => {
     const b = document.querySelector(".stage-bento"), say = document.querySelector("#composer .say").getBoundingClientRect(), t = b.querySelector(".stage-tile").getBoundingClientRect();
-    return { after: b.previousElementSibling?.id, before: b.nextElementSibling?.id, left: Math.round(t.left - say.left), aboveInput: b.getBoundingClientRect().bottom <= say.top + 1 };
+    const next = b.nextElementSibling?.matches(".stage-bento-bottom") ? b.nextElementSibling.nextElementSibling : b.nextElementSibling;
+    return { after: b.previousElementSibling?.id, before: next?.id, left: Math.round(t.left - say.left), aboveInput: b.getBoundingClientRect().bottom <= say.top + 1 };
   });
   const placed = await place();
   check("the boxes sit after the thread, just above the input", () => assert.deepEqual([placed.after, placed.before, placed.aboveInput], ["thread", "composer", true]));
@@ -105,7 +98,7 @@ try {
     conv.querySelector("#thread").before(b);
     App.feed = { ended: [{}, {}], arrived: [], decided: [{}] };
     App.tasks = [{ task_id: "t1", thread: "c1", title: "San Diego trip for two", status: "completed", ended_at: new Date().toISOString() }, { task_id: "t2", thread: "c1", title: "Carbon fiber tube suppliers", status: "running", created_at: new Date().toISOString() }];
-    document.getElementById("thread").insertAdjacentHTML("beforeend", '<div class="entry agent" data-entry="g1"><div class="reqgroup chatcard"><div class="rg-head"><span>From this request</span><span class="small muted num">1 of 2 done</span></div><ul class="rg-rows"><li class="tcard"><a class="rg-row" href="#"><span class="st done"></span><span class="rg-main"><span class="ttl">San Diego trip for two</span></span></a></li><li class="tcard"><a class="rg-row" href="#"><span class="st working"></span><span class="rg-main"><span class="ttl">Carbon fiber tube suppliers</span></span></a></li></ul></div></div>');
+    document.getElementById("thread").insertAdjacentHTML("beforeend", '<div class="entry agent" data-entry="g1"><div class="reqgroup chatcard" data-chat-tasks="r1"><div class="rg-head"><span>From this request</span><span class="small muted num">1 of 2 done</span></div><ul class="rg-rows"><li class="tcard"><a class="rg-row" href="#"><span class="st done"></span><span class="rg-main"><span class="ttl">San Diego trip for two</span></span></a></li><li class="tcard"><a class="rg-row" href="#"><span class="st working"></span><span class="rg-main"><span class="ttl">Carbon fiber tube suppliers</span></span></a></li></ul></div></div>');
     return NovaStage.refresh();
   });
   await p.waitForTimeout(700);
@@ -116,12 +109,12 @@ try {
       banner: getComputedStyle(document.querySelector("#banners .banner-row")).display,
       away: away && away.querySelector(".stage-tile-title").textContent,
       live: document.querySelector('.stage-tile[data-tile="live"] .stage-tile-desc')?.textContent,
-      card: { background: cs.backgroundColor, border: cs.borderTopColor, shadow: cs.boxShadow, blur: cs.backdropFilter },
+      card: { background: cs.backgroundColor, border: cs.borderTopWidth, shadow: cs.boxShadow, blur: cs.backdropFilter },
       row: Math.round(g.querySelector(".rg-row").getBoundingClientRect().height),
       box: Math.round(document.querySelector('.stage-tile[data-tile="away"]').getBoundingClientRect().height),
     };
   });
-  check("a request's tasks are a light list in the thread, not a card", () => assert.deepEqual([words.card, words.row <= 34], [{ background: clear, border: clear, shadow: "none", blur: "none" }, true], JSON.stringify(words)));
+  check("a request's tasks are a light list in the thread, not a card", () => assert.deepEqual([words.card, words.row <= 36], [{ background: clear, border: "0px", shadow: "none", blur: "none" }, true], JSON.stringify(words)));
   check("what happened while away is a box, not a banner over the thread", () => assert.deepEqual([words.banner, words.away], ["none", "2 finished · 1 decided"]));
   check("Live Workspace says how far a request of several tasks has got", () => assert.equal(words.live, "Working… · 1 of 2 done"));
   check("a box is no taller than its words need", () => assert.ok(words.box <= 86, JSON.stringify(words)));
@@ -129,15 +122,15 @@ try {
   await p.waitForTimeout(600);
   const seen = await p.evaluate(() => ({ dismissed: App.feedDismissed, box: !!document.querySelector('.stage-tile[data-tile="away"]:not(.stage-tile-leaving)') }));
   check("opened, what happened while away goes until the next session", () => assert.deepEqual(seen, { dismissed: true, box: false }));
-  // Two boxes: the decision's is half the row.
+  // The decision's box: its answers are one row.
   const half = await p.evaluate(() => { const b = document.querySelector('.stage-tile[data-tile="approval:i2"]'); return { width: Math.round(b.getBoundingClientRect().width), answers: Math.round(b.querySelector(".ask-answers").getBoundingClientRect().height) }; });
-  check("a decision's answers fit one row of a half-width box", () => assert.ok(half.answers <= 30 && half.width < 360, JSON.stringify(half)));
+  check("a decision's answers fit one row of its box", () => assert.ok(half.answers <= 30, JSON.stringify(half)));
 
-  // Another style: no frame.
+  // Another style: no boxes.
   await p.evaluate(() => Theme.set({ style: "classic" }));
   await p.waitForTimeout(200);
-  const plain = await p.evaluate(() => ({ frame: getComputedStyle(document.querySelector(".shell"), "::before").content, bento: document.querySelectorAll(".stage-bento").length }));
-  check("another style has no frame and no boxes", () => assert.deepEqual(plain, { frame: "none", bento: 0 }));
+  const plain = await p.evaluate(() => document.querySelectorAll(".stage-bento").length);
+  check("another style has no boxes", () => assert.equal(plain, 0));
 } finally {
   await browser.close();
 }

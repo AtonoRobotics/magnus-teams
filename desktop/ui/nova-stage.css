@@ -485,8 +485,12 @@ html[data-style="nova"] .stage-decision .artifact-title h2 { font-size: 19px; li
 
 html[data-style="nova"] .stage-decision > .artifact-content { padding-bottom: 0; }
 
+/* The answers sit at the decision's foot (margin-top: auto below): the card
+   and its ask are columns that fill the canvas's content. */
 html[data-style="nova"] .stage-decision article.card.item {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 0;
   border: 0;
@@ -494,7 +498,7 @@ html[data-style="nova"] .stage-decision article.card.item {
   box-shadow: none;
 }
 
-html[data-style="nova"] .stage-decision article.card.item > .ask { flex: 1; }
+html[data-style="nova"] .stage-decision article.card.item > .ask { flex: 1; display: flex; flex-direction: column; }
 
 html[data-style="nova"] .stage-decision .decision-preview {
   margin: 12px 0;

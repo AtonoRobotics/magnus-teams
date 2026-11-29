@@ -1,10 +1,12 @@
 // Nova on a phone (decisions/2026-11-21-aurora-phone.md), in the real app
 // with a real computer, at 390 × 844:
-// - nothing in the conversation's head runs off the screen: the computer
-//   chip is wholly on it, still named for its state;
+// - nothing in the conversation's head runs off the screen, and the
+//   computer chip, in the head's ••• menu since Nova has one top bar
+//   (decisions/2026-11-26-nova-has-one-top-bar.md), is wholly on it, still
+//   named for its state;
 // - the computer's card keeps what is in it off its frame;
-// - the same holds turned sideways, and at desktop width the chip still
-//   says its state in words.
+// - the same holds turned sideways, and at desktop width, back in the
+//   conversation, the chip still says its state in words.
 //
 // MAGNUS_URL, MAGNUS_PASSWORD  the server and alice's password
 // MAGNUS_CHROMIUM              Chrome to drive
@@ -32,12 +34,14 @@ const failures = [];
 const check = (/** @type {string} */ what, /** @type {() => void} */ fn) => { try { fn(); console.log(`ok - ${what}`); } catch (e) { failures.push(`${what}: ${/** @type {Error} */ (e).message}`); console.log(`not ok - ${what}`); } };
 const computer = process.env.MAGNUS_COMPUTER || "";
 
-/** What in the conversation's head is off the screen, and the computer chip. */
+/** What in the conversation's head is off the screen, and the computer chip in its ••• menu, opened. */
 const head = () => page.evaluate(() => {
+  const more = /** @type {HTMLDetailsElement | null} */ (document.querySelector("#conv-head .conv-more"));
+  if (more) more.open = true;
   const vw = document.documentElement.clientWidth;
   const off = [...document.querySelectorAll("#conv-head, #conv-head *")].filter(e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && (r.right > vw + 0.5 || r.left < -0.5); })
     .map(e => `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]} ${Math.round(e.getBoundingClientRect().left)}..${Math.round(e.getBoundingClientRect().right)}`);
-  const c = document.querySelector("#conv-head .computer-chip"), r = c?.getBoundingClientRect();
+  const c = document.querySelector("#conv-head .conv-more-menu .computer-chip"), r = c?.getBoundingClientRect();
   const words = c?.querySelector(".computer-chip-words")?.getBoundingClientRect();
   return { off, chip: !!c, inside: !!r && r.left >= 0 && r.right <= vw, name: (c?.textContent || "").trim(), wordsShown: !!words && words.width > 2 };
 });
@@ -63,8 +67,12 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator("#msg").waitFor();
   await page.evaluate(() => { Theme.set({ style: "nova", mode: "dark", motion: "reduced" }); document.querySelectorAll("dialog[open]").forEach(d => /** @type {HTMLDialogElement} */ (d).close()); });
-  await page.locator("#conv-head .computer-chip").waitFor({ timeout: 20000 });
+  await page.locator("#conv-head .conv-more").waitFor({ timeout: 20000 });
   await page.waitForTimeout(800);
+  // Alice's conversation: on New Chat in a wide window Nova draws no head
+  // under its top bar (nova.css), so the sideways and desktop checks come
+  // back here.
+  const conversation = await page.evaluate(() => /^#\/chat\/(?!new)/.test(location.hash) ? location.hash : App.threads[0] ? `#/chat/${encodeURIComponent(App.threads[0].thread)}` : "");
   let h = await head();
   await shot("head");
   check("nothing in the conversation's head runs off the screen", () => assert.deepEqual(h.off, []));
@@ -106,17 +114,18 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
 
   // Sideways, and at desktop width.
-  await page.evaluate(() => { location.hash = "#/chat/new"; });
+  await page.evaluate(hash => { location.hash = hash; }, conversation);
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.locator("#conv-head .computer-chip").waitFor({ timeout: 20000 });
+  await page.locator("#conv-head .conv-more").waitFor({ timeout: 20000 });
   await page.waitForTimeout(800);
   h = await head();
   await shot("sideways");
   check("turned sideways, nothing in the head runs off the screen", () => assert.deepEqual(h.off, []));
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator("#conv-head .conv-more").waitFor({ timeout: 20000 });
   await page.waitForTimeout(800);
   h = await head();
-  check("at desktop width the chip still says its state in words", () => assert.ok(h.wordsShown && h.inside, JSON.stringify(h)));
+  check("at desktop width the chip still says its state in words", () => assert.ok(h.wordsShown && h.inside, JSON.stringify({ conversation, ...h })));
   check("no page errors", () => assert.deepEqual(errors, []));
 } finally {
   await browser.close();

@@ -1,7 +1,7 @@
 // Magnus as an avatar (decisions/2026-11-21-aurora-avatar.md), in a real
 // browser, on a page with the navigation's mark and a new conversation's
 // heading, as the app draws them:
-// - the style's avatar (the orb) is mounted in both, as a button named with
+// - the chosen avatar (here the orb; Nova starts with Pip) is mounted in both, as a button named with
 //   the state in words; the mark's slot is no longer hidden;
 // - the avatar is replaceable: another one named for the style is mounted
 //   in its place, the orb taken down, and it is told the state;
@@ -22,6 +22,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sheets, scripts } from "./nova-kit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
@@ -30,12 +31,12 @@ const { chromium } = createRequire(import.meta.url)(join(root, "browser/node_mod
 const exe = process.env.MAGNUS_CHROMIUM;
 if (!exe) { console.error("MAGNUS_CHROMIUM is not set"); process.exit(2); }
 
-const html = `<!doctype html><html><head><style>${["base.css", "layout.css", "nova.css", "nova-rail.css"].map(read).join("\n")}</style></head>
-<body data-navigation="expanded"><script>${read("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "full" });</script>
+const html = `<!doctype html><html><head><style>${sheets()}</style></head>
+<body data-navigation="expanded"><script>${read("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "full", avatar: "orb" });</script>
 <script>var FX = { opened: [], needs: [] }; function openPanel(what, o) { FX.opened.push(what); } function needsMe() { return FX.needs; }</script>
 <div class="shell"><nav class="side"><div class="brand"><span class="logo" aria-hidden="true"><svg width="20" height="20"></svg></span><span class="brand-name">Magnus</span></div></nav>
 <main id="main"><div class="hello-head"><h1 class="hello-title">What should Magnus do?</h1></div><div id="thread"></div></main></div>
-<script>${read("nova-avatar.js")}</script><script>${read("nova-orb.js")}</script></body></html>`;
+${scripts(["nova-avatar.js", "nova-orb.js"])}</body></html>`;
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 /** @type {string[]} */
@@ -50,8 +51,13 @@ try {
   /** The avatars' state and names. */
   const seen = () => p.evaluate(() => [...document.querySelectorAll(".nova-avatar")].map(b => ({ state: /** @type {HTMLElement} */ (b).dataset.state, name: b.getAttribute("aria-label"), canvas: !!b.querySelector("canvas") })));
   /** Puts the page's state and the last answer's pill as given. */
+  // NovaCore reads the state from the page (nova-core.js):
+  // the voice button pressed is listening, the person's hold on the screen is control.
   const put = (/** @type {string} */ state, /** @type {Record<string, string>|null} */ pill) => p.evaluate(([s, a]) => {
-    document.documentElement.dataset.novaState = s;
+    document.getElementById("voice-on")?.remove();
+    document.getElementById("held")?.remove();
+    if (s === "listening") document.body.insertAdjacentHTML("beforeend", '<button id="voice-on" class="voice-in" aria-pressed="true"></button>');
+    if (s === "takeover") document.body.insertAdjacentHTML("beforeend", '<span id="held" class="state-pill" data-pill="mine"></span>');
     const t = document.getElementById("thread");
     let el = /** @type {HTMLElement|null} */ (t?.querySelector(".nova-reason") || null);
     if (!a) { el?.remove(); return; }
@@ -59,11 +65,14 @@ try {
     for (const k of ["phase", "outcome"]) { if (a[k]) el.dataset[k] = a[k]; else delete el.dataset[k]; }
     el.toggleAttribute("data-planned", !!a.planned);
   }, /** @type {const} */ ([state, pill]));
-  /** The orb's colour at its middle, in the hero. */
+  /** The orb's colour in the hero, averaged over what it draws (its core is near white in every state). */
   const colour = () => p.evaluate(() => {
     const c = /** @type {HTMLCanvasElement} */ (document.querySelector(".nova-avatar-hero canvas")), x = c.getContext("2d");
-    const d = x?.getImageData(Math.round(c.width * 0.42), Math.round(c.height * 0.42), 1, 1).data;
-    return d ? [d[0], d[1], d[2]] : [];
+    const d = x?.getImageData(0, 0, c.width, c.height).data;
+    if (!d) return [];
+    const sum = [0, 0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) { const w = d[i + 3]; sum[0] += d[i] * w; sum[1] += d[i + 1] * w; sum[2] += d[i + 2] * w; sum[3] += w; }
+    return sum[3] ? sum.slice(0, 3).map(v => Math.round(v / sum[3])) : [];
   });
   const snapshot = () => p.evaluate(() => /** @type {HTMLCanvasElement} */ (document.querySelector(".nova-avatar-hero canvas")).toDataURL());
 
@@ -78,7 +87,7 @@ try {
   // States.
   const states = [];
   for (const [s, pill, want] of /** @type {Array<[string, any, string]>} */ ([
-    ["listening", null, "listening"], ["thinking", null, "thinking"], ["idle", { phase: "thinking" }, "thinking"],
+    ["listening", null, "listening"], ["idle", { phase: "thinking" }, "thinking"],
     ["idle", { phase: "working", planned: "1" }, "planning"], ["executing", { phase: "working" }, "working"],
     ["needs", { phase: "needs" }, "waiting"], ["takeover", null, "control"], ["idle", null, "ready"],
   ])) {
@@ -157,7 +166,7 @@ try {
   if (box) await p.mouse.move(box.x - 60, box.y + box.height + 60);
   const swapped = await p.evaluate(() => ({ calls: /** @type {any} */ (window).calls, canvases: document.querySelectorAll(".nova-avatar canvas").length, tests: document.querySelectorAll(".nova-avatar .test-avatar").length }));
   check("another avatar named for the style takes the orb's place", () => assert.deepEqual([swapped.canvases, swapped.tests], [0, 2]));
-  check("it is mounted at each place's size and told the state", () => assert.deepEqual(swapped.calls.filter((/** @type {any[]} */ c) => c[0] !== "look").slice(0, 4), [["mount", 28], ["set", "ready"], ["mount", 72], ["set", "ready"]]));
+  check("it is mounted at each place's size and told the state", () => assert.deepEqual(swapped.calls.filter((/** @type {any[]} */ c) => c[0] !== "look").slice(0, 4), [["mount", 28], ["set", "ready"], ["mount", 84], ["set", "ready"]]));
   check("it is told where the pointer is", () => assert.ok(swapped.calls.some((/** @type {any[]} */ c) => c[0] === "look" && c[1] === -1 && c[2] === 1), JSON.stringify(swapped.calls)));
 
   // Another style.

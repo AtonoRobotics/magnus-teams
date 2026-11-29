@@ -1,12 +1,7 @@
 // The page nova-alerts.mjs checks and nova-filmstrip-alerts.mjs films:
 // shaped like the app's, with its theme and sheets, asks.js, notices.js and
-// the Nova scripts, and what app.js gives them cut to what they read.
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const read = (/** @type {string} */ name) => readFileSync(join(here, "../ui", name), "utf8");
+// the Nova scripts (nova-kit.mjs), and what app.js gives them cut to what they read.
+import { read, sheets, scripts } from "./nova-kit.mjs";
 
 // What app.js gives these scripts, cut to what they read; the answer, the
 // thread and the canvas are drawn again at once, as app.js does.
@@ -62,7 +57,7 @@ export const ask = (id, thread, sentence) => ({ id, thread, kind: "approval", ca
  * @param {Record<string, string>} [files] sheets or scripts used in place of
  *   desktop/ui's, by name, such as an earlier version to film beside this one
  */
-export const page = (motion, background = "off", files = {}) => { const ui = (/** @type {string} */ name) => files[name] ?? read(name); return `<!doctype html><html><head><style>${["base.css", "layout.css", "chat.css", "teams.css", "nova.css", "nova-widgets.css", "nova-stage.css"].map(ui).join("\n")}</style></head>
+export const page = (motion, background = "off", files = {}) => { const ui = (/** @type {string} */ name) => files[name] ?? read(name); return `<!doctype html><html><head><style>${sheets(files)}</style></head>
 <body data-navigation="expanded" data-workspace="conversation"><script>${ui("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "${motion}", background: "${background}" });</script>
 <div class="shell" style="--nav-width:228px;--panel-width:360px;--splitter-width:16px;--conversation-min-width:560px;--workspace-height:900px;height:900px"><div class="workspace-bar"></div>
   <nav class="side"></nav>
@@ -71,6 +66,6 @@ export const page = (motion, background = "off", files = {}) => { const ui = (/*
   <div id="composer" class="composer-slot"><form class="say" onsubmit="return false"><textarea id="msg"></textarea></form></div></section></main>
   <div id="workspace-splitter" hidden></div><aside class="detail" id="detail" hidden></aside>
 </div>
-<script>${stubs}</script><script>${ui("asks.js")}</script><script>${ui("notices.js")}</script>
-<script>${ui("nova-boxes.js")}</script><script>${ui("nova-stage.js")}</script><script>${ui("nova-reasoning.js")}</script><script>${ui("nova-alerts.js")}</script></body></html>`; };
+<script>${stubs}</script>
+${scripts(["asks.js", "notices.js", "nova-boxes.js", "nova-stage.js", "nova-reasoning.js", "nova-alerts.js"], files)}</body></html>`; };
 
