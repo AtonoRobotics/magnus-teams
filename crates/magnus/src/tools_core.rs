@@ -39,6 +39,8 @@ pub(crate) enum Op {
     Relationship,
     Disagreement,
     RecordCommitment,
+    WorkStatus,
+    PlanSend,
     UpdateCommitment,
     KnowledgeAdd,
     ProjectRead,
@@ -51,7 +53,7 @@ pub(crate) enum Op {
 
 /// Every op, for the test that each is declared: a new one is added here too.
 #[cfg(test)]
-pub(crate) const ALL: [Op; 34] = [
+pub(crate) const ALL: [Op; 36] = [
     Op::WebFetch,
     Op::WebSearch,
     Op::CreateTask,
@@ -78,6 +80,8 @@ pub(crate) const ALL: [Op; 34] = [
     Op::Relationship,
     Op::Disagreement,
     Op::RecordCommitment,
+    Op::WorkStatus,
+    Op::PlanSend,
     Op::UpdateCommitment,
     Op::KnowledgeAdd,
     Op::ProjectRead,
@@ -260,6 +264,8 @@ impl Kernel {
             Op::Relationship => Ok(self.relationship_tool(&a.run, &a.input).await?),
             Op::Disagreement => Ok(self.disagreement_tool(&a.run, &a.input).await?),
             Op::RecordCommitment => Ok(self.record_commitment_tool(a, key).await?),
+            Op::WorkStatus => Ok(self.work_status_tool(a, key).await?),
+            Op::PlanSend => Ok(self.plan_send_tool(a).await?),
             Op::UpdateCommitment => Ok(self.update_commitment_tool(&a.run, &a.input).await?),
             Op::KnowledgeAdd => Ok(self.knowledge_add(&a.run, &a.input).await?),
             Op::ProjectRead => {

@@ -528,16 +528,35 @@ function stagedDraftCard(st) {
   }).join("");
   const scopes = Array.isArray(st.offered_scopes) && st.offered_scopes.length ? st.offered_scopes : ["once"];
   const scopeLabels = { once: "Just this once", recipient: "Always allow this recipient", domain: "Always allow this domain" };
-  return `<article class="card item" data-staged="${esc(st.id)}">
-    <div class="spread"><span class="kind">Staged draft · ${esc(st.app_title || st.app)}</span><span class="small faint">${esc(when(st.created_at))}</span></div>
-    <p class="ask-sentence">${esc(st.sentence || st.tool)}</p>
-    ${fieldsHtml ? `<details class="ask-edit" data-staged-edit><summary class="small">Edit draft before sending</summary><div class="stack" style="margin-top:6px">${fieldsHtml}</div></details>` : ""}
-    <div class="row" style="margin-top:8px;flex-wrap:wrap">
-      ${scopes.length > 1 ? `<select data-staged-scope aria-label="Future scope">${scopes.map(s => `<option value="${esc(s)}">${esc(scopeLabels[s] || s)}</option>`).join("")}</select>` : ""}
+  const plan = st.plan || null;
+  const approved = !!(plan && plan.approved_by);
+  const buttons = !plan
+    ? `${scopes.length > 1 ? `<select data-staged-scope aria-label="Future scope">${scopes.map(s => `<option value="${esc(s)}">${esc(scopeLabels[s] || s)}</option>`).join("")}</select>` : ""}
       <button type="button" class="primary" data-staged-act="sent" data-id="${esc(st.id)}">Send</button>
-      <button type="button" data-staged-act="discarded" data-id="${esc(st.id)}">Discard</button>
+      <button type="button" data-staged-act="discarded" data-id="${esc(st.id)}">Discard</button>`
+    : approved
+      ? `<button type="button" data-staged-act="sent" data-id="${esc(st.id)}">Send now</button>
+      <button type="button" data-staged-act="discarded" data-id="${esc(st.id)}">Cancel it</button>`
+      : `<button type="button" class="primary" data-staged-act="sent" data-id="${esc(st.id)}">Approve</button>
+      <button type="button" data-staged-act="discarded" data-id="${esc(st.id)}">Discard</button>`;
+  return `<article class="card item" data-staged="${esc(st.id)}">
+    <div class="spread"><span class="kind">${plan ? "Planned send" : "Staged draft"} · ${esc(st.app_title || st.app)}</span><span class="small faint">${esc(when(st.created_at))}</span></div>
+    <p class="ask-sentence">${esc(st.sentence || st.tool)}</p>
+    ${plan ? `<p class="small" data-staged-plan>${esc(planLine(st))}</p>` : ""}
+    ${fieldsHtml && !approved ? `<details class="ask-edit" data-staged-edit><summary class="small">${plan ? "Edit before approving" : "Edit draft before sending"}</summary><div class="stack" style="margin-top:6px">${fieldsHtml}</div></details>` : ""}
+    <div class="row" style="margin-top:8px;flex-wrap:wrap">
+      ${buttons}
     </div>
   </article>`;
+}
+
+/** When a planned send goes and what stops it, as its card says. */
+function planLine(st) {
+  const p = st.plan || {};
+  const at = new Date(p.at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const who = (Array.isArray(st.provenance) ? st.provenance : []).map(x => x.destination).filter(Boolean);
+  const unless = p.unless_reply ? ` unless ${who.length ? who.join(" or ") : "someone on the thread"} replies first` : "";
+  return p.approved_by ? `Approved. Sends ${at}${unless}.` : `Sends ${at}${unless}, once you approve it. You need not be here when it goes.`;
 }
 
 function needsView(composed) {

@@ -212,15 +212,52 @@ pub(super) static DECLS: &[Decl] = &[
         )
     })
     .person_only(),
-    // The person's commitment ledger (#236): what they and Magnus said
-    // they would do, recorded from their words or what a run read; theirs.
+    // The person's commitment ledger (#236): what they said they would
+    // do, recorded from their words or what a run read; theirs. What
+    // Magnus takes on is open work (`work_status`).
     Decl::tool("record_commitment", MEMORY, Exec::Core(Op::RecordCommitment), ALWAYS, |_| {
         obj(
             json!({
-                "who": { "type": "string", "enum": ["person", "magnus"] }, "what": { "type": "string" }, "to": { "type": "string" },
+                "what": { "type": "string" }, "to": { "type": "string" },
                 "by": { "type": "string" }, "quote": { "type": "string" }, "call": { "type": "string" }
             }),
-            &["who", "what", "quote"],
+            &["what", "quote"],
+        )
+    }),
+    // Open work (open_work.rs): where the run's work stands when it ends.
+    Decl::tool("work_status", MEMORY, Exec::Core(Op::WorkStatus), ALWAYS, |_| {
+        obj(
+            json!({
+                "status": { "type": "string", "enum": ["done", "waiting", "needs_you", "handed_back"] },
+                "id": { "type": "string", "description": "an open item's id, to move it on; leave out for new work" },
+                "what": { "type": "string", "description": "what the work is for, in a few words" },
+                "waiting_on": {
+                    "type": "object",
+                    "properties": {
+                        "app": { "type": "string", "description": "the app the reply comes in, as its tools start (gmail, outlook)" },
+                        "thread": { "type": "string", "description": "the thread or conversation id the reply comes on" },
+                        "from": { "type": "string", "description": "the sender's address" }
+                    }
+                },
+                "by": { "type": "string", "description": "when to come back to it if nothing arrives: a date YYYY-MM-DD, a time in RFC 3339, or today or tomorrow at a time" },
+                "then": { "type": "string", "description": "what you will do when that time comes with no reply" }
+            }),
+            &["status"],
+        )
+    }),
+    // Approved plans (staging/plan.rs): a send staged to go later, once
+    // the person approves it.
+    Decl::tool("plan_send", MEMORY, Exec::Core(Op::PlanSend), ALWAYS, |_| {
+        obj(
+            json!({
+                "tool": { "type": "string", "description": "the send tool, as you would call it (gmail__send_message)" },
+                "input": { "type": "object", "description": "that tool's input, exactly as it is to go" },
+                "at": { "type": "string", "description": "when it goes: a time in RFC 3339, or today or tomorrow at a time such as 9am" },
+                "unless_reply": { "type": "boolean", "description": "true when a reply on its thread, or from one of its recipients, first stops it" },
+                "thread": { "type": "string", "description": "the thread or conversation id a reply would come on" },
+                "work": { "type": "string", "description": "the open item it carries on, when more than one is open here" }
+            }),
+            &["tool", "input", "at"],
         )
     }),
     Decl::tool("update_commitment", MEMORY, Exec::Core(Op::UpdateCommitment), ALWAYS, |_| {

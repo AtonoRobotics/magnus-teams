@@ -103,7 +103,8 @@ impl Kernel {
     pub(crate) fn clean_starting_label(&self, person: &str, playbook_version: u64, base: Option<Label>) -> Label {
         self.read(|s| {
             let pb = s.playbook_at(person, playbook_version).into_iter().filter(|i| !i.label.untrusted).fold(base.unwrap_or_default(), |l, i| l.join(i.label));
-            s.arrangements.commitments().values().filter(|c| c.person == person && c.status == "open" && !c.label.untrusted).fold(pb, |l, c| l.join(c.label))
+            let cm = s.arrangements.commitments().values().filter(|c| c.person == person && c.status == "open" && !c.label.untrusted).fold(pb, |l, c| l.join(c.label));
+            s.open_work.open_of(person).filter(|i| !i.label.untrusted).fold(cm, |l, i| l.join(i.label))
         })
     }
 }

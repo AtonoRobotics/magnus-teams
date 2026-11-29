@@ -72,7 +72,8 @@ pub enum Ev {
     /// Channel accounts, their conversations and what went out on them (`channels`).
     Channel(crate::channels::Change),
     Tools(crate::tool_gate::Change),
-    Evidence(crate::evidence::Change), // read-back or result sources (spec rev 147)
+    Evidence(crate::evidence::Change),  // read-back or result sources (spec rev 147)
+    OpenWork(crate::open_work::Change), // work not finished when its run ended (open_work.rs)
     Spend(crate::spend::Change),
     Catalog(crate::catalog_withdrawal::Change),
     Desktop(crate::desktop::Change),

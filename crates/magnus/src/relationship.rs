@@ -245,11 +245,17 @@ impl Kernel {
         let grants = if chat { self.grant_section(run).await? } else { String::new() };
         // Their open commitments, as they stood when it started (#236).
         let commitments = self.commitment_section(run).await?;
+        // The work Magnus has open for them (open_work.rs).
+        let open_work = self.open_work_section(run).await?;
         let deleted = self.read(|s| format!("{}{}", s.computers.deletion_section(&run.person, run.created_at), s.local.files.deletion_section(&run.person, run.created_at)));
         // What they told Magnus to remember, as it stood when it started.
         let memory = self.memory_section(run).await?;
-        let sections =
-            format!("{}{memory}{}{}{grants}{commitments}{deleted}", section(&notes, &recent), crate::reactions::section(&reactions, &open), crate::suggestions::section(&ledger));
+        let sections = format!(
+            "{}{memory}{}{}{grants}{commitments}{open_work}{deleted}",
+            section(&notes, &recent),
+            crate::reactions::section(&reactions, &open),
+            crate::suggestions::section(&ledger)
+        );
         Ok((sections, (!notes.is_empty()).then_some(version)))
     }
 

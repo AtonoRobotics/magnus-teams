@@ -34,19 +34,21 @@ const NovaPages = (() => {
       // The person's own routines that still run: a system schedule (the
       // retired heartbeat) or an ended one is not a routine to run.
       const scheds = (App.schedules || []).filter(s => !s.deleted && !s.ended && !s.system);
-      let brief = null, spend = null, commitments = [], suggestions = [];
+      let brief = null, spend = null, commitments = [], suggestions = [], onIt = [];
       try {
         if (typeof Server !== "undefined" && Server.call) {
-          const [b, sp, cmt, sug] = await Promise.all([
+          const [b, sp, cmt, sug, ow] = await Promise.all([
             Server.call("GET", "/v1/briefing"),
             Server.spend?.get?.().catch(() => null),
             Server.memory?.commitments?.().catch(() => null),
             Server.rules?.suggestions?.().catch(() => null),
+            Server.memory?.openWork?.().catch(() => null),
           ]);
           brief = b;
           spend = sp;
           commitments = (cmt?.commitments || []).filter(c => c.status === "open").slice(0, 5);
           suggestions = (sug?.suggestions || []).slice(0, 4);
+          onIt = (ow?.open_work || []).slice(0, 8);
         }
       } catch { /* optional endpoint */ }
       const dnd = typeof Notices !== "undefined" && Notices.isDnd?.();
@@ -100,6 +102,20 @@ const NovaPages = (() => {
           </section>`
         : "";
 
+      // Work Magnus took on and has not finished (open_work.rs): what it
+      // waits on, until when. Waiting is quiet; the person can drop one.
+      const onItLine = (/** @type {any} */ w) => w.status === "needs_you" ? "Waits on you"
+        : [w.waiting_from ? `Waiting on ${w.waiting_from}` : w.waiting_app ? `Waiting on a reply in ${w.waiting_app}` : "Waiting", w.by ? `back to it by ${w.by}` : "", w.then ? `then: ${w.then}` : ""].filter(Boolean).join(" · ");
+      const onItHtml = onIt.length
+        ? `<section class="nova-brief-sec" data-brief-open-work>
+            <h2>On it</h2>
+            <div class="stack">${onIt.map(w => `<div class="card flat spread" data-brief-ow="${esc(w.id)}"><div>
+              <strong>${esc(w.what || "")}</strong>
+              <div class="small muted">${esc(onItLine(w))}</div></div>
+              <button type="button" class="small" data-brief-ow-drop="${esc(w.id)}">Drop</button></div>`).join("")}</div>
+          </section>`
+        : "";
+
       const routineRows = scheds.length
         ? scheds.map(s => `<div class="nova-routine-row" data-routine-id="${esc(s.id)}">
             <div class="nova-routine-main">
@@ -138,6 +154,7 @@ const NovaPages = (() => {
         ${approvalsHtml}
         ${trustHtml}
         ${completedHtml}
+        ${onItHtml}
         ${commitmentsHtml}
         <section class="nova-brief-sec">
           <h2>Quiet Routines</h2>
@@ -181,6 +198,16 @@ const NovaPages = (() => {
             toast("Standing rule saved.");
             await draw();
           } catch (err) { toast(err.message); gradBtn.disabled = false; }
+          return;
+        }
+        const owBtn = /** @type {?HTMLButtonElement} */ (t.closest?.("[data-brief-ow-drop]"));
+        if (owBtn) {
+          owBtn.disabled = true;
+          try {
+            await Server.memory.dropOpenWork(owBtn.dataset.briefOwDrop);
+            toast("Magnus stopped on it.");
+            await draw();
+          } catch (err) { toast(err.message); owBtn.disabled = false; }
           return;
         }
         const cmtBtn = /** @type {?HTMLButtonElement} */ (t.closest?.("[data-brief-cmt-done]"));

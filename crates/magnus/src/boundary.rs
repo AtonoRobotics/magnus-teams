@@ -646,7 +646,7 @@ impl Kernel {
                 let answered = || self.person_cover(run, a, f, shown, &shown_hash(a, shown), &dests, Some(crate::asks::NEW_DESTINATION)).is_some();
                 let stageable = f.connector.as_ref().and_then(|_| crate::staging::classify_stageable(&f.app, &a.tool, f.risk, &a.input));
                 if let Some(kind) = stageable.filter(|_| !answered()) {
-                    let msg = self.stage_action(a, run, f, shown, crate::staging::StageMeta { kind, dests: &dests, reason: why }).await?;
+                    let msg = self.stage_action(a, run, f, shown, crate::staging::StageMeta { kind, dests: &dests, reason: why, plan: None }).await?;
                     self.decision(a, "stage", "envelope", why, None).await?;
                     return Ok(Err(self.record(a, None, Record { status: "staged", text: msg, is_error: false, label: Label::PRINCIPAL, data: None }).await?));
                 }

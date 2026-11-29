@@ -69,7 +69,7 @@ impl Kernel {
         let hash = shown_hash(&a, shown.as_ref());
         let dests = self.destinations_of(&a, &f, shown.as_ref());
         if item.hash.as_deref() != Some(hash.as_str()) {
-            let meta = StageMeta { kind: item.kind.clone(), dests: &dests, reason: CHANGED };
+            let meta = StageMeta { kind: item.kind.clone(), dests: &dests, reason: CHANGED, plan: None };
             let again = self.stage_item(&a, &run, &f, shown.as_ref(), meta).await?;
             return Ok(Sent::Changed(again));
         }

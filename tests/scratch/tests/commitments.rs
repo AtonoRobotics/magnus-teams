@@ -1,11 +1,11 @@
 //! The commitment ledger (behavior spec, Commitment recall; behavior.md
-//! step 6; #236). What the person and Magnus said they would do, to whom,
+//! step 6; #236). What the person said they would do, to whom,
 //! by when and from where, recognised by Magnus in a conversation or in
 //! what it read in an app, and recorded only where its words were really
 //! said. The person's open commitments are in every run of theirs, with
 //! their taint; overdue is derived from the date; the person sees,
 //! corrects, completes, releases and removes theirs, and no one else sees
-//! them.
+//! them. What Magnus itself takes on is open work (`open_work.rs`).
 
 use magnus_invariants::{mcp, *};
 use serde_json::{json, Value};
@@ -19,10 +19,6 @@ const DECK: &str = "Sure, I'll send Dana the deck by Friday.";
 const DECK_QUOTE: &str = "i'll send dana THE deck";
 /// A message whose words promise nothing.
 const IDLE: &str = "What a week it has been.";
-/// The person asks Magnus to remind them; Magnus's answer is its own commitment.
-const ASK_REMIND: &str = "Can you remind me about the invoice?";
-const REMIND: &str = "I'll remind you about the invoice on Monday.";
-const THANKS: &str = "Thanks, please do.";
 /// Each says the deck again, as a second commitment.
 const AGAIN: &str = "Again: I'll send Dana the deck by Friday.";
 /// A commitment already late when it is made.
@@ -61,7 +57,7 @@ fn id_in(text: &str) -> String {
 }
 
 fn deck() -> Value {
-    json!({ "who": "person", "what": "Send Dana the deck", "to": "Dana", "by": "2099-12-31", "quote": DECK_QUOTE })
+    json!({ "what": "Send Dana the deck", "to": "Dana", "by": "2099-12-31", "quote": DECK_QUOTE })
 }
 
 /// Each chat message of the person's drives one turn:
@@ -84,19 +80,12 @@ fn model() -> model::Script {
         let once = |r: Reply| if c.turn() == 0 { r } else { Reply::Text("Noted.".into()) };
         match text.as_str() {
             DECK | AGAIN => once(tool("record_commitment", deck())),
-            IDLE => once(tool("record_commitment", json!({ "who": "person", "what": "Fly to Paris", "quote": "I will fly to Paris on Sunday" }))),
-            ASK_REMIND => Reply::Text(REMIND.into()),
-            THANKS => once(tool(
-                "record_commitment",
-                json!({ "who": "magnus", "what": "Remind them about the invoice", "by": "2099-12-28", "quote": "I'll remind you about the invoice" }),
-            )),
-            LATE => {
-                once(tool("record_commitment", json!({ "who": "person", "what": "File the expense report", "by": "2020-01-05", "quote": "file the expense report by January 5" })))
-            }
+            IDLE => once(tool("record_commitment", json!({ "what": "Fly to Paris", "quote": "I will fly to Paris on Sunday" }))),
+            LATE => once(tool("record_commitment", json!({ "what": "File the expense report", "by": "2020-01-05", "quote": "file the expense report by January 5" }))),
             MAIL | MAIL_NO_CALL => match c.turn() {
                 0 => tool("mail__list_inbox", json!({})),
                 1 => {
-                    let mut input = json!({ "who": "person", "what": "Review the Q3 contract", "to": "Bob", "by": "2020-03-02", "quote": MAIL_QUOTE });
+                    let mut input = json!({ "what": "Review the Q3 contract", "to": "Bob", "by": "2020-03-02", "quote": MAIL_QUOTE });
                     if text == MAIL {
                         input["call"] = call_of(&c, "mail__list_inbox");
                     }
@@ -185,18 +174,12 @@ async fn a_commitment_said_in_conversation_is_recorded_and_carried_into_every_la
     );
     assert_eq!((c["label"]["untrusted"].as_bool(), c["label"]["private"].as_bool()), (Some(false), Some(false)), "{c}");
 
-    // Magnus's own, from what it said earlier in the conversation.
-    let (thread, _) = say(&alice, ASK_REMIND, None).await;
-    say(&alice, THANKS, Some(&thread)).await;
-    let r = one(&alice, "Remind them about the invoice").await;
-    assert_eq!((&r["who"], &r["source"]["kind"]), (&json!("magnus"), &json!("conversation")), "{r}");
-
     // The next chat turn and a task both carry them.
     say(&alice, "Hello again.", None).await;
     let sys = context_of(&w.m, "Hello again.");
     let s = section(&sys);
     assert!(s.contains(&format!("{} (they will): Send Dana the deck; for Dana; by 2099-12-31", c["id"].as_str().unwrap())), "{s}");
-    assert!(s.contains("(you will): Remind them about the invoice") && !s.contains("; OVERDUE"), "{s}");
+    assert!(!s.contains("; OVERDUE"), "{s}");
     let task = alice.submit("Write the weekly summary.").await;
     alice.wait_settled(&task).await;
     let sys = context_of(&w.m, "Write the weekly summary.");

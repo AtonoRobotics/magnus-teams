@@ -543,6 +543,8 @@ impl Kernel {
             self.settle_background().await;
             self.return_outcomes().await;
             self.review_due(now).await;
+            // Approved plans whose time has come (staging/plan.rs).
+            self.send_planned(now).await;
             // Scheduled polls of watched reads (#406).
             self.poll_due(now).await;
             self.expire_notes().await;

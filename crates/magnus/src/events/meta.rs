@@ -180,6 +180,7 @@ impl Ev {
             | Output(OutputPayload { run, .. }) => Some(run),
             Item { run, .. } | ScheduleEnded(ScheduleEndedPayload { run, .. }) | Tools(crate::tool_gate::Change::Screened { run, .. }) => run.as_deref(),
             Evidence(c) => Some(c.run()),
+            OpenWork(c) => c.run(),
             _ => None,
         }
     }

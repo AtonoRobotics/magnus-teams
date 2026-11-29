@@ -1,0 +1,187 @@
+//! Approved plans (decisions/2026-11-29-open-work-and-approved-plans.md):
+//! Magnus plans a message for later with `plan_send`, staged like any
+//! send. Nothing goes until the person approves it; once they have, it goes
+//! at its time without them. A reply its work waits on stops it first, and
+//! wakes the work.
+
+use magnus_invariants::*;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const CHAT: &str = "talking with the person you work for in a chat";
+const PASS: &str = "You keep the person's long-term memory";
+const REVIEW: &str = "reviewing one person's state";
+const WOKE: &str = "The open work that woke this review";
+const STOPPED: &str = "did not go: the reply came first";
+
+fn said(c: &Conversation) -> String {
+    let first = c.messages().first().cloned().unwrap_or_default();
+    first["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")
+}
+
+fn done(summary: &str) -> Reply {
+    tool("task_complete", json!({ "summary": summary, "deliverable": [{ "type": "text", "text": summary }] }))
+}
+
+fn secs_from_now(s: i64) -> String {
+    (chrono::Utc::now() + chrono::Duration::seconds(s)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+async fn chat(api: &Api, text: &str) {
+    let (st, v) = api.post("/v1/chat", json!({ "text": text })).await;
+    assert_eq!(st.as_u16(), 201, "{v}");
+    let t = api.wait_settled(v["task_id"].as_str().unwrap()).await;
+    assert_eq!(t["status"], "completed", "{t}");
+}
+
+async fn planned(api: &Api) -> Vec<Value> {
+    let (_, v) = api.get("/v1/staged").await;
+    v["items"].as_array().cloned().unwrap_or_default().into_iter().filter(|i| !i["plan"].is_null()).collect()
+}
+
+/// Chat turns follow `turns`; reviews keep their first message in `woke`
+/// and finish; the memory pass finishes quietly.
+fn model(turns: impl Fn(&str, usize) -> Reply + Send + Sync + 'static, woke: Arc<Mutex<Vec<String>>>) -> model::Script {
+    let turns = Arc::new(turns);
+    script(move |c| {
+        let (turns, woke) = (turns.clone(), woke.clone());
+        async move {
+            let sys = c.body["system"].to_string();
+            if sys.contains(PASS) {
+                return Reply::Text(String::new());
+            }
+            if sys.contains(REVIEW) {
+                if c.turn() == 0 {
+                    woke.lock().unwrap().push(said(&c));
+                }
+                return done("Reviewed.");
+            }
+            if sys.contains(CHAT) {
+                return turns(&said(&c), c.turn());
+            }
+            tool("task_fail", json!({ "reason": "not under test" }))
+        }
+    })
+}
+
+fn mail_spec(mail: &FakeMcp) -> Spec {
+    Spec::default().app("mail", mail, "public", "private", &[("list_inbox", "read"), ("send", "irreversible")])
+}
+
+/// A planned send waits for the person's Approve, and once approved goes at
+/// its time, exactly as planned, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planned_send_goes_at_its_time_only_once_approved() {
+    let mail = mcp::mail().start().await;
+    let at = secs_from_now(8);
+    let m = FakeModel::start(model(
+        move |said, turn| match (said.contains("Ask Jazlyn"), turn) {
+            (true, 0) => tool(
+                "plan_send",
+                json!({
+                    "tool": "mail__send",
+                    "input": { "to": "jazlyn@corp.example", "subject": "Q3 figures", "body": "Could you send me the Q3 figures? (plan-body-1)" },
+                    "at": at.clone(),
+                }),
+            ),
+            _ => Reply::Text("Planned: it goes once you approve it.".into()),
+        },
+        Arc::new(Mutex::new(vec![])),
+    ))
+    .await;
+    let app = TestServer::start(mail_spec(&mail), &m).await;
+    let policy = org_policy(&permit_execute("mail__send"));
+    assert!(app.api("alice").put_policy("org", &policy).await.is_success());
+    let bob = app.api("alice");
+
+    chat(&bob, "Ask Jazlyn for the Q3 figures this afternoon.").await;
+    let plans = planned(&bob).await;
+    assert_eq!(
+        plans.len(),
+        1,
+        "nothing planned; the model was told: {}",
+        m.requests().into_iter().rev().find(|c| c.body["system"].to_string().contains(CHAT)).map(|c| c.text()).unwrap_or_default()
+    );
+    assert!(plans[0]["plan"]["approved_by"].is_null());
+    assert!(plans[0].to_string().contains("jazlyn@corp.example"), "the card does not say where it goes: {}", plans[0]);
+    let id = plans[0]["id"].as_str().unwrap().to_string();
+
+    never("a plan went out before the person approved it", Duration::from_secs(12), || async { mail.effects("send") > 0 }).await;
+
+    let (st, v) = bob.post(&format!("/v1/staged/{id}"), json!({ "outcome": "sent", "scope": "once" })).await;
+    assert!(st.is_success() && v["approved"] == true, "{v}");
+    eventually("the approved plan went at its time", Duration::from_secs(60), || async { (mail.effects("send") == 1).then_some(()) }).await;
+    assert!(mail.world()["sent"].to_string().contains("plan-body-1"), "what went is not what was approved");
+    let me = bob.clone();
+    eventually("the plan left the person's list", Duration::from_secs(20), || {
+        let me = me.clone();
+        async move { planned(&me).await.is_empty().then_some(()) }
+    })
+    .await;
+    never("an approved plan went out twice", Duration::from_secs(5), || async { mail.effects("send") > 1 }).await;
+}
+
+/// The reply the work waits on comes before the plan's time: the plan does
+/// not go, and the woken review says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reply_the_work_waits_on_stops_its_plan_and_wakes_the_work() {
+    let mail = mcp::mail().start().await;
+    let woke = Arc::new(Mutex::new(vec![]));
+    let at = secs_from_now(3600);
+    let m = FakeModel::start(model(
+        move |said, turn| match (said.contains("Ask Dana"), turn) {
+            (true, 0) => tool(
+                "work_status",
+                json!({
+                    "status": "waiting", "what": "Get the Q3 figures from Dana",
+                    "waiting_on": { "app": "mail", "from": "dana@corp.example" },
+                    "by": "tomorrow at 9am", "then": "Ask Jazlyn instead"
+                }),
+            ),
+            (true, 1) => tool(
+                "plan_send",
+                json!({
+                    "tool": "mail__send",
+                    "input": { "to": "jazlyn@corp.example", "subject": "Q3 figures", "body": "Dana is away: could you send the Q3 figures?" },
+                    "at": at.clone(), "unless_reply": true,
+                }),
+            ),
+            (true, 2) => tool("mail__list_inbox", json!({})),
+            _ => Reply::Text("I will ask Jazlyn if Dana does not reply.".into()),
+        },
+        woke.clone(),
+    ))
+    .await;
+    let spec = mail_spec(&mail).proactive(json!({ "on": true, "arrival_gather_minutes": 0 })).watch_poll("mail", "list_inbox", "/messages", "subject", 1);
+    let app = TestServer::start(spec, &m).await;
+    let policy = org_policy(&permit_execute("mail__send"));
+    assert!(app.api("alice").put_policy("org", &policy).await.is_success());
+    let bob = app.api("alice");
+
+    chat(&bob, "Ask Dana for the Q3 figures; if she does not answer, Jazlyn.").await;
+    let plans = planned(&bob).await;
+    assert_eq!(
+        plans.len(),
+        1,
+        "nothing planned; the model was told: {}",
+        m.requests().into_iter().rev().find(|c| c.body["system"].to_string().contains(CHAT)).map(|c| c.text()).unwrap_or_default()
+    );
+    assert_eq!(plans[0]["plan"]["unless_reply"], true);
+    let (_, v) = bob.get("/v1/open-work").await;
+    let work = v["open_work"][0]["id"].as_str().unwrap_or_else(|| panic!("nothing open: {v}")).to_string();
+    assert_eq!(plans[0]["plan"]["work"], work.as_str(), "the plan does not carry on the work");
+    let (st, v) = bob.post(&format!("/v1/staged/{}", plans[0]["id"].as_str().unwrap()), json!({ "outcome": "sent" })).await;
+    assert!(st.is_success() && v["approved"] == true, "{v}");
+
+    mail.set_world("inbox", json!([{ "from": "Dana <dana@corp.example>", "subject": "Re: Q3 figures", "body": "Attached." }]));
+    let first = eventually("the reply woke the work", Duration::from_secs(150), || {
+        let woke = woke.clone();
+        let work = work.clone();
+        async move { woke.lock().unwrap().iter().find(|w| w.contains(WOKE) && w.contains(&work)).cloned() }
+    })
+    .await;
+    assert!(first.contains(STOPPED), "the woken review does not say its plan was stopped: {first}");
+    assert!(planned(&bob).await.is_empty(), "the stopped plan is still on the person's list");
+    assert_eq!(mail.effects("send"), 0, "a stopped plan went out");
+}

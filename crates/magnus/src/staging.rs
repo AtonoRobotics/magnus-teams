@@ -21,6 +21,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+pub use plan::{plan_words, Plan};
+
+mod plan;
 mod send;
 #[cfg(test)]
 mod send_tests;
@@ -61,6 +64,8 @@ pub enum Resolution {
     Edited,
     SentExternally,
     DeletedExternally,
+    /// A reply came first, so an approved plan did not go.
+    Replied,
 }
 
 /// Where a staged action's destination came from, shown on the card.
@@ -107,6 +112,9 @@ pub struct StagedItem {
     /// Bcc) is not sent. Absent on items staged before it was kept.
     #[serde(default)]
     pub hash: Option<String>,
+    /// When it goes, for a send Magnus planned for later (`plan.rs`).
+    #[serde(default)]
+    pub plan: Option<Plan>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,6 +127,20 @@ pub enum Change {
         by: String,
         #[serde(default)]
         grant_id: Option<String>,
+    },
+    /// The person approved a plan to go at its time, as it stands: with
+    /// what they edited, when they did.
+    Approved {
+        id: String,
+        by: String,
+        #[serde(default)]
+        input: Option<Value>,
+        #[serde(default)]
+        hash: Option<String>,
+    },
+    /// A plan that could not go at its time: back to the person as a plain staged send.
+    Unplanned {
+        id: String,
     },
 }
 
@@ -158,6 +180,24 @@ impl Ledger {
                     if grant_id.is_some() {
                         item.grant_id = grant_id.clone();
                     }
+                }
+            }
+            Change::Approved { id, by, input, hash } => {
+                if let Some(item) = self.items.get_mut(id) {
+                    if let Some(plan) = item.plan.as_mut() {
+                        plan.approved_by = Some(by.clone());
+                        if let Some(input) = input {
+                            item.input = input.clone();
+                        }
+                        if hash.is_some() {
+                            item.hash = hash.clone();
+                        }
+                    }
+                }
+            }
+            Change::Unplanned { id } => {
+                if let Some(item) = self.items.get_mut(id) {
+                    item.plan = None;
                 }
             }
         }
@@ -235,6 +275,7 @@ pub(crate) struct StageMeta<'a> {
     pub kind: StageKind,
     pub dests: &'a [String],
     pub reason: &'a str,
+    pub plan: Option<Plan>,
 }
 
 impl Kernel {
@@ -273,6 +314,7 @@ impl Kernel {
             resolution: None,
             grant_id: None,
             hash: Some(crate::boundary::shown_hash(a, shown)),
+            plan: meta.plan,
         };
         self.emit("kernel", Ev::Staged(Change::Created(Box::new(item)))).await?;
         Ok(id)
@@ -324,6 +366,10 @@ impl Kernel {
         }
         let mut grant_id = None;
         let should_send = matches!(outcome, Resolution::Sent | Resolution::Edited);
+        // A plan's Send is its approval: it goes at its time (`plan.rs`).
+        if should_send && item.plan.as_ref().is_some_and(|p| p.approved_by.is_none()) {
+            return self.approve_plan(&item, by, outcome == Resolution::Edited).await;
+        }
         if should_send {
             match self.send_staged(&item, by).await? {
                 send::Sent::Done => {}
@@ -416,6 +462,7 @@ pub async fn list_route(
                     "provenance": item.provenance,
                     "offered_scopes": offered_scopes(&dests),
                     "created_at": item.created_at,
+                    "plan": item.plan,
                 })
             })
             .collect()
@@ -503,6 +550,7 @@ mod tests {
             resolution: None,
             grant_id: None,
             hash: None,
+            plan: None,
         };
         let ev = crate::events::Ev::Staged(Change::Created(Box::new(item)));
         let stored = serde_json::to_value(&ev).unwrap();
@@ -549,6 +597,7 @@ mod tests {
             resolution: None,
             grant_id: None,
             hash: None,
+            plan: None,
         };
         ledger.apply(&Change::Created(Box::new(item)));
         assert_eq!(ledger.open_for("alice").len(), 1);

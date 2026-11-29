@@ -7,7 +7,7 @@ fn the_content_list_names_real_kinds_and_fields() {
     let payloads = concat!(include_str!("events/payloads.rs"), include_str!("events/onboarding.rs"));
     let end = src.find("pub const CONTENT").or_else(|| src.find("#[path = \"events_content.rs\"]")).unwrap();
     let src = &src[src.find("pub enum Ev {").unwrap()..end];
-    for (kind, fields) in super::CONTENT.iter().filter(|(k, _)| !["team", "team_mission", "rule", "spend", "evidence", "staged", "outside_agent"].contains(k)) {
+    for (kind, fields) in super::CONTENT.iter().filter(|(k, _)| !["team", "team_mission", "rule", "spend", "evidence", "staged", "outside_agent", "open_work"].contains(k)) {
         let variant: String = kind.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect();
         let (body, field_prefix) = if let Some(start) = src.find(&format!("\n    {variant} {{")) {
             (&src[start..start + src[start..].find("\n    },").unwrap()], "        ")
@@ -28,6 +28,20 @@ fn the_content_list_names_real_kinds_and_fields() {
                 );
             }
         }
+    }
+}
+
+/// Open work's words (what it is for, what Magnus does then, the sender it
+/// waits on) are content: each is a field of its set, and each reads once deleted.
+#[test]
+fn open_works_words_are_content_and_read_once_deleted() {
+    let src = include_str!("open_work.rs");
+    let src = &src[src.find("pub struct Set {").unwrap()..src.find("impl Change").unwrap()];
+    let (_, fields) = super::CONTENT.iter().find(|(k, _)| *k == "open_work").unwrap();
+    for f in *fields {
+        let field = format!("\n    pub {f}: ");
+        assert!(src.contains(&field), "no open work event has {f}");
+        assert_eq!(src.matches(&field).count(), src.matches(&format!("#[serde(default)]{field}")).count(), "an open work event's {f} has no default");
     }
 }
 

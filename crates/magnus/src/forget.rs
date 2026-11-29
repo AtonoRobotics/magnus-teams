@@ -88,6 +88,7 @@ impl State {
             payments,
             rules,
             evidence,
+            open_work,
             sub_agents,
             compartments,
             envelopes,
@@ -137,11 +138,12 @@ impl State {
             // again (2026-11-11-an-erased-persons-id-is-not-given-again.md).
             last_seq: _,
         } = self;
-        let parts: [&mut dyn Forget; 35] = [
+        let parts: [&mut dyn Forget; 36] = [
             computers,
             payments,
             rules,
             evidence,
+            open_work,
             sub_agents,
             compartments,
             envelopes,

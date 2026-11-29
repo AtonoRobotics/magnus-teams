@@ -107,6 +107,8 @@ const table = [
   ["memory.grants", [], "GET", "/v1/grants", undefined],
   ["memory.setGrant", ["g 1", { until: "x" }], "PUT", "/v1/grants/g%201", { until: "x" }],
   ["memory.removeGrant", ["g1"], "DELETE", "/v1/grants/g1", undefined],
+  ["memory.openWork", [], "GET", "/v1/open-work", undefined],
+  ["memory.dropOpenWork", ["w 1"], "DELETE", "/v1/open-work/w%201", undefined],
   ["connectors.get", ["my crm"], "GET", "/v1/connectors/my%20crm", undefined],
   ["connectors.push", ["crm"], "GET", "/v1/connectors/crm/push", undefined],
   ["connectors.setToken", ["crm", "tok"], "PUT", "/v1/connectors/crm/token", { token: "tok" }],

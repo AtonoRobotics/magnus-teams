@@ -110,6 +110,7 @@ pub mod news_backlog;
 pub mod oauth;
 pub mod oidc;
 pub mod onboarding;
+pub mod open_work;
 pub mod openers;
 pub mod ops_admin;
 pub mod outcomes;

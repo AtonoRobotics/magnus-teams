@@ -42,6 +42,7 @@ pub struct State {
     pub payments: crate::payments::Ledger,
     pub rules: crate::rules::Ledger,
     pub evidence: crate::evidence::Ledger,
+    pub open_work: crate::open_work::Ledger,
     pub sub_agents: crate::sub_agents::Ledger,
     pub compartments: crate::compartment::Ledger,
     pub envelopes: crate::envelope::Ledger,
@@ -320,6 +321,7 @@ impl State {
             Ev::ToolChanged(crate::events::ToolChangedPayload { tool, hash, .. }) => self.tools.changed(tool, hash),
             Ev::Tools(c) => self.tools.apply(e.at, c),
             Ev::Evidence(c) => self.evidence.apply(e.at, c),
+            Ev::OpenWork(c) => self.open_work.apply(e.seq, e.at, c),
             Ev::Spend(c) => self.fold_spend(e, c),
             Ev::Catalog(c) => self.catalog.apply(c),
             Ev::TaskCreated { task, person, config, attachments, chat, label, explicit_label, .. } => {

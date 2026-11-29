@@ -435,6 +435,11 @@ impl Kernel {
                     // A chat turn ends with its answer: no contract, no Done
                     // check. What it did on the way went through execute().
                     if !has_call && chat {
+                        // Where the work stands is said before it ends (open_work.rs).
+                        if let Some(text) = self.open_work_nudge(&run) {
+                            self.emit("kernel", Ev::Notice { run: run_id.into(), step: step + 1, text }).await?;
+                            return Ok(Flow::Continue);
+                        }
                         self.end_chat_turn(&run, answer).await?;
                         return Ok(Flow::Stop);
                     }

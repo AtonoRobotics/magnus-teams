@@ -257,6 +257,8 @@ const Server = (() => {
       commitments: () => get("/v1/commitments"),
       updateCommitment: (/** @type {Id} */ id, /** @type {any} */ body) => put(`/v1/commitments/${enc(id)}`, body),
       removeCommitment: (/** @type {Id} */ id) => del(`/v1/commitments/${enc(id)}`),
+      openWork: () => get("/v1/open-work"),
+      dropOpenWork: (/** @type {Id} */ id) => del(`/v1/open-work/${enc(id)}`),
       grants: () => get("/v1/grants"),
       setGrant: (/** @type {Id} */ id, /** @type {any} */ body) => put(`/v1/grants/${enc(id)}`, body),
       removeGrant: (/** @type {Id} */ id) => del(`/v1/grants/${enc(id)}`),

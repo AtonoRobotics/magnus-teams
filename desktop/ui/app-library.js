@@ -489,7 +489,7 @@ function wirePanel() {
       stagedBtn.disabled = true;
       try {
         const res = await Server.staged.resolve(stId, { outcome, scope, ...(hasEdits ? { edited_input: edited } : {}) });
-        toast(rawAct === "discarded" ? "Draft discarded." : res?.executed ? "Draft sent." : "Draft resolved.");
+        toast(rawAct === "discarded" ? "Draft discarded." : res?.approved ? "Approved. It goes at its time." : res?.executed ? "Draft sent." : "Draft resolved.");
         await refresh();
       } catch (err) { toast(err.message); stagedBtn.disabled = false; }
     }

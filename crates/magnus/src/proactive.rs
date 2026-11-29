@@ -52,6 +52,9 @@ impl crate::kernel::Kernel {
                 if let Some(id) = commitment_to_wake(s, &person, st.tz, now) {
                     return Some((commitment_reason(&id), None));
                 }
+                if let Some(id) = crate::open_work::due_to_wake(s, &person, st.tz, now) {
+                    return Some((crate::open_work::reason(&id, crate::open_work::Why::Due), None));
+                }
                 for i in s.inbox.items().values().filter(|i| i.person == person && i.kind == "approval" && i.resolution.is_none()) {
                     if now.signed_duration_since(i.created_at).num_minutes() >= 30 && !s.inbox.wake_marks().get(&format!("{person}:approval {}", i.id)).is_some_and(|d| d == &today)
                     {
@@ -93,14 +96,15 @@ impl crate::kernel::Kernel {
                 None
             });
             if let Some((reason, ended)) = event {
-                self.start_review(&person, reason, ended).await;
+                let open = crate::open_work::of_reason(&reason).map(|(id, why)| (id.to_string(), why));
+                self.start_review(&person, reason, ended, open).await;
             } else if in_window(m, st.working) && last.is_none_or(|t| now.signed_duration_since(t).num_minutes() >= st.every_minutes as i64) && !self.state_unchanged(&person, now)
             {
                 // Over the same state as the last review, a cadence review
                 // has nothing to read that one did not (`review_news`).
-                self.start_review(&person, "cadence".into(), None).await;
+                self.start_review(&person, "cadence".into(), None, None).await;
             } else if !in_window(m, st.working) && overnight.as_deref() != Some(today.as_str()) {
-                self.start_review(&person, "overnight".into(), None).await;
+                self.start_review(&person, "overnight".into(), None, None).await;
             }
         }
     }
@@ -210,7 +214,7 @@ impl crate::kernel::Kernel {
         if self.read(|s| s.reviewing(person) || ended.as_ref().is_some_and(|e| s.inbox.wake_marks().contains_key(&format!("{person}:task {}", e.task)))) {
             return false;
         }
-        self.start_review(person, reason, ended).await
+        self.start_review(person, reason, ended, None).await
     }
 
     /// Wake one review for new items in a connected app, unless one is
@@ -228,7 +232,7 @@ impl crate::kernel::Kernel {
         if self.read(|s| s.reviewing(person) || (!urgent && crate::wake_budget::gathering(s, person, Utc::now(), gather))) {
             return false;
         }
-        self.start_review(person, format!("{n} new in {app}"), None).await
+        self.start_review(person, format!("{n} new in {app}"), None, None).await
     }
 
     /// A watched tool answered for the person: diff its items against
@@ -251,6 +255,8 @@ impl crate::kernel::Kernel {
             };
             ids.sort();
             ids.dedup();
+            // When it was read before this, for what open work waits on.
+            let before = self.read(|s| s.watch.last_polled(person, app, remote));
             // A fresh read postpones the next poll (#413). The start mark
             // stays the bound for polls whose reads never answer.
             if let Err(e) = Self::emit_poll_mark(|| async {
@@ -274,6 +280,35 @@ impl crate::kernel::Kernel {
             if fresh.is_empty() {
                 // No news, but the read still counts: the window is the
                 // last two reads, whatever they held (#414).
+                let _ = self
+                    .emit(
+                        &format!("person:{person}"),
+                        crate::events::Ev::WatchedSeen(crate::events::WatchedSeenPayload { person: person.into(), app: app.into(), tool: remote.into(), ids, full: true }),
+                    )
+                    .await;
+                continue;
+            }
+            // A reply open work waits on wakes that item (open_work.rs);
+            // the rest go to the review loop as before.
+            // A reply first stops the plans it answers (staging/plan.rs) and
+            // wakes the work they carry on.
+            let news = crate::open_work::news(w, data, &fresh);
+            let mut replies = self.open_work_replies(person, app, &news, before).await;
+            let stopped = self.plans_replied(person, app, &news, &replies, before).await;
+            for (work, fresh) in stopped {
+                let open = self.read(|s| s.open_work.get(&work).is_some_and(|i| i.status.open() && !i.woken.contains(&crate::open_work::Why::Replied)));
+                if open && !replies.iter().any(|(r, _)| r == &work) {
+                    replies.push((work, fresh));
+                }
+            }
+            if let Some((item, _)) = replies.first() {
+                if !self.start_review(person, crate::open_work::reason(item, crate::open_work::Why::Replied), None, Some((item.clone(), crate::open_work::Why::Replied))).await {
+                    // Not now (a review is going, or the budget): the next read tries again.
+                    continue;
+                }
+            }
+            let fresh: Vec<&String> = fresh.into_iter().filter(|f| !replies.iter().any(|(_, r)| r == *f)).collect();
+            if fresh.is_empty() {
                 let _ = self
                     .emit(
                         &format!("person:{person}"),
@@ -309,14 +344,24 @@ impl crate::kernel::Kernel {
     /// are charged to as well (#237, spec rev 133).
     /// Every review starts here, so every one counts against the person's
     /// wake budget (`wake_budget`), and none starts past it.
-    async fn start_review(self: &Arc<Self>, person: &str, reason: String, ended: Option<Ended>) -> bool {
+    /// A review for an open item (`open`) reads it first and starts with
+    /// its taint, since its words may come from mail.
+    async fn start_review(self: &Arc<Self>, person: &str, reason: String, ended: Option<Ended>, open: Option<(String, crate::open_work::Why)>) -> bool {
         if let Some(why) = self.read(|s| crate::wake_budget::refused(s, person, Utc::now())) {
             tracing::debug!("no review for {person} ({reason}): {why}");
             return false;
         }
+        if open.as_ref().is_some_and(|(id, _)| self.read(|s| s.reviewing(person) || !s.open_work.get(id).is_some_and(|i| i.status.open()))) {
+            return false;
+        }
         self.note_reviewed_state(person, Utc::now());
+        let woke = match &open {
+            Some((id, why)) => self.open_work_woke(person, id, *why).await,
+            None => String::new(),
+        };
+        let item_label = open.as_ref().and_then(|(id, _)| self.read(|s| s.open_work.get(id).map(|i| i.label)));
         let context = self.review_context(person, ended.as_ref()).await;
-        let text = format!("Review the person's state ({reason}).\n\n{context}");
+        let text = format!("Review the person's state ({reason}).\n\n{woke}{context}");
         let budget = crate::task_budget::for_wake(&self.cfg.budget);
         match self
             .create_run(
@@ -328,14 +373,22 @@ impl crate::kernel::Kernel {
                     budget: Some(budget),
                     // The outcome can quote what the task read: the review
                     // starts with the ended run's taint, never clean (#390).
-                    label: ended.map(|e| e.label),
+                    label: match (ended.map(|e| e.label), item_label) {
+                        (Some(a), Some(b)) => Some(a.join(b)),
+                        (a, b) => a.or(b),
+                    },
                     ..Default::default()
                 },
             )
             .await
         {
             Ok((task, run)) => {
-                let _ = self.emit("kernel", crate::events::Ev::ReviewWoken { run, task, person: person.into(), reason }).await;
+                let mut evs = vec![];
+                if let Some((id, why)) = open {
+                    evs.push(("kernel", crate::events::Ev::OpenWork(crate::open_work::Change::Woken { id, run: run.clone(), why })));
+                }
+                evs.insert(0, ("kernel", crate::events::Ev::ReviewWoken { run, task, person: person.into(), reason }));
+                let _ = self.emit_all(evs).await;
             }
             Err(e) => {
                 tracing::warn!("review wake for {person}: {e:#}");
