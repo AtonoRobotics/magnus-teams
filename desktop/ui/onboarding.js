@@ -102,9 +102,12 @@ const Onboarding = (() => {
   /** The ways to reach Magnus: phone approvals, then each channel. @param {Awaited<ReturnType<typeof channels>>} list */
   function reachHtml(list) {
     const url = MobileApprove.approveUrl();
-    const phone = `<li class="onb-row"><span class="onb-ico">${icon("phone")}</span><div class="onb-row-text"><strong>Approve from your phone</strong>
+    const phone = url
+      ? `<li class="onb-row"><span class="onb-ico">${icon("phone")}</span><div class="onb-row-text"><strong>Approve from your phone</strong>
       <span class="small muted">Open this link on your phone to answer what Magnus asks, wherever you are.</span><code class="onb-link">${esc(url)}</code></div>
-      <button type="button" data-reach-copy>Copy link</button></li>`;
+      <button type="button" data-reach-copy>Copy link</button></li>`
+      : `<li class="onb-row"><span class="onb-ico">${icon("phone")}</span><div class="onb-row-text"><strong>Approve from your phone</strong>
+      <span class="small muted">${esc(MobileApprove.NO_PUBLIC)}</span></div></li>`;
     const rows = list.map(ch => `<li class="onb-row" data-channel="${esc(ch.name)}"><span class="onb-ico">${icon("chat")}</span><div class="onb-row-text"><strong>${esc(ch.title)}</strong>
       <span class="small muted">${esc(ch.summary || `Talk to Magnus and answer what it asks in ${ch.title}.`)}</span>${ch.privacy ? `<span class="small muted">${esc(ch.privacy)}</span>` : ""}</div>
       ${reachState(ch)}</li>`).join("");
@@ -116,6 +119,7 @@ const Onboarding = (() => {
     const t = /** @type {HTMLElement} */ (e.target);
     if (t.closest("[data-reach-copy]")) {
       const url = MobileApprove.approveUrl();
+      if (!url) { toast(MobileApprove.NO_PUBLIC); return true; }
       try { await copyText(url); toast("Link copied. Open it on your phone."); } catch { toast(url); }
       return true;
     }

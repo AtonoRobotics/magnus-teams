@@ -133,7 +133,8 @@ async function notificationsSection(el) {
   };
   el.onclick = async e => {
     if (e.target.closest("[data-copy-mobile-approve]")) {
-      const url = typeof MobileApprove !== "undefined" ? MobileApprove.approveUrl() : `${location.origin}${location.pathname}#/approve`;
+      const url = MobileApprove.approveUrl();
+      if (!url) return toast(MobileApprove.NO_PUBLIC);
       try { await navigator.clipboard?.writeText?.(url); toast("Mobile approval link copied."); }
       catch { toast(url); }
     }

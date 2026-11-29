@@ -111,7 +111,7 @@ pub fn ask_of(k: &Kernel, i: &Item) -> Ask {
     } else {
         format!("Magnus needs you: {summary}\n\nAnswer it in the Magnus app.")
     };
-    let open_url = k.cfg.server.public_url.as_ref().map(|u| if decide { format!("{}/#/approve?ask={}", u.as_str(), i.id) } else { format!("{}/#/inbox", u.as_str()) });
+    let open_url = k.cfg.server.public_url.as_ref().map(|u| if decide { u.approve(Some(&i.id)) } else { format!("{}/#/inbox", u.as_str()) });
     Ask { item: i.id.clone(), text, decide, open_url }
 }
 

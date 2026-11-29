@@ -16,11 +16,22 @@ const MobileApprove = (() => {
     } catch { return null; }
   }
 
-  /** Build a shareable deep link to the mobile approval view. @param {string} [askId] */
+  /** A link to the mobile approval view that a phone can open: the
+   * server's public address (`approve_url` in /v1/me), else this page's own
+   * when it is a server's web address. The desktop app's own page
+   * (tauri.localhost) and a loopback address no phone reaches: null.
+   * @param {string} [askId] @returns {?string} */
   function approveUrl(askId) {
-    const base = typeof location !== "undefined" ? `${location.origin}${location.pathname}` : "/";
-    return `${base}#/approve${askId ? `?ask=${encodeURIComponent(askId)}` : ""}`;
+    const ask = askId ? `?ask=${encodeURIComponent(askId)}` : "";
+    const served = typeof App !== "undefined" && App && App.me && App.me.approve_url;
+    if (served) return `${served}${ask}`;
+    if (typeof location === "undefined" || !/^https?:$/.test(location.protocol || "")) return null;
+    if (/^(tauri\.localhost|localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname || "")) return null;
+    return `${location.origin}${location.pathname}#/approve${ask}`;
   }
+
+  /** What to say when no phone can reach this server. */
+  const NO_PUBLIC = "A phone can open Magnus once this server has a public address. Ask the person who runs it to set one.";
 
   /** Whether an ask is eligible for batch reversible approval (never irreversible or financial).
    * @param {any} ask */
@@ -160,5 +171,5 @@ const MobileApprove = (() => {
     await draw();
   }
 
-  return { parseAskId, approveUrl, isReversibleAsk, openApprovals, show };
+  return { parseAskId, approveUrl, NO_PUBLIC, isReversibleAsk, openApprovals, show };
 })();

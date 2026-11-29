@@ -6,6 +6,8 @@
 
 pub(crate) mod events_sse;
 mod gzip;
+#[cfg(test)]
+mod me_tests;
 mod owner;
 mod schedules;
 mod sign_in;
@@ -266,7 +268,7 @@ async fn config_tokens_on_this_machine(State(k): State<Arc<Kernel>>, req: Reques
 
 async fn me(State(k): K, h: HeaderMap) -> ApiResult {
     Ok(match who(&k, &h).await {
-        Ok(p) => Json(json!({ "id": p.id, "name": p.name, "groups": p.groups, "roles": p.roles, "voice": k.cfg.speech.is_some(), "read_aloud": k.cfg.read_aloud.is_some() }))
+        Ok(p) => Json(json!({ "id": p.id, "name": p.name, "groups": p.groups, "roles": p.roles, "voice": k.cfg.speech.is_some(), "read_aloud": k.cfg.read_aloud.is_some(), "approve_url": k.cfg.server.public_url.as_ref().map(|u| u.approve(None)) }))
             .into_response(),
         Err(r) => *r,
     })

@@ -32,6 +32,15 @@ impl PublicUrl {
         format!("{}{path}", self.0)
     }
 
+    /// The phone approvals page on this address, opened on one ask when
+    /// given (`desktop/ui/mobile-approve.js`).
+    pub fn approve(&self, ask: Option<&str>) -> String {
+        match ask {
+            Some(id) => format!("{}/#/approve?ask={id}", self.0),
+            None => format!("{}/#/approve", self.0),
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

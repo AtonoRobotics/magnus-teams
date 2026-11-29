@@ -16,7 +16,7 @@ assert.ok(manifest.name && manifest.short_name);
 
 // 2. Load mobile-approve.js in VM and test pure helpers
 const src = read("desktop/ui/mobile-approve.js");
-const ctx = vm.createContext({ URLSearchParams, location: { origin: "https://magnus.example", pathname: "/" } });
+const ctx = vm.createContext({ URLSearchParams, location: { origin: "https://magnus.example", pathname: "/", protocol: "https:", hostname: "magnus.example" } });
 vm.runInContext(`${src}\nthis.__MobileApprove = MobileApprove;`, ctx);
 const MobileApprove = ctx.__MobileApprove;
 assert.ok(MobileApprove, "MobileApprove should be defined");
@@ -26,6 +26,20 @@ assert.equal(MobileApprove.parseAskId("?ask=ask_456&foo=1"), "ask_456");
 assert.equal(MobileApprove.parseAskId(""), null);
 assert.equal(MobileApprove.approveUrl(), "https://magnus.example/#/approve");
 assert.equal(MobileApprove.approveUrl("ask_7"), "https://magnus.example/#/approve?ask=ask_7");
+// The desktop app's own page is no address a phone can open: the server's
+// public address, from /v1/me, or nothing.
+const inApp = origin => {
+  const u = new URL(origin);
+  const c = vm.createContext({ URLSearchParams, location: { origin, pathname: "/", protocol: u.protocol, hostname: u.hostname } });
+  vm.runInContext(`${src}\nthis.__M = MobileApprove;`, c);
+  return c;
+};
+const tauri = inApp("http://tauri.localhost");
+assert.equal(tauri.__M.approveUrl(), null, "the desktop app's own origin was offered to a phone");
+vm.runInContext(`var App = { me: { approve_url: "https://teams.example/#/approve" } };`, tauri);
+assert.equal(tauri.__M.approveUrl(), "https://teams.example/#/approve", "the server's public address");
+assert.equal(tauri.__M.approveUrl("ask_9"), "https://teams.example/#/approve?ask=ask_9");
+assert.equal(inApp("http://127.0.0.1:7800").__M.approveUrl(), null, "a loopback address was offered to a phone");
 
 // isReversibleAsk must strictly exclude irreversible and financial asks
 assert.equal(MobileApprove.isReversibleAsk({ id: "a1", risk: "reversible" }), true);
