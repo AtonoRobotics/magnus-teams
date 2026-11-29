@@ -49,6 +49,7 @@ pub const CONTENT: &[(&str, &[&str])] = &[
     ("prefetch_recorded", &["pointers"]),
     ("outside_agent", &["text", "reply", "draft", "held_because"]),
     ("staged", &["sentence", "input", "shown", "provenance"]),
+    ("fact_noticed", &["statement", "sources"]),
 ];
 
 /// The content fields of one kind of event (a lane stored under its lane's kind, a mission's); none for most.

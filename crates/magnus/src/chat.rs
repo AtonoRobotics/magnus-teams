@@ -306,6 +306,10 @@ impl Kernel {
     /// accepted, with any changes of the person's in `body`, setting the
     /// grant, or declined with their reason (#235).
     pub async fn decide_card(self: &Arc<Self>, person: &str, card: &str, decision: &str, reason: Option<&str>, body: &Value) -> Result<std::result::Result<Value, CardRefusal>> {
+        // A welcome card is its Explore item, answered as the item is.
+        if let Some(answered) = self.decide_welcome_card(person, card, decision, reason).await? {
+            return Ok(answered);
+        }
         let _decide = self.decide.lock().await;
         let found = self.read(|s| {
             s.runs.values().find_map(|r| {

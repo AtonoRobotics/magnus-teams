@@ -34,6 +34,10 @@ impl Kernel {
             if let Err(e) = k.tell_ideas(&run2).await {
                 tracing::warn!("ideas notice for {run2}: {e:#}");
             }
+            // The welcome's end starts discovery; discovery's tells what it noticed.
+            if let Err(e) = k.onboarding_after_end(&run2).await {
+                tracing::warn!("onboarding after {run2}: {e:#}");
+            }
         });
         // A task done or failed wakes a review: not a review itself, not
         // a poll (routine reads are not news, #406), not a chat turn,

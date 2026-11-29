@@ -5,15 +5,20 @@
 //! while they have no conversation or task here yet), and when they connect
 //! an app for the first time.
 //!
-//! It opens no conversation (2026-11-21-ideas-go-to-explore; owner: "Put
-//! them in Explore, no new threads"). It runs as Magnus's own background
-//! work, as a review does, under the review's instructions and its text
-//! (`instructions/opener.md`, `opener-app.md`). Its `suggest` calls are
+//! The cold start opens the person's welcome conversation
+//! (2026-11-28-learn-about-you, which supersedes 2026-11-21-ideas-go-to-explore
+//! for it; `onboarding`): a chat turn of Magnus's own, whose suggestions
+//! are its cards and Explore's ideas at once, and after it discovery.
+//!
+//! An app's first connection opens no conversation (2026-11-21-ideas-go-to-explore;
+//! owner: "Put them in Explore, no new threads"). It runs as Magnus's own
+//! background work, as a review does, under the review's instructions and
+//! its text (`instructions/opener-app.md`). Its `suggest` calls are
 //! `suggestion` items, shown in the For you section of the person's Explore
 //! page, and once it ends the person gets one notice that ideas are there
-//! (`tell_ideas`). Each starts once ever (a derived id), off the request
+//! (`tell_ideas`). Each opener starts once ever (a derived id), off the request
 //! that caused it, and not while the kill switch is on. A conversation an
-//! opener opened before this still reads as one (`Opener`, `title`).
+//! opener opened before 2026-11-21 still reads as one (`Opener`, `title`).
 
 use crate::chat::derived;
 use crate::events::Opener;
@@ -39,6 +44,8 @@ impl Kernel {
     pub fn open_after_sign_in(self: &Arc<Self>, person: &str) {
         if !self.read(|s| s.tasks.values().any(|t| t.person == person) || s.thread_extras.branches().values().any(|b| b.person == person)) {
             self.open(person, None);
+        } else {
+            self.discover_if_due(person);
         }
     }
 
@@ -72,7 +79,7 @@ impl Kernel {
     async fn start_opener(self: &Arc<Self>, person: &str, app: Option<&str>) -> anyhow::Result<()> {
         let key = match app {
             Some(a) => format!("opener:{person}:app:{a}"),
-            None => format!("opener:{person}"),
+            None => crate::onboarding::cold_start_key(person),
         };
         let (task, run) = (derived("task", &key), derived("run", &key));
         let _one = STARTING.lock().await;
@@ -81,12 +88,11 @@ impl Kernel {
         if self.read(|s| s.tasks.contains_key(&task) || s.openers.contains(&(person.to_string(), task.clone()))) {
             return Ok(());
         }
-        let app_title = app.map(|a| self.all_connectors().into_iter().find(|(c, _)| c.name == a).and_then(|(c, _)| c.title).unwrap_or_else(|| crate::connectors::title(a)));
-        let text = match &app_title {
-            Some(t) => OPENER_APP.replace("{app}", t),
-            None => OPENER.to_string(),
-        };
-        let title = title(&Opener { app: app.map(String::from), app_title });
+        // The cold start: the welcome conversation.
+        let Some(app) = app else { return self.open_welcome(person, task, run).await };
+        let app_title = self.all_connectors().into_iter().find(|(c, _)| c.name == app).and_then(|(c, _)| c.title).unwrap_or_else(|| crate::connectors::title(app));
+        let text = OPENER_APP.replace("{app}", &app_title);
+        let title = title(&Opener { app: Some(app.to_string()), app_title: Some(app_title) });
         let o = NewRun { ids: Some((task, run)), title: Some(title), ..Default::default() };
         // Magnus's own background work, as a review is: no conversation.
         self.create_run("review", person, text, vec![], o).await?;

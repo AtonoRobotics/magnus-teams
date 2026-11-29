@@ -1,0 +1,214 @@
+//! "Magnus learns about you" (decisions/2026-11-28-onboarding-in-magnus.md,
+//! decisions/2026-11-28-learn-about-you.md): at a person's first sign-in
+//! Magnus opens their welcome conversation, then reads their recent sent
+//! mail and calendar and proposes what it noticed about them.
+//!
+//! - **The welcome** (`welcome.rs`) is the cold-start opener: one chat turn
+//!   of Magnus's own in a conversation marked as the welcome
+//!   (`Ev::WelcomeOpened`). Its `suggest` calls are `suggestion` items, one
+//!   each, shown both as cards in that conversation and in Explore's For
+//!   you: one item, one state.
+//! - **Discovery** starts when the welcome turn ends: a run of Magnus's own,
+//!   as a review is, that may call `notice_fact` (`noticed.rs`). When it
+//!   ends having proposed something, the person gets one notice, "Here's
+//!   what I know about you".
+//! - **A noticed fact is not memory** until the person keeps it: it is its
+//!   own kind (`Ev::FactNoticed`), never in a run's context nor in
+//!   `memory_search`. Keep writes a memory fact as the person's own; Wrong
+//!   keeps it from being proposed again from the same sources.
+
+mod noticed;
+mod routes;
+mod welcome;
+mod wire;
+
+pub use routes::router;
+pub use wire::{Discovery, NoticedFact, NoticedList, NoticedSourceWire, OnboardingState};
+
+use crate::events::{Ev, NoticedSource};
+use crate::log::Event;
+use crate::state::{Run, State};
+use chrono::{DateTime, Utc};
+use std::collections::BTreeMap;
+
+/// The tool discovery proposes a fact with.
+pub const NOTICE_TOOL: &str = "notice_fact";
+/// What a noticed fact may be about.
+pub const KINDS: [&str; 6] = ["role", "working_pattern", "priority", "preference", "style", "other"];
+/// A fact Magnus infers needs this many sources (proposal M3: "Patterns
+/// need more than one source").
+pub const MIN_NOTICED_SOURCES: usize = 2;
+/// The most sources one noticed fact names.
+pub const MAX_NOTICED_SOURCES: usize = 6;
+/// The shortest quote taken, as for commitments: shorter words are found
+/// almost anywhere.
+pub const MIN_NOTICED_QUOTE_CHARS: usize = crate::commitments::MIN_QUOTE;
+/// The longest quote a source keeps.
+pub const MAX_NOTICED_QUOTE_CHARS: usize = 300;
+/// The most facts one discovery run proposes.
+pub const MAX_NOTICED_PER_RUN: usize = 12;
+/// The longest name a source is shown under.
+pub const MAX_SOURCE_LABEL_CHARS: usize = 120;
+/// A notice's reason when discovery has proposed what it noticed.
+pub const DISCOVERY: &str = "discovery";
+/// Where that notice leads in the app.
+pub const YOU_PAGE: &str = "#/you";
+/// What that notice says.
+pub const DISCOVERY_NOTICE: &str = "Here's what I know about you";
+/// How the welcome message ends, while Magnus reads on.
+pub const STILL_READING: &str = "I'm still reading your mail. I'll tell you when your page is ready.";
+
+/// The welcome conversation Magnus opened for a person.
+#[derive(Clone, Debug)]
+pub struct Welcome {
+    pub thread: String,
+    pub task: String,
+    pub at: DateTime<Utc>,
+}
+
+/// The person's answer to a noticed fact.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Kept, as this memory fact.
+    Kept(String),
+    Wrong,
+}
+
+/// A fact Magnus noticed about a person, with their answer.
+#[derive(Clone, Debug)]
+pub struct Noticed {
+    pub id: String,
+    pub person: String,
+    pub run: String,
+    pub kind: String,
+    pub statement: String,
+    pub sources: Vec<NoticedSource>,
+    pub at: DateTime<Utc>,
+    pub answer: Option<Answer>,
+}
+
+impl Noticed {
+    /// The mail and events it rests on.
+    pub fn handles(&self) -> std::collections::BTreeSet<&str> {
+        self.sources.iter().map(|s| s.handle.as_str()).collect()
+    }
+}
+
+/// The welcomes and the noticed facts, folded from the log.
+#[derive(Default, Debug)]
+pub struct Ledger {
+    welcomes: BTreeMap<String, Welcome>,
+    noticed: BTreeMap<String, Noticed>,
+}
+
+impl Ledger {
+    pub fn apply(&mut self, e: &Event) {
+        match &e.ev {
+            // Opened once: a second record changes nothing.
+            Ev::WelcomeOpened(p) => {
+                self.welcomes.entry(p.person.clone()).or_insert(Welcome { thread: p.thread.clone(), task: p.task.clone(), at: e.at });
+            }
+            Ev::FactNoticed(p) => {
+                let n = Noticed {
+                    id: p.id.clone(),
+                    person: p.person.clone(),
+                    run: p.run.clone(),
+                    kind: p.fact_kind.clone(),
+                    statement: p.statement.clone(),
+                    sources: p.sources.clone(),
+                    at: e.at,
+                    answer: None,
+                };
+                self.noticed.entry(p.id.clone()).or_insert(n);
+            }
+            Ev::NoticedKept(p) => self.answer(&p.id, &p.person, Answer::Kept(p.memory.clone())),
+            Ev::NoticedWrong(p) => self.answer(&p.id, &p.person, Answer::Wrong),
+            _ => {}
+        }
+    }
+
+    /// The first answer counts, and only the person's own.
+    fn answer(&mut self, id: &str, person: &str, a: Answer) {
+        if let Some(n) = self.noticed.get_mut(id).filter(|n| n.person == person && n.answer.is_none()) {
+            n.answer = Some(a);
+        }
+    }
+
+    pub fn welcome(&self, person: &str) -> Option<&Welcome> {
+        self.welcomes.get(person)
+    }
+
+    pub fn noticed(&self, id: &str) -> Option<&Noticed> {
+        self.noticed.get(id)
+    }
+
+    /// A person's noticed facts, answered or not, oldest first.
+    pub fn noticed_of<'a>(&'a self, person: &'a str) -> impl Iterator<Item = &'a Noticed> + 'a {
+        let mut v: Vec<&Noticed> = self.noticed.values().filter(|n| n.person == person).collect();
+        v.sort_by_key(|n| n.at);
+        v.into_iter()
+    }
+}
+
+/// Their welcome and what Magnus noticed about them go, with the words:
+/// the log's copy is deleted with the rest of their content.
+impl crate::forget::Forget for Ledger {
+    fn forget(&mut self, who: &crate::forget::Erased) {
+        self.welcomes.retain(|p, _| !who.is(p));
+        self.noticed.retain(|_, n| !who.is(&n.person));
+    }
+}
+
+/// The key a person's cold start is started once under: the one the
+/// cold-start opener has always used, so no one who had one gets another.
+pub(crate) fn cold_start_key(person: &str) -> String {
+    format!("opener:{person}")
+}
+
+/// The task and run of a person's discovery, once ever.
+pub(crate) fn discovery_ids(person: &str) -> (String, String) {
+    let key = format!("discovery:{person}");
+    (crate::chat::derived("task", &key), crate::chat::derived("run", &key))
+}
+
+/// Whether `run` is its person's discovery: not a sub-agent of it.
+pub fn is_discovery(run: &Run) -> bool {
+    run.task == discovery_ids(&run.person).0
+}
+
+/// Whether `run` is its person's welcome turn.
+pub fn is_welcome_turn(s: &State, run: &str) -> bool {
+    s.runs.get(run).is_some_and(|r| s.onboarding.welcome(&r.person).is_some_and(|w| w.task == r.task))
+}
+
+/// Why `run` may not use `tool`, if it may not: `notice_fact` is for the
+/// person's discovery alone.
+pub(crate) fn placement(run: &Run, tool: &str) -> Option<String> {
+    (tool == NOTICE_TOOL && !is_discovery(run)).then(|| format!("{NOTICE_TOOL} is only for Magnus's first reading of the person's mail and calendar, after their first sign-in."))
+}
+
+/// Where the person's discovery stands: running from the welcome until its
+/// run ends, done after, none when Magnus opened no welcome for them.
+pub fn discovery(s: &State, person: &str) -> Discovery {
+    let (task, _) = discovery_ids(person);
+    let ended = |task: &str| s.tasks.get(task).and_then(|t| s.runs.get(&t.run_id)).is_some_and(|r| r.status.terminal());
+    if s.tasks.contains_key(&task) {
+        return if ended(&task) { Discovery::Done } else { Discovery::Running };
+    }
+    match s.onboarding.welcome(person) {
+        Some(_) => Discovery::Running,
+        None => Discovery::None,
+    }
+}
+
+/// The welcome conversation as the person may still open it: none once in
+/// the trash or removed.
+pub fn welcome_thread(s: &State, person: &str) -> Option<String> {
+    s.onboarding.welcome(person).map(|w| w.thread.clone()).filter(|t| !s.trash.gone(t))
+}
+
+#[cfg(test)]
+mod noticed_tests;
+
+#[cfg(test)]
+mod welcome_tests;

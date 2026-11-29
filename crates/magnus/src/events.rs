@@ -4,9 +4,10 @@
 mod memory;
 mod meta;
 mod mission;
+mod onboarding;
 mod payloads;
 mod security;
-pub use {memory::*, meta::*, mission::*, payloads::*, security::*};
+pub use {memory::*, meta::*, mission::*, onboarding::*, payloads::*, security::*};
 
 use crate::tools::Label;
 use serde::{Deserialize, Serialize};
@@ -740,6 +741,11 @@ pub enum Ev {
     MemorySuperseded(MemorySupersededPayload),
     MemoryArchived(MemoryArchivedPayload),
     PrefetchRecorded(PrefetchRecordedPayload),
+    /// The onboarding (`onboarding`): the welcome conversation, and the facts Magnus noticed with the person's answers.
+    WelcomeOpened(WelcomeOpenedPayload),
+    FactNoticed(FactNoticedPayload),
+    NoticedKept(NoticedKeptPayload),
+    NoticedWrong(NoticedWrongPayload),
 }
 
 #[path = "events_content.rs"]

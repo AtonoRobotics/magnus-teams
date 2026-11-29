@@ -77,6 +77,8 @@ pub struct State {
     /// The conversations Magnus opened, by person then task: each starts
     /// once ever, so deleting one does not start it again (review of #274).
     pub(crate) openers: std::collections::BTreeSet<(String, String)>,
+    /// The welcome conversations and what Magnus noticed about each person.
+    pub onboarding: crate::onboarding::Ledger,
     /// The server's updates and backups.
     pub server_ops: server_ops::ServerOps,
     /// Each person erased with content, by their id then.
@@ -402,6 +404,7 @@ impl State {
             Ev::PrefetchRecorded(crate::events::PrefetchRecordedPayload { run, person, label, .. }) => {
                 self.prefetches.insert(run.clone(), (person.clone(), e.seq, *label));
             }
+            Ev::WelcomeOpened(_) | Ev::FactNoticed(_) | Ev::NoticedKept(_) | Ev::NoticedWrong(_) => self.onboarding.apply(e),
         }
         crate::outcomes::observe(self, e);
     }

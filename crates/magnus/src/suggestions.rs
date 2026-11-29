@@ -6,7 +6,8 @@
 //! would help, and what it would read, change or send. From a chat turn it
 //! is a card in the thread; from a task, a review or an opener, which have
 //! no thread, it is a `suggestion` item, shown in the For you section of
-//! the person's Explore page (#393; 2026-11-21-ideas-go-to-explore). The person accepts it
+//! the person's Explore page (#393; 2026-11-21-ideas-go-to-explore). The
+//! welcome's are such items too, also shown as its cards (`onboarding`). The person accepts it
 //! with one action, and accepting grants the work it describes; they may
 //! also put it off ("Not now") or decline it with a reason. The evidence
 //! must point at something real, a tool result the run read or a task of
@@ -277,13 +278,21 @@ impl Kernel {
             "scope": permissions.join("; "), "every_minutes": every, "daily_at": daily, "until": until, "max_runs": max_runs, "budget": budget,
             "again": again, "changed": changed,
         });
-        if !chat {
+        // The welcome's are items too, shown as its cards and in Explore: one
+        // item, one state (decisions/2026-11-28-learn-about-you.md).
+        let welcome = self.read(|s| crate::onboarding::is_welcome_turn(s, &a.run));
+        if !chat || welcome {
             if let Some(denied) = self.loop_deny(&run, "suggest", None) {
                 return no(format!("{denied}. A retry will not help."));
             }
             data["call_id"] = json!(a.call_id);
             let item = self.item(&run, "suggestion", format!("Magnus suggests: {title}"), data).await?;
-            return Ok((format!("Suggestion {item} is in the For you section of the person's Explore page. Nothing happens until they accept it."), false, None));
+            let shown = if welcome {
+                "a card in this conversation, and in the For you section of the person's Explore page"
+            } else {
+                "in the For you section of the person's Explore page"
+            };
+            return Ok((format!("Suggestion {item} is {shown}. Nothing happens until they accept it."), false, None));
         }
         let card = crate::chat::derived("card", key);
         data["card"] = json!(card);

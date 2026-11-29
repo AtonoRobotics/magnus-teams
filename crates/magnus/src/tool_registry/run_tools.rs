@@ -144,6 +144,20 @@ pub(super) static DECLS: &[Decl] = &[
     // A remembered fact that is wrong or taken back, by the id shown with
     // it: into the person's trash, where they can restore it.
     Decl::tool("memory_forget", MEMORY, Exec::Core(Op::MemoryForget), ALWAYS, |_| obj(json!({ "id": { "type": "string" } }), &["id"])),
+    // A fact about the person that discovery noticed in their mail and
+    // calendar, for them to keep or call wrong: not memory until kept.
+    // Offered to their discovery run alone (`onboarding::placement`).
+    Decl::tool("notice_fact", MEMORY, Exec::Core(Op::NoticeFact), ALWAYS, |_| {
+        let source = obj(json!({ "handle": { "type": "string" }, "quote": { "type": "string" } }), &["handle", "quote"]);
+        obj(
+            json!({
+                "kind": { "type": "string", "enum": crate::onboarding::KINDS },
+                "statement": { "type": "string" },
+                "sources": { "type": "array", "minItems": crate::onboarding::MIN_NOTICED_SOURCES, "items": source }
+            }),
+            &["kind", "statement", "sources"],
+        )
+    }),
     // The person's relationship memory (behavior spec, Per-user
     // relationship): their own notes, on the server, versioned.
     Decl::tool("relationship_note", MEMORY, Exec::Core(Op::Relationship), ALWAYS, |_| {
