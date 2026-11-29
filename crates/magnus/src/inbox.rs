@@ -47,7 +47,7 @@ pub fn visible(s: &State, p: &Person, i: &Item) -> bool {
 /// What an approval's risk means for the person deciding (U6): the
 /// consequence of a destructive action is stated on the card, never left to
 /// the details.
-fn consequence(i: &Item) -> Option<&'static str> {
+pub(crate) fn consequence(i: &Item) -> Option<&'static str> {
     if i.kind != "approval" {
         return None;
     }

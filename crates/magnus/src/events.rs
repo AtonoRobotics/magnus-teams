@@ -67,6 +67,8 @@ pub enum Ev {
     AccountLink(crate::account_links::Change),
     Legal(crate::legal::Change),
     Push(crate::push::Change),
+    /// Channel accounts, their conversations and what went out on them (`channels`).
+    Channel(crate::channels::Change),
     Tools(crate::tool_gate::Change),
     Evidence(crate::evidence::Change), // read-back or result sources (spec rev 147)
     Spend(crate::spend::Change),

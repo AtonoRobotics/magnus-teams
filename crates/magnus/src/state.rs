@@ -58,6 +58,8 @@ pub struct State {
     pub account_links: crate::account_links::Ledger,
     pub legal: crate::legal::Ledger,
     pub push: crate::push::Ledger,
+    /// Channel accounts bound to people, and what went out on each channel.
+    pub channels: crate::channels::Ledger,
     pub halts: crate::halts::Ledger,
     /// The trash, and the conversations removed from it for good.
     pub trash: trash::Trash,
@@ -168,6 +170,7 @@ impl State {
             Ev::AccountLink(c) => self.account_links.apply(c),
             Ev::Legal(c) => self.legal.apply(c),
             Ev::Push(c) => self.push.apply(c),
+            Ev::Channel(c) => self.channels.apply(c),
             Ev::Halt(c) => self.halts.apply(c, &e.actor, e.at),
             Ev::AdminSetting(c) => self.org.fold_admin(c),
             Ev::Handback { run, step, image_b64 } => self.add_frame(run, *step, image_b64),

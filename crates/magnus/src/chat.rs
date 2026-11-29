@@ -165,6 +165,8 @@ impl Kernel {
         v.into_iter()
             .map(|(id, (started, updated, first))| {
                 let project = self.read(|s| crate::library::project_ref(s, &id));
+                // A channel's conversation is titled by its channel (Telegram).
+                let first = self.read(|s| crate::channels::thread_title(s, &id)).map_or(first, String::from);
                 let mut t = json!({ "thread": id, "title": first.chars().take(80).collect::<String>(), "started_at": started, "updated_at": updated, "project": project });
                 if let Some((o, turn)) = opened.get(&id) {
                     t["opener"] = json!({ "app": o.app, "app_title": o.app_title });

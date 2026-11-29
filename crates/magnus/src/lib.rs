@@ -36,6 +36,7 @@ mod bundle_link;
 pub mod cadence;
 pub mod catalog;
 pub mod catalog_withdrawal;
+pub mod channels;
 pub mod chat;
 pub mod chat_actions;
 pub mod chat_entry;

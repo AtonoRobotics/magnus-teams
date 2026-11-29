@@ -103,6 +103,7 @@ impl State {
             account_links,
             legal,
             push,
+            channels,
             halts,
             watch,
             server_ops,
@@ -135,7 +136,7 @@ impl State {
             // again (2026-11-11-an-erased-persons-id-is-not-given-again.md).
             last_seq: _,
         } = self;
-        let parts: [&mut dyn Forget; 33] = [
+        let parts: [&mut dyn Forget; 34] = [
             computers,
             payments,
             rules,
@@ -153,6 +154,7 @@ impl State {
             account_links,
             legal,
             push,
+            channels,
             halts,
             watch,
             server_ops,

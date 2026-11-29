@@ -1,0 +1,285 @@
+//! Channels: other places a person reaches their own Magnus (Telegram
+//! first, Slack next; `decisions/2026-11-28-telegram-channel.md`). A
+//! channel's job is to let people answer where they already are: a message
+//! from a linked account is that person talking to their Magnus, and the
+//! asks waiting on them arrive there with buttons.
+//!
+//! The core is the same for every channel:
+//! - **One identity table** (`Ledger`): each external account is bound to
+//!   exactly one person, by a one-time link the person made in the app
+//!   (`Links`), and a person has at most one account per channel. The run's
+//!   principal comes from that table, and nothing else decides it.
+//! - **One conversation** per person per channel, made on first use and
+//!   titled with the channel's name; what Magnus says in it goes back out
+//!   (`deliver`).
+//! - **The same answers**: a button press resolves an ask through
+//!   `Kernel::respond`, as the app's Approve does, and records the channel
+//!   beside it (`Change::Answered`).
+//!
+//! A channel implements `Outbound` (say, ask, settle) and feeds what
+//! arrives through the same calls the Telegram channel uses.
+
+pub mod deliver;
+pub mod routes;
+pub mod telegram;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Mutex;
+
+/// How long a link the person made in the app may be used.
+pub const LINK_TOKEN_MINUTES: i64 = 10;
+/// Random bytes in a link's token (Telegram's start parameter takes at most
+/// 64 characters of `A-Z a-z 0-9 _ -`; this is 32 in base64url).
+const LINK_TOKEN_BYTES: usize = 24;
+
+/// One change to the channel table, the conversations channels write in,
+/// and what was sent out on them. Kinds are only ever added.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum Change {
+    /// `account` on `channel` is `person`'s from now: a message from it is
+    /// theirs, and `chat` is where Magnus answers. `name` is how the
+    /// channel shows the account (a Telegram @username), for the app.
+    Linked { person: String, channel: String, account: String, chat: String, name: Option<String>, at: DateTime<Utc> },
+    /// The account is no one's any more: unlinked in the app (`by` "app"),
+    /// from the channel (`/stop`, "channel"), or by a new link of the same
+    /// person or account ("replaced").
+    Unlinked { person: String, channel: String, account: String, by: String, at: DateTime<Utc> },
+    /// The person's conversation for the channel, made on their first
+    /// message there (again if they deleted the last one).
+    ThreadStarted { person: String, channel: String, thread: String },
+    /// The channel's updates up to `next` are taken: a restart asks from
+    /// there, so no message is run twice.
+    Polled { channel: String, next: i64 },
+    /// An entry of the person's channel conversation was sent out.
+    Delivered { person: String, channel: String, entry: String },
+    /// An ask was put to the person on the channel, as message `message`
+    /// in `chat`.
+    AskSent { person: String, channel: String, item: String, chat: String, message: String },
+    /// The person decided an ask on the channel (the decision itself is the
+    /// item's `ItemResolved`, written by the same code the app's goes through).
+    Answered { person: String, channel: String, item: String, decision: String },
+    /// The ask's message on the channel shows how it was decided.
+    AskSettled { person: String, channel: String, item: String },
+}
+
+/// A linked account: who it is, where Magnus answers it, since when.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Binding {
+    pub person: String,
+    pub channel: String,
+    pub account: String,
+    pub chat: String,
+    pub name: Option<String>,
+    pub at: DateTime<Utc>,
+}
+
+/// An ask sent on a channel: whose, where, and whether its message shows
+/// the outcome yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SentAsk {
+    pub person: String,
+    pub chat: String,
+    pub message: String,
+    pub settled: bool,
+}
+
+/// The channel table and what was sent on each channel, from the log.
+#[derive(Clone, Debug, Default)]
+pub struct Ledger {
+    /// (channel, account) to its binding.
+    accounts: BTreeMap<(String, String), Binding>,
+    /// (person, channel) to their account there.
+    people: BTreeMap<(String, String), String>,
+    /// (person, channel) to their conversation for it.
+    threads: BTreeMap<(String, String), String>,
+    /// Each channel's next update to take.
+    next: BTreeMap<String, i64>,
+    /// (person, channel, entry) sent out.
+    delivered: BTreeSet<(String, String, String)>,
+    /// (channel, item) to the ask's message.
+    asks: BTreeMap<(String, String), SentAsk>,
+    /// (channel, item) to the decision taken there.
+    answered: BTreeMap<(String, String), String>,
+}
+
+/// Their accounts, conversations and what was sent to them go with them.
+impl crate::forget::Forget for Ledger {
+    fn forget(&mut self, who: &crate::forget::Erased) {
+        let mine = |p: &String| who.is(p);
+        self.accounts.retain(|_, b| !mine(&b.person));
+        self.people.retain(|(p, _), _| !mine(p));
+        self.threads.retain(|(p, _), _| !mine(p));
+        self.delivered.retain(|(p, _, _)| !mine(p));
+        self.asks.retain(|(_, i), a| !mine(&a.person) && !who.items.contains(i));
+        self.answered.retain(|(_, i), _| !who.items.contains(i));
+    }
+}
+
+impl Ledger {
+    pub fn apply(&mut self, c: &Change) {
+        match c {
+            Change::Linked { person, channel, account, chat, name, at } => {
+                let b = Binding { person: person.clone(), channel: channel.clone(), account: account.clone(), chat: chat.clone(), name: name.clone(), at: *at };
+                self.accounts.insert((channel.clone(), account.clone()), b);
+                self.people.insert((person.clone(), channel.clone()), account.clone());
+            }
+            Change::Unlinked { person, channel, account, .. } => {
+                if self.accounts.get(&(channel.clone(), account.clone())).is_some_and(|b| &b.person == person) {
+                    self.accounts.remove(&(channel.clone(), account.clone()));
+                }
+                if self.people.get(&(person.clone(), channel.clone())) == Some(account) {
+                    self.people.remove(&(person.clone(), channel.clone()));
+                }
+            }
+            Change::ThreadStarted { person, channel, thread } => {
+                self.threads.insert((person.clone(), channel.clone()), thread.clone());
+            }
+            Change::Polled { channel, next } => {
+                let n = self.next.entry(channel.clone()).or_insert(*next);
+                *n = (*n).max(*next);
+            }
+            Change::Delivered { person, channel, entry } => {
+                self.delivered.insert((person.clone(), channel.clone(), entry.clone()));
+            }
+            Change::AskSent { person, channel, item, chat, message } => {
+                let a = SentAsk { person: person.clone(), chat: chat.clone(), message: message.clone(), settled: false };
+                self.asks.insert((channel.clone(), item.clone()), a);
+            }
+            Change::Answered { channel, item, decision, .. } => {
+                self.answered.insert((channel.clone(), item.clone()), decision.clone());
+            }
+            Change::AskSettled { channel, item, .. } => {
+                if let Some(a) = self.asks.get_mut(&(channel.clone(), item.clone())) {
+                    a.settled = true;
+                }
+            }
+        }
+    }
+
+    /// Whose an account on a channel is.
+    pub fn bound(&self, channel: &str, account: &str) -> Option<&Binding> {
+        self.accounts.get(&(channel.to_string(), account.to_string()))
+    }
+
+    /// The person's account on a channel.
+    pub fn binding_of(&self, person: &str, channel: &str) -> Option<&Binding> {
+        let account = self.people.get(&(person.to_string(), channel.to_string()))?;
+        self.bound(channel, account)
+    }
+
+    /// Every linked account on a channel.
+    pub fn bindings(&self, channel: &str) -> Vec<Binding> {
+        self.accounts.values().filter(|b| b.channel == channel).cloned().collect()
+    }
+
+    /// The person's conversation for a channel, once they wrote there.
+    pub fn thread_of(&self, person: &str, channel: &str) -> Option<&str> {
+        self.threads.get(&(person.to_string(), channel.to_string())).map(String::as_str)
+    }
+
+    /// The channel a conversation belongs to, if it is a channel's.
+    pub fn channel_of_thread(&self, thread: &str) -> Option<&str> {
+        self.threads.iter().find(|(_, t)| t.as_str() == thread).map(|((_, c), _)| c.as_str())
+    }
+
+    /// The channel's next update to take (0: from the start).
+    pub fn next_update(&self, channel: &str) -> i64 {
+        self.next.get(channel).copied().unwrap_or(0)
+    }
+
+    pub fn was_delivered(&self, person: &str, channel: &str, entry: &str) -> bool {
+        self.delivered.contains(&(person.to_string(), channel.to_string(), entry.to_string()))
+    }
+
+    /// The ask's message on a channel, once sent.
+    pub fn ask(&self, channel: &str, item: &str) -> Option<&SentAsk> {
+        self.asks.get(&(channel.to_string(), item.to_string()))
+    }
+
+    /// The person's asks on a channel whose message does not show the outcome yet.
+    pub fn unsettled(&self, person: &str, channel: &str) -> Vec<(String, SentAsk)> {
+        self.asks.iter().filter(|((c, _), a)| c == channel && a.person == person && !a.settled).map(|((_, i), a)| (i.clone(), a.clone())).collect()
+    }
+
+    /// The decision taken on a channel for an item, if it was taken there.
+    pub fn answered_on(&self, channel: &str, item: &str) -> Option<&str> {
+        self.answered.get(&(channel.to_string(), item.to_string())).map(String::as_str)
+    }
+}
+
+/// A conversation's title when it is a channel's: the channel's name.
+pub fn thread_title(s: &crate::state::State, thread: &str) -> Option<&'static str> {
+    s.channels.channel_of_thread(thread).map(title)
+}
+
+/// A channel's name as people read it.
+pub fn title(channel: &str) -> &'static str {
+    match channel {
+        telegram::CHANNEL => "Telegram",
+        _ => "Channel",
+    }
+}
+
+/// The one-time links people made in the app, in memory only: a link lives
+/// minutes, so a restart that forgets one costs a new click.
+#[derive(Default)]
+pub struct Links {
+    open: Mutex<HashMap<String, (String, String, DateTime<Utc>)>>,
+}
+
+impl Links {
+    /// A new link for `person` on `channel`, used once before `now` plus
+    /// `LINK_TOKEN_MINUTES`. Their earlier links on the channel stop working.
+    pub fn make(&self, person: &str, channel: &str, now: DateTime<Utc>) -> String {
+        use base64::Engine;
+        let bytes: [u8; LINK_TOKEN_BYTES] = rand::random();
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain(|_, (p, c, until)| !(p == person && c == channel) && *until > now);
+        open.insert(token.clone(), (person.to_string(), channel.to_string(), now + chrono::Duration::minutes(LINK_TOKEN_MINUTES)));
+        token
+    }
+
+    /// Whose the link is, taking it: it works once, on its own channel, and
+    /// only before it expires.
+    pub fn take(&self, token: &str, channel: &str, now: DateTime<Utc>) -> Option<String> {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let (person, c, until) = open.remove(token)?;
+        (c == channel && until > now).then_some(person)
+    }
+}
+
+/// An ask as a channel puts it: what it says and the choices it offers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    pub item: String,
+    pub text: String,
+    /// Approve and Reject, for an approval; none for an ask the app answers.
+    pub decide: bool,
+    /// The ask in the app, where Change (or answering) is done.
+    pub open_url: Option<String>,
+}
+
+/// How Magnus reaches a linked account on a channel. Slack implements it next.
+#[async_trait::async_trait]
+pub trait Outbound: Send + Sync {
+    /// The channel's id, as events and routes name it.
+    fn id(&self) -> &'static str;
+    /// Say `text` in the account's chat, split as the channel needs.
+    async fn say(&self, to: &Binding, text: &str) -> anyhow::Result<()>;
+    /// Put an ask in the account's chat; the message's id there.
+    async fn ask(&self, to: &Binding, ask: &Ask) -> anyhow::Result<String>;
+    /// Show on an ask's message how it was decided, without its buttons.
+    async fn settle(&self, to: &Binding, message: &str, outcome: &str) -> anyhow::Result<()>;
+}
+
+/// Start every configured channel.
+pub fn schedule(k: std::sync::Arc<crate::kernel::Kernel>) {
+    telegram::schedule(k);
+}
+
+#[cfg(test)]
+mod tests;

@@ -191,6 +191,14 @@ const Server = (() => {
       end: (/** @type {Id} */ id) => del(`/v1/sessions/${enc(id)}`),
     },
 
+    /** Other places the person reaches their Magnus (Telegram): which the
+     * server offers, a one-time link to connect one, and unlinking. */
+    channels: {
+      list: () => get("/v1/channels"),
+      link: (/** @type {string} */ id) => post(`/v1/channels/${enc(id)}/link`),
+      unlink: (/** @type {string} */ id) => del(`/v1/channels/${enc(id)}`),
+    },
+
     preferences: {
       get: () => get("/v1/preferences"),
       set: (/** @type {Record<string, any>} */ changes) => put("/v1/preferences", changes),
