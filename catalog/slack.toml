@@ -24,7 +24,7 @@ tint = "#4A154B"
 # Slack is given the server's public callback. The browser is sent on
 # to the desktop, which is listening at `handoff`.
 kind = "brokered"
-endpoint = "sha256:359cf9d9da4baadc1f45abf1f94fa6c582e2a1d0e0ed6686672b8f082b032091"
+endpoint = "sha256:76ced8efa7d06f63cc4ef9bcc8705d8937d2aea3fe52d112896fd008c3082fa9"
 hosts = ["slack.com"]
 issuer = "https://mcp.slack.com"
 pkce = false
