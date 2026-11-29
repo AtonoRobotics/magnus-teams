@@ -4,8 +4,7 @@
 // A change is made on the version this page last saw (its base); one that
 // conflicts with what landed since is kept as the member's, and they see
 // both versions of each paragraph, cell or field and decide. A drawing or
-// other binary file is checked out to one editor at a time. An agent's
-// edits wait with its result in its owner's Airlock (the room's lane card).
+// other binary file is checked out to one editor at a time.
 "use strict";
 
 // The wire types, as the server defines them (crates/magnus/src/team/coedit):
@@ -177,13 +176,5 @@ const Coedit = (() => {
     return true;
   }
 
-  /** The edits an agent's lane result carries, on its owner's Airlock card.
-   * @param {{ edits?: CoeditChange[] }} lane */
-  function laneEdits(lane) {
-    const edits = lane.edits || [];
-    if (!edits.length) return "";
-    return `<div class="coedit-lane"><div class="small">Its edits to shared files go with it:</div>${edits.map(c => `<details><summary class="small">${esc(c.name)}, on version ${esc(c.base)}${c.conflicts?.length ? ` · <span class="bad">conflicts with a later version</span>` : ""}</summary>${c.diff.map(d => `<div class="small coedit-diff"><b>${esc(d.at)}</b> ${d.after == null ? "removed" : esc(d.after)}</div>`).join("")}</details>`).join("")}</div>`;
-  }
-
-  return { SHARE_AS, choice, path, upload, badge, editFile, click, resolve, decide, history, laneEdits, conflictsHtml, choices };
+  return { SHARE_AS, choice, path, upload, badge, editFile, click, resolve, decide, history, conflictsHtml, choices };
 })();

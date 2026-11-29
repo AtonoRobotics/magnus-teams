@@ -52,8 +52,6 @@
 .coedit-text { margin: 4px 0 0 24px; padding: 6px 8px; border-left: 3px solid var(--line-strong); white-space: pre-wrap; font-size: 13px; }
 .coedit-history { list-style: none; padding: 0; margin: 0 0 12px; }
 .coedit-history li { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
-.coedit-lane { margin: 8px 0; }
-.coedit-diff { margin: 2px 0 0 12px; white-space: pre-wrap; }
 .team-kb { list-style: none; padding: 0; margin: 8px 0; }
 .team-kb li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .team-kb-head { display: flex; gap: 8px; align-items: center; }
