@@ -408,3 +408,38 @@ async fn forgot_password_reaches_an_added_account() {
     assert_eq!((st, session), (303, true));
     s.done().await;
 }
+
+/// Admin, People, Set password: an admin gives someone invited a one-time
+/// password. Signing in with it asks them to choose their own; they choose
+/// it with the one-time one, then sign in with theirs, and the one-time one
+/// is gone. An active person's password is never set this way.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admin_sets_a_one_time_password_and_they_choose_their_own() {
+    let s = server_with("", |_| Router::new()).await;
+    let ana = s.token("ana").await;
+    crate::admin_app::guard::mark(&ana, chrono::Utc::now());
+    s.k.invite_account("dee", "Dee", "dee@example.com", crate::accounts::Role::Member).await.unwrap();
+    const ONCE: &str = "a-one-time-password";
+    let (st, v) = s.post(&ana, "/v1/admin/people/dee/invite/password", json!({ "password": ONCE })).await;
+    assert!(st == 204 || st == 200, "the admin could not set it: {st} {v}");
+    let (st, v) = s.post(&ana, "/v1/admin/people/mo/invite/password", json!({ "password": ONCE })).await;
+    assert!(st >= 400, "an active person's password was set by an admin: {st} {v}");
+
+    let call = |path: &'static str, body: Value| {
+        let base = s.base.clone();
+        async move {
+            let r = browser().post(format!("{base}{path}")).json(&body).send().await.unwrap();
+            (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (st, v) = call("/v1/sign-in", json!({ "person": "dee@example.com", "password": ONCE })).await;
+    assert_eq!((st, v["must_choose"].as_bool()), (401, Some(true)), "the one-time password did not ask them to choose: {v}");
+    let (st, v) = call("/v1/password", json!({ "person": "dee@example.com", "password": ONCE, "new_password": PW })).await;
+    assert_eq!(st, 200, "choosing with the one-time password failed: {v}");
+    let (st, v) = call("/v1/sign-in", json!({ "person": "dee@example.com", "password": PW })).await;
+    assert_eq!(st, 200, "their own password did not sign in: {v}");
+    assert_eq!(s.k.accounts.status("dee").await, crate::accounts::Status::Active);
+    let (st, v) = call("/v1/sign-in", json!({ "person": "dee", "password": ONCE })).await;
+    assert!(st == 401 && v["must_choose"].is_null(), "the one-time password still works: {v}");
+    s.done().await;
+}

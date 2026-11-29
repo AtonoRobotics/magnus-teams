@@ -36,7 +36,7 @@ function peopleRow(p, owner) {
     <td><select data-people-role aria-label="Role of ${esc(p.name)}"${lock}>${roles.map(([r, l]) => `<option value="${r}"${r === p.role ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></td>
     <td><span class="chip${p.status === "disabled" ? " bad" : ""}">${esc(state)}</span><div class="small muted">${p.last_sign_in ? `Signed in ${esc(when(p.last_sign_in))}` : "Never signed in"} · ${p.sessions} device${p.sessions === 1 ? "" : "s"}</div></td>
     <td class="row">
-      ${p.status === "invited" ? `<button data-people-act="resend">New link</button><button data-people-act="cancel">Withdraw</button>` : ""}
+      ${p.status === "invited" ? `<button data-people-act="resend">New link</button><button data-people-act="password">Set password</button><button data-people-act="cancel">Withdraw</button>` : ""}
       ${p.status === "active" ? `<button data-people-act="sign-out">Sign out everywhere</button><button data-people-act="disable">Turn off</button>` : ""}
       ${p.status === "disabled" ? `<button data-people-act="enable">Turn on</button>` : ""}
       <button class="danger" data-people-act="remove">Remove</button>
@@ -93,6 +93,41 @@ function peopleRemoveSheet(p, people) {
   });
 }
 
+/** The Set password sheet: a one-time password for someone invited, which
+ * the admin passes on. Resolves to it, or null when cancelled.
+ * @param {AdminPerson} p */
+function peoplePasswordSheet(p) {
+  return new Promise(done => {
+    const d = document.createElement("dialog");
+    d.className = "ask";
+    d.setAttribute("aria-label", `Set a password for ${p.name}`);
+    d.innerHTML = `<form class="stack" data-people-password>
+      <h2>Set a password for ${esc(p.name)}</h2>
+      <p class="small">Give it to them yourself. They sign in once with it and their email address or username, ${esc(p.id)}, then choose their own. It never signs in after that, and their invitation link keeps working.</p>
+      <label>Password<input name="password" type="password" autocomplete="new-password" required></label>
+      <label>Repeat it<input name="confirm" type="password" autocomplete="new-password" required></label>
+      <p class="small" data-people-password-error role="alert" hidden></p>
+      <div class="row"><button type="button" data-cancel>Cancel</button><button class="primary" type="submit">Set password</button></div></form>`;
+    let out = null;
+    $("[data-cancel]", d).onclick = () => d.close();
+    $("form", d).onsubmit = e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(/** @type {HTMLFormElement} */ (e.target)));
+      if (f.password !== f.confirm) {
+        const err = /** @type {HTMLElement} */ ($("[data-people-password-error]", d));
+        err.textContent = "The two passwords do not match.";
+        err.hidden = false;
+        return;
+      }
+      out = String(f.password);
+      d.close();
+    };
+    d.addEventListener("close", () => { d.remove(); done(out); });
+    document.body.append(d);
+    d.showModal();
+  });
+}
+
 registerAdminSection("people", async el => {
   /** @type {{people: AdminPerson[]}} */
   const v = await Server.admin.people();
@@ -135,6 +170,13 @@ registerAdminSection("people", async el => {
     try {
       switch (b.dataset.peopleAct) {
         case "resend": paint(note, peopleInvited(await Server.admin.resendInvite(id))); return;
+        case "password": {
+          const pw = await peoplePasswordSheet(p);
+          if (!pw) return;
+          await Server.admin.setFirstPassword(id, pw);
+          toast(`Password set. ${p.name} signs in with it once, then chooses their own.`);
+          return;
+        }
         case "cancel": await Server.admin.cancelInvite(id); toast("Invitation withdrawn."); break;
         case "sign-out": { const r = await Server.admin.signOut(id); toast(`Signed out of ${r.ended ?? 0} device${r.ended === 1 ? "" : "s"}.`); break; }
         case "disable": if (!await ask(`Turn off ${p.name}? They are signed out everywhere and their schedules pause.`, "Turn off", true)) return; await Server.admin.disable(id); toast(`${p.name} is turned off.`); break;

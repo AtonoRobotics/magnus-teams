@@ -61,6 +61,29 @@ async function signInScreen(note) {
         const m = await Magnus.signInMethod();
         ask("password", { ...data, public_url: m.public_url, label: m.method === "oidc" ? m.label : undefined });
       } catch (err) { note = err.message || String(err); ask(Magnus.kind === "app" ? "address" : "password", data); }
+    } else if (stage === "choose") {
+      // Signed in with the one-time password an admin set: choose your own,
+      // then sign in with it. Both stay in this closure only.
+      paint(box, `<form id="f"><p class="small muted">${esc(data.url || location.origin)}</p>
+        <h3>Choose your password</h3><p class="small">You signed in with a one-time password. Choose the one you will use from now on.</p>
+        ${data.error ? `<p class="small" style="color:var(--bad)" role="alert">${esc(data.error)}</p>` : ""}
+        <label for="pw1">New password</label><input id="pw1" type="password" style="width:100%" autocomplete="new-password" required autofocus>
+        <label for="pw2">Repeat it</label><input id="pw2" type="password" style="width:100%" autocomplete="new-password" required>
+        <div class="row" style="margin-top:16px"><button class="primary" id="go">Choose and sign in</button><button type="button" class="link" id="again">Back</button></div></form>`);
+      $("#again").onclick = () => ask("password", { ...data, error: undefined, password: undefined });
+      $("#f").onsubmit = async e => {
+        e.preventDefault();
+        const next = /** @type {HTMLInputElement} */ ($("#pw1")).value;
+        if (next !== /** @type {HTMLInputElement} */ ($("#pw2")).value) return ask("choose", { ...data, error: "The two passwords do not match." });
+        $("#go").disabled = true;
+        try { await Magnus.choosePassword(data.person, data.password, next); }
+        catch (err) { return ask("choose", { ...data, error: err.message || String(err) }); }
+        try {
+          const r = await Magnus.signIn(data.person, next);
+          if (r?.code_needed) return ask("code", { ...data, password: next });
+          return enter(r, data);
+        } catch (err) { ask("password", { ...data, password: undefined, error: err.message || String(err) }); }
+      };
     } else if (stage === "forgot") {
       forgotPasswordStep(box, data, () => ask("password", { ...data, error: undefined }));
     } else if (stage === "browser") {
@@ -133,6 +156,7 @@ async function signInScreen(note) {
           const r = await Magnus.signIn(person, password, machine ? undefined : typed, machine ? typed : undefined);
           if (r?.machine_code_needed) return ask("machine", { ...data, person, password, error: r.error });
           if (r?.code_needed) return ask("code", { ...data, person, password, error: coding ? r.error : undefined });
+          if (r?.must_choose) return ask("choose", { ...data, person, password, error: undefined });
           if (r?.browser) return ask("browser", { ...data, person, password: undefined, message: r.error });
           return enter(r, { ...data, person });
         } catch (err) { ask("password", { ...data, person, password: undefined, error: err.message || String(err) }); }

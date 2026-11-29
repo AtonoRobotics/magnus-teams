@@ -18,6 +18,7 @@ const answers = {
   "POST /v1/admin/people": b => ({ id: "new", email: b.email, invite_token: "t", link: "https://magnus.example/invite?token=t", emailed: b.send }),
   "POST /v1/admin/people/sam/disable": refused(409, { error: "last_owner", message: "This is the last owner: make someone else an owner first." }),
   "POST /v1/admin/people/mo/sign-out": { ended: 1 },
+  "POST /v1/admin/people/gus/invite/password": null,
 };
 
 const ctx = load("admin-people.js", answers);
@@ -31,6 +32,14 @@ assert.ok(!row("mo").includes('value="owner"'), "an admin who is not an owner is
 assert.match(row("sam"), /<select data-people-role[^>]* disabled>/, "an admin could change an owner's role");
 assert.match(row("gus"), /Withdraw/, "an invitation can be withdrawn");
 assert.match(row("mo"), /Sign out everywhere/);
+assert.match(row("gus"), /Set password/, "an invited person has no Set password");
+assert.doesNotMatch(row("mo"), /Set password/, "an active person's password can be set by an admin");
+
+// Set password: a one-time password for someone invited, set as typed.
+vm.runInContext("peoplePasswordSheet = async () => 'a-one-time-password';", ctx);
+await el.onclick({ target: node({ "data-people-act": "password" }, node({ "data-person": "gus" })) });
+same(ctx.calls.find(c => c[1] === "/v1/admin/people/gus/invite/password"), ["POST", "/v1/admin/people/gus/invite/password", { password: "a-one-time-password" }]);
+assert.ok(ctx.toasts.some(t => t.includes("signs in with it once")), ctx.toasts.join(" | "));
 
 // Role.
 const moRow = node({ "data-person": "mo" });

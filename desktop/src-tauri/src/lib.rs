@@ -286,7 +286,7 @@ async fn sign_in(app: State<'_, App>, person: String, password: String, code: Op
         .map_err(|e| format!("Cannot reach {url}: {}", pin::describe(&e)))?;
     let (status, body) = body_of(r).await;
     // Not refusals: the page asks for the code, or opens the browser.
-    if body["code_needed"] == true || body["browser"] == true || body["machine_code_needed"] == true {
+    if body["code_needed"] == true || body["browser"] == true || body["machine_code_needed"] == true || body["must_choose"] == true {
         return Ok(body);
     }
     if status >= 400 {
@@ -728,6 +728,7 @@ pub fn run() {
             sign_in_method,
             sign_in,
             account::forgot_password,
+            account::choose_password,
             pair_device,
             provider_sign_in,
             provider_sign_in_cancel,

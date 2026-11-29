@@ -50,8 +50,9 @@ const appBridge = tauri && {
   async signInMethod() { return this.invoke("sign_in_method"); },
   // Pair this computer for the public address. The key never comes back to the page.
   async pairDevice(publicUrl) { return this.invoke("pair_device", { publicUrl }); },
-  // Resolves with who signed in, or { code_needed }, { browser } or
-  // { machine_code_needed } (the owner's backup while the provider is down).
+  // Resolves with who signed in, or { code_needed }, { browser },
+  // { machine_code_needed } (the owner's backup while the provider is down)
+  // or { must_choose } (a one-time password an admin set).
   async signIn(person, password, code, machineCode) { this._etags.clear(); return this.invoke("sign_in", { person, password, code: code || null, machineCode: machineCode || null }); },
   // Sign in through the identity provider in the person's own browser,
   // which comes back to this computer; resolves with who signed in.
@@ -60,6 +61,8 @@ const appBridge = tauri && {
   async signOut() { this._etags.clear(); return this.invoke("sign_out"); },
   // Ask for a recovery email; the answer is the same whoever holds the address.
   async forgotPassword(email) { return this.invoke("forgot_password", { email }); },
+  // Choose your own password with the one-time one an admin set.
+  async choosePassword(person, password, newPassword) { return this.invoke("choose_password", { person, password, newPassword }); },
   _etags: new Map(),
   clearCache() { this._etags.clear(); },
   // A transport only: every status comes back as it is; server.js holds the error policy.
@@ -201,7 +204,7 @@ const webBridge = {
     try {
       return (await this.api("POST", "/v1/sign-in", { person, password, code: code || undefined, machine_code: machineCode || undefined })).person;
     } catch (e) {
-      if (e.body?.code_needed || e.body?.browser || e.body?.machine_code_needed) return e.body;
+      if (e.body?.code_needed || e.body?.browser || e.body?.machine_code_needed || e.body?.must_choose) return e.body;
       throw e;
     }
   },
@@ -216,6 +219,7 @@ const webBridge = {
   },
   async signOut() { this._etags.clear(); await this.api("POST", "/v1/sign-out", {}).catch(() => {}); },
   async forgotPassword(email) { return this.api("POST", "/v1/password-reset/request", { email }); },
+  async choosePassword(person, password, newPassword) { return this.api("POST", "/v1/password", { person, password, new_password: newPassword }); },
   _etags: new Map(),
   clearCache() { this._etags.clear(); },
   async api(method, path, body) {
