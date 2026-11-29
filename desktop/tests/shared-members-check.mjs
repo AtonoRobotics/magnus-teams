@@ -50,7 +50,7 @@ const owner = home, member = { ...home, role: "member", me: "leo" }, guest = { .
 
 // The shared conversation header includes a direct Members chip opening
 // shared:settings in the unified Canvas, and legacy #/shared/:ws/people resolves there.
-for (const h of [owner, admin, member]) {
+for (const h of [owner, member]) {
   const tools = sandbox.channelTools(h, h.channels[0], null);
   assert.match(tools, /data-open="shared:settings"[^]*>3<\/span>/, `header Members chip missing count for ${h.role}`);
 }

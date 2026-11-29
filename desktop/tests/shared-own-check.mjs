@@ -79,9 +79,9 @@ assert.match(page, /data-hand-on/, "the owner cannot hand the project on to leav
 assert.doesNotMatch(page, /data-leave/, "the only owner is offered to leave without handing it on");
 assert.match(page, /data-quick-add="kim"[^>]*>\+ Kim/, "people on the server are not offered as 1-click chips");
 assert.match(page, /data-delete-workspace/, "the owner cannot delete the shared project");
-const theirs = sandbox.sharedPeopleHtml({ ...home, role: "member", me: "dana" }, []);
-assert.match(theirs, /data-leave/, "a member cannot leave from the Danger Zone");
-assert.doesNotMatch(theirs, /data-delete-workspace|data-remove|data-hand-on/, "a member is offered to delete the shared project, remove someone or hand it on");
+const danas = sandbox.sharedPeopleHtml({ ...home, role: "member", me: "dana" }, []);
+assert.match(danas, /data-leave/, "a member cannot leave from the Danger Zone");
+assert.doesNotMatch(danas, /data-delete-workspace|data-remove|data-hand-on/, "a member is offered to delete the shared project, remove someone or hand it on");
 
 // Admin › People › Shared projects: read-only names and counts only, zero admin toggles or mutation controls.
 const ws = sandbox.adminWorkspacesHtml([{ id: "w", name: "Alpha", channels: 3, members: 2 }]);
