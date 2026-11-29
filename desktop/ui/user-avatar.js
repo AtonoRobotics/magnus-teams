@@ -4,11 +4,11 @@
 
 const UserAvatar = (() => {
   const PRESETS = [
-    { id: "aurora-indigo", label: "Indigo", bg: "linear-gradient(135deg,#7C8CFF,#3B5BDB)" },
-    { id: "aurora-emerald", label: "Emerald", bg: "linear-gradient(135deg,#34D399,#059669)" },
-    { id: "aurora-amber", label: "Amber", bg: "linear-gradient(135deg,#FBBF24,#D97706)" },
-    { id: "aurora-rose", label: "Rose", bg: "linear-gradient(135deg,#FB7185,#E11D48)" },
-    { id: "aurora-silver", label: "Silver", bg: "linear-gradient(135deg,#E4E4E7,#52525B)" },
+    { id: "indigo", label: "Indigo", bg: "linear-gradient(135deg,#7C8CFF,#3B5BDB)" },
+    { id: "emerald", label: "Emerald", bg: "linear-gradient(135deg,#34D399,#059669)" },
+    { id: "amber", label: "Amber", bg: "linear-gradient(135deg,#FBBF24,#D97706)" },
+    { id: "rose", label: "Rose", bg: "linear-gradient(135deg,#FB7185,#E11D48)" },
+    { id: "silver", label: "Silver", bg: "linear-gradient(135deg,#E4E4E7,#52525B)" },
   ];
 
   /** @param {string} name */
@@ -30,7 +30,9 @@ const UserAvatar = (() => {
       return `<span class="user-avatar${sz} is-photo" title="${esc(name)}"><img src="${esc(src)}" alt="${esc(name)}" loading="lazy"></span>`;
     }
     if (avatar && avatar.kind === "preset" && avatar.id) {
-      const p = PRESETS.find(x => x.id === avatar.id) || PRESETS[0];
+      // Profiles keep the ids presets had in the retired look ("aurora-indigo").
+      const id = avatar.id.replace(/^aurora-/, "");
+      const p = PRESETS.find(x => x.id === id) || PRESETS[0];
       return `<span class="user-avatar${sz} is-preset" style="background:${p.bg}" aria-hidden="true" title="${esc(name)}">${letters}</span>`;
     }
     return `<span class="user-avatar${sz}" aria-hidden="true" title="${esc(name)}">${letters}</span>`;

@@ -85,7 +85,7 @@ async function boot() {
   // The Terms of Use first, then the usage-data question (agreements.js).
   if (!(await agreementsGate())) return endSession();
   Theme.scope(App.server, App.me.id);
-  AuroraBoxes.scope(App.server, App.me.id);
+  NovaBoxes.scope(App.server, App.me.id);
   MessageDrafts.open(App.server, App.me.id);
   const host = await Magnus.systemLook().catch(() => ({}));
   const canRead = () => { App.canReadAloud = !!App.me?.read_aloud || !!host.native_speech || ("speechSynthesis" in window && speechSynthesis.getVoices().length > 0); };
@@ -275,7 +275,7 @@ function stop() {
   Panel.what = null; Panel.autoOpened = false; Panel.userClosed = false;
   Panel.rendered=null;Resources.forget("Work");
   Theme.scope(null, null);
-  AuroraBoxes.scope(null, null);
+  NovaBoxes.scope(null, null);
   stopPanelLive();
   adminStop();
   Panel.unwatch?.(); Panel.unwatch=null; Panel.anchors={}; Panel.layers={}; Panel.opener=null; Panel.drawn=null; Panel.what=null; App.draftRecord=null;

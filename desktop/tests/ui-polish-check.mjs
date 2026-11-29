@@ -6,7 +6,7 @@
 //   preservation + #/models close fix, backdrop-dismissible dialogs, hover-paused
 //   actionable toasts, global Ctrl+B & shortcuts sheet;
 // - visibility-aware polling + in-flight guards, rAF-throttled avatar pointermove,
-//   cached answersOf, AuroraCore.onDom routing, WebP Explore assets;
+//   cached answersOf, NovaCore.onDom routing, WebP Explore assets;
 // - polite screen-reader reply announcements, centralized --z-* stacking scale,
 //   Workspace.openDrawer hook, and app.js domain extraction.
 import assert from "node:assert/strict";
@@ -178,13 +178,13 @@ const app = readAppBundle();
 const teamCmd = read("team-command.js");
 const teamsCss = read("teams.css");
 const teamPanel = read("team-panel.js");
-const stageJs = read("aurora-stage.js");
+const stageJs = read("nova-stage.js");
 const screenJs = read("screen.js");
 
 assert.match(app, /if\(\(e\.metaKey \|\| e\.ctrlKey\) && e\.key\.toLowerCase\(\)==="k"\)\{e\.preventDefault\(\);openPalette\(\);return;\}/, "Cmd+K consistently opens unified palette");
 assert.match(app, /role="combobox" aria-autocomplete="list" aria-controls="workspace-palette-list"/, "palette input has combobox ARIA");
 assert.match(app, /openShortcutsModal/, "keyboard shortcuts modal exists");
-assert.match(app, /e\.key\.toLowerCase\(\)==="b"/, "Ctrl+B works outside Aurora stage mode");
+assert.match(app, /e\.key\.toLowerCase\(\)==="b"/, "Ctrl+B works outside Nova stage mode");
 assert.match(app, /location\.hash === "#\/models"/, "closing Settings restores hash from #/models");
 assert.match(app, /if \(!\$\("\.settings-shell", d\)/, "Settings modal preserves filter input across tab switches");
 assert.match(app, /data-settings-empty/, "Settings filter shows an empty state");
@@ -192,7 +192,7 @@ assert.match(app, /t\.addEventListener\("mouseenter", pause\)/, "actionable toas
 assert.ok(!teamCmd.includes("open(initial"), "unreachable TeamCommand.open dialog is removed");
 assert.ok(!teamsCss.includes(".team-command"), "unused .team-command CSS is removed");
 assert.ok(!teamPanel.includes("team agent"), "team-panel uses personal agent label");
-assert.ok(!stageJs.includes("Shared Computer"), "aurora-stage removed retired Shared Computer label");
+assert.ok(!stageJs.includes("Shared Computer"), "nova-stage removed retired Shared Computer label");
 assert.ok(!screenJs.includes("Shared computer"), "screen.js removed retired Shared computer label");
 
 // --- 3. Batch 2: Polling, rAF avatar, observers, caching, WebP assets ---
@@ -200,7 +200,7 @@ assert.match(app, /let refreshInFlight = null/, "refresh() guards against overla
 assert.match(app, /REFRESH_HIDDEN_MS/, "background polling slows down when tab is hidden");
 assert.match(app, /document\.addEventListener\("visibilitychange", visibilityHandler\)/, "polling refreshes when returning to foreground");
 assert.match(read("notices.js"), /if \(this\.polling\) return;/, "Notices.poll guards against overlapping requests");
-assert.match(read("aurora-avatar.js"), /lookRaf = requestAnimationFrame\(/, "avatar pointermove throttled with requestAnimationFrame");
+assert.match(read("nova-avatar.js"), /lookRaf = requestAnimationFrame\(/, "avatar pointermove throttled with requestAnimationFrame");
 assert.match(stageJs, /answersCache/, "answersOf caches parsed approval HTML");
 
 const webpAssets = ["hero-antigravity.webp", "hero-gemini.webp"];
@@ -223,7 +223,7 @@ for (const tok of ["--z-base:", "--z-sticky:", "--z-drawer:", "--z-flyout:", "--
 assert.equal((baseCss.match(/@media \(pointer: coarse\)/g) || []).length, 1, "base.css consolidates coarse-pointer media queries into one block");
 assert.match(read("layout.css"), /#toasts \{[^}]*z-index: var\(--z-toast\)/, "toasts use --z-toast");
 assert.match(read("admin.css"), /#stop-banner \{[^}]*z-index: var\(--z-banner\)/, "stop banner uses --z-banner");
-assert.match(read("aurora-rail.js"), /Workspace\.openDrawer\(\)/, "aurora-rail uses Workspace.openDrawer()");
+assert.match(read("nova-rail.js"), /Workspace\.openDrawer\(\)/, "nova-rail uses Workspace.openDrawer()");
 
 const indexHtml = read("index.html");
 for (const mod of ["composed-frames.js", "signin.js", "tasks-schedules.js", "settings-sections.js"]) {

@@ -198,7 +198,7 @@ function nav() {
 function sidebar() {
   paint($("#side"),nav());
   if (!$("#navigation-flyout")?.hidden) paint($("#navigation-flyout"),`<h2>Projects and conversations</h2>${navigationTree()}<button data-act="sign-out">Sign out</button><button data-close-tree>Close navigation list</button>`);
-  if (typeof AuroraRail !== "undefined" && AuroraRail.syncBadge) AuroraRail.syncBadge();
+  if (typeof NovaRail !== "undefined" && NovaRail.syncBadge) NovaRail.syncBadge();
 }
 
 // Fit is based on usable content width, independently of stored preferences.
@@ -229,7 +229,7 @@ const Workspace = (() => {
       if (anchor && root.id!=="thread") anchor.follow=false;
       return {root,anchor};
     });
-    const railDrawerOpen = m.nav==="compact" && typeof AuroraRail!=="undefined" && AuroraRail.open && $("#navigation-drawer")?.open;
+    const railDrawerOpen = m.nav==="compact" && typeof NovaRail!=="undefined" && NovaRail.open && $("#navigation-drawer")?.open;
     shell.style.setProperty("--nav-width",`${m.navWidth}px`);shell.style.setProperty("--panel-width",`${m.panel}px`);shell.style.setProperty("--conversation-min-width",`${B.conversationMinWidthPx}px`);shell.style.setProperty("--splitter-width",`${B.splitterWidthPx}px`);
     document.body.dataset.navigation=railDrawerOpen ? "expanded" : m.nav;document.body.dataset.workspace=!work ? "conversation" : m.split ? "split" : "single";document.body.dataset.region=region;
     const height=Math.min(innerHeight,window.visualViewport?.height || innerHeight);shell.style.setProperty("--workspace-height",`${height}px`);shell.style.setProperty("--workspace-top",`${window.visualViewport?.offsetTop || 0}px`);document.body.classList.toggle("short-viewport",height<B.shortViewportMaxHeightPx);
@@ -504,7 +504,7 @@ function wireDocument() {
     if (!uiBlocksQueued) uiBlocksQueued = requestAnimationFrame(() => { uiBlocksQueued = 0; drawUiBlocks(document); });
   };
   window.addEventListener("magnus-render", syncDocumentWidgets);
-  if (typeof AuroraCore !== "undefined") AuroraCore.onDom(syncDocumentWidgets);
+  if (typeof NovaCore !== "undefined") NovaCore.onDom(syncDocumentWidgets);
   // Anything that names an item opens it beside the conversation, without
   // leaving it.
   document.addEventListener("click", e => {

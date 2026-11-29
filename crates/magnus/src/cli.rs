@@ -209,8 +209,6 @@ async fn run(cfg: Config) -> Result<()> {
         Some((addr, server, fingerprint)) => Some((crate::tls::Listener::bind(&addr, server).await?, addr, fingerprint)),
         None => None,
     };
-    // Before any run resumes: the retired team agent's runs end.
-    k.end_old_team_runs().await;
     // Serving: an update that brought this release here is done.
     k.after_start().await?;
     crate::backup::schedule(k.clone());

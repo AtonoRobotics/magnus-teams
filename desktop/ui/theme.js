@@ -35,10 +35,10 @@
     line: "#E2E8F0", hair: "#EDF2F7", "line-strong": "#CBD5E1", "btn-border": "#D1D9E6", "button-bg": "#FFFFFF",
     "row-sel": "rgba(15,23,42,0.055)", search: "rgba(15,23,42,0.055)", "group-head": "#F5F7FB", "row-hi": "#EBF2FF",
     shadow: "0 14px 38px rgba(15,23,42,0.08)",
-    "aurora-glass": "rgba(255,255,255,0.82)", "aurora-glass-strong": "rgba(255,255,255,0.94)",
-    "aurora-rim": "rgba(15,23,42,0.09)", "aurora-beam-a": "#2563EB", "aurora-beam-b": "#7C3AED",
-    "aurora-exec-text": "#1D4ED8", "aurora-sweep": "rgba(37,99,235,0.08)",
-    "aurora-spot": "rgba(37,99,235,0.10)",
+    "nova-glass": "rgba(255,255,255,0.82)", "nova-glass-strong": "rgba(255,255,255,0.94)",
+    "nova-rim": "rgba(15,23,42,0.09)", "nova-beam-a": "#2563EB", "nova-beam-b": "#7C3AED",
+    "nova-exec-text": "#1D4ED8", "nova-sweep": "rgba(37,99,235,0.08)",
+    "nova-spot": "rgba(37,99,235,0.10)",
   };
   const NOVA_DARK = {
     ...DARK,
@@ -49,10 +49,10 @@
     "row-sel": "rgba(255,255,255,0.06)", search: "rgba(255,255,255,0.055)", "group-head": "#141518", "row-hi": "#1F2330",
     "approval-bg": "#17181B", "approval-border": "#2E323D",
     shadow: "0 18px 48px rgba(0,0,0,0.58)",
-    "aurora-glass": "rgba(20,21,25,0.82)", "aurora-glass-strong": "rgba(11,12,14,0.92)",
-    "aurora-rim": "rgba(255,255,255,0.085)", "aurora-beam-a": "#38BDF8", "aurora-beam-b": "#818CF8",
-    "aurora-exec-text": "#60A5FA", "aurora-sweep": "rgba(56,189,248,0.08)",
-    "aurora-spot": "rgba(59,130,246,0.14)",
+    "nova-glass": "rgba(20,21,25,0.82)", "nova-glass-strong": "rgba(11,12,14,0.92)",
+    "nova-rim": "rgba(255,255,255,0.085)", "nova-beam-a": "#38BDF8", "nova-beam-b": "#818CF8",
+    "nova-exec-text": "#60A5FA", "nova-sweep": "rgba(56,189,248,0.08)",
+    "nova-spot": "rgba(59,130,246,0.14)",
   };
   const ACCENTS = [
     { id: "graphite", label: "Monochrome (Default)", swatch: "#F5F5F5", light: { accent: "#111111", "accent-fg": "#FFFFFF", "accent-text": "#111111", "accent-soft": "#EBEBEB" }, dark: { accent: "#F5F5F5", "accent-fg": "#000000", "accent-text": "#F5F5F5", "accent-soft": "#242424" } },

@@ -119,7 +119,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
   assert.match(compSrc, /if \(\(!text && !record\.files\.length\) \|\| record\.sending\) return;/, "composer must allow file-only message submission");
   assert.doesNotMatch(compSrc, /<textarea[^>]*\brequired\b/, "composer textarea must not set required so file-only submits work");
   assert.match(readAppBundle(), /document\.addEventListener\("keydown",e=>\{\s*if\(e\.defaultPrevented\)return;/, "app.js global shortcuts must respect defaultPrevented");
-  assert.match(ui("aurora-rail.js"), /document\.addEventListener\("keydown", e => \{\s*if \(e\.defaultPrevented\) return;/, "aurora-rail.js Ctrl+B must respect defaultPrevented");
+  assert.match(ui("nova-rail.js"), /document\.addEventListener\("keydown", e => \{\s*if \(e\.defaultPrevented\) return;/, "nova-rail.js Ctrl+B must respect defaultPrevented");
 
   // Behavioral check: Edit-and-resend cancel keeps editing open and preserves draft.
   const drafts = { "edit-m1": "Edited text" };

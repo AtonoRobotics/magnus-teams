@@ -23,7 +23,7 @@ const SharedCanvas = (() => {
     const nameOf = id => teamName(home, id);
     const where = id => { const c = home.channels.find(x => x.id === id); return c ? esc(channelTitle(home, c)) : ""; };
     const edit = home.role !== "guest";
-    const redraw = () => { if (typeof drawPanel === "function") drawPanel(); if (typeof AuroraStage !== "undefined") AuroraStage.refresh(); };
+    const redraw = () => { if (typeof drawPanel === "function") drawPanel(); if (typeof NovaStage !== "undefined") NovaStage.refresh(); };
 
     if (kind === "tasks") {
       const d = await TeamPanel.load(ws, project);

@@ -144,7 +144,7 @@ async function showTeam(main, ws, place) {
       await loadHome(ws);
       await TeamChat.refresh();
       if (typeof sidebar === "function") sidebar();
-      if (typeof AuroraStage !== "undefined") AuroraStage.refresh();
+      if (typeof NovaStage !== "undefined") NovaStage.refresh();
       redrawSharedPanel();
     } catch (err) {
       if (err?.status === 404 && err?.body?.error === "no such workspace") return leftWorkspace(ws);
@@ -164,7 +164,7 @@ async function showTeam(main, ws, place) {
   const deepPanel = sharedDeepLinkPanel(place);
   await TeamChat.open(main, ws, chanPlace);
   if (deepPanel && typeof openPanel === "function") openPanel(deepPanel, { auto: false });
-  if (typeof AuroraStage !== "undefined") AuroraStage.refresh();
+  if (typeof NovaStage !== "undefined") NovaStage.refresh();
   const tick = async () => {
     if (loop !== Team.loop || !main.isConnected || location.hash !== hash) return;
     await syncNow();

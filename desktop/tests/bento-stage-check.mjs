@@ -1,7 +1,7 @@
 // Regression check for the Side + Bottom composed bento stage and
 // Antigravity-style minimal change history inside #thread:
-// 1. Container query anchors on main:has(> section.conv) (aurora-main), NEVER
-//    self-querying section.conv (aurora-conv).
+// 1. Container query anchors on main:has(> section.conv) (nova-main), NEVER
+//    self-querying section.conv (nova-conv).
 // 2. Side Bento (.stage-bento) sits on the right column of section.conv beside
 //    #thread, and Bottom Bento (.stage-bento-bottom) spans across the bottom
 //    above .composer-slot.
@@ -21,11 +21,11 @@ const read = f => fs.readFileSync(path.join(uiDir, f), "utf8");
 
 const stageCss = read("nova-stage.css");
 const shellCss = read("nova-shell.css");
-const stageJs = read("aurora-stage.js") + "\n" + read("aurora-stage-view.js");
+const stageJs = read("nova-stage.js") + "\n" + read("nova-stage-view.js");
 
-// 1. Container query targets parent main (aurora-main), never self-querying conv.
-assert.match(stageCss, /main:has\(> section\.conv\)\s*\{[^}]*container-name:\s*aurora-main;/s, "main:has(> section.conv) must declare container-name: aurora-main");
-assert.match(stageCss, /@container\s+aurora-main\s+\(min-width:\s*820px\)/, "composed stage grid must query @container aurora-main");
+// 1. Container query targets parent main (nova-main), never self-querying conv.
+assert.match(stageCss, /main:has\(> section\.conv\)\s*\{[^}]*container-name:\s*nova-main;/s, "main:has(> section.conv) must declare container-name: nova-main");
+assert.match(stageCss, /@container\s+nova-main\s+\(min-width:\s*820px\)/, "composed stage grid must query @container nova-main");
 
 // 2. Wide composed grid puts .thread left, .stage-bento right (Side), and .stage-bento-bottom full-width below (Bottom).
 assert.match(stageCss, /section\.conv\[data-stage-mode="composed"\][^\{]*>\s*\.stage-bento\s*\{[^}]*grid-column:\s*2;\s*grid-row:\s*3;/s, "Side Bento occupies right column beside .thread");
@@ -36,7 +36,7 @@ assert.match(shellCss, /\.stage-bento-bottom\[data-count="0"\]\s*\{[^}]*height:\
 assert.match(shellCss, /#thread \[data-history="1"\] \.sub-agent\s*\{[^}]*background:\s*transparent;/s, "sub-agent rows in #thread strip card background");
 assert.match(shellCss, /#thread \[data-history="1"\] \.card-acts\s*\{\s*display:\s*none;\s*\}/, "inline card action bars are hidden in #thread history");
 
-// 4. aurora-stage.js never repeats on the stage the sub-agents the thread shows inline (decisions/2026-11-28-stage-column-fits-its-tiles.md), and keeps tight caps.
+// 4. nova-stage.js never repeats on the stage the sub-agents the thread shows inline (decisions/2026-11-28-stage-column-fits-its-tiles.md), and keeps tight caps.
 assert.doesNotMatch(stageJs, /key:\s*`sub:\$\{/, "sub-agents must not spawn a separate bento card per sub-agent");
 assert.match(stageJs, /const SHOWN_BOXES = 3;/, "stage caps total cards to 3");
 assert.match(stageJs, /const MAX_APPROVAL_BOXES = 1;/, "stage shows at most 1 approval card at a time");
@@ -44,7 +44,7 @@ assert.doesNotMatch(stageJs, /subAgents:/, "the stage does not list the sub-agen
 assert.doesNotMatch(stageJs, /data-key="sub:/, "no sub-agent rows inside a stage tile");
 assert.doesNotMatch(stageJs, /\} else if \(activeSubs\.length\) \{/, "no stage tile of sub-agents alone, which would repeat the inline card");
 assert.match(stageJs, /openKeys\.has\(d\.dataset\.key\)/, "place() preserves expanded inline line items across live updates");
-assert.match(stageJs, /function bentoBottomIn\(/, "Bottom Bento container is managed by AuroraStage");
+assert.match(stageJs, /function bentoBottomIn\(/, "Bottom Bento container is managed by NovaStage");
 assert.match(stageJs, /const isPrimary = c => c\.key === "live" \|\| c\.key\.startsWith\("approval:"\);/, "primary focus tiles stay in Side Bento while secondary tiles arrange in Bottom Bento");
 assert.match(stageJs, /function compactThreadHistory\(conv\)/, "compactThreadHistory() compacts inline process cards in #thread");
 assert.match(stageJs, /el\.dataset\.history = "1";/, "compactThreadHistory marks inline process cards as change history");

@@ -48,7 +48,7 @@ const Notices = {
 
   clearHistory() { this.history = []; },
 
-  /** Remove one notification key from history, live pop-ups, and Aurora stage notes. @param {string} key */
+  /** Remove one notification key from history, live pop-ups, and Nova stage notes. @param {string} key */
   dismissKey(key) {
     const before = this.history.length;
     this.history = this.history.filter(n => n.key !== key);
@@ -57,9 +57,9 @@ const Notices = {
         if (el instanceof HTMLElement && el.dataset.notice === key) el.remove();
       }
     }
-    if (typeof AuroraStage !== "undefined" && AuroraStage.notes?.has?.(key)) {
-      AuroraStage.notes.delete(key);
-      AuroraStage.refresh?.();
+    if (typeof NovaStage !== "undefined" && NovaStage.notes?.has?.(key)) {
+      NovaStage.notes.delete(key);
+      NovaStage.refresh?.();
     }
     return this.history.length !== before;
   },
@@ -135,8 +135,8 @@ const Notices = {
     if (this.isDnd() && !s.blocking) return;
     const away = document.hidden || !document.hasFocus();
     if (!away && s.href && location.hash.startsWith(s.href.split("/t/")[0])) return;
-    // Aurora shows it on its stage instead of over it.
-    if (!(typeof AuroraStage !== "undefined" && AuroraStage.takes(s))) this.popup(s);
+    // Nova shows it on its stage instead of over it.
+    if (!(typeof NovaStage !== "undefined" && NovaStage.takes(s))) this.popup(s);
     if (away && this.systemOn()) Magnus.notify?.(s.title, s.system, () => { if (s.href) location.hash = s.href; });
   },
 

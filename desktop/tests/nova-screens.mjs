@@ -40,7 +40,7 @@ const frame = () => page.evaluate(() => {
     barTitle: bar?.querySelector(".nova-page-title")?.textContent?.trim() || "",
     companion: !!bar?.querySelector("[data-nova-set-avatar], [data-nova-toggle-mode]"),
     spend: bar?.querySelector(".nova-frame-spend")?.textContent || "",
-    loneClose: [...document.querySelectorAll("#main .aurora-page-close")].some(shown),
+    loneClose: [...document.querySelectorAll("#main .nova-page-close")].some(shown),
     rail: rail ? Math.round(rail.getBoundingClientRect().width) : 0,
   };
 });
@@ -175,7 +175,7 @@ try {
       const dump = await page.evaluate(() => {
         const cut = (/** @type {?Element} */ e) => (e?.outerHTML || "").replace(/<svg[\s\S]*?<\/svg>/g, "<svg/>").slice(0, 24000);
         const st = (/** @type {string} */ sel) => { const e = document.querySelector(sel); if (!e) return null; const c = getComputedStyle(e), r = e.getBoundingClientRect(); return { sel, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), bg: c.backgroundColor, bgi: c.backgroundImage.slice(0, 80), border: `${c.borderLeftWidth} ${c.borderLeftColor} / ${c.borderTopWidth} ${c.borderTopColor}`, radius: c.borderRadius, font: `${c.fontSize} ${c.fontWeight} ${c.lineHeight}`, pad: c.padding, color: c.color }; };
-        return { shell: getComputedStyle(document.querySelector(".shell") || document.body).gridTemplateColumns, body: { ...document.body.dataset }, styles: [".shell > main", "section.conv", "section.conv > .conv-head", ".msg.me", ".msg.me .body", ".msg.magnus", ".msg.magnus .meta", "#workspace-splitter", "aside.detail", ".stage-artifact", ".stage-artifact > .panel-tabs", ".stage-artifact > .artifact-content", ".aurora-say-state", ".composer-slot .say"].map(st), conv: cut(document.querySelector("section.conv")), detail: cut(document.querySelector("aside.detail")) };
+        return { shell: getComputedStyle(document.querySelector(".shell") || document.body).gridTemplateColumns, body: { ...document.body.dataset }, styles: [".shell > main", "section.conv", "section.conv > .conv-head", ".msg.me", ".msg.me .body", ".msg.magnus", ".msg.magnus .meta", "#workspace-splitter", "aside.detail", ".stage-artifact", ".stage-artifact > .panel-tabs", ".stage-artifact > .artifact-content", ".nova-say-state", ".composer-slot .say"].map(st), conv: cut(document.querySelector("section.conv")), detail: cut(document.querySelector("aside.detail")) };
       });
       writeFileSync(join(shots, "dump.json"), JSON.stringify(dump, null, 1));
     }
@@ -186,14 +186,14 @@ try {
       const cs = (/** @type {string} */ sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e) : null; };
       const w = (/** @type {string} */ sel) => document.querySelector(sel)?.getBoundingClientRect().width || 0;
       const clear = (/** @type {?CSSStyleDeclaration} */ c) => !!c && /rgba\(0, 0, 0, 0\)|transparent/.test(c.backgroundColor);
-      const state = document.querySelector(".aurora-say-state");
+      const state = document.querySelector(".nova-say-state");
       return {
         panelClear: clear(cs("aside.detail")) && clear(cs("aside.detail .stage-artifact")),
         panelShare: Math.round(100 * w("aside.detail") / (w("aside.detail") + w(".shell > main") + w("#workspace-splitter"))),
         queue: document.querySelector("aside.detail .appr-queue-head")?.textContent || "",
         bubbleRim: cs(".msg.me")?.borderTopWidth || "",
-        faces: document.querySelectorAll("#thread .msg.magnus > .byline > .aurora-avatar").length,
-        lastSigned: !![...document.querySelectorAll("#thread .msg.magnus > .byline")].pop()?.querySelector(":scope > .aurora-avatar"),
+        faces: document.querySelectorAll("#thread .msg.magnus > .byline > .nova-avatar").length,
+        lastSigned: !![...document.querySelectorAll("#thread .msg.magnus > .byline")].pop()?.querySelector(":scope > .nova-avatar"),
         name: cs("#thread .msg.magnus > .byline .by-who")?.fontWeight || "",
         idle: state ? /** @type {HTMLElement} */ (state).offsetHeight : 0,
       };
@@ -207,7 +207,7 @@ try {
     if (shots) await page.screenshot({ path: join(shots, `nova-${mode}-tasks.png`) });
     // The sidebar opens beside the stage, as in the mockup, not over it, and
     // its collapse puts the rail back.
-    await page.locator(".shell > nav.side .aurora-rail-open").click();
+    await page.locator(".shell > nav.side .nova-rail-open").click();
     await page.waitForTimeout(900);
     if (shots) await page.screenshot({ path: join(shots, `nova-${mode}-sidebar.png`) });
     const side = await page.evaluate(() => ({
@@ -216,13 +216,13 @@ try {
       stageLeft: Math.round(document.getElementById("main")?.getBoundingClientRect().left || 0),
       quickJump: !!document.querySelector(".shell > nav.side .nav-quick-jump")?.getBoundingClientRect().height,
       // One control collapses the open sidebar, not two of the same icon.
-      sidebarButtons: [...document.querySelectorAll(".shell > nav.side :is(.aurora-rail-open, .aurora-rail-pin, [data-nav-toggle])")].filter(e => /** @type {HTMLElement} */ (e).offsetParent).map(e => e.getAttribute("aria-label")),
+      sidebarButtons: [...document.querySelectorAll(".shell > nav.side :is(.nova-rail-open, .nova-rail-pin, [data-nav-toggle])")].filter(e => /** @type {HTMLElement} */ (e).offsetParent).map(e => e.getAttribute("aria-label")),
       drift: [...document.querySelectorAll(".shell > nav.side :is(a, summary, span)")].filter(e => /** @type {HTMLElement} */ (e).offsetHeight && /^(Workspace|Admin|Trash)$/i.test((e.textContent || "").trim())).map(e => (e.textContent || "").trim()),
     }));
     check(`${mode}: the sidebar has no Workspace group, Admin or Trash`, () => assert.deepEqual(side.drift, []));
     check(`${mode}: the open sidebar has one collapse control`, () => assert.deepEqual(side.sidebarButtons, ["Collapse the sidebar"]));
     check(`${mode}: the sidebar docks beside the stage with Quick Jump at its foot`, () => assert.ok(side.navigation === "expanded" && !side.overlay && side.stageLeft >= 200 && side.quickJump, JSON.stringify(side)));
-    await page.locator(".shell > nav.side .aurora-rail-pin").click();
+    await page.locator(".shell > nav.side .nova-rail-pin").click();
     await page.waitForTimeout(700);
     const back = await page.evaluate(() => document.body.dataset.navigation);
     check(`${mode}: collapsing the sidebar puts the rail back`, () => assert.equal(back, "compact"));

@@ -1,6 +1,6 @@
 // Fast-tier tests for the greenfield Nova theme & UX overhaul:
 // - Nova registers as a stage theme with Pip/Orb/Prism selectable companions;
-// - nova-avatars.js registers both "pip" and "prism" on AuroraAvatar;
+// - nova-avatars.js registers both "pip" and "prism" on NovaAvatar;
 // - asks.js renders risk-tier attribute and progressive-disclosure decline drawer;
 // - projects.js renders the quiet inline Project Hub composer and 2-column grid.
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ const ui = name => readFileSync(join(here, "../ui", name), "utf8");
 // 1. Nova avatars register "pip" and "prism" cleanly.
 const defined = new Map();
 const avatarCtx = {
-  AuroraAvatar: { define: (name, make) => defined.set(name, make) },
+  NovaAvatar: { define: (name, make) => defined.set(name, make) },
   document: { documentElement: { dataset: { motion: "reduced" } }, addEventListener() {}, hidden: false },
   window: { devicePixelRatio: 1, addEventListener() {} },
   performance: { now: () => 0 },
@@ -71,22 +71,22 @@ assert.match(painted, /nova-briefing-page/, "briefing page should render");
 assert.match(painted, /data-routine-run="s1"/, "briefing should render Run now button");
 assert.match(painted, /data-routine-dry="s1"/, "briefing should render Dry run button");
 
-// 5. Structural wiring in app.js, aurora-stage.js, and nova.css.
+// 5. Structural wiring in app.js, nova-stage.js, and nova.css.
 const appSrc = readAppBundle();
 assert.match(appSrc, /route\(\/\^#\\\/briefing\$\//, "app.js must route #/briefing");
 assert.match(appSrc, /nav-inbox-count/, "app.js nav must show live Inbox count badge");
 assert.match(appSrc, /conv-more-menu/, "app.js convHead must tuck move/delete into overflow menu");
 
-const stageSrc = ui("aurora-stage.js");
-assert.match(stageSrc, /data-stage-batch-approve/, "aurora-stage.js must support 1-click batch approval");
-assert.match(stageSrc, /b\.dataset\.tier\s*=/, "aurora-stage.js must set data-tier on stage tiles");
+const stageSrc = ui("nova-stage.js");
+assert.match(stageSrc, /data-stage-batch-approve/, "nova-stage.js must support 1-click batch approval");
+assert.match(stageSrc, /b\.dataset\.tier\s*=/, "nova-stage.js must set data-tier on stage tiles");
 
 const novaCss = ui("nova.css");
 assert.match(novaCss, /section\.conv:has\(\.hello-hero\)/, "nova.css must center empty Home intro");
 assert.match(novaCss, /html\[data-style="nova"\] \.lgrid/, "nova.css must style 2-column Apps grid");
 assert.match(novaCss, /\.stage-tile\[data-tier="financial"\]/, "nova.css must style Side Bento financial receipt tiles");
 
-// 6. Complete theme isolation: dead Aurora stylesheets are retired and nova-stage.css paints no opaque overlay.
+// 6. nova-stage.css paints no opaque overlay.
 assert.doesNotMatch(ui("nova-stage.css"), /\.shell::before/, "nova-stage.css must not paint an opaque .shell::before overlay over main");
 
 // 7. Nova is self-contained: every animation a Nova sheet runs is a keyframe a Nova sheet (or base.css) defines.
@@ -100,11 +100,11 @@ for (const m of novaAll.matchAll(/animation(?:-name)?\s*:\s*([^;}]+)/g)) {
 }
 
 // 8. The widgets the shared stage engines draw under Nova have Nova rules.
-for (const c of ["aurora-reason", "aurora-reason-toggle", "aurora-reason-steps", "aurora-reason-chev", "aurora-reason-spark",
-  "aurora-say-state", "aurora-say-text", "aurora-say-told", "aurora-state-dot", "stage-tile-acts", "stage-tile-stop",
+for (const c of ["nova-reason", "nova-reason-toggle", "nova-reason-steps", "nova-reason-chev", "nova-reason-spark",
+  "nova-say-state", "nova-say-text", "nova-say-told", "nova-state-dot", "stage-tile-acts", "stage-tile-stop",
   "stage-tile-link", "stage-tile-bar", "stage-preview-row", "stage-preview-key", "stage-preview-val", "stage-preview-body",
-  "stage-bento-overflow", "aurora-confirmed-pill", "aurora-decision-line", "aurora-decision-dot", "aurora-decision-said",
-  "aurora-decision-what", "aurora-decision-meta", "aurora-decision-open", "aurora-detail-ghost", "stage-step-dot"]) {
+  "stage-bento-overflow", "nova-confirmed-pill", "nova-decision-line", "nova-decision-dot", "nova-decision-said",
+  "nova-decision-what", "nova-decision-meta", "nova-decision-open", "nova-detail-ghost", "stage-step-dot"]) {
   assert.match(novaAll, new RegExp(`html\\[data-style="nova"\\][^{]*\\.${c}(?![\\w-])`), `Nova has no rule for .${c}`);
 }
 

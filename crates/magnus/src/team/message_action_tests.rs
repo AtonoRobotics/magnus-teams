@@ -38,7 +38,7 @@ async fn say(s: &Server, t: &str, ws: &str, channel: &str, text: &str) -> String
 /// when `private`. The answer's id.
 async fn answered(s: &Server, ws: &str, channel: &str, mo: &str, private: bool) -> (String, String) {
     let asked = say(s, mo, ws, channel, ASK).await;
-    let (task, _) = s.k.recorded_team_run(ws, channel, "mo", ASK).await.unwrap();
+    let (task, _) = s.k.recorded_run(ws, channel, "mo", ASK).await.unwrap();
     let chat = Chat::Asked { channel: channel.into(), message: asked, task: task.clone() };
     s.k.emit("person:mo", Ev::Team(Change::Chat { workspace: ws.into(), chat })).await.unwrap();
     let run = s.k.read(|st| st.tasks[&task].run_id.clone());
@@ -148,7 +148,6 @@ async fn retry_is_for_who_asked() {
     assert_eq!(st, 200, "{v}");
     let again = v["task_id"].as_str().unwrap_or_else(|| panic!("retry started nothing: {v}"));
     assert_ne!(again, task);
-    assert!(v.get("mission_id").is_none(), "retry must not start a mission: {v}");
     let asked = s.k.read(|st| st.tasks.get(again).and_then(|t| st.runs.get(&t.run_id)).map(|r| r.person.clone()));
     assert_eq!(asked.as_deref(), Some("mo"));
     let ask = s.k.read(|st| {

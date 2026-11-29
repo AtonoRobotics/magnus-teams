@@ -1,5 +1,5 @@
 //! Event payloads for Team Missions, async Fan-Out/Fan-In collaborator lanes,
-//! the Release Airlock, member capability visibility, and user avatars.
+//! the release gate before shared work went out, member capability visibility, and user avatars.
 //!
 //! Carried by a single top-level `Ev::TeamMission` variant so older binaries
 //! skip unknown top-level kinds cleanly on rollback (`log.rs`).

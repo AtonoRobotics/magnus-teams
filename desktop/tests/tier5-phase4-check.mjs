@@ -1,5 +1,5 @@
 // Regression tests for Tier 5 Phase 4:
-//   - aurora-reasoning.js and aurora.js retired their fallback MutationObservers
+//   - nova-reasoning.js and nova.js retired their fallback MutationObservers
 //   - app-library.js and app-settings.js extracted cleanly (<800L each) and
 //     registered in index.html + crates/magnus/src/ui/assets.rs
 import assert from "node:assert/strict";
@@ -10,14 +10,14 @@ const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const lines = rel => read(rel).split("\n").length;
 
-// 1. Final Aurora fallback MutationObservers retired
-const reasoning = read("desktop/ui/aurora-reasoning.js");
-assert.doesNotMatch(reasoning, /new MutationObserver/, "aurora-reasoning.js must not instantiate a MutationObserver");
-assert.match(reasoning, /magnus-render/, "aurora-reasoning.js listens for magnus-render");
+// 1. Final Nova fallback MutationObservers retired
+const reasoning = read("desktop/ui/nova-reasoning.js");
+assert.doesNotMatch(reasoning, /new MutationObserver/, "nova-reasoning.js must not instantiate a MutationObserver");
+assert.match(reasoning, /magnus-render/, "nova-reasoning.js listens for magnus-render");
 
-const aurora = read("desktop/ui/aurora.js");
-assert.doesNotMatch(aurora, /new MutationObserver\(handleDom\)/, "aurora.js must not instantiate fallback handleDom MutationObserver");
-assert.match(aurora, /magnus-render/, "aurora.js listens for magnus-render");
+const nova = read("desktop/ui/nova.js");
+assert.doesNotMatch(nova, /new MutationObserver\(handleDom\)/, "nova.js must not instantiate fallback handleDom MutationObserver");
+assert.match(nova, /magnus-render/, "nova.js listens for magnus-render");
 
 // 2. Extracted modules and app.js are all strictly < 800 lines and registered
 for (const m of ["app.js", "app-shell.js", "app-files.js", "app-polling.js", "app-chat.js", "app-inbox.js", "app-panel.js", "app-library.js", "app-settings.js", "app-boot.js"]) {
@@ -66,9 +66,9 @@ import vm from "node:vm";
     Theme: { STYLES: [["nova", "Nova"], ["classic", "Classic"]], DEFAULTS: { style: "nova" }, active: () => "nova", get: () => ({ id: "nova", features: {} }), has: () => false, stage: () => true, prefs: () => ({ style: "nova" }), os: () => ({}), effective: () => ({ style: "nova", mode: "dark" }), scope: noop, set: noop, LAYOUT_BOUNDS: { autoOpenMinWidthPx: 1200, panelMinWidthPx: 300, panelMaxWidthPx: 560, panelDefaultWidthPx: 360 } },
     Notices: { show: noop, poll: async () => {}, syncInbox: () => false, setSystem: noop, systemOn: () => false },
     UIStore: { get: () => ({}), patch: noop, setTask: noop, setTasks: noop, subscribe: () => noop, hasState: () => false, derivePhase: () => "ready" },
-    AuroraCore: { onDom: noop, onState: noop, onMain: noop, onFrame: noop },
-    AuroraBoxes: { scope: noop },
-    AuroraStage: { refresh: async () => {} },
+    NovaCore: { onDom: noop, onState: noop, onMain: noop, onFrame: noop },
+    NovaBoxes: { scope: noop },
+    NovaStage: { refresh: async () => {} },
     NovaPages: { showBriefing: noop },
     MobileApprove: { show: noop },
     Projects: { showList: noop, show: noop },

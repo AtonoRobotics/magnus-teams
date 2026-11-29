@@ -1,5 +1,5 @@
 // Regression tests for Wave 1A frontend performance quick wins:
-//   - aurora-avatar.js retired setInterval and documentElement MutationObserver
+//   - nova-avatar.js retired setInterval and documentElement MutationObserver
 //   - app-shell.js wireDocument() retired duplicate body MutationObserver
 //   - bridge.js webBridge.api() supports ETag / If-None-Match (304 Not Modified) caching
 import assert from "node:assert/strict";
@@ -10,12 +10,12 @@ import vm from "node:vm";
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
-// 1. aurora-avatar.js has no setInterval or MutationObserver
-const avatar = read("desktop/ui/aurora-avatar.js");
-assert.doesNotMatch(avatar, /setInterval\(/, "aurora-avatar.js must not poll via setInterval");
-assert.doesNotMatch(avatar, /new MutationObserver/, "aurora-avatar.js must not instantiate a MutationObserver");
-assert.match(avatar, /UIStore\.subscribe/, "aurora-avatar.js must subscribe to UIStore");
-assert.match(avatar, /magnus-render/, "aurora-avatar.js must listen for magnus-render");
+// 1. nova-avatar.js has no setInterval or MutationObserver
+const avatar = read("desktop/ui/nova-avatar.js");
+assert.doesNotMatch(avatar, /setInterval\(/, "nova-avatar.js must not poll via setInterval");
+assert.doesNotMatch(avatar, /new MutationObserver/, "nova-avatar.js must not instantiate a MutationObserver");
+assert.match(avatar, /UIStore\.subscribe/, "nova-avatar.js must subscribe to UIStore");
+assert.match(avatar, /magnus-render/, "nova-avatar.js must listen for magnus-render");
 
 // 2. app-shell.js wireDocument() uses magnus-render instead of duplicate body MutationObserver
 const shell = read("desktop/ui/app-shell.js");

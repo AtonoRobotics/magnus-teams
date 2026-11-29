@@ -66,13 +66,13 @@ unsub();
 UIStore.setTask({ id: "t4", status: "completed" });
 assert.equal(hits, 1, "unsubscribed listener should not fire");
 
-// 4. Verify wiring in index.html, assets.rs, aurora-core.js, aurora-reasoning.js, bridge.js, computers.js, app.js
+// 4. Verify wiring in index.html, assets.rs, nova-core.js, nova-reasoning.js, bridge.js, computers.js, app.js
 assert.match(read("desktop/ui/index.html"), /<script src="ui-store\.js"><\/script>/);
 assert.match(read("crates/magnus/src/ui/assets.rs"), /ui-store\.js/);
-assert.match(read("desktop/ui/aurora-core.js"), /UIStore\.derivePhase\(\)/);
-assert.match(read("desktop/ui/aurora-core.js"), /UIStore\.subscribe\("\*"/);
-assert.match(read("desktop/ui/aurora-reasoning.js"), /UIStore\.isTaskFresh\(r\.task\)/);
-assert.match(read("desktop/ui/aurora-reasoning.js"), /UIStore\.subscribe\("tasksById"/);
+assert.match(read("desktop/ui/nova-core.js"), /UIStore\.derivePhase\(\)/);
+assert.match(read("desktop/ui/nova-core.js"), /UIStore\.subscribe\("\*"/);
+assert.match(read("desktop/ui/nova-reasoning.js"), /UIStore\.isTaskFresh\(r\.task\)/);
+assert.match(read("desktop/ui/nova-reasoning.js"), /UIStore\.subscribe\("tasksById"/);
 assert.match(read("desktop/ui/bridge.js"), /UIStore\.setLiveWriting\(task,\s*true\)/);
 assert.match(read("desktop/ui/computers.js"), /UIStore\.patch\(\{\s*takeoverHeld:\s*true\s*\}\)/);
 assert.match(read("desktop/ui/app.js"), /UIStore\.setTasks\(App\.tasks\)/);

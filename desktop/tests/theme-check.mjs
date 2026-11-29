@@ -62,9 +62,9 @@ for (const style of Theme.STYLES.map(s => s[0])) for (const mode of ["light", "d
   for (const s of ["side", "panel"]) for (const [fg, layers] of CHROME_PAIRS(s)) check(fg, layers, "chrome");
   for (const [fg, layers] of READING_PAIRS) check(fg, layers, "reading");
   for (const [fg, bg] of PAIRS) check(fg, [bg], "label");
-  if (t["aurora-exec-text"]) {
-    check("aurora-exec-text", ["main"], "aurora status");
-    check("aurora-exec-text", ["aurora-glass-strong"], "aurora status on glass");
+  if (t["nova-exec-text"]) {
+    check("nova-exec-text", ["main"], "nova status");
+    check("nova-exec-text", ["nova-glass-strong"], "nova status on glass");
   }
   for (const [k] of [...READING, ["bubble"], ["approval-bg"], ["seg-on"]]) if (rgba(t[k])[3] !== 1) failures.push(`${name}: the surface ${k} is not solid (${t[k]})`);
   report.push(`${name.padEnd(28)} lowest ${low.toFixed(2)}:1`);
