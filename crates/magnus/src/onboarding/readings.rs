@@ -9,23 +9,19 @@
 //! (`FOLLOW_UP_WINDOW_DAYS`), gets a reading of its own, once, unless a
 //! reading already called its tools. One reading runs at a time: an app
 //! connected while one runs is offered to it at its next call, and read on
-//! its own after it when it was not.
+//! its own after it when it was not. When each app was first connected is
+//! the state's (`Ledger::first_connected`), so the choice never depends on
+//! timing.
 
 use super::{discovery_ids, is_discovery, is_mail_or_calendar};
 use crate::config::Connector;
 use crate::kernel::Kernel;
 use crate::state::State;
-use chrono::{DateTime, Utc};
-use std::collections::BTreeSet;
+use chrono::Utc;
 
 /// How long after the person's first reading an app they connect gets a
 /// reading of its own: the first week, while they set Magnus up.
 pub const FOLLOW_UP_WINDOW_DAYS: i64 = 7;
-
-/// The most recent connections, across the organisation, a reading's end
-/// looks through for the apps connected while it ran: far more than a
-/// company of fifty connects in the minutes a reading takes.
-const MAX_CONNECTIONS_LOOKED_AT: i64 = 500;
 
 /// What asks for a reading.
 #[derive(Clone, Copy, Debug)]
@@ -34,9 +30,9 @@ pub(crate) enum Trigger<'a> {
     SignIn,
     /// The person connected this app.
     Connected(&'a str),
-    /// A reading that started then ended: an app first connected while it
-    /// ran, if one is still to read.
-    Ended(DateTime<Utc>),
+    /// A reading ended: an app first connected after the discovery
+    /// started, if one is still to read.
+    Ended,
 }
 
 /// The task and run of the reading of `app` that follows the person's
@@ -91,25 +87,30 @@ impl Kernel {
 
     /// The app a follow-up reading is due for, if one is: the person's
     /// discovery started within the window, no reading of theirs runs, and
-    /// the app (connected for the first time since, with a tool that reads)
-    /// has had no reading of its own and no reading called its tools.
-    pub(crate) async fn follow_up_due(&self, person: &str, trigger: Trigger<'_>) -> anyhow::Result<Option<(String, String)>> {
-        let new: BTreeSet<String> = match trigger {
-            Trigger::SignIn => return Ok(None),
-            Trigger::Connected(app) if self.read(|s| s.apps.connections(person, app)) == Some(1) => BTreeSet::from([app.to_string()]),
-            Trigger::Connected(_) => return Ok(None),
-            Trigger::Ended(since) => {
-                let recent = self.log.of_kinds(&["app_connected"], MAX_CONNECTIONS_LOOKED_AT).await?;
-                recent.into_iter().filter(|(_, at, _, b)| *at > since && b["person"] == person).filter_map(|(_, _, _, b)| b["app"].as_str().map(String::from)).collect()
-            }
+    /// the app (with a tool that reads) was first connected after the
+    /// discovery started, has had no reading of its own, and no reading
+    /// called its tools. Decided from the state alone, under the lock that
+    /// starts readings, so whichever of a connection and a reading's end
+    /// comes last starts it, and only once. The app just connected comes
+    /// first.
+    pub(crate) fn follow_up_due(&self, person: &str, trigger: Trigger<'_>) -> Option<(String, String)> {
+        let preferred = match trigger {
+            Trigger::SignIn => return None,
+            Trigger::Connected(app) => Some(app),
+            Trigger::Ended => None,
         };
-        let candidates: Vec<(String, String)> = self.work_apps(person).into_iter().filter(|(n, _)| new.contains(n)).collect();
-        Ok(self.read(|s| {
+        let mut apps = self.work_apps(person);
+        apps.sort_by_key(|(app, _)| Some(app.as_str()) != preferred);
+        self.read(|s| {
             let first = s.tasks.get(&discovery_ids(person).0)?;
             if Utc::now() - first.created_at > chrono::Duration::days(FOLLOW_UP_WINDOW_DAYS) || reading_now(s, person) {
                 return None;
             }
-            candidates.into_iter().find(|(app, _)| !s.tasks.contains_key(&follow_up_ids(person, app).0) && !self.read_already(s, person, app))
-        }))
+            apps.into_iter().find(|(app, _)| {
+                s.onboarding.first_connected(person, app).is_some_and(|seq| seq > first.seq)
+                    && !s.tasks.contains_key(&follow_up_ids(person, app).0)
+                    && !self.read_already(s, person, app)
+            })
+        })
     }
 }

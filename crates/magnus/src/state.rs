@@ -188,9 +188,13 @@ impl State {
                 self.server_ops.fold(&e.ev, e.at);
                 self.erasures_pending(e);
             }
+            // When each app was first connected also decides its reading.
+            Ev::AppConnected { .. } => {
+                self.apps.fold(&e.ev, e.at);
+                self.onboarding.apply(e);
+            }
             Ev::ConnectorAdded { .. }
             | Ev::ConnectorSettings(_)
-            | Ev::AppConnected { .. }
             | Ev::AppDisconnected { .. }
             | Ev::CredentialSet { .. }
             | Ev::RegistrationSet { .. }

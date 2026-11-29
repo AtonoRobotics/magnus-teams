@@ -159,3 +159,80 @@ fn a_members_reading_proposes_no_company_facts_from_asana() {
         s.done().await;
     });
 }
+
+/// `run` ends, as a reading with no model does or as the test ends it,
+/// and what follows a reading's end runs.
+async fn end(s: &Server, run: &str) {
+    // A reading the test set running again has no driver to stop it.
+    for _ in 0..POLLS {
+        if s.k.read(|st| st.runs[run].status != crate::state::Status::Running) {
+            break;
+        }
+        tokio::time::sleep(POLL_EVERY).await;
+    }
+    if !s.k.read(|st| st.runs[run].status.terminal()) {
+        s.k.emit("kernel", Ev::Completed { run: run.into(), summary: "Read the apps.".into(), view: None, spoken: None }).await.unwrap();
+    }
+    s.k.onboarding_after_end(run).await.unwrap();
+}
+
+/// The readings of mo's that have started.
+fn readings(s: &Server) -> Vec<String> {
+    s.k.read(|st| st.runs.values().filter(|r| r.person == "mo" && super::is_discovery(r)).map(|r| r.task.clone()).collect())
+}
+
+/// Two apps connected while discovery runs are each read on their own once
+/// it ends, one after the other: the second is not lost for having been
+/// connected before the first one's reading started. An app connected
+/// before discovery started is never read again on its own. The
+/// connections are recorded alone here, so only the readings' ends decide.
+#[test]
+fn apps_connected_while_discovery_runs_are_each_read_after_it() {
+    on_big_stacks(async {
+        let s = boot().await;
+        let connected = |app: &str| Ev::AppConnected { app: app.into(), person: "mo".into(), account: None };
+        app(&s, "google-gmail", &["search"]).await;
+        s.k.emit("person:mo", connected("google-gmail")).await.unwrap();
+        app(&s, "asana", &["get_my_tasks"]).await;
+        app(&s, "notion", &["search"]).await;
+        let first = discovery_of(&s, "mo").await;
+        s.k.emit("person:mo", connected("asana")).await.unwrap();
+        s.k.emit("person:mo", connected("notion")).await.unwrap();
+        end(&s, &first).await;
+        let (asana, notion) = (follow_up_ids("mo", "asana").0, follow_up_ids("mo", "notion").0);
+        until(&s, "a reading of one of them started", |st| st.tasks.contains_key(&asana) || st.tasks.contains_key(&notion)).await;
+        let next = s.k.read(|st| if st.tasks.contains_key(&asana) { asana.clone() } else { notion.clone() });
+        let run = s.k.read(|st| st.tasks[&next].run_id.clone());
+        end(&s, &run).await;
+        until(&s, "the other's reading started", |st| st.tasks.contains_key(&asana) && st.tasks.contains_key(&notion)).await;
+        let other = s.k.read(|st| st.tasks[if next == asana { &notion } else { &asana }].run_id.clone());
+        end(&s, &other).await;
+        tokio::time::sleep(POLL_EVERY * 10).await;
+        assert_eq!(readings(&s).len(), 3, "{:?}", readings(&s));
+        assert!(!s.k.read(|st| st.tasks.contains_key(&follow_up_ids("mo", "google-gmail").0)), "Gmail, connected before discovery, was read on its own");
+        s.done().await;
+    });
+}
+
+/// A connection that lands just as discovery ends, in either order, starts
+/// the app's reading exactly once.
+#[test]
+fn a_connection_as_discovery_ends_is_read_exactly_once() {
+    on_big_stacks(async {
+        let s = boot().await;
+        app(&s, "asana", &["get_my_tasks"]).await;
+        let first = discovery_of(&s, "mo").await;
+        let ending = async {
+            if !s.k.read(|st| st.runs[&first].status.terminal()) {
+                s.k.emit("kernel", Ev::Completed { run: first.clone(), summary: "Read the apps.".into(), view: None, spoken: None }).await.unwrap();
+            }
+            s.k.onboarding_after_end(&first).await.unwrap();
+        };
+        tokio::join!(connect(&s, "asana"), ending);
+        let asana = follow_up_ids("mo", "asana").0;
+        until(&s, "Asana's reading started", |st| st.tasks.contains_key(&asana)).await;
+        tokio::time::sleep(POLL_EVERY * 10).await;
+        assert_eq!(readings(&s).len(), 2, "{:?}", readings(&s));
+        s.done().await;
+    });
+}

@@ -87,6 +87,14 @@ What it finds appears here." and polls for new proposals.
   - It is skipped when an earlier reading already called that app's tools.
   - One reading runs at a time. An app connected while a reading ran is
     read after it, unless that reading used the app.
+  - Whether an app is due is decided from the folded state alone: the seq
+    of each person's first connection of each app is kept
+    (`Ledger::first_connected`) and compared with the discovery's task.
+    The choice is made under the lock that starts readings, at every
+    connection and at every reading's end, so whichever comes last starts
+    it, exactly once. A first version read the log for the connections
+    since the reading started, which lost a second app connected during
+    the first and depended on timing (fast tier, 2026-11-29).
   - The welcome still opens only for mail and calendar. Other apps still
     leave their ideas in Explore.
 - **Sources.** Discovery reads profiles, contacts, the directory, mail,

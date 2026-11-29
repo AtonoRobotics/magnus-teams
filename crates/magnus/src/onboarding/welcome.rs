@@ -92,9 +92,9 @@ impl Kernel {
     /// yet; a reading's end tells the person what it noticed and starts
     /// the next app's reading, if one is due.
     pub(crate) async fn onboarding_after_end(self: &Arc<Self>, run: &str) -> anyhow::Result<()> {
-        let Some((person, welcome, discovery, started)) = self.read(|s| {
+        let Some((person, welcome, discovery)) = self.read(|s| {
             let r = s.runs.get(run).filter(|r| r.status.terminal())?;
-            Some((r.person.clone(), is_welcome_turn(s, run), is_discovery(r), r.created_at))
+            Some((r.person.clone(), is_welcome_turn(s, run), is_discovery(r)))
         }) else {
             return Ok(());
         };
@@ -103,7 +103,7 @@ impl Kernel {
         }
         if discovery {
             self.tell_discovery(run).await?;
-            self.start_discovery(&person, Trigger::Ended(started)).await?;
+            self.start_discovery(&person, Trigger::Ended).await?;
         }
         Ok(())
     }
@@ -118,7 +118,7 @@ impl Kernel {
         }
         let _one = STARTING.lock().await;
         let first = self.read(|s| discovery_waits(s, person));
-        let due = if first { None } else { self.follow_up_due(person, trigger).await? };
+        let due = if first { None } else { self.follow_up_due(person, trigger) };
         let (ids, title, only) = match (first, due) {
             (true, _) => (discovery_ids(person), DISCOVERY_TITLE.to_string(), None),
             (false, Some((app, called))) => (follow_up_ids(person, &app), format!("{DISCOVERY_TITLE}: {called}"), Some(called)),

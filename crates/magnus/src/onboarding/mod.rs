@@ -169,11 +169,18 @@ impl Noticed {
 pub struct Ledger {
     welcomes: BTreeMap<String, Welcome>,
     noticed: BTreeMap<String, Noticed>,
+    /// The seq of each person's first connection of each app, by person
+    /// and app: an app first connected after their discovery started gets
+    /// a reading of its own (`readings.rs`).
+    first_connected: BTreeMap<(String, String), i64>,
 }
 
 impl Ledger {
     pub fn apply(&mut self, e: &Event) {
         match &e.ev {
+            Ev::AppConnected { app, person, .. } => {
+                self.first_connected.entry((person.clone(), app.clone())).or_insert(e.seq);
+            }
             // Opened once: a second record changes nothing.
             Ev::WelcomeOpened(p) => {
                 self.welcomes.entry(p.person.clone()).or_insert(Welcome { thread: p.thread.clone(), task: p.task.clone(), at: e.at, reads: p.reads });
@@ -219,6 +226,11 @@ impl Ledger {
         }
     }
 
+    /// The seq of the person's first connection of `app`, if they connected it.
+    pub fn first_connected(&self, person: &str, app: &str) -> Option<i64> {
+        self.first_connected.get(&(person.to_string(), app.to_string())).copied()
+    }
+
     pub fn welcome(&self, person: &str) -> Option<&Welcome> {
         self.welcomes.get(person)
     }
@@ -241,6 +253,7 @@ impl crate::forget::Forget for Ledger {
     fn forget(&mut self, who: &crate::forget::Erased) {
         self.welcomes.retain(|p, _| !who.is(p));
         self.noticed.retain(|_, n| !who.is(&n.person));
+        self.first_connected.retain(|(p, _), _| !who.is(p));
     }
 }
 

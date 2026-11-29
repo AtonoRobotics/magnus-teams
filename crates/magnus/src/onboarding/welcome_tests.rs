@@ -65,6 +65,17 @@ async fn end_welcome_turn(s: &Server) {
     s.k.after_end(&run);
 }
 
+/// mo's discovery ends (this server has no model: it stops, and the test
+/// ends it when it has not), and what follows its end runs.
+async fn end_discovery(s: &Server) {
+    let run = s.k.read(|st| st.tasks[&discovery_ids("mo").0].run_id.clone());
+    until(s, "mo's discovery stopped", |st| st.runs[&run].status != crate::state::Status::Running).await;
+    if !s.k.read(|st| st.runs[&run].status.terminal()) {
+        s.k.emit("kernel", Ev::Completed { run: run.clone(), summary: "Read the apps.".into(), view: None, spoken: None }).await.unwrap();
+    }
+    s.k.onboarding_after_end(&run).await.unwrap();
+}
+
 /// Long enough for what a trigger spawned to have started, if it was going to.
 async fn a_moment() {
     tokio::time::sleep(POLL_EVERY * 10).await;
@@ -177,6 +188,8 @@ fn the_first_mail_connection_opens_the_welcome_and_a_second_does_not() {
         connect(&s, "microsoft-outlook").await;
         let outlook = derived("task", "opener:mo:app:microsoft-outlook");
         until(&s, "Outlook's opener started", |st| st.tasks.contains_key(&outlook)).await;
+        // Outlook is read on its own once discovery, which may still run, ends.
+        end_discovery(&s).await;
         let reading = super::readings::follow_up_ids("mo", "microsoft-outlook").0;
         until(&s, "Outlook's own reading started", |st| st.tasks.contains_key(&reading)).await;
         // Gmail connected again is no first connection.
