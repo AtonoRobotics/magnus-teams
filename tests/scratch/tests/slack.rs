@@ -17,8 +17,24 @@ fn manifest() -> toml::Table {
     std::fs::read_to_string(magnus_invariants::server::workspace_root().join("catalog/slack.toml")).unwrap().parse().unwrap()
 }
 
+/// The test server's public address (`[server] public_url`).
+const PUBLIC: &str = "https://teams.example";
+
+/// Slack's registered redirect on this server: the manifest names a path
+/// on the server's public address.
 fn redirect() -> String {
-    manifest()["redirect_uri"].as_str().unwrap().to_string()
+    format!("{PUBLIC}{}", manifest()["redirect_uri"].as_str().unwrap())
+}
+
+/// A test server with a public address, as Slack's sign-in needs.
+async fn public_server(m: &FakeModel) -> TestServer {
+    let mut app = TestServer::start(Spec::default(), m).await;
+    let config = app.dir.path().join("magnus.toml");
+    let mut cfg: toml::Table = toml::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+    cfg["server"].as_table_mut().unwrap().insert("public_url".into(), PUBLIC.into());
+    std::fs::write(&config, toml::to_string(&cfg).unwrap()).unwrap();
+    app.restart().await;
+    app
 }
 
 fn answer(r: &stand_in::Request, _: &[stand_in::Request]) -> (u16, String, String) {
@@ -114,7 +130,7 @@ async fn slack_signs_in_at_slacks_page_through_its_registered_address_without_pk
     let id = r["slack"]["client_id"].as_str().unwrap().to_string();
     let secret = "not-used-before-the-token-exchange";
     let m = FakeModel::start(steps(vec![])).await;
-    let app = TestServer::start(Spec::default(), &m).await;
+    let app = public_server(&m).await;
     let (alice, carol) = (app.api("alice"), app.api("carol"));
     let (_, list) = carol.get("/v1/connectors").await;
     let card = list["connectors"].as_array().unwrap().iter().find(|c| c["name"] == "slack").cloned().unwrap_or_else(|| panic!("slack is not in the Library: {list}"));

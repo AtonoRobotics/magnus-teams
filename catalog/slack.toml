@@ -28,7 +28,9 @@ endpoint = "sha256:de45083d8cd0d3ee9edb930e4d160e34379036977201f183d933a543518dd
 hosts = ["slack.com"]
 issuer = "https://mcp.slack.com"
 pkce = false
-redirect_uri = "https://magnus.pyrallon.ai/oauth/slack/callback"
+# A path: the server's public address (`[server] public_url`) goes before
+# it, so each server gives Slack its own callback.
+redirect_uri = "/oauth/slack/callback"
 handoff = "http://127.0.0.1:17321/callback"
 # A message reaches everyone in the conversation. What comes back was
 # written by other people.

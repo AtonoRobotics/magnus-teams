@@ -3,7 +3,7 @@
 //! kept in the vault.
 
 use super::sign_in_target::{sign_in_target, SignInTarget};
-use super::{connection_name, BACKOFF_FIRST_SECS, KNOWN_POLL, KNOWN_WAIT, PENDING_FOR, PROBE_WAIT, RETRY_AFTER_MOST, SLACK_OAUTH_CALLBACK};
+use super::{connection_name, BACKOFF_FIRST_SECS, KNOWN_POLL, KNOWN_WAIT, PENDING_FOR, PROBE_WAIT, RETRY_AFTER_MOST};
 use crate::config::Connector;
 use crate::egress_client::Egress;
 use crate::events::Ev;
@@ -223,8 +223,8 @@ impl SignIns {
 
     /// Whether `state` is a Slack sign-in still waiting, started with the
     /// registered https redirect. It stays: the desktop finishes it.
-    pub(crate) fn slack_open(&self, state: &str) -> bool {
-        self.lock().get(state).is_some_and(|p| p.app == "slack" && p.redirect_uri == SLACK_OAUTH_CALLBACK && p.at.elapsed() < PENDING_FOR)
+    pub(crate) fn slack_open(&self, state: &str, callback: &str) -> bool {
+        self.lock().get(state).is_some_and(|p| p.app == "slack" && p.redirect_uri == callback && p.at.elapsed() < PENDING_FOR)
     }
 }
 
@@ -473,10 +473,10 @@ impl Kernel {
                 bail!("sign in to {} from the Magnus app on this computer", c.title.as_deref().unwrap_or(&c.name));
             }
         }
-        // A loopback address, Slack's one registered https address, or, from
-        // a browser, this server's own return address. The token exchange
-        // repeats whichever was sent here.
-        if loopback(redirect_uri).is_err() && redirect_uri != SLACK_OAUTH_CALLBACK && !self.is_web_return(c, redirect_uri) {
+        // A loopback address, the app's one registered https address on this
+        // server (Slack's), or, from a browser, this server's own return
+        // address. The token exchange repeats whichever was sent here.
+        if loopback(redirect_uri).is_err() && c.redirect_uri.as_deref() != Some(redirect_uri) && !self.is_web_return(c, redirect_uri) {
             loopback(redirect_uri)?;
         }
         let egress = self.app_egress();

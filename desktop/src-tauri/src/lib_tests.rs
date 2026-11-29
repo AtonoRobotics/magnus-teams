@@ -66,7 +66,7 @@ fn a_registered_sign_in_address_is_listened_on_exactly() {
     assert_eq!(sign_in_listen(Some("")).unwrap(), "127.0.0.1:0");
     assert_eq!(sign_in_listen(Some("http://127.0.0.1:17321/callback")).unwrap(), "127.0.0.1:17321");
     assert!(sign_in_listen(Some("http://localhost:17321/callback")).is_err());
-    assert!(sign_in_listen(Some("https://magnus.pyrallon.ai/oauth/slack/callback")).is_err());
+    assert!(sign_in_listen(Some("https://teams.pyrallon.ai/oauth/slack/callback")).is_err());
 }
 
 #[test]

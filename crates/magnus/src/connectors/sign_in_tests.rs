@@ -136,9 +136,11 @@ fn only_its_person_finishes_a_waiting_sign_in() {
     s.wait("old".into(), waiting("gitlab", "mo", true, "", old));
     assert!(s.take("old", "gitlab", "mo").is_none(), "an expired sign-in was finished");
     let mut slack = waiting("slack", "mo", true, "", Instant::now());
-    slack.redirect_uri = SLACK_OAUTH_CALLBACK.into();
+    let callback = "https://teams.example.com/oauth/slack/callback";
+    slack.redirect_uri = callback.into();
     s.wait("sl".into(), slack);
-    assert!(s.slack_open("sl") && !s.slack_open("st"));
+    assert!(s.slack_open("sl", callback) && !s.slack_open("st", callback));
+    assert!(!s.slack_open("sl", "https://magnus.example.com/oauth/slack/callback"), "another server's callback opened it");
 }
 
 /// The account a sign-in names: its ID token's email, else Slack's person

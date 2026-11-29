@@ -407,7 +407,7 @@ mod tests {
             (None, None) => {}
             (Some(u), None) => assert!(crate::oauth::loopback(u).is_ok(), "{}: its redirect is not a loopback address", m.id),
             (Some(u), Some(h)) => {
-                assert_eq!(u, crate::connectors::SLACK_OAUTH_CALLBACK, "{}: the https redirect", m.id);
+                assert_eq!(u, crate::connectors::SLACK_OAUTH_CALLBACK_PATH, "{}: the https redirect, a path on the server's public address", m.id);
                 assert_eq!(h, crate::connectors::SLACK_HANDOFF, "{}: the handoff", m.id);
             }
             (None, Some(_)) => panic!("{}: a handoff needs the registered redirect", m.id),

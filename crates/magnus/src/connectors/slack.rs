@@ -14,7 +14,8 @@ use std::sync::Arc;
 /// app's loopback address with only its answer; anything else is an empty
 /// 404. The code is not logged.
 pub(crate) async fn slack_oauth_callback(State(k): State<Arc<Kernel>>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let Some(state) = q.get("state").map(String::as_str).filter(|s| k.connecting.sign_ins.slack_open(s)) else {
+    let Some(callback) = k.slack_callback() else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(state) = q.get("state").map(String::as_str).filter(|s| k.connecting.sign_ins.slack_open(s, &callback)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let field = |k: &str| q.get(k).map(String::as_str);

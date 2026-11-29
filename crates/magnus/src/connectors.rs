@@ -39,10 +39,12 @@ pub use standing::revoke;
 
 pub const OAUTH: &str = "oauth";
 
-/// The redirect Slack registers for a distributed app. The token exchange
-/// sends this same address. The browser is sent on to `SLACK_HANDOFF`,
-/// which the desktop app is listening on.
-pub const SLACK_OAUTH_CALLBACK: &str = "https://magnus.pyrallon.ai/oauth/slack/callback";
+/// Where Slack sends the browser back, on this server's public address
+/// (`[server] public_url`): a distributed app's redirect is https, and the
+/// catalog names only this path. The token exchange sends the same
+/// address. The browser is sent on to `SLACK_HANDOFF`, which the desktop
+/// app is listening on.
+pub const SLACK_OAUTH_CALLBACK_PATH: &str = "/oauth/slack/callback";
 pub const SLACK_HANDOFF: &str = "http://127.0.0.1:17321/callback";
 
 /// The vault name of an app's credential: the organisation's key for an
@@ -162,6 +164,21 @@ impl Kernel {
         self.all_connectors().into_iter().filter(|(_, on)| *on).map(|(c, _)| c).collect()
     }
 
+    /// A catalog redirect on this server: a path is joined to the server's
+    /// public address, and there is none without one; a full address
+    /// stands as written.
+    pub(crate) fn on_this_server(&self, redirect: &str) -> Option<String> {
+        if !redirect.starts_with('/') {
+            return Some(redirect.to_string());
+        }
+        self.cfg.server.public_url.as_ref().map(|p| p.join(redirect))
+    }
+
+    /// Slack's https redirect on this server, when it has a public address.
+    pub(crate) fn slack_callback(&self) -> Option<String> {
+        self.on_this_server(SLACK_OAUTH_CALLBACK_PATH)
+    }
+
     /// Every app, on or off (admin console spec, Security › Connectors and credentials).
     pub fn all_connectors(&self) -> Vec<(Connector, bool)> {
         let mut all = self.cfg.connectors.clone();
@@ -170,7 +187,9 @@ impl Kernel {
         for m in crate::catalog::manifests() {
             // A withdrawn one is offered to no one and reached by no run (`catalog_withdrawal`).
             if all.iter().all(|c| c.name != m.id) && !self.read(|st| st.catalog.covers(m)) {
-                all.push(crate::catalog::connector(m));
+                let mut c = crate::catalog::connector(m);
+                c.redirect_uri = c.redirect_uri.and_then(|r| self.on_this_server(&r));
+                all.push(c);
             }
         }
         all.into_iter()
@@ -250,3 +269,5 @@ pub(crate) fn listing(c: &Connector) -> Value {
 mod egress_tests;
 #[cfg(test)]
 mod naming;
+#[cfg(test)]
+mod redirect_tests;
