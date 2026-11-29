@@ -9,8 +9,8 @@
 //    Edit-and-resend preserves the edit box and draft.
 // 6. Nova A/E/D approval triage is guarded by isNova(), defaultPrevented, and open dialogs;
 //    Shortcuts modal documents composer formatting and triage keys.
-// 7. Schedule cadence fields hide irrelevant inputs by kind, tasks filter includes Waiting,
-//    and Discovery Wizard weekday templates use weekdays_at.
+// 7. Schedule cadence fields hide irrelevant inputs by kind,
+//    and the tasks filter includes Waiting.
 // 8. User-facing Nova copy has no internal "Cedar" jargon, and Settings links to Trash.
 import assert from "node:assert/strict";
 import { readAppBundle } from "./app-bundle.mjs";
@@ -168,10 +168,6 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
   assert.match(wdHtml, /data-cadence-for="weekly" hidden/, "weekdays cadence must hide Weekly days checkboxes");
   assert.doesNotMatch(wdHtml, /data-cadence-for="weekdays daily weekly monthly" hidden/, "weekdays cadence must show Time");
   assert.match(ui("tasks-schedules.js"), /\["waiting",\s*"Waiting"\]/, "tasksView filter bar must include Waiting chip");
-
-  const onb = ui("onboarding.js");
-  assert.match(onb, /id: "d-inbox"[\s\S]*?schedule: \{ weekdays_at: "07:45" \}/, "d-inbox must schedule on weekdays_at");
-  assert.match(onb, /id: "d-eng-pr"[\s\S]*?schedule: \{ weekdays_at: "09:00" \}/, "d-eng-pr must schedule on weekdays_at");
 }
 
 // 8. No internal "Cedar" jargon in user-facing Nova copy + Open Trash link in Settings.

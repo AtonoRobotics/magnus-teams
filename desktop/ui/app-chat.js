@@ -23,7 +23,7 @@ async function chatLayout(main, thread, project) {
     if (e.target.closest("[data-act=dismiss-updates], [data-open=activity]")) { App.feedDismissed = true; banners(); }
   };
   const record = Conversation.draft({ thread, project });
-  const view = await Conversation.open(main, { framed: true, record, conv: personalChat(thread), side: personalComposer(), stale: () => seq !== App.seq,
+  const view = await Conversation.open(main, { framed: true, record, conv: Welcome.wrap(personalChat(thread), thread), side: personalComposer(), stale: () => seq !== App.seq,
     placeholder: thread ? "Reply, or give Magnus more to do" : "Ask anything, or give Magnus work to do" });
   if (view) App.draftRecord = record;
   return view || false;

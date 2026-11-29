@@ -21,8 +21,6 @@ const sandbox = {
     ],
   },
   location: { hash: "#/chat/new" },
-  openDiscoveryWizard: async () => {},
-  openSetupWizard: async () => {},
   Event: class { constructor(type) { this.type = type; } },
 };
 sandbox.globalThis = sandbox;

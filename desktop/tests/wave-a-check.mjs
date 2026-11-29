@@ -1,6 +1,6 @@
 // Wave A regression checks: schedule Run now / Edit, task Pause, deck & table exports,
-// deliverable bar, personal spend meter, Memory & Promises settings tab, truthful onboarding,
-// and approval card fixes.
+// deliverable bar, personal spend meter, Memory & Promises settings tab and approval
+// card fixes.
 import assert from "node:assert/strict";
 import { readAppBundle } from "./app-bundle.mjs";
 import { readFileSync } from "node:fs";
@@ -17,7 +17,6 @@ const compose = read("desktop/ui/compose.js");
 const frames = read("desktop/ui/composed-frames.js");
 const chatView = read("desktop/ui/chat-view.js");
 const settings = read("desktop/ui/settings-sections.js");
-const onboarding = read("desktop/ui/onboarding.js");
 
 // 1. Schedule controls: Run now + Edit form, no duplicate Stop + Delete buttons on active schedules.
 assert.ok(ts.includes('data-act="run-schedule"'), "scheduleButtons offers Run now");
@@ -42,9 +41,7 @@ assert.ok(settings.includes("function personalSpendCard(") && settings.includes(
 assert.ok(settings.includes("async function memorySection(") && settings.includes("Server.memory.list()") && settings.includes("Server.memory.playbook()"), "settings-sections.js provides personal Memory & Playbook section");
 assert.ok(app.includes('["memory", "Memory & Promises", memorySection'), "Settings modal includes Memory & Promises tab");
 
-// 5. Onboarding truthfulness & approval card fixes.
-assert.ok(!onboarding.includes("Auto-approve verified supplier orders under $500"), "onboarding simulator does not promise auto-approved spending");
-assert.ok(!onboarding.includes("data-disc-mode"), "Discovery wizard does not render fake prompt-stuffed Safety mode select");
+// 5. Approval card fixes.
 assert.ok(!app.includes("Settings → Rules"), "Allow always toast does not reference nonexistent Settings -> Rules tab");
 assert.ok(app.includes('approval: ["approve", "reject"') && app.includes('Open →</a>'), "needsInlineCard gates quick approve/deny verbs to approval/review/endorsement");
 assert.ok(!app.includes('<div class="needs-item appr-hist-row"'), "needsView does not duplicate card header above card(i)");

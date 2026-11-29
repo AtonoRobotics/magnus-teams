@@ -56,8 +56,6 @@ assert.equal(existsSync(join(here, "../ui/aurora-pages.js")), false, "retired au
     pollInbox: async () => {},
     Resources: { read: async () => [{ name: "google-gmail", title: "Gmail", state: "connected", for_you: true }] },
     location: { hash: "#/explore" },
-    openDiscoveryWizard: async () => {},
-    openSetupWizard: async () => {},
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
