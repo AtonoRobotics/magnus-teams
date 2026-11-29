@@ -63,7 +63,7 @@ export const ask = (id, thread, sentence) => ({ id, thread, kind: "approval", ca
  *   desktop/ui's, by name, such as an earlier version to film beside this one
  */
 export const page = (motion, background = "off", files = {}) => { const ui = (/** @type {string} */ name) => files[name] ?? read(name); return `<!doctype html><html><head><style>${["base.css", "layout.css", "chat.css", "teams.css", "aurora.css", "aurora-widgets.css", "aurora-stage.css"].map(ui).join("\n")}</style></head>
-<body data-navigation="expanded" data-workspace="conversation"><script>${ui("theme.js")}</script><script>Theme.set({ style: "aurora", mode: "dark", motion: "${motion}", background: "${background}" });</script>
+<body data-navigation="expanded" data-workspace="conversation"><script>${ui("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "${motion}", background: "${background}" });</script>
 <div class="shell" style="--nav-width:228px;--panel-width:360px;--splitter-width:16px;--conversation-min-width:560px;--workspace-height:900px;height:900px"><div class="workspace-bar"></div>
   <nav class="side"></nav>
   <main id="main"><section class="conv"><header class="conv-head" id="conv-head"><div class="conv-title"><h1>Plan the trip</h1></div><div class="row"></div></header>

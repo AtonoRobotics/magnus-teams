@@ -149,7 +149,7 @@ const AuroraAvatar = (() => {
       if (slot.querySelector(":scope > .aurora-avatar")) return;
       mount(/** @type {HTMLElement} */ (slot), 30, "side");
     });
-    const signed = typeof Theme !== "undefined" && Theme.has?.("signedByline") ? [...document.querySelectorAll("#thread .msg.magnus > .byline")].pop() : null;
+    const signed = [...document.querySelectorAll("#thread .msg.magnus > .byline")].pop();
     document.querySelectorAll("#thread .msg.magnus > .byline > .aurora-avatar").forEach(b => { if (b.parentElement !== signed) b.remove(); });
     if (signed && !signed.querySelector(":scope > .aurora-avatar")) signed.prepend(mount(/** @type {HTMLElement} */ (signed), 26, "byline").button);
     const heads = document.querySelectorAll(".hello-head");

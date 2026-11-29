@@ -31,7 +31,7 @@ const exe = process.env.MAGNUS_CHROMIUM;
 if (!exe) { console.error("MAGNUS_CHROMIUM is not set"); process.exit(2); }
 
 const html = `<!doctype html><html><head><style>${["base.css", "layout.css", "aurora.css", "aurora-rail.css"].map(read).join("\n")}</style></head>
-<body data-navigation="expanded"><script>${read("theme.js")}</script><script>Theme.set({ style: "aurora", mode: "dark", motion: "full" });</script>
+<body data-navigation="expanded"><script>${read("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "full" });</script>
 <script>var FX = { opened: [], needs: [] }; function openPanel(what, o) { FX.opened.push(what); } function needsMe() { return FX.needs; }</script>
 <div class="shell"><nav class="side"><div class="brand"><span class="logo" aria-hidden="true"><svg width="20" height="20"></svg></span><span class="brand-name">Magnus</span></div></nav>
 <main id="main"><div class="hello-head"><h1 class="hello-title">What should Magnus do?</h1></div><div id="thread"></div></main></div>
@@ -161,7 +161,7 @@ try {
   check("it is told where the pointer is", () => assert.ok(swapped.calls.some((/** @type {any[]} */ c) => c[0] === "look" && c[1] === -1 && c[2] === 1), JSON.stringify(swapped.calls)));
 
   // Another style.
-  await p.evaluate(() => { Theme.avatar = s => (s === "aurora" || s === "obsidian-aurora" ? "orb" : null); Theme.set({ style: "obsidian" }); });
+  await p.evaluate(() => { Theme.avatar = s => (s === "nova" ? "orb" : null); Theme.set({ style: "classic" }); });
   await tick();
   const gone = await p.evaluate(() => ({ avatars: document.querySelectorAll(".aurora-avatar").length, mark: !!document.querySelector("nav.side .brand .logo > svg") }));
   check("another style has no avatar, and keeps its mark", () => assert.deepEqual(gone, { avatars: 0, mark: true }));

@@ -21,11 +21,9 @@ assert.deepEqual([...T.AVATAR_CHOICES.map(a => a[0])], ['pip', 'mochi', 'orb', '
 // Validation and clamping.
 const p = T.preferences({ style: 'retro', mode: 'sepia', material: 'glass', accent: 'neon', motion: 'wild', background: 'lasers', avatar: 'robot', navigation: 'floating', sidebar: 'drawer', panelWidthPx: 9999 });
 assert.deepEqual({ ...p }, { style: 'nova', mode: 'dark', accent: 'blue', motion: 'full', background: 'off', avatar: 'pip', navigation: 'expanded', sidebar: 'rail', panelWidthPx: 560 });
-// Stage styles start as a rail unless the sidebar is pinned; classic keeps the navigation chosen.
-for (const style of ['nova', 'aurora', 'obsidian-aurora']) {
-  assert.equal(T.navigation(T.preferences({ style, navigation: 'expanded' })), 'compact', `${style} starts as a rail`);
-  assert.equal(T.navigation(T.preferences({ style, navigation: 'compact', sidebar: 'pinned' })), 'expanded', `${style} keeps a pinned sidebar`);
-}
+// Nova starts as a rail unless the sidebar is pinned; classic keeps the navigation chosen.
+assert.equal(T.navigation(T.preferences({ style: 'nova', navigation: 'expanded' })), 'compact', 'nova starts as a rail');
+assert.equal(T.navigation(T.preferences({ style: 'nova', navigation: 'compact', sidebar: 'pinned' })), 'expanded', 'nova keeps a pinned sidebar');
 assert.equal(T.navigation(T.preferences({ style: 'classic', navigation: 'expanded', sidebar: 'rail' })), 'expanded');
 assert.equal(T.navigation(T.preferences({ style: 'classic', navigation: 'compact', sidebar: 'pinned' })), 'compact');
 assert.equal(T.preferences({ background: 'ribbons' }).background, 'ribbons');
@@ -39,15 +37,7 @@ assert.equal(T.preferences({ panelWidthPx: 10 }).panelWidthPx, 300);
 assert.equal(T.preferences({}).panelWidthPx, 360);
 assert.equal(T.preferences({ style: 'nova' }).style, 'nova');
 assert.equal(T.preferences({ style: 'classic' }).style, 'classic');
-assert.equal(T.preferences({ style: 'obsidian' }).style, 'classic');
-assert.equal(T.preferences({ style: 'obsidian-2' }).style, 'classic');
-assert.equal(T.preferences({ style: 'prism' }).style, 'classic');
-assert.equal(T.preferences({ style: 'studio' }).style, 'classic');
-assert.equal(T.preferences({ style: 'antigravity' }).style, 'classic');
-assert.equal(T.preferences({ style: 'gemini' }).style, 'classic');
-assert.equal(T.preferences({ style: 'companion' }).style, 'classic');
-assert.equal(T.preferences({ style: 'aurora' }).style, 'nova');
-assert.equal(T.preferences({ style: 'obsidian-aurora' }).style, 'nova');
+assert.equal(T.preferences({ style: 'prism' }).style, 'nova', 'a style that is not a look is the default');
 assert.equal(T.preferences({ accent: '#7C8CFF' }).accent, '#7C8CFF');
 assert.equal(T.preferences({ accent: '#xyz' }).accent, 'blue');
 
@@ -71,7 +61,7 @@ const page = { localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, 
 page.window = page; vm.runInNewContext(source, page); const U = page.Theme;
 U.scope('appliance-a', 'alice'); assert.equal(U.prefs().accent, 'amber'); assert.equal(U.prefs().mode, 'dark'); assert.equal(U.prefs().style, 'nova');
 assert.equal('material' in JSON.parse(store.get('magnus.ui.v2.appliance-a.alice')), false);
-U.set({ style: 'aurora', background: 'constellation', avatar: 'orb' });
+U.set({ style: 'nova', background: 'constellation', avatar: 'orb' });
 assert.equal(U.look.style, 'nova'); assert.equal(U.look.background, 'constellation'); assert.equal(page.document.documentElement.dataset.background, 'constellation'); assert.equal(page.document.documentElement.dataset.avatar, 'orb');
 U.set({ style: 'classic', accent: 'blue' });
 assert.equal(U.look.style, 'classic'); assert.equal(U.prefs().style, 'classic'); assert.equal(page.document.documentElement.dataset.style, 'classic');
@@ -124,4 +114,11 @@ assert.equal(U.prefs().background, 'particles', 'Particles chosen after the move
 store.set('magnus.ui.v2.appliance-c.ida', JSON.stringify({ style: 'nova', background: 'ribbons', look: 2 }));
 U.scope('appliance-c', 'ida');
 assert.equal(U.prefs().background, 'ribbons', 'a chosen background was taken away');
+// A look-2 record's retired style takes the look that replaced it, once.
+for (const [style, now] of [['prism', 'classic'], ['studio', 'classic'], ['aurora', 'nova']]) {
+  store.set('magnus.ui.v2.server-d.jo', JSON.stringify({ style, mode: 'light', look: 2 }));
+  U.scope('server-d', 'jo');
+  assert.equal(U.prefs().style, now, `a look-2 ${style} record is ${now}`);
+  assert.equal(JSON.parse(store.get('magnus.ui.v2.server-d.jo')).style, now, 'the replacement is written once');
+}
 console.log('preferences: validation, style, migration, per-person storage and storage failure passed');

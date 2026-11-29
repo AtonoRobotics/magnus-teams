@@ -29,7 +29,6 @@ const AuroraRail = (() => {
   // Nova's sidebar opens beside the stage, as its mockup draws it, not over
   // it: the rail's button and Ctrl+B keep it open (the pin's preference),
   // and its collapse, the pin, puts the rail back.
-  const docks = () => typeof Theme !== "undefined" && Theme.has?.("docksSidebar");
   const dock = (/** @type {boolean} */ keep) => { Theme.set({ sidebar: keep ? "pinned" : "rail" }); label(); };
   const pinned = () => typeof Theme !== "undefined" && Theme.prefs().sidebar === "pinned";
 
@@ -60,7 +59,7 @@ const AuroraRail = (() => {
     if (!pin) return;
     const kept = pinned();
     pin.setAttribute("aria-pressed", String(kept));
-    if (docks()) {
+    if (on()) {
       pin.innerHTML = SIDEBAR;
       pin.setAttribute("aria-label", "Collapse the sidebar");
       pin.title = "Collapse the sidebar (Ctrl+B)";
@@ -109,11 +108,11 @@ const AuroraRail = (() => {
     const t = /** @type {HTMLElement} */ (e.target);
     if (t.closest?.(".aurora-rail-open")) {
       if (open) hide();
-      else if (docks()) {
+      else if (on()) {
         dock(true);
         // A window too narrow to keep it beside the stage slides it over.
         requestAnimationFrame(() => { if (document.body.dataset.navigation === "compact") show(); });
-      } else show();
+      }
       return;
     }
     if (t.closest?.(".aurora-rail-pin")) {
@@ -128,21 +127,18 @@ const AuroraRail = (() => {
   document.addEventListener("keydown", e => {
     if (e.defaultPrevented) return;
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "b") return;
-    if (docks() && on() && !open && !document.querySelector("dialog[open]")) { e.preventDefault(); dock(!pinned()); return; }
+    if (on() && !open && !document.querySelector("dialog[open]")) { e.preventDefault(); dock(!pinned()); return; }
     if (!on() || (!rail() && !open) || document.querySelector("dialog[open]:not(#navigation-drawer)")) return;
     e.preventDefault();
     if (open) hide(); else show();
   });
 
-  /** Show a quiet badge on the rail sidebar button when approvals wait or tasks run. */
+  /** Show a quiet badge on the rail sidebar button while tasks run. */
   function syncBadge() {
     const btn = $(".aurora-rail-open");
     if (!btn) return;
-    const waiting = typeof needsMe === "function" ? needsMe().length : 0;
-    const active = typeof App !== "undefined" && Array.isArray(App.tasks) && typeof ENDED !== "undefined"
+    const count = typeof App !== "undefined" && Array.isArray(App.tasks) && typeof ENDED !== "undefined"
       ? App.tasks.filter(t => !ENDED.includes(t.status) && !t.routine && !t.system).length : 0;
-    const activeOnly = typeof Theme !== "undefined" && Theme.has?.("railActiveOnlyBadge");
-    const count = activeOnly ? active : waiting || active;
     let badge = btn.querySelector(".aurora-rail-badge");
     if (!count) { badge?.remove(); return; }
     if (!badge) {
@@ -151,7 +147,6 @@ const AuroraRail = (() => {
       badge.setAttribute("aria-hidden", "true");
       btn.append(badge);
     }
-    badge.dataset.tone = waiting && !activeOnly ? "warn" : "run";
     badge.textContent = count > 9 ? "9+" : String(count);
   }
 

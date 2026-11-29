@@ -58,12 +58,8 @@ for (const [id, label] of Theme.STYLES) {
   assert.equal(typeof def.features?.stage, "boolean", `Theme ${id} must declare boolean features.stage`);
 }
 assert.equal(Theme.has("topBar", "nova"), true, "Nova must declare topBar capability");
-assert.equal(Theme.has("docksSidebar", "nova"), true, "Nova must declare docksSidebar capability");
-assert.equal(Theme.has("pageCloseButton", "nova"), false, "Nova must declare pageCloseButton=false");
 assert.equal(Theme.has("topBar", "classic"), false, "Classic must not declare topBar");
-assert.equal(Theme.has("pageCloseButton", "classic"), true, "Classic must declare pageCloseButton=true");
-assert.equal(Theme.get("prism").id, "classic", "Legacy prism alias resolves to classic");
-assert.equal(Theme.get("aurora").id, "nova", "Legacy aurora alias resolves to nova");
+assert.equal(Theme.get("prism").id, "nova", "A style that is not a look is the default look");
 
 // 4. Shared JS modules must query Theme capabilities instead of hardcoding `=== "nova"`.
 const SHARED_JS = ["app.js", "aurora-rail.js", "aurora-avatar.js", "discover.js"];

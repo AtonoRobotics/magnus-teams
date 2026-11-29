@@ -148,7 +148,7 @@ try {
   check("the composer grows over time as the person types", () => assert.ok(grew.length > 0 && grew.every(([a, b]) => parseFloat(b) > parseFloat(a)), JSON.stringify(grew)));
 
   // Other styles have none of it.
-  await p.evaluate(() => { document.documentElement.dataset.style = "obsidian"; });
+  await p.evaluate(() => { document.documentElement.dataset.style = "classic"; });
   await p.waitForTimeout(150);
   const plain = await p.evaluate(() => ({ pill: !!document.querySelector(".aurora-reason"), line: !!document.querySelector(".aurora-say-state") }));
   check("another style has no pill and no state line", () => assert.deepEqual(plain, { pill: false, line: false }));

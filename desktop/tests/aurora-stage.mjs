@@ -175,7 +175,7 @@ try {
   check("Aurora's islands blur what is behind them; the frame and the canvas's column do not", () => assert.deepEqual(blur, { nav: "blur(22px)", composer: "blur(22px)", frame: "none", box: "blur(20px)", canvas: "blur(20px)", column: "none" }));
 
   // Other styles have no bento and no dock.
-  const plain = await p.evaluate(async () => { document.documentElement.dataset.style = "obsidian"; await AuroraStage.refresh(); return { on: AuroraStage.on(), bento: !!document.querySelector(".stage-bento"), dock: !!document.querySelector(".stage-dock") }; });
+  const plain = await p.evaluate(async () => { document.documentElement.dataset.style = "classic"; await AuroraStage.refresh(); return { on: AuroraStage.on(), bento: !!document.querySelector(".stage-bento"), dock: !!document.querySelector(".stage-dock") }; });
   check("another style has no bento and no dock", () => assert.deepEqual(plain, { on: false, bento: false, dock: false }));
 
   // A new file brings Files in.

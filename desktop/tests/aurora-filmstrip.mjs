@@ -49,7 +49,7 @@ const appPage = `<!doctype html><html><head><style>${sheets}
 body { margin: 0; height: 100vh; } .shell { display: block; height: 100vh; padding: 24px; box-sizing: border-box; }
 #main { max-width: 860px; height: calc(100vh - 48px); margin: 0 auto; display: flex; flex-direction: column; }
 section.conv { display: flex; flex-direction: column; height: 100%; } .thread { flex: 1; overflow: auto; padding: 20px 28px; display: flex; flex-direction: column; gap: 14px; }</style></head>
-<body><script>${ui("theme.js")}</script><script>Theme.set({ style: "aurora", mode: "dark", motion: "full", background: "particles" });</script>
+<body><script>${ui("theme.js")}</script><script>Theme.set({ style: "nova", mode: "dark", motion: "full", background: "particles" });</script>
 <div class="shell"><main id="main"><section class="conv"><header class="conv-head"><div class="conv-title"><h1>Morning inbox</h1></div><div class="row"></div></header>
 <div class="thread" id="thread"></div>
 <div class="composer-slot" id="slot"><form class="say" onsubmit="return false"><textarea id="msg" rows="1" placeholder="Ask Magnus to handle something for your team..."></textarea><div class="say-bar"><span class="grow"></span><button type="button" class="icon-btn voice-in" aria-pressed="false" aria-label="Voice input"><svg class="ic"></svg></button><button class="send primary" aria-label="Send">Send</button></div></form></div>
