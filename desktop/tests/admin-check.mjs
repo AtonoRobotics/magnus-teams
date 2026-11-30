@@ -23,6 +23,9 @@ assert.ok(scripts.includes("admin.js") && scripts.indexOf("admin.js") > scripts.
 assert.match(page, /<link rel="stylesheet" href="admin\.css">/, "index.html loads admin.css");
 assert.doesNotMatch(app + admin, /adminNavItem|data-admin-nav/, "the navigation has no Admin entry: Settings holds Admin (#/admin opens it)");
 assert.match(admin, /openSettingsModal\(`admin:\$\{which \|\| "overview"\}`\)/, "#/admin opens Settings on its Admin sections");
+// The sections' styles (admin.css) hang off .admin-section, which their
+// place in the Settings dialog carries.
+assert.match(read("app-settings.js"), /el\.classList\.add\("admin-section"\)/, "an Admin section in Settings has none of its styles");
 assert.match(app, /\n  shell\(\);\n  adminStart\(\);\n/, "signing in asks whether the person administers, and starts the stops banner");
 assert.match(app, /\n  adminStop\(\);\n/, "signing out forgets it");
 assert.ok(!/The kill switch is on\./.test(app), "the conversation no longer has a banner of its own that names no one");
@@ -90,29 +93,27 @@ function harness({ admin: isAdmin = true, stops = [], fail = {} } = {}) {
   await vm.runInContext("adminStart()", member);
   assert.equal(member.els.get("[data-admin-kill]").hidden, true, "a member sees a kill switch");
   assert.equal(member.els.get("[data-admin-kill]").html, "");
-  assert.ok(!/data-admin-kill/.test(admin.match(/async function adminView[\s\S]*?\n}\n/)[0].replace("showKillControl", "")), "the Admin view draws a second kill switch of its own");
+  assert.equal((admin.match(/data-admin-kill/g) || []).length, (admin.match(/\[data-admin-kill/g) || []).length, "admin.js draws a kill switch of its own beside the top bar's");
 }
 
-// The view: nine sections, placeholders until a section registers, and the
-// kill switch in the top bar.
+// The address: an admin's #/admin opens Settings on that Admin section; a
+// section is one of the nine, and a member typing it gets no administration.
 {
   const a = harness();
+  const opened = [];
+  a.openSettingsModal = async k => { opened.push(k); };
   assert.equal(a.routes.length, 1);
   assert.ok(a.routes[0][0].test("#/admin") && a.routes[0][0].test("#/admin/people") && !a.routes[0][0].test("#/admins"));
   await vm.runInContext("adminStart()", a);
   const main = { html: "" };
   await a.routes[0][1](main, "spend");
-  for (const name of ["Overview", "People", "Agents", "Models", "Spend", "Connectors", "Rules", "Security", "Operations"]) assert.match(main.html, new RegExp(`>${name}</a>`), `the sub-navigation has ${name}`);
-  assert.match(main.html, /href="#\/admin\/spend" data-admin-tab="spend" class="on" aria-current="page"/, "the open section is marked");
-  assert.match(a.els.get("[data-admin-section]").html, /Spend is not in the app yet/);
-  assert.match(a.els.get("[data-admin-kill]").html, /data-kill-press="server">Stop everything/, "the top bar has the kill switch");
+  await a.routes[0][1](main, undefined);
+  assert.deepEqual(opened, ["admin:spend", "admin:overview"], "#/admin did not open Settings on its section");
+  assert.equal(main.html, "", "an admin's #/admin drew a page of its own");
   assert.throws(() => vm.runInContext('registerAdminSection("nope", () => {})', a), /no Admin section named nope/);
-  vm.runInContext('registerAdminSection("people", el => { el.html = "the people section"; })', a);
-  await a.routes[0][1](main, "people");
-  assert.equal(a.els.get("[data-admin-section]").html, "the people section", "a registered section draws itself");
   const member = harness({ admin: false });
   await member.routes[0][1](main, "people");
-  assert.match(main.html, /for the server's owner and admins/, "a member typing the address gets no Admin view");
+  assert.match(main.html, /for the server's owner/, "a member typing the address gets no administration");
 }
 
 // An admin change refused for a step-up asks and is sent again (server.js).

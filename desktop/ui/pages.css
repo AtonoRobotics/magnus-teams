@@ -245,9 +245,6 @@ dl.kv dd { margin: 0; }
   .lc-act { min-width: 44px; min-height: 44px; justify-content: center; }
 }
 .libpage { margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-width: 0; max-width: 100%; }
-.activity-views { flex-wrap: wrap; display: inline-flex; padding: 4px; gap: 4px; border-radius: var(--r-pill); background: var(--seg); margin-bottom: 12px; }
-.activity-views a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 14px; border-radius: var(--r-pill); font-size: 13px; color: var(--fg2); text-decoration: none; }
-.activity-views a[aria-current=page] { font-weight: 600; text-underline-offset: 4px; background: var(--seg-on); color: var(--fg); text-decoration: none; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
 .frow .sub, table.t th, .item .kind { font-size: 13px; }
 .ptitle { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.015em; overflow-wrap: anywhere; }
 .lib-bar select, .lib-bar input { max-width: 100%; }
@@ -267,8 +264,7 @@ dl.kv dd { margin: 0; }
 }
 /* Activity view switcher */
 @media (pointer: coarse) {
-  .activity-views a { min-height: 44px; }
-}
+  }
 .rule-advanced > summary { cursor: pointer; padding: 4px 0; }
 /* Settings unified dismissible popup modal (Personal + Admin) */
 dialog.settings-modal {
@@ -534,8 +530,7 @@ dialog.settings-modal::backdrop {
 .lib-badge svg.ic { width: 16px; height: 16px; }
 .lib-badge.pdf, .lib-badge.sheet, .lib-badge.page, .lib-badge.media, .lib-badge.code, .lib-badge.json { background: var(--raised); }
 .lib-size { flex: none; margin-left: auto; font-size: 11px; }
-.detail-body[data-panel="activity"] > .activity-views { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
-.explore-page { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 32px; }
+.detail-body[data-panel="activity"] > .explore-page { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 32px; }
 .explore-hero {
   display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px;
   padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);

@@ -127,7 +127,6 @@ vm.runInContext(`${app.match(/const DECISION_KINDS=new Set\([^)]*\);/)[0]}\nglob
 const snippets = [
   extractFn(app, "function companionStatus()"),
   extractFn(app, "function dayBucketLabel(iso)"),
-  extractFn(app, "function activityLinks(selected=\"activity\")"),
   extractFn(app, "function companionHeader()"),
   extractFn(app, "function companionFooter()"),
   extractFn(app, "function timelineRowHtml(t)"),

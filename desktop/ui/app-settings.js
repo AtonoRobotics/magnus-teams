@@ -89,6 +89,8 @@ async function openSettingsModal(which) {
       `admin:${k}`,
       ADMIN_LABELS[k] || label,
       async el => {
+        // The sections' own styles hang off .admin-section (admin.css).
+        el.classList.add("admin-section");
         const render = AdminState.sections.get(k);
         if (render) await render(el);
         else paint(el, `<h2>${esc(label)}</h2><p class="empty">${esc(label)} is not in the app yet.</p>`);

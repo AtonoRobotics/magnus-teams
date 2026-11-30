@@ -289,9 +289,6 @@ function feedRows(feed) {
   return rows.join("");
 }
 
-function activityLinks(selected="activity") {
-  return `<nav class="activity-views" aria-label="Activity views">${[["activity","Overview"],["tasks","Tasks"],["schedules","Schedules"],["rules","Rules"]].map(([k,l])=>`<a href="#/${k}" data-open="${k}" ${selected===k ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`;
-}
 function companionStatus() {
   const active = App.tasks.filter(t => !ENDED.includes(t.status)).length;
   const waiting = needsMe().length;

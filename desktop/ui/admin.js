@@ -199,30 +199,11 @@ async function onKillClick(e) {
   drawKillControl();
 }
 
-/** The Admin view: its top bar (sections and the kill switch) and a section.
- * @param {HTMLElement} main @param {string} [which] */
-async function adminView(main, which = "overview") {
-  if (!AdminState.standing) AdminState.standing = await Server.admin.standing();
-  if (!AdminState.standing.admin) { paint(main, `<p class="empty">Administration is for the server's owner and admins.</p>`); return; }
-  const name = ADMIN_SECTIONS.some(([n]) => n === which) ? which : "overview";
-  const label = ADMIN_SECTIONS.find(([n]) => n === name)?.[1];
-  paint(main, `<div class="admin" data-admin>
-    <header class="admin-bar"><h1>Admin</h1></header>
-    <nav class="admin-sub" aria-label="Admin sections">${ADMIN_SECTIONS.map(([n, l]) => `<a href="#/admin/${n}" data-admin-tab="${n}"${n === name ? ' class="on" aria-current="page"' : ""}>${esc(l)}</a>`).join("")}</nav>
-    <section class="admin-section" data-admin-section="${name}" aria-label="${esc(label)}"></section>
-  </div>`);
-  showKillControl();
-  drawStopBanner();
-  const section = $("[data-admin-section]", main), render = AdminState.sections.get(name);
-  if (render) await render(section);
-  else paint(section, `<h2>${esc(label)}</h2><p class="empty">${esc(label)} is not in the app yet.</p>`);
-}
-
 route(/^#\/admin(?:\/([a-z]+))?$/, async (main, which) => {
   if (!AdminState.standing) AdminState.standing = await Server.admin.standing().catch(() => null);
   if (AdminState.standing?.admin && typeof openSettingsModal === "function") {
     await openSettingsModal(`admin:${which || "overview"}`);
     return;
   }
-  await adminView(main, which);
+  paint(main, `<p class="empty">Administration is for the server's owner.</p>`);
 });
