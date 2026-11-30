@@ -610,7 +610,7 @@ async function modelPicker() {
   const savedAutonomy = load("autonomy-mode", "standard") || "standard";
   return `<label class="model"><span class="sr">Model</span><select data-model data-default="${esc(under)}" aria-label="Model">${groups.map(g => `<optgroup label="${esc(g)}">${opts.filter(o => o.adapter === g).map(o =>
     `<option value="${esc(key(o))}"${pick && key(o) === key(pick) ? " selected" : ""}>${esc(o.model)}${dflt && key(o) === key(dflt) ? " (default)" : ""}</option>`).join("")}</optgroup>`).join("")}</select></label><label class="model"><span class="sr">Reasoning level</span><select data-reasoning aria-label="Reasoning level">${REASONING_LEVELS.map(([val, label]) =>
-    `<option value="${esc(val)}"${val === savedReasoning ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label><label class="small"><span class="sr">Autonomy mode</span><select data-autonomy aria-label="Autonomy mode" title="Choose how Magnus asks before acting">${AUTONOMY_MODES.map(([val, label]) =>
+    `<option value="${esc(val)}"${val === savedReasoning ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label><label class="small autonomy"><span class="sr">Autonomy mode</span><select data-autonomy aria-label="Autonomy mode" title="Choose how Magnus asks before acting">${AUTONOMY_MODES.map(([val, label]) =>
     `<option value="${esc(val)}"${val === savedAutonomy ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
 }
 function chosenAutonomy(root) {
