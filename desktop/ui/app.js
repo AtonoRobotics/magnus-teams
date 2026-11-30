@@ -139,7 +139,13 @@ const ReadingAnchors = (() => {
     }
   }
   function remember(root, preferred) { const a = preferred || capture(root); if (root) { state.set(root,a); lastTop.set(root, root.scrollTop); } return a; }
-  function hold(root, change) { const a = capture(root); const result = change(); restore(root,a); if (root) state.set(root,a); return result; }
+  // The reader's anchor stands while they have not scrolled since it was
+  // taken: a fresh one would take in a size change, such as a late image,
+  // that the resize restore has not undone yet.
+  function hold(root, change) {
+    const kept = root && state.get(root), still = kept && Math.abs(root.scrollTop - (lastTop.get(root) ?? NaN)) < 1;
+    const a = still ? kept : capture(root); const result = change(); restore(root,a); if (root) state.set(root,a); return result;
+  }
   function watch(root, record, persist=true) {
     if (record?.anchor) restore(root,record.anchor); else restore(root,{follow:true});
     state.set(root,record?.anchor || (persist ? { follow: true } : capture(root)));
