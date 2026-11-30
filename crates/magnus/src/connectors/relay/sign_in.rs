@@ -1,6 +1,6 @@
 //! A relayed sign-in: started here, claimed and handed back by the relay.
 
-use super::super::sign_in::{authorize_url, fresh_tokens, granted, scopes_asked, Authorize, Client};
+use super::super::sign_in::{authorize_url, fresh_tokens, granted, suite_scopes, Authorize, Client};
 use super::super::sign_in_target::{sign_in_target, SignInTarget};
 use super::super::PENDING_FOR;
 use super::{now, open, timely, Message, Settings, Signed, B64};
@@ -24,6 +24,7 @@ use std::time::Instant;
 /// A relayed sign-in waiting for its tokens, by nonce.
 struct Waiting {
     app: String,
+    also: Vec<String>,
     person: String,
     provider: String,
     client: Client,
@@ -68,11 +69,9 @@ impl Kernel {
         c.registration.as_deref().filter(|p| s.relays(p)).map(|_| s)
     }
 
-    /// Start a sign-in through the relay: the address to open in the
-    /// person's browser, and its `state`, `<server id>.<nonce>`. The
-    /// provider sends the browser to the relay's callback; no secret is
-    /// sent from here.
-    pub(crate) async fn relay_sign_in(&self, c: &Connector, person: &str, s: &Settings) -> Result<(String, String)> {
+    /// Start a sign-in through the relay for `c` and any companion `also` apps:
+    /// the address to open in the person's browser, and its `state`, `<server id>.<nonce>`.
+    pub(crate) async fn relay_sign_in(&self, c: &Connector, also: &[Connector], person: &str, s: &Settings) -> Result<(String, String)> {
         let Some(provider) = c.registration.clone() else { bail!("{} has no provider registration to sign in through the relay", c.name) };
         let SignInTarget { asm, scopes, issuer, resource } = sign_in_target(&self.app_egress(), c).await?;
         let field = |k: &str| asm[k].as_str().map(String::from);
@@ -90,15 +89,28 @@ impl Kernel {
         let nonce = random();
         let state = format!("{}.{nonce}", s.server_id);
         let verifier = c.pkce.then(random);
-        let wanted = self.wanted_scopes(c, person);
-        let scopes = scopes_asked(&c.scopes, &scopes, &wanted);
+        let scopes = suite_scopes(self, c, also, &scopes, person);
         let ask = Authorize { endpoint: &authorize, redirect_uri: &s.callback, state: &state, verifier: verifier.as_deref(), resource: &resource, scopes: &scopes };
         let u = authorize_url(&ask, &client_id)?;
         let client = Client { token_endpoint: token, revocation_endpoint: field("revocation_endpoint"), client_id, client_secret: None, resource, relay: Some(provider.clone()) };
         let iss_required = asm["authorization_response_iss_parameter_supported"] == true;
         let mut w = self.connecting.relayed.lock();
         w.retain(|_, x| x.at.elapsed() < PENDING_FOR);
-        w.insert(nonce, Waiting { app: c.name.clone(), person: person.into(), provider, client, verifier, issuer, iss_required, claimed: false, at: Instant::now() });
+        w.insert(
+            nonce,
+            Waiting {
+                app: c.name.clone(),
+                also: also.iter().map(|a| a.name.clone()).collect(),
+                person: person.into(),
+                provider,
+                client,
+                verifier,
+                issuer,
+                iss_required,
+                claimed: false,
+                at: Instant::now(),
+            },
+        );
         Ok((u.to_string(), state))
     }
 }
@@ -171,16 +183,22 @@ pub(crate) async fn handoff(k: &Arc<Kernel>, env: &Signed) -> Result<(), String>
     if k.read(|s| s.vault.kill_switch()) {
         return Err("the kill switch is engaged".into());
     }
-    if !k.connector(&w.app).is_some_and(|c| k.via_relay(&c).is_some()) {
-        return Err(format!("{} no longer signs in through the relay", w.app));
+    let mut targets = vec![w.app.clone()];
+    targets.extend(w.also);
+    for target in &targets {
+        if !k.connector(target).is_some_and(|c| k.via_relay(&c).is_some()) {
+            return Err(format!("{target} no longer signs in through the relay"));
+        }
     }
     let mut t = fresh_tokens(granted(&tokens.as_answer())?, w.client);
     t.account = tokens.account.or(t.account);
-    k.keep_sign_in(&w.app, &w.person, t).await.map_err(|e| format!("{e:#}"))?;
-    // As a sign-in completed from the desktop app.
-    k.open_after_connect(&w.person, &w.app);
-    k.signed_in_after_consent(&w.app, &w.person).await;
-    tracing::info!("{} connected {} through the relay", w.person, w.app);
+    for target in &targets {
+        k.keep_sign_in(target, &w.person, t.clone()).await.map_err(|e| format!("{e:#}"))?;
+        // As a sign-in completed from the desktop app.
+        k.open_after_connect(&w.person, target);
+        k.signed_in_after_consent(target, &w.person).await;
+    }
+    tracing::info!("{} connected {} through the relay", w.person, targets.join(", "));
     Ok(())
 }
 

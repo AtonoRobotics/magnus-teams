@@ -187,6 +187,11 @@ function bindConnectorActs(root) {
     const a = e.target.closest("[data-act]");
     if (!a || !root.contains(a)) return;
     if (a.dataset.act === "connect") { e.preventDefault(); connectApp(a.dataset.app).catch(err => toast(err.message)); }
+    if (a.dataset.act === "connect-suite") {
+      e.preventDefault();
+      const apps = (a.dataset.apps || "").split(",").map(s => s.trim()).filter(Boolean);
+      if (apps.length) connectSuite(apps, a.dataset.suiteTitle || "Work suite").catch(err => toast(err.message));
+    }
     if (a.dataset.act === "connect-page") { e.preventDefault(); Magnus.openExternal(a.dataset.url).catch(() => {}); }
     // The address is this server's, as the app reaches it; it is a credential, so it is copied, not shown.
     if (a.dataset.act === "push-copy") { e.preventDefault(); try { const { url } = await Server.connectors.push(a.dataset.app); if (!url) { toast("Instant updates need a public address for this server, which your admin sets."); return; } await copyText(url); toast("Push address copied. Keep it private: anyone with it can make Magnus check this app."); } catch (err) { toast(err.message); } }
@@ -263,6 +268,37 @@ async function connectApp(name) {
     toast("Connected.");
   } catch (e) { toast(e.message); }
   finally { delete Connecting[name]; connectorsChanged(); }
+}
+
+/** Connect a suite of brokered apps sharing one provider OAuth consent. @param {string[]} names @param {string} title */
+async function connectSuite(names, title) {
+  const [primary, ...also] = names;
+  if (!primary) return;
+  if (!also.length) return connectApp(primary);
+  let card = (Lib.all || App.connectors || []).find(c => c.name === primary);
+  if (!card) { try { card = await Server.connectors.get(primary); } catch { card = null; } }
+  if (card && card.ready === false) {
+    toast(`${title} can't be connected on this server yet: Alpha Vector has not set up its sign-in here. Ask your organisation's owner.`);
+    return;
+  }
+  const web = !Magnus.loopbackOpen, back = web ? ConnectWeb.returnFor(card) : null;
+  if (web && !back) { toast(ConnectWeb.why(card, primary)); return; }
+  if (!await consentToConnectSuite(names, title)) return;
+  if (back) return ConnectWeb.go({ name: primary, title }, back, redirect => Server.connectors.signIn(primary, redirect, null, also)).catch(e => toast(e.body?.message || e.message));
+  const listenAt = card && (card.handoff || (onThisComputer(card.redirect_uri) ? card.redirect_uri : null));
+  const caught = await Magnus.loopbackOpen(listenAt || null);
+  const redirect = card && card.redirect_uri && !onThisComputer(card.redirect_uri) ? card.redirect_uri : caught;
+  const r = await Server.connectors.signIn(primary, redirect, null, also);
+  for (const n of names) Connecting[n] = r.authorize_url;
+  connectorsChanged();
+  Magnus.openExternal(r.authorize_url).catch(() => {});
+  try {
+    const got = await Magnus.loopbackWait();
+    if (got.state !== r.state) throw new Error("That sign-in came back for another request. Try again.");
+    await Server.connectors.completeSignIn(primary, { state: got.state, code: got.code, iss: got.iss });
+    toast(`${title} connected.`);
+  } catch (e) { toast(e.message); }
+  finally { for (const n of names) delete Connecting[n]; connectorsChanged(); }
 }
 
 function libFileKind(f) {

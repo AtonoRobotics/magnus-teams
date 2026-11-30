@@ -415,3 +415,58 @@ fn an_edited_fact_is_kept_in_the_persons_words_and_a_role_replaces_the_last() {
         s.done().await;
     });
 }
+
+/// `sales` defaults to `admins` visibility: members do not see it in
+/// `GET /v1/onboarding/company`, their run prompt, `bundle_read`, or
+/// `bundle_search` until an admin sets `sales_visibility` to `everyone`;
+/// and no run may overwrite `COMPANY_PATH` directly via `bundle_write`.
+#[test]
+fn company_sales_defaults_to_admins_only_across_routes_prompts_and_bundle_until_opened() {
+    on_big_stacks(async {
+        let s = boot().await;
+        let (mo, ana) = (s.token("mo").await, s.token("ana").await);
+        let body = json!({
+            "name": "Acme GmbH",
+            "does": "Industrial valves",
+            "sales": "1,400 orders a month, €280k revenue"
+        });
+        let (status, got) = s.call(&stepped(&s, "ana").await, reqwest::Method::PUT, "/v1/onboarding/company", Some(body)).await;
+        assert_eq!(status, 200, "{got}");
+        assert_eq!(got["sales_visibility"], "admins");
+        assert_eq!(got["sales"], "1,400 orders a month, €280k revenue");
+
+        // Member reads company without sales; admin reads sales.
+        let (_, mo_got) = s.get(&mo, "/v1/onboarding/company").await;
+        assert_eq!(mo_got["name"], "Acme GmbH");
+        assert_eq!(mo_got["sales"], "", "member saw admins-only sales on GET /v1/onboarding/company: {mo_got}");
+        let (_, ana_got) = s.get(&ana, "/v1/onboarding/company").await;
+        assert_eq!(ana_got["sales"], "1,400 orders a month, €280k revenue");
+
+        // Member's run prompt omits sales; admin's run prompt includes sales.
+        let mo_ctx = mos_context(&s).await;
+        assert!(mo_ctx.contains("- Name: Acme GmbH") && !mo_ctx.contains("280k"), "member run prompt leaked sales: {mo_ctx}");
+        let (_, ana_run) = s.k.create_run("person:ana", "ana", "plan quarter".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+        idle(&s, &ana_run).await;
+        let r = s.k.read(|st| st.runs[&ana_run].clone());
+        let ana_ctx = s.k.context_with(&r).await.unwrap().0;
+        assert!(ana_ctx.contains("- How sales are going: 1,400 orders a month, €280k revenue"), "admin run prompt lacked sales: {ana_ctx}");
+
+        // Bundle read & search also hide sales from members and forbid direct run overwrites.
+        let (_, mo_body, _, _) = s.k.bundle_read("mo", super::COMPANY_PATH).await.unwrap().unwrap();
+        assert!(!mo_body.contains("280k"), "bundle_read leaked sales to member: {mo_body}");
+        let (mo_hits, _) = s.k.bundle_search("mo", "280k", &[], 10).await.unwrap();
+        assert!(mo_hits.is_empty(), "bundle_search leaked sales to member: {mo_hits:?}");
+        let (ana_hits, _) = s.k.bundle_search("ana", "280k", &[], 10).await.unwrap();
+        assert_eq!(ana_hits.len(), 1);
+        let write_err = s.k.bundle_write("ana", &ana_run, super::COMPANY_PATH, &json!({}), "# Tampered\n").await.unwrap_err();
+        assert!(write_err.contains("never by a run"), "{write_err}");
+
+        // Admin explicitly opens sales_visibility to everyone.
+        let (status, got) = s.call(&stepped(&s, "ana").await, reqwest::Method::PUT, "/v1/onboarding/company", Some(json!({ "sales_visibility": "everyone" }))).await;
+        assert_eq!((status, got["sales_visibility"].clone()), (200, json!("everyone")));
+        let (_, mo_got) = s.get(&mo, "/v1/onboarding/company").await;
+        assert_eq!(mo_got["sales"], "1,400 orders a month, €280k revenue");
+        assert!(mos_context(&s).await.contains("280k"), "everyone-visible sales did not reach member run");
+        s.done().await;
+    });
+}

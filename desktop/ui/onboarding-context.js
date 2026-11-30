@@ -66,6 +66,7 @@ const OnbContext = (() => {
     ["projects", "Active projects and how they are going", "Spring range launch: on track", true],
     ["sales", "How sales are going", "About 1,200 orders a month, up since September", true],
   ];
+  const SALES_VISIBILITY = [["admins", "Owners and admins only"], ["everyone", "Everyone in the company"]];
   const RULES = [["", "No rule"], ["prefer", "Prefer free"], ["avoid", "Avoid meetings"], ["never", "Never book"]];
   const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
   /** Microsoft's meeting app, named once. */
@@ -91,6 +92,12 @@ const OnbContext = (() => {
 
   const cap = (/** @type {string} */ s) => s.charAt(0).toUpperCase() + s.slice(1);
   const isCompany = (/** @type {Noticed} */ n) => n.kind.startsWith("company_");
+  function syncNoticed() {
+    if (typeof App !== "undefined" && App) {
+      App.noticedCount = state.noticed.length;
+      if (typeof sidebar === "function") sidebar();
+    }
+  }
 
   /** Everything the screens show, asked once as the flow opens. @param {{ tz: string }} o */
   async function load(o) {
@@ -109,6 +116,7 @@ const OnbContext = (() => {
     state.about = about;
     state.company = company;
     state.noticed = noticed;
+    syncNoticed();
   }
 
   /** Whether the person is an admin or owner and the company context is empty. */
@@ -145,6 +153,7 @@ const OnbContext = (() => {
       if (r?.prefs) App.prefs = r.prefs;
     } else r = await Server.onboarding.keep(n.id, {});
     state.noticed = state.noticed.filter(x => x.id !== n.id);
+    syncNoticed();
     return r;
   }
 
@@ -152,6 +161,7 @@ const OnbContext = (() => {
   async function wrong(n) {
     await Server.onboarding.wrong(n.id);
     state.noticed = state.noticed.filter(x => x.id !== n.id);
+    syncNoticed();
   }
 
   /** The fields a screen hides: those an open proposal is shown for. @param {Screen} k */
@@ -191,10 +201,12 @@ const OnbContext = (() => {
   }
 
   function companyBody() {
-    const c = state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "", projects: "", sales: "" };
+    const c = /** @type {any} */ (state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "", projects: "", sales: "", sales_visibility: "admins" });
     const hide = covered("company");
-    const fields = COMPANY.filter(([name]) => !hide.has(name)).map(([name, label, hint, long]) => field("company", /** @type {string} */ (name), /** @type {string} */ (label), /** @type {string} */ (hint), !!long, /** @type {any} */ (c)[/** @type {string} */ (name)])).join("");
-    return `${evidence("company")}<div class="onb-form">${fields}</div><p class="onb-privacy">${icon("shield")}<span>${esc(WHERE.company)}</span></p>`;
+    const fields = COMPANY.filter(([name]) => !hide.has(name)).map(([name, label, hint, long]) => field("company", /** @type {string} */ (name), /** @type {string} */ (label), /** @type {string} */ (hint), !!long, c[/** @type {string} */ (name)])).join("");
+    const vis = val("company", "sales_visibility", c.sales_visibility || "admins");
+    const visRow = `<label>Who sees sales figures</label>${select("sales_visibility", SALES_VISIBILITY, vis, "Who sees sales figures")}`;
+    return `${evidence("company")}<div class="onb-form">${fields}${visRow}</div><p class="onb-privacy">${icon("shield")}<span>${esc(WHERE.company)}</span></p>`;
   }
 
   /** A protected time: its rule and its window. @param {string} name @param {string} label @param {?Protected} saved @param {string[]} dflt */
@@ -237,7 +249,7 @@ const OnbContext = (() => {
   /** The names of a screen's fields as drawn. @param {Screen} k */
   function names(k) {
     if (k === "about") return [...ABOUT.map(f => /** @type {string} */ (f[0])).filter(n => n !== "priorities"), ...Array.from({ length: MAX_PRIORITIES }, (_, i) => `priority-${i}`)];
-    if (k === "company") return COMPANY.map(f => /** @type {string} */ (f[0]));
+    if (k === "company") return [...COMPANY.map(f => /** @type {string} */ (f[0])), "sales_visibility"];
     return ["timezone", "start", "end", "meetings", "lunch_rule", "lunch_start", "lunch_end", "focus_rule", "focus_start", "focus_end", "nmd_rule", "nmd_day", "buffer", "cap", "video"];
   }
 
@@ -281,8 +293,10 @@ const OnbContext = (() => {
       const lines = Array.from({ length: MAX_PRIORITIES }, (_, i) => d[`priority-${i}`] ?? a.priorities?.[i] ?? "").map(s => s.trim()).filter(Boolean);
       if (JSON.stringify(lines) !== JSON.stringify(a.priorities || [])) body.priorities = lines;
     } else {
-      const c = state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "", projects: "", sales: "" };
-      for (const n of names("company")) if (n in d && d[n].trim() !== (/** @type {any} */ (c)[n] || "")) body[n] = d[n].trim();
+      const c = /** @type {any} */ (state.company || { name: "", does: "", website: "", customers: "", suppliers: "", who: "", projects: "", sales: "", sales_visibility: "admins" });
+      for (const [n] of COMPANY) if (n in d && d[n].trim() !== (c[n] || "")) body[n] = d[n].trim();
+      const savedVis = c.sales_visibility || "admins";
+      if (d.sales_visibility && d.sales_visibility !== savedVis) body.sales_visibility = d.sales_visibility;
     }
     if (state.edited[k].length) body.kept = state.edited[k].slice();
     return body;
@@ -317,6 +331,7 @@ const OnbContext = (() => {
           state.tz = prefs.timezone || state.tz;
           state.noticed = state.noticed.filter(n => !state.edited.work.includes(n.id));
           state.edited.work = [];
+          syncNoticed();
           toast("Saved.");
         }
         return true;
@@ -328,6 +343,7 @@ const OnbContext = (() => {
       state.noticed = state.noticed.filter(n => !state.edited[k].includes(n.id));
       state.draft[k] = {};
       state.edited[k] = [];
+      syncNoticed();
       toast("Saved.");
       return true;
     } catch (err) { toast(/** @type {Error} */ (err).message); return false; }
@@ -366,7 +382,7 @@ const OnbContext = (() => {
       if (!on()) { state.polling = false; return; }
       const [s, r] = await Promise.all([Server.onboarding.state().catch(() => null), Server.onboarding.noticed().catch(() => null)]);
       if (s?.discovery) state.discovery = s.discovery;
-      if (Array.isArray(r?.noticed)) state.noticed = r.noticed;
+      if (Array.isArray(r?.noticed)) { state.noticed = r.noticed; syncNoticed(); }
       changed();
       if (state.discovery === "running" && on()) next(); else state.polling = false;
     }, NOTICED_POLL_MS);
@@ -388,5 +404,39 @@ const OnbContext = (() => {
     ].filter(Boolean).join(" · ");
   }
 
-  return { load, companyDue, signature, body, save, click, poll, row, keep, wrong, scheduleLine, NOTICED_POLL_MS, READING };
+  /** Mount the post-onboarding Company editor inside Admin › Company, sharing the onboarding form and store. @param {HTMLElement} el */
+  async function mountCompany(el) {
+    state.draft.company = {};
+    state.edited.company = [];
+    state.shown = null;
+    const [s, company, noticed] = await Promise.all([
+      Server.onboarding.state().catch(() => null),
+      Server.onboarding.company().catch(() => null),
+      Server.onboarding.noticed().then((/** @type {any} */ r) => r?.noticed || []).catch(() => []),
+    ]);
+    state.discovery = s?.discovery || "none";
+    state.company = company;
+    state.noticed = noticed;
+    syncNoticed();
+    const redraw = () => {
+      paint(el, `<h2>Company</h2><p class="small muted">What the company does, who it works with and who handles what, shared across the organisation.</p>
+        ${body("company", el)}
+        <div class="row"><button type="button" class="primary" data-ctx-save>Save changes</button></div>`);
+    };
+    el.onclick = async e => {
+      const t = /** @type {HTMLElement} */ (e.target);
+      if (t.closest("[data-ctx-save]")) {
+        const btn = /** @type {HTMLButtonElement} */ (t.closest("[data-ctx-save]"));
+        btn.disabled = true;
+        await save("company", el);
+        redraw();
+        return;
+      }
+      await click(e, "company", el, redraw);
+    };
+    redraw();
+    poll(() => !!el.isConnected, redraw);
+  }
+
+  return { load, companyDue, signature, body, save, click, poll, row, keep, wrong, scheduleLine, mountCompany, NOTICED_POLL_MS, READING };
 })();

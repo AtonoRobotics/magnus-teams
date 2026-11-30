@@ -411,5 +411,24 @@ await main.onclick(target({ "data-noticed-act": "keep", "data-noticed": "s2" }))
 same(last("POST", "/v1/memory/noticed/s2/keep"), ["POST", "/v1/memory/noticed/s2/keep", { prefs: schedule.prefs }]);
 await main.onclick(target({ "data-noticed-act": "keep", "data-noticed": "c2" }));
 same(last("PUT", "/v1/onboarding/company"), ["PUT", "/v1/onboarding/company", { website: "acme.example", kept: ["c2"] }]);
+assert.equal(App.noticedCount, 0, "keeping all noticed items clears App.noticedCount");
+
+// 10. Suite grouping & post-onboarding Admin › Company editor reuse.
+connectors = [app("google-gmail", "Gmail"), app("google-calendar", "Google Calendar"), app("microsoft-outlook", "Outlook")];
+App.connectors = connectors;
+await Onboarding.open();
+assert.match(dlg().innerHTML, /data-act="connect-suite"[^>]*data-suite="google"[^>]*data-apps="google-gmail,google-calendar"/, "two offered Google apps show 1-click Google Workspace suite connect");
+assert.doesNotMatch(dlg().innerHTML, /data-suite="microsoft"/, "one Microsoft app alone does not show a suite row");
+dlg().close();
+
+for (const k of Object.keys(fields)) delete fields[k];
+const adminBox = { innerHTML: "", isConnected: false, onclick: null };
+answers["GET /v1/onboarding/company"] = { ...emptyCompany, name: "Acme GmbH", sales: "280k/mo", sales_visibility: "admins" };
+answers["GET /v1/memory/noticed"] = { noticed: [] };
+await vm.runInContext("OnbContext", sandbox).mountCompany(adminBox);
+assert.match(adminBox.innerHTML, /<h2>Company<\/h2>.*data-ctx-field="sales_visibility"/s, "Admin › Company mounts shared form and sales_visibility selector");
+fields['[data-ctx-field="sales_visibility"]'] = { value: "everyone" };
+await adminBox.onclick(target({ "data-ctx-save": "" }));
+same(last("PUT", "/v1/onboarding/company"), ["PUT", "/v1/onboarding/company", { sales_visibility: "everyone" }]);
 
 console.log("onboarding check passed");

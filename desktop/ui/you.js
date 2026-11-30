@@ -42,13 +42,15 @@ const YouPage = (() => {
 
   /** @param {HTMLElement} main */
   async function show(main) {
-    // A kept fact shows at once, before the memory list has it.
+    // A kept fact shows at once, before the memory list has it; an answered proposal hides at once.
     /** @type {any[]} */
     const kept = [];
+    /** @type {Set<string>} */
+    const answered = new Set();
     /** The proposals as last drawn. @type {any[]} */
     let shown = [];
     const draw = async () => {
-      const [prefs, mem, list, seen, chans, mine] = await Promise.all([
+      const [prefs, mem, list, rawSeen, chans, mine] = await Promise.all([
         Server.preferences.get().catch(() => App.prefs || {}),
         Server.memory.list().catch(() => ({ memory: [] })),
         Resources.read("Apps", "/v1/connectors", "connectors", true).catch(() => null),
@@ -57,7 +59,10 @@ const YouPage = (() => {
         about(),
         Welcome.refresh(),
       ]);
+      const seen = rawSeen.filter((/** @type {any} */ x) => !answered.has(x.id));
       shown = seen;
+      App.noticedCount = seen.length;
+      if (typeof sidebar === "function") sidebar();
       App.prefs = prefs;
       const stored = [...(mem.memory || [])].reverse(); // newest first
       const facts = [...kept.filter(f => !stored.some((/** @type {any} */ m) => m.id === f.id)), ...stored];
@@ -67,7 +72,7 @@ const YouPage = (() => {
       const routines = (App.schedules || []).filter((/** @type {any} */ sc) => !sc.ended);
       const reading = Welcome.reading() ? `<p class="onb-wait">${icon("sparkles")}<span>Magnus is still reading your connected apps.</span></p>` : "";
       paint(main, `<div class="you-page"><h1>You</h1><p class="muted">What Magnus knows and uses about you. Change any of it here or in Settings.</p>
-        ${section("Magnus noticed", "", `${reading}${seen.length ? `<ul class="onb-list">${seen.map(n => OnbContext.row(n)).join("")}</ul>`
+        ${section("Magnus noticed", "", `${reading}${seen.length ? `<ul class="onb-list">${seen.map((/** @type {any} */ n) => OnbContext.row(n)).join("")}</ul>`
           : reading ? "" : `<p class="small muted">Nothing new. What Magnus notices in your apps waits here until you keep it or call it wrong.</p>`}`)}
         ${section("About you", `<a href="#/start">Edit</a>`, aboutList(mine))}
         ${section("How you work", `<a href="#/start">Edit</a>`, `<dl class="you-kv"><dt>Time zone</dt><dd>${esc(prefs?.timezone || "UTC")} <a href="#/settings/account">Edit</a></dd>
@@ -92,6 +97,7 @@ const YouPage = (() => {
           const n = shown.find(x => x.id === id) || { id, kind: "", statement: "", sources: [], at: "" };
           if (b.dataset.noticedAct === "keep") { const r = await OnbContext.keep(n); if (r?.fact) kept.unshift(r.fact); toast("Kept."); }
           else { await OnbContext.wrong(n); toast("Marked wrong."); }
+          if (id) answered.add(id);
         }
         await draw();
       } catch (err) { toast(/** @type {Error} */ (err).message); b.disabled = false; }

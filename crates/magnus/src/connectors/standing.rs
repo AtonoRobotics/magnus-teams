@@ -157,7 +157,8 @@ impl Kernel {
     }
 
     /// End one person's (or project's) sign-in to an app (connectors spec,
-    /// Lifecycle): first revoked at the app, then deleted here, whatever the
+    /// Lifecycle): first revoked at the app (unless another connected app of
+    /// theirs still shares the same grant), then deleted here, whatever the
     /// app said, and recorded. From the moment it starts ending, no call is
     /// made through it and no refresh begun earlier writes it back. None:
     /// they were not signed in. Some: whether the app itself ended the
@@ -176,13 +177,39 @@ impl Kernel {
             let _ = self.connector_secret(&c, person).await;
         }
         let Some((generation, s)) = store.ending(&self.vault, &name)? else { return Ok(None) };
-        let (done, detail) = revoke(self, s.expose()).await;
+        let (done, detail) = if self.shares_grant(app, person, s.expose()) {
+            (false, format!("{KEPT_FOR_SUITE}: another connected app still uses this sign-in"))
+        } else {
+            revoke(self, s.expose()).await
+        };
         store.ended(&self.vault, &name, generation)?;
         self.live_tools.lock().await.remove(&name);
         self.brokered.stop(Some(app), Some(person)).await;
         tracing::info!("{person} disconnected {app}: revoked {done}: {detail}");
         self.emit(actor, Ev::AppDisconnected { app: app.to_string(), person: person.to_string(), at_provider: done, detail: detail.clone() }).await?;
         Ok(Some((done, detail)))
+    }
+
+    /// Whether another connected app of `person` holds the same OAuth grant
+    /// (from a suite sign-in), so ending `app` here must not revoke the
+    /// sibling app's grant at the provider until the last one disconnects.
+    fn shares_grant(&self, app: &str, person: &str, raw: &str) -> bool {
+        let Ok(ending) = serde_json::from_str::<Tokens>(raw) else { return false };
+        let Ok(names) = self.vault.names() else { return false };
+        for vault_name in names {
+            let Some((other_app, owner)) = SignInOwner::parse(&vault_name) else { continue };
+            if other_app == app || owner.key() != person {
+                continue;
+            }
+            let Ok(Some(other_raw)) = self.connecting.store.get(&self.vault, &vault_name) else { continue };
+            let Ok(other) = serde_json::from_str::<Tokens>(other_raw.expose()) else { continue };
+            let same_refresh = ending.refresh_token.is_some() && ending.refresh_token == other.refresh_token;
+            let same_access = ending.refresh_token.is_none() && !ending.access_token.is_empty() && ending.access_token == other.access_token;
+            if same_refresh || same_access {
+                return true;
+            }
+        }
+        false
     }
 
     /// End every sign-in `owner` holds, to any app, on or off or removed
@@ -198,6 +225,9 @@ impl Kernel {
         Ok(n)
     }
 }
+
+/// Prefix on `disconnect`'s detail when a sibling app from a suite sign-in still uses the grant.
+pub(crate) const KEPT_FOR_SUITE: &str = "kept at the provider for another connected app";
 
 /// How early a token is refreshed, so it does not expire on its way.
 const REFRESH_EARLY_SECONDS: i64 = 60;

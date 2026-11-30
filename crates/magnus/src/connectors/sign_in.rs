@@ -44,6 +44,8 @@ pub(crate) struct Pending {
     /// A per-store app's sign-in: the store it went to, whose answer must
     /// come back signed by the provider (`store`), and whether it has.
     pub(crate) store: Option<String>,
+    /// Companion apps of the same provider and issuer granted in this one sign-in.
+    pub(crate) also: Vec<String>,
     pub(crate) signed: bool,
     pub(crate) at: Instant,
 }
@@ -63,7 +65,7 @@ pub(crate) struct Client {
     pub(crate) relay: Option<String>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Tokens {
     pub(crate) access_token: String,
     #[serde(default)]
@@ -457,6 +459,11 @@ impl Kernel {
     /// Start signing in to an app: register if needed, and return the
     /// address to open in the person's browser.
     pub async fn connector_sign_in(&self, c: &Connector, person: &str, redirect_uri: &str) -> Result<(String, String)> {
+        self.connector_sign_in_with(c, &[], person, redirect_uri).await
+    }
+
+    /// Start signing in to `c` and optional companion `also` apps sharing the same provider and issuer.
+    pub async fn connector_sign_in_with(&self, c: &Connector, also: &[Connector], person: &str, redirect_uri: &str) -> Result<(String, String)> {
         // A per-store app signs in at the store, the one connected before
         // unless the person names another (`store_sign_in`).
         if c.store_domain.is_some() {
@@ -464,7 +471,7 @@ impl Kernel {
         }
         // A confidential client the relay holds: the redirect is the relay's callback, whatever the app sent.
         if let Some(s) = self.via_relay(c) {
-            return self.relay_sign_in(c, person, s).await;
+            return self.relay_sign_in(c, also, person, s).await;
         }
         // A fixed redirect is the desktop's; a browser's comes back to this
         // server where the provider's client lists that address.
@@ -534,8 +541,7 @@ impl Kernel {
         };
         let verifier = random();
         let state = random();
-        let wanted = self.wanted_scopes(c, person);
-        let scopes = scopes_asked(&c.scopes, &scopes, &wanted);
+        let scopes = suite_scopes(self, c, also, &scopes, person);
         let ask =
             Authorize { endpoint: &authorize, redirect_uri: sent_redirect, state: &state, verifier: c.pkce.then_some(verifier.as_str()), resource: &resource, scopes: &scopes };
         let address = |client_id: &str| authorize_url(&ask, client_id);
@@ -567,6 +573,7 @@ impl Kernel {
                 kept: kept.map(|(name, _)| name),
                 hand_on,
                 store: None,
+                also: also.iter().map(|a| a.name.clone()).collect(),
                 signed: false,
                 at: Instant::now(),
             },
@@ -577,6 +584,11 @@ impl Kernel {
     /// Finish a sign-in with the code the browser brought back.
     /// Only the person who started it can finish it.
     pub async fn connector_sign_in_complete(&self, app: &str, person: &str, state: &str, code: &str, iss: Option<&str>) -> Result<()> {
+        self.connector_sign_in_complete_apps(app, person, state, code, iss).await.map(|_| ())
+    }
+
+    /// Finish a sign-in and return every app (`app` and any suite companions) connected by it.
+    pub async fn connector_sign_in_complete_apps(&self, app: &str, person: &str, state: &str, code: &str, iss: Option<&str>) -> Result<Vec<String>> {
         // Taken only by the person who started it: anyone else's attempt
         // leaves it waiting for them.
         let p = self.connecting.sign_ins.take(state, app, person).ok_or_else(|| anyhow!("this sign-in expired or is unknown; start again"))?;
@@ -605,7 +617,12 @@ impl Kernel {
             t.account = Some(store.clone());
             t.store = Some(store);
         }
-        self.keep_sign_in(app, person, t).await
+        let mut apps = vec![app.to_string()];
+        apps.extend(p.also);
+        for target in &apps {
+            self.keep_sign_in(target, person, t.clone()).await?;
+        }
+        Ok(apps)
     }
 
     /// Keep a person's new sign-in to an app, made here or through the
@@ -619,6 +636,19 @@ impl Kernel {
         self.emit(&format!("person:{person}"), Ev::AppConnected { app: app.to_string(), person: person.to_string(), account }).await?;
         Ok(())
     }
+}
+
+/// The deduplicated scopes a sign-in asks for across `primary` and any companion `also` apps.
+pub(crate) fn suite_scopes(k: &Kernel, primary: &Connector, also: &[Connector], listed: &[String], person: &str) -> Vec<String> {
+    let mut all = scopes_asked(&primary.scopes, listed, &k.wanted_scopes(primary, person));
+    for extra in also {
+        for s in scopes_asked(&extra.scopes, &[], &k.wanted_scopes(extra, person)) {
+            if !all.contains(&s) {
+                all.push(s);
+            }
+        }
+    }
+    all
 }
 
 #[cfg(test)]

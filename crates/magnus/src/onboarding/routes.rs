@@ -134,9 +134,9 @@ async fn set_about(State(k): K, Caller(p): Caller, Json(b): Json<Value>) -> Resp
     }
 }
 
-/// Everyone may read it: it enters everyone's runs.
-async fn company(State(k): K, _: Caller) -> Response {
-    match k.company().await {
+/// Everyone may read what enters their runs; `sales` follows `sales_visibility`.
+async fn company(State(k): K, Caller(p): Caller) -> Response {
+    match k.company_for(&p.id).await {
         Ok(c) => Json::<Company>(c).into_response(),
         Err(e) => internal(e),
     }

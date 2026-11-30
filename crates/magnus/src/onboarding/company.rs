@@ -29,6 +29,32 @@ pub const MAX_COMPANY_FIELD_CHARS: usize = 500;
 /// What the document is called, its first line and its frontmatter title.
 const TITLE: &str = "The company";
 
+/// Who in the organisation sees `sales` ("How sales are going"): owners
+/// and admins alone by default, or everyone when an admin opens it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SalesVisibility {
+    #[default]
+    Admins,
+    Everyone,
+}
+
+impl SalesVisibility {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SalesVisibility::Admins => "admins",
+            SalesVisibility::Everyone => "everyone",
+        }
+    }
+
+    pub fn from_frontmatter(fm: &Value) -> SalesVisibility {
+        match fm["sales_visibility"].as_str() {
+            Some("everyone") => SalesVisibility::Everyone,
+            _ => SalesVisibility::Admins,
+        }
+    }
+}
+
 /// `GET /v1/onboarding/company`: the company's context, field by field,
 /// empty where nothing is written.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -41,6 +67,8 @@ pub struct Company {
     pub who: String,
     pub projects: String,
     pub sales: String,
+    #[serde(default)]
+    pub sales_visibility: SalesVisibility,
 }
 
 /// `PUT /v1/onboarding/company`: the fields to change (an empty one clears
@@ -56,6 +84,7 @@ pub struct CompanyChange {
     pub who: Option<String>,
     pub projects: Option<String>,
     pub sales: Option<String>,
+    pub sales_visibility: Option<SalesVisibility>,
     #[serde(default)]
     pub kept: Vec<String>,
 }
@@ -100,6 +129,16 @@ impl Company {
         self.values().iter().all(|v| v.is_empty())
     }
 
+    /// The view `administers` may read: `sales` is omitted for members when
+    /// `sales_visibility` is `Admins`.
+    pub fn visible_to(&self, administers: bool) -> Company {
+        let mut c = self.clone();
+        if !administers && c.sales_visibility == SalesVisibility::Admins {
+            c.sales.clear();
+        }
+        c
+    }
+
     /// The document's body: a heading and one line per field written.
     pub fn body(&self) -> String {
         let mut s = format!("# {TITLE}\n\n");
@@ -125,14 +164,27 @@ impl Company {
         }
         c
     }
+
+    /// The fields and visibility from a stored bundle entry (`frontmatter` + `body`).
+    pub fn from_content(content: &Value) -> Company {
+        let mut c = Self::from_body(content["body"].as_str().unwrap_or_default());
+        c.sales_visibility = SalesVisibility::from_frontmatter(&content["frontmatter"]);
+        c
+    }
 }
 
 impl Kernel {
-    /// The company's context as it stands.
+    /// The company's context as stored, unfiltered (for admin updates and `company_due`).
     pub async fn company(&self) -> anyhow::Result<Company> {
         let Some(d) = self.read(|s| s.library.bundle().get(COMPANY_PATH).filter(|d| d.scope == "org").cloned()) else { return Ok(Company::default()) };
         let c = self.log.contents(&[d.seq()]).await?.remove(&d.seq()).unwrap_or_default();
-        Ok(Company::from_body(c["body"].as_str().unwrap_or_default()))
+        Ok(Company::from_content(&c))
+    }
+
+    /// The company's context as `person` may read it.
+    pub async fn company_for(&self, person: &str) -> anyhow::Result<Company> {
+        let administers = self.administers(person).await;
+        Ok(self.company().await?.visible_to(administers))
     }
 
     /// An owner or admin changes the company's context. The `Err` is what
@@ -160,6 +212,9 @@ impl Kernel {
             if let Some(f) = next.field(name) {
                 *f = v;
             }
+        }
+        if let Some(vis) = change.sales_visibility {
+            next.sales_visibility = vis;
         }
         if next != now {
             if let Err(why) = self.write_company(person, &next).await? {
@@ -190,6 +245,7 @@ impl Kernel {
             "verified": verified,
             "status": "stable",
             "scope": "org",
+            "sales_visibility": c.sales_visibility.as_str(),
         });
         let body = c.body();
         if let Err(why) = crate::bundle::validate(COMPANY_PATH, &fm, &body, |_| None) {
@@ -220,15 +276,16 @@ impl Kernel {
     }
 
     /// The company section of a personal run's context: the document as it
-    /// stood when the run started, when anything was written. The same for
-    /// everyone in the org.
+    /// stood when the run started, filtered by `sales_visibility` for the
+    /// person the run acts for.
     pub(crate) async fn company_section(&self, run: &Run) -> anyhow::Result<String> {
         let Some((seq, kind, _)) = self.log.bundle_at(COMPANY_PATH, run.created_at).await? else { return Ok(String::new()) };
         if kind != "bundle_written" {
             return Ok(String::new());
         }
         let c = self.log.contents(&[seq]).await?.remove(&seq).unwrap_or_default();
-        let company = Company::from_body(c["body"].as_str().unwrap_or_default());
+        let administers = self.administers(&run.person).await;
+        let company = Company::from_content(&c).visible_to(administers);
         if company.is_empty() {
             return Ok(String::new());
         }

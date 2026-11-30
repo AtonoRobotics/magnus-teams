@@ -173,6 +173,7 @@ impl Kernel {
             kept: None,
             hand_on: Some(redirect_uri.to_string()),
             store: Some(store),
+            also: vec![],
             signed: false,
             at: Instant::now(),
         };

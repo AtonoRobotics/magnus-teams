@@ -19,6 +19,9 @@ pub(crate) struct SignIn {
     /// again to the one they connected before.
     #[serde(default)]
     pub store: Option<String>,
+    /// Companion apps of the same provider and issuer signed in to in one consent.
+    #[serde(default)]
+    pub also: Vec<String>,
 }
 
 /// The provider's answer to a sign-in, as the app passes it on.

@@ -134,3 +134,28 @@ async fn one_slow_refresh_holds_up_no_other_sign_in() {
     assert_eq!(refresh.await.unwrap().as_deref(), Some("refreshed"));
     s.done().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn disconnecting_one_suite_app_keeps_provider_grant_until_last_ends() {
+    let cfg = format!(
+        "{APPS}[[connectors]]\nname = \"cal\"\nurl = \"https://cal.example/mcp\"\ncredential = \"connector_cal\"\nauth = \"oauth\"\naudience = \"internal\"\nlabel = \"private\"\n"
+    );
+    let s = server_with(&cfg, |_| Router::new()).await;
+    let a = app().await;
+    let shared = tokens(&a, "suite-access", chrono::Utc::now().timestamp() + 3600);
+    s.k.connecting.store.replace(&s.k.vault, &connection_name("crm", "mo"), &shared.to_string()).unwrap();
+    s.k.connecting.store.replace(&s.k.vault, &connection_name("cal", "mo"), &shared.to_string()).unwrap();
+
+    // Disconnecting `cal` removes `cal` locally without revoking `crm`'s shared grant at the provider.
+    let (done, detail) = s.k.disconnect("cal", "mo", "person:mo").await.unwrap().unwrap();
+    assert!(!done && detail.starts_with(super::KEPT_FOR_SUITE), "{detail}");
+    assert_eq!(a.revoked.load(Ordering::SeqCst), 0, "provider grant was revoked while sibling app still used it");
+    assert!(s.k.connecting.store.get(&s.k.vault, &connection_name("cal", "mo")).unwrap().is_none());
+    assert!(s.k.connecting.store.get(&s.k.vault, &connection_name("crm", "mo")).unwrap().is_some());
+
+    // Disconnecting the last sibling (`crm`) revokes both refresh and access tokens at the provider.
+    let (done, detail) = s.k.disconnect("crm", "mo", "person:mo").await.unwrap().unwrap();
+    assert!(done, "{detail}");
+    assert_eq!(a.revoked.load(Ordering::SeqCst), 2, "provider grant was not revoked when the last app disconnected");
+    s.done().await;
+}

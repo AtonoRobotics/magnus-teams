@@ -65,6 +65,29 @@ async function consentToConnect(name) {
 }
 
 /**
+ * Combined connect screen for a suite of apps sharing one OAuth consent:
+ * deduplicates reads/changes/risks and records consent for every app.
+ * @param {string[]} names @param {string} title
+ */
+async function consentToConnectSuite(names, title) {
+  /** @type {ConnectTerms[]} */
+  const list = await Promise.all(names.map(n => Server.connectors.terms(n)));
+  const uniq = arr => [...new Set(arr.filter(Boolean))];
+  const combined = {
+    app: names.join(","),
+    title,
+    reads: uniq(list.flatMap(t => t.reads || [])),
+    changes: uniq(list.flatMap(t => t.changes || [])),
+    risks: uniq(list.flatMap(t => t.risks || [])),
+    cannot: uniq(list.map(t => t.cannot || "")).join("; ") || null,
+    terms: list.map(t => t.terms).join("+"),
+  };
+  if (!await connectScreen(combined)) return false;
+  await Promise.all(list.map((t, i) => Server.connectors.consent(names[i], t.terms)));
+  return true;
+}
+
+/**
  * A per-store app's store, as the person typed it: the host under its
  * domain (`acme` or `acme.myshopify.com` → `acme.myshopify.com`), or null
  * when it is not one. The server checks it again.

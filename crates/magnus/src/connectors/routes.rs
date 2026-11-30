@@ -152,6 +152,7 @@ async fn card(k: &Kernel, c: &Connector, person: &str) -> Value {
         "generated": c.owner.is_some(), "needs_token": c.owner.is_some() && c.credential.is_some(), "name": c.name, "title": c.title.clone().unwrap_or_else(|| title(&c.name)), "summary": summary, "allows": allows, "catalog": c.catalog,
         "state": standing.as_str(), "signed_in": standing == Standing::Connected, "signs_in": c.auth.as_deref() == Some(OAUTH),
         "connected_at": at.and_then(|s| chrono::DateTime::from_timestamp(s, 0)), "account": account, "last_used": last,
+        "provider": c.registration, "suite_eligible": c.kind().signs_in_at_provider() && c.store_domain.is_none() && c.registration.is_some() && c.issuer.is_some(),
         // False only on a server Alpha Vector has not finished setting up.
         "ready": k.provider_ready(c), "watched": !c.watch.is_empty(), "instant": k.push_instant(c),
         // The address the desktop app listens on, when the provider
@@ -223,9 +224,33 @@ async fn sign_in(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, Bod
     if k.read(|s| s.vault.kill_switch()) {
         return refuse(StatusCode::CONFLICT, "the kill switch is engaged");
     }
+    let mut also = Vec::new();
+    for extra_name in &b.also {
+        if extra_name == &c.name || also.iter().any(|x: &Connector| &x.name == extra_name) {
+            continue;
+        }
+        let Some(extra) = k.connector(extra_name).filter(|x| x.auth.as_deref() == Some(OAUTH)) else {
+            return refuse(StatusCode::BAD_REQUEST, format!("{extra_name} is not an OAuth app on this server"));
+        };
+        if !crate::policy::may_use_app(&p, &extra) {
+            return refuse(StatusCode::FORBIDDEN, format!("your organisation has not made {extra_name} available to you"));
+        }
+        let same_suite = c.kind().signs_in_at_provider()
+            && extra.kind().signs_in_at_provider()
+            && c.store_domain.is_none()
+            && extra.store_domain.is_none()
+            && c.registration.is_some()
+            && c.registration == extra.registration
+            && c.issuer.is_some()
+            && c.issuer == extra.issuer;
+        if !same_suite {
+            return refuse(StatusCode::BAD_REQUEST, format!("{extra_name} cannot share a single sign-in with {}", c.name));
+        }
+        also.push(extra);
+    }
     let begun = match c.store_domain {
         Some(_) => k.store_sign_in(&c, &p.id, &b.redirect_uri, b.store.as_deref()).await,
-        None => k.connector_sign_in(&c, &p.id, &b.redirect_uri).await,
+        None => k.connector_sign_in_with(&c, &also, &p.id, &b.redirect_uri).await,
     };
     Ok(match begun {
         Ok((url, state)) => Json(json!({ "authorize_url": url, "state": state })).into_response(),
@@ -235,12 +260,14 @@ async fn sign_in(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, Bod
 
 async fn sign_in_complete(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, Body(b): Body<requests::SignInComplete>) -> ApiResult {
     let (Some(state), Some(code)) = (&b.state, &b.code) else { return refuse(StatusCode::BAD_REQUEST, "state and code are required") };
-    Ok(match k.connector_sign_in_complete(&name, &p.id, state, code, b.iss.as_deref()).await {
-        Ok(()) => {
+    Ok(match k.connector_sign_in_complete_apps(&name, &p.id, state, code, b.iss.as_deref()).await {
+        Ok(apps) => {
             // Connected for the first time: Magnus opens a conversation about
             // it, and the tools its connect screen covered are classed.
-            k.open_after_connect(&p.id, &name);
-            k.signed_in_after_consent(&name, &p.id).await;
+            for app in apps {
+                k.open_after_connect(&p.id, &app);
+                k.signed_in_after_consent(&app, &p.id).await;
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         Err(e) => err(StatusCode::BAD_REQUEST, format!("{e:#}")),
@@ -257,8 +284,9 @@ async fn disconnect(AxState(k): K, Caller(p): Caller, Path(name): Path<String>) 
         // Where the app could not end the sign-in itself, the person is
         // told where they remove Magnus there (connectors spec, Lifecycle).
         Ok(Some((at_provider, detail))) => {
-            // Left installed at a store for others here, it is not to be removed there.
-            let kept_for_others = detail.starts_with(super::store::KEPT_FOR_OTHERS);
+            // Left installed at a store for others here, or kept for a sibling
+            // app from a suite sign-in, it is not to be removed there yet.
+            let kept_for_others = detail.starts_with(super::store::KEPT_FOR_OTHERS) || detail.starts_with(super::standing::KEPT_FOR_SUITE);
             let remove_at = (!at_provider && !kept_for_others).then(|| crate::catalog::manifests().iter().find(|m| m.id == name).and_then(|m| m.remove_access.clone())).flatten();
             Json(json!({ "at_provider": at_provider, "detail": detail, "remove_at": remove_at, "kept_for_others": kept_for_others })).into_response()
         }

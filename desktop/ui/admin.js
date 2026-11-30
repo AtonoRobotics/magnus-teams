@@ -27,7 +27,7 @@
 const ADMIN_STOPS_POLL_MS = 5000;
 
 /** The Admin view's sections, in the order its sub-navigation shows them. */
-const ADMIN_SECTIONS = [["overview", "Overview"], ["people", "People"], ["agents", "Agents"], ["models", "Models"], ["spend", "Spend"], ["connectors", "Connectors"], ["rules", "Rules"], ["security", "Security"], ["operations", "Operations"]];
+const ADMIN_SECTIONS = [["overview", "Overview"], ["company", "Company"], ["people", "People"], ["agents", "Agents"], ["models", "Models"], ["spend", "Spend"], ["connectors", "Connectors"], ["rules", "Rules"], ["security", "Security"], ["operations", "Operations"]];
 
 /** @type {{standing: ?AdminStanding, stops: Stop[], sections: Map<string, AdminRender>, levels: KillLevel[], poll: any, stepping: ?Promise<boolean>}} */
 const AdminState = { standing: null, stops: [], sections: new Map(), levels: [], poll: null, stepping: null };
@@ -38,6 +38,7 @@ function registerAdminSection(name, render) {
   if (!ADMIN_SECTIONS.some(([n]) => n === name)) throw new Error(`no Admin section named ${name}`);
   AdminState.sections.set(name, render);
 }
+if (typeof OnbContext !== "undefined" && OnbContext.mountCompany) registerAdminSection("company", el => OnbContext.mountCompany(el));
 
 /** Add a kill switch level to the top bar. `choose` asks the admin what to
  * stop (a person, an agent, a connector) and gives its id and name, or null;

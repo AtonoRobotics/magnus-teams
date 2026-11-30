@@ -41,7 +41,7 @@ mod welcome;
 mod wire;
 
 pub use about::AboutYou;
-pub use company::{Company, COMPANY_PATH};
+pub use company::{Company, SalesVisibility, COMPANY_PATH};
 pub(crate) use readings::Trigger;
 pub use routes::router;
 pub use sources::PROFILE_TOOLS;

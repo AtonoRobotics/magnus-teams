@@ -29,6 +29,7 @@ fn waiting(app: &str, person: &str, pkce: bool, resource: &str, at: Instant) -> 
         kept: None,
         hand_on: None,
         store: None,
+        also: vec![],
         signed: false,
         at,
     }

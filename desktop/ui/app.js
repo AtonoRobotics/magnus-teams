@@ -76,6 +76,7 @@ const App = {
   files: [],
   workspaces: [],
   connectors: null,
+  noticedCount: 0,
   health: null,
   thread: null,
   /** Active shared conversation context (`{ ws, channel, project, home }`) when viewing a shared conversation. */
@@ -491,7 +492,10 @@ async function refresh() {
     const briefing = typeof Server !== "undefined" && Server.briefing
       ? Server.briefing().then(b => { App.briefing = b; }, () => {})
       : Promise.resolve();
-    const [tasks, schedules, threads, projects, connectors, health] = await Promise.all([get("/v1/tasks", "tasks"), get("/v1/schedules", "schedules"), get("/v1/chat", "threads"), get("/v1/projects", "projects"), get("/v1/connectors", "connectors"), Resources.read("Server", "/v1/health"), pollInbox(), computers, workspaces, version, staged, files, briefing]);
+    const noticed = typeof Server !== "undefined" && Server.onboarding?.noticed
+      ? Server.onboarding.noticed().then(r => { App.noticedCount = Array.isArray(r?.noticed) ? r.noticed.length : 0; }, () => {})
+      : Promise.resolve();
+    const [tasks, schedules, threads, projects, connectors, health] = await Promise.all([get("/v1/tasks", "tasks"), get("/v1/schedules", "schedules"), get("/v1/chat", "threads"), get("/v1/projects", "projects"), get("/v1/connectors", "connectors"), Resources.read("Server", "/v1/health"), pollInbox(), computers, workspaces, version, staged, files, briefing, noticed]);
     if (!App.me) return;
     // Magnus's own background reviews are plumbing, not the person's tasks
     // (owner, 2026-11-07): developers see them in the run inspector.
@@ -541,6 +545,9 @@ async function refreshDomains(domains) {
   const files = want.has("files") && typeof Server !== "undefined" && Server.files?.list
     ? Server.files.list().then(r => { App.files = Array.isArray(r) ? r : (r?.files || []); }, () => {})
     : Promise.resolve();
+  const noticed = want.has("onboarding") && typeof Server !== "undefined" && Server.onboarding?.noticed
+    ? Server.onboarding.noticed().then(r => { App.noticedCount = Array.isArray(r?.noticed) ? r.noticed.length : 0; }, () => {})
+    : Promise.resolve();
   const [tasks, schedules, threads, projects, connectors] = await Promise.all([
     want.has("tasks") ? get("/v1/tasks", "tasks") : null,
     want.has("schedules") ? get("/v1/schedules", "schedules") : null,
@@ -548,7 +555,7 @@ async function refreshDomains(domains) {
     want.has("projects") ? get("/v1/projects", "projects") : null,
     want.has("connectors") ? get("/v1/connectors", "connectors") : null,
     want.has("inbox") ? pollInbox() : null,
-    computers, workspaces, staged, files,
+    computers, workspaces, staged, files, noticed,
   ]);
   if (!App.me) return;
   if (tasks) App.tasks = tasks.filter(t => !t.review);

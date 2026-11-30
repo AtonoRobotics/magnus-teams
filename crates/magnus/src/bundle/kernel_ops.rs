@@ -65,7 +65,12 @@ impl Kernel {
             return Ok(None);
         }
         let c = self.log.contents(&[d.seq()]).await?.remove(&d.seq()).unwrap_or_default();
-        let body = self.without_hidden_links(person, c["body"].as_str().unwrap_or_default());
+        let raw_body = if d.path == crate::onboarding::COMPANY_PATH {
+            crate::onboarding::Company::from_content(&c).visible_to(self.administers(person).await).body()
+        } else {
+            c["body"].as_str().unwrap_or_default().to_string()
+        };
+        let body = self.without_hidden_links(person, &raw_body);
         Ok(Some((c["frontmatter"].clone(), body, d.label, d.version())))
     }
 
@@ -78,6 +83,9 @@ impl Kernel {
     /// Write a version of a document for `person`'s run: checked first, and
     /// refused with the reason when it breaks a rule (K8, K9).
     pub async fn bundle_write(&self, person: &str, run: &str, path: &str, fm: &Value, body: &str) -> Result<u32, String> {
+        if path == crate::onboarding::COMPANY_PATH {
+            return Err(format!("{path}: the company's context is changed by an owner or admin in Settings, never by a run"));
+        }
         // A run that writes its raw id names a directory that is not
         // theirs when the id maps: the refusal names the one that is.
         let dir = format!("/users/{}/", user_segment(person));
@@ -179,18 +187,19 @@ impl Kernel {
         let seen: Vec<crate::state::BundleDoc> = docs.into_iter().filter(|d| (kinds.is_empty() || kinds.contains(&d.kind)) && self.bundle_visible(person, d)).collect();
         let contents = self.log.contents(&seen.iter().map(|d| d.seq()).collect::<Vec<_>>()).await?;
         let words: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
+        let administers = self.administers(person).await;
         let mut label = Label::PRINCIPAL;
         let mut hits = vec![];
         for d in &seen {
             let c = contents.get(&d.seq()).cloned().unwrap_or_default();
-            let hay = format!(
-                "{} {} {} {}",
-                d.path,
-                c["frontmatter"]["title"].as_str().unwrap_or_default(),
-                c["frontmatter"]["description"].as_str().unwrap_or_default(),
-                c["body"].as_str().unwrap_or_default()
-            )
-            .to_lowercase();
+            let body_text = if d.path == crate::onboarding::COMPANY_PATH {
+                crate::onboarding::Company::from_content(&c).visible_to(administers).body()
+            } else {
+                c["body"].as_str().unwrap_or_default().to_string()
+            };
+            let hay =
+                format!("{} {} {} {}", d.path, c["frontmatter"]["title"].as_str().unwrap_or_default(), c["frontmatter"]["description"].as_str().unwrap_or_default(), body_text)
+                    .to_lowercase();
             if words.iter().all(|w| hay.contains(w)) {
                 label.untrusted |= d.label.untrusted;
                 label.private |= d.label.private;

@@ -57,3 +57,71 @@ async fn an_owners_apps_asks_every_app_at_once() {
     );
     s.done().await;
 }
+
+/// A suite sign-in asks the union of scopes across companion brokered apps of
+/// the same provider and issuer, fans out tokens to each on completion, and
+/// refuses mismatched providers or remote apps.
+#[tokio::test(flavor = "multi_thread")]
+async fn suite_sign_in_unions_scopes_connects_companions_and_refuses_mismatches() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer = format!("http://{}", listener.local_addr().unwrap());
+    let iss_meta = issuer.clone();
+    let router = Router::new()
+        .route(
+            "/.well-known/oauth-authorization-server",
+            axum::routing::get(move || {
+                let iss = iss_meta.clone();
+                async move {
+                    axum::Json(json!({
+                        "issuer": iss,
+                        "authorization_endpoint": format!("{iss}/authorize"),
+                        "token_endpoint": format!("{iss}/token"),
+                        "code_challenge_methods_supported": ["S256"]
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/token",
+            axum::routing::post(|| async {
+                axum::Json(json!({
+                    "access_token": "suite-at",
+                    "refresh_token": "suite-rt",
+                    "expires_in": 3600
+                }))
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, router).await });
+
+    let cfg = format!(
+        "[web]\nallow_private_networks = true\n\
+         [[connectors]]\nname = \"google-gmail\"\ntransport = \"brokered\"\nurl = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"google\"\ncredential = \"connector_google-gmail\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.mail\", \"scope.shared\"]\n\
+         [[connectors]]\nname = \"google-calendar\"\ntransport = \"brokered\"\nurl = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"google\"\ncredential = \"connector_google-calendar\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.calendar\", \"scope.shared\"]\n\
+         [[connectors]]\nname = \"microsoft-outlook\"\ntransport = \"brokered\"\nurl = \"sha256:3333333333333333333333333333333333333333333333333333333333333333\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"microsoft\"\ncredential = \"connector_microsoft-outlook\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.ms\"]\n"
+    );
+    let s = server_with(&cfg, |_| Router::new()).await;
+    s.k.set_registration("admin:root", "google", "test-secret").await.unwrap();
+    let mo = s.token("mo").await;
+
+    // Cross-provider `also` is refused with 400.
+    let (st, v) =
+        s.call(&mo, Method::POST, "/v1/connectors/google-gmail/sign-in", Some(json!({ "redirect_uri": "http://127.0.0.1:43123/callback", "also": ["microsoft-outlook"] }))).await;
+    assert_eq!(st, 400, "{v}");
+
+    // Same-provider brokered `also` unions scopes once and fans out tokens on completion.
+    let (st, v) =
+        s.call(&mo, Method::POST, "/v1/connectors/google-gmail/sign-in", Some(json!({ "redirect_uri": "http://127.0.0.1:43123/callback", "also": ["google-calendar"] }))).await;
+    assert_eq!(st, 200, "{v}");
+    let auth_url = url::Url::parse(v["authorize_url"].as_str().unwrap()).unwrap();
+    let scopes: Vec<String> = auth_url.query_pairs().find(|(k, _)| k == "scope").map(|(_, val)| val.split_whitespace().map(String::from).collect()).unwrap_or_default();
+    assert_eq!(scopes, vec!["scope.mail", "scope.shared", "scope.calendar"]);
+    let state = v["state"].as_str().unwrap().to_string();
+
+    let (st, v) = s.call(&mo, Method::POST, "/v1/connectors/google-gmail/sign-in/complete", Some(json!({ "state": state, "code": "ok-code" }))).await;
+    assert_eq!(st, 204, "{v}");
+
+    let gmail = s.k.connector("google-gmail").unwrap();
+    let cal = s.k.connector("google-calendar").unwrap();
+    assert!(s.k.connected(&gmail, "mo") && s.k.connected(&cal, "mo"), "companion app did not receive suite tokens");
+    s.done().await;
+}

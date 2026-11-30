@@ -75,6 +75,7 @@ async function openSettingsModal(which) {
   const ADMIN_LABELS = { models: "Models & Providers" };
   const ADMIN_KEYWORDS = {
     overview: "overview kill switch safety status health",
+    company: "company profile context customers suppliers projects sales",
     models: "models providers api keys llm adapters",
     connectors: "connectors apps integrations oauth",
     people: "people users roles invites members",
@@ -101,7 +102,7 @@ async function openSettingsModal(which) {
   const mapKey = k => {
     if (!k) return "account";
     if (k.startsWith("admin:")) return k;
-    if (["models", "connectors", "people", "agents", "spend", "security", "operations", "overview"].includes(k)) {
+    if (["models", "connectors", "company", "people", "agents", "spend", "security", "operations", "overview"].includes(k)) {
       return administers() ? `admin:${k}` : "account";
     }
     if (k === "safety") return administers() ? "admin:overview" : "account";

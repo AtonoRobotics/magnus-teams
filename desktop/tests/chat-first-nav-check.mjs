@@ -110,8 +110,12 @@ assert.doesNotMatch(recents, /Quarter plan|c\/c1"|c\/c2"|c\/c3"/, "a project's c
 const seq = ['href="#/shared/w1/c/d1"', 'href="#/chat/t1"'].map(at);
 assert.ok(seq.every((v, i) => v >= 0 && (!i || seq[i - 1] < v)), `Recents is newest first across personal and direct: ${seq}`);
 const more = side.slice(side.indexOf('class="nav-more"'), side.indexOf('class="foot"'));
-for (const href of ["#/inbox", "#/briefing", "#/explore", "#/library", "#/trash"]) assert.match(more, new RegExp(`href="${href}"`), `${href} is in the row at the foot`);
+for (const href of ["#/inbox", "#/briefing", "#/explore", "#/library", "#/you", "#/trash"]) assert.match(more, new RegExp(`href="${href}"`), `${href} is in the row at the foot`);
 assert.match(more, /class="nav-inbox-count"[^>]*>1</, "the waiting decisions are counted on their icon");
+assert.doesNotMatch(more, /class="nav-you-count"/, "no You badge when noticedCount is 0");
+navCtx.App.noticedCount = 3;
+assert.match(vm.runInContext("nav()", navCtx), /class="nav-you-count"[^>]*>3</, "open noticed facts are counted on the You icon");
+navCtx.App.noticedCount = 0;
 // A chat from before its project was shared in place is under the shared
 // project, as the person's alone, and not in Recents
 // (decisions/2026-11-28-sharing-in-place-step-2.md).
