@@ -241,10 +241,13 @@ async fn having_read_mail_gmail_labels_and_drafts_without_asking_and_holds_the_s
 /// Reading mail again sends it nowhere new: the search's query goes only to
 /// Gmail, which holds the mail already, through Alice's own sign-in. So once
 /// the run has read mail (untrusted and private) a second search runs
-/// without a card, and the web lookup, whose address could carry the mail
-/// anywhere, still asks (#175).
+/// without a card. The web lookup, whose address could carry the mail
+/// anywhere, does not go out: a URL Magnus made up in a run holding private
+/// and untrusted content is refused with a pointer to the isolated web
+/// search, without a card
+/// (decisions/2026-11-20-compartmentalized-security-and-envelopes.md).
 #[tokio::test(flavor = "multi_thread")]
-async fn having_read_mail_gmail_searches_again_without_asking_and_a_web_lookup_still_asks() {
+async fn having_read_mail_gmail_searches_again_without_asking_and_a_made_up_web_lookup_is_refused() {
     let gmail = StandInGmail::start().await;
     let m = FakeModel::start(script(|c| async move {
         match c.turn() {
@@ -261,9 +264,11 @@ async fn having_read_mail_gmail_searches_again_without_asking_and_a_web_lookup_s
     let get = |p: &str| ("GET".to_string(), p.to_string());
 
     let task = alice.submit("What did Bob say about the plan?").await;
-    let ask = alice.wait_item(&task, "approval").await;
-    assert!(ask.to_string().contains("web_fetch") && !ask.to_string().contains("search_threads"), "a second read of Alice's own mail asked: {ask}");
+    alice.wait_settled(&task).await;
+    assert!(alice.open_items(&task, "approval").await.is_empty(), "a read of Alice's own mail or the web lookup asked");
     assert_eq!(calls(&gmail), [get("/threads"), get("/threads")]);
+    let fetched = m.requests().into_iter().find(|c| c.text().contains("What did Bob say about the plan?") && c.turn() == 4).unwrap().last_results();
+    assert!(fetched[0].is_error && fetched[0].text.contains("research_web"), "the made-up web lookup was not refused: {}", fetched[0].text);
     let (_, t) = alice.get(&format!("/v1/tasks/{task}")).await;
     assert_eq!(t["taint"], json!({ "untrusted": true, "private": true }), "{t}");
     only_gmail(&app, &gmail, &provider);
