@@ -366,6 +366,9 @@ async fn a_chat_task_waiting_for_approval_at_a_restart_resumes() {
         vec![
             simple_contract(),
             tool("mail__send", json!({ "to": "bob@corp.example", "subject": "Agenda", "body": "1. Budget" })),
+            // A run that acted in an app says where its work stands before it
+            // ends (decisions/2026-11-29-open-work-and-approved-plans.md).
+            tool("work_status", json!({ "status": "done" })),
             tool("task_complete", json!({ "summary": "Sent Bob the agenda.", "deliverable": [{ "type": "text", "text": "Sent Bob the agenda." }] })),
         ],
     ))
