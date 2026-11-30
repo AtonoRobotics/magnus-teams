@@ -9,6 +9,7 @@ mod loop_calls;
 pub mod lost;
 mod memory;
 mod records;
+pub(crate) use records::validate_plan;
 pub(crate) mod reviewer;
 
 pub use agent_loop::Flow;

@@ -24,6 +24,8 @@ const NovaFrame = (() => {
     const main = document.getElementById("main");
     const heading = main?.querySelector("h1")?.textContent?.trim() || "";
     if (/^#\/chat\/new/.test(h)) return "New conversation";
+    // A task with no conversation is on a page of its own (task-page.js).
+    if (/^#\/task\//.test(h) && main?.querySelector(".task-page")) return "Task";
     if (/^#\/(?:home|chat|inbox|activity|tasks|schedules|files|new)?(?:\/|$)/.test(h) || /^#\/(?:file|task)\//.test(h)) return "Conversation";
     if (h === "#/projects") return "Project Hub";
     if (/^#\/project\//.test(h)) return heading ? `Project Hub · ${heading}` : "Project Hub";

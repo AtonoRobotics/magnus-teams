@@ -113,6 +113,10 @@ const Server = (() => {
       pause: (/** @type {Id} */ id) => post(`/v1/tasks/${enc(id)}/pause`),
       resume: (/** @type {Id} */ id) => post(`/v1/tasks/${enc(id)}/resume`),
       steer: (/** @type {Id} */ id, /** @type {string} */ text) => post(`/v1/tasks/${enc(id)}/steer`, { text }),
+      /** The person's own plan for a task still at work, made from `version`. @param {Id} id @param {{version: number, units: any[]}} body */
+      plan: (id, body) => post(`/v1/tasks/${enc(id)}/plan`, body),
+      /** A new task with no conversation. @param {string} text @param {Id} [project] */
+      start: (text, project) => post("/v1/tasks", { text, project }),
       undo: (/** @type {Id} */ id, /** @type {Id} */ callId) => post(`/v1/tasks/${enc(id)}/undo/${enc(callId)}`),
       stopAll: () => post("/v1/tasks/stop-all"),
       /** One of a result's actions, started as a new request. @param {Id} id @param {number|string} index @param {any} [body] */

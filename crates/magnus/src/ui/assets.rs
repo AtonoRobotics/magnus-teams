@@ -53,6 +53,7 @@ const UI: &[(&str, &str, &[u8])] = &[
     ("composed-frames.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/composed-frames.js")),
     ("signin.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/signin.js")),
     ("tasks-schedules.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/tasks-schedules.js")),
+    ("task-page.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/task-page.js")),
     ("channels.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/channels.js")),
     ("settings-sections.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/settings-sections.js")),
     ("projects.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/projects.js")),

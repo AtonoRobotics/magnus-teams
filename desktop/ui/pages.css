@@ -585,3 +585,22 @@ dialog.settings-modal::backdrop {
   .trow-del { min-width: 44px; min-height: 44px; }
   .mobile-approve-shell button, .mobile-approve-shell a.button { min-height: 44px; }
 }
+
+/* A task's own page (task-page.js): one column, its steer box under where it stands. */
+.task-page { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 24px; }
+.task-page h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.tp-back { color: var(--muted); }
+.tp-title { font-size: 22px; font-weight: 600; margin: 6px 0 4px; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.tp-state, .tp-acts { gap: 8px; flex-wrap: wrap; align-items: center; }
+.tp-acts { margin-top: 10px; }
+.tp-live { white-space: pre-wrap; margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--seg); font-size: 13px; max-height: 240px; overflow-y: auto; }
+.tp-units { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.tp-unit { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.tp-unit textarea, .tp-unit input, .tp-composer textarea { width: 100%; }
+.tp-composer { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.tp-composer .row { gap: 10px; align-items: center; flex-wrap: wrap; }
+.task-page[data-ended] .tp-composer { order: 1; }
+@media (max-width: 720px) {
+  .task-page { gap: 14px; }
+  .tp-title { font-size: 19px; }
+}
