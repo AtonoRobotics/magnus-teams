@@ -2,10 +2,11 @@
 //! "The same card appears in the Library, in chat, in a task, and in
 //! approvals"). An approval for an app's action carries the app's card as
 //! the person whose task it is stands with it: connected while it is, and
-//! asking them to sign in again once the app has refused their sign-in.
-//! Whoever decides it sees where they stand, and only they sign in. In the
-//! app, the card is in the decision in Needs you, in every look and at
-//! phone width.
+//! asking them to sign in again once the app has refused their sign-in. The
+//! approval is theirs alone to decide (spec rev 145, Approvals;
+//! decisions/2026-11-12-asks-go-to-their-requester-alone.md): nobody else
+//! sees it. In the app, the card is in the decision in Approvals, in every
+//! look and at phone width.
 
 use magnus_invariants::*;
 use magnus_scratch::FakeOAuthApp;
@@ -55,25 +56,23 @@ async fn an_approval_for_an_apps_action_carries_the_apps_card_as_the_person_stan
     let item = approval(&carol, &task).await;
     assert_eq!(item["app"]["state"], "needs_attention", "{item}");
 
-    // In the app: Carol, whose app it is, signs in again from the decision;
-    // Alice, who decides it, sees where Carol stands and no button of hers.
-    assert!(magnus_scratch::set_password(&app, "alice", magnus_scratch::PASSWORD));
-    let decider = approval(&alice, &task).await;
-    assert_eq!((decider["can_respond"].as_bool(), decider["app"]["state"].as_str()), (Some(true), Some("needs_attention")), "{decider}");
-    for (who, decides) in [("carol", false), ("alice", true)] {
-        let mut run = tokio::process::Command::new("node");
-        run.arg(magnus_invariants::server::workspace_root().join("desktop/tests/approval-app-card.mjs"))
-            .env("MAGNUS_URL", &app.base)
-            .env("MAGNUS_PERSON", who)
-            .env("MAGNUS_PASSWORD", magnus_scratch::PASSWORD)
-            .env("MAGNUS_ITEM", item["id"].as_str().unwrap())
-            .env("MAGNUS_APP", "calendar")
-            .env("MAGNUS_CHROMIUM", magnus_scratch::chromium())
-            .envs(magnus_scratch::shots());
-        if decides {
-            run.env("MAGNUS_DECIDES", "1");
-        }
-        let out = run.output().await.unwrap();
-        assert!(out.status.success(), "the card in the approval, for {who}:\n{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    }
+    // Nobody else sees or decides Carol's approval.
+    assert!(!alice.inbox().await.iter().any(|i| i["task_id"] == task.as_str()), "someone else sees Carol's approval");
+    assert!(item["can_respond"].as_bool() == Some(true), "{item}");
+
+    // In the app: Carol, whose app it is and whose decision, signs in again
+    // from the decision and decides it.
+    let out = tokio::process::Command::new("node")
+        .arg(magnus_invariants::server::workspace_root().join("desktop/tests/approval-app-card.mjs"))
+        .env("MAGNUS_URL", &app.base)
+        .env("MAGNUS_PERSON", "carol")
+        .env("MAGNUS_PASSWORD", magnus_scratch::PASSWORD)
+        .env("MAGNUS_ITEM", item["id"].as_str().unwrap())
+        .env("MAGNUS_APP", "calendar")
+        .env("MAGNUS_CHROMIUM", magnus_scratch::chromium())
+        .envs(magnus_scratch::shots())
+        .output()
+        .await
+        .unwrap();
+    assert!(out.status.success(), "the card in the approval:\n{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }

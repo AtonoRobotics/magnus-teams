@@ -194,13 +194,11 @@ const PANELS = {
 
 // An app Magnus offered, with why: the same card as in the Library, as the
 // person stands with it now, in a conversation, a task or an approval
-// (connectors spec, Inside work). Only the person whose app it is gets its
-// button; anyone else deciding sees where they stand.
-function appOfferCard(e, theirs = true) {
+// (connectors spec, Inside work). An approval is its requester's alone
+// (spec rev 145), so the card is always the person's own, with its button.
+function appOfferCard(e) {
   const app = { title: e.title, listing: { letters: e.letters, tint: e.tint } };
-  const STATE = { needs_attention: "Needs signing in again", needs_more_access: "Needs more access", available: "Not connected" };
   const act = e.state === "connected" ? `<span class="chip ok">Connected</span>`
-    : !theirs ? `<span class="chip warn">${esc(STATE[e.state] || "Not in their Apps")}</span>`
     : e.state === "unavailable" ? `<span class="small muted">No longer in your Apps.</span>`
     : e.ready === false ? `<span class="small muted">Not ready on this server yet.</span>`
     : e.state === "needs_attention" ? `<button class="primary" data-act="connect" data-app="${esc(e.connector)}">Sign in to ${esc(e.title || "")} again</button>`

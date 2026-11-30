@@ -1,14 +1,13 @@
 // The app's card in an approval (connectors spec, The connector card: the
-// same card in the Library, in chat, in a task and in approvals): in Needs
-// you, the decision for an app's action shows the app's tile and name and,
+// same card in the Library, in chat, in a task and in approvals): in
+// Approvals, the decision for an app's action shows the app's tile and name and,
 // once the app has refused the person's sign-in, one button to sign in
-// again, without protocol words; in light and dark, and at phone
-// width with no sideways scroll.
+// again, without protocol words, beside the person's own decision (an
+// approval is its requester's alone, spec rev 145); in light and dark, and at
+// phone width with no sideways scroll.
 //
 // MAGNUS_URL, MAGNUS_PERSON, MAGNUS_PASSWORD  where and who
 // MAGNUS_ITEM, MAGNUS_APP  the approval, and the app whose action it is
-// MAGNUS_DECIDES  set when the person signed in decides it for someone
-//   else: they see where that person stands with the app, and no button
 // MAGNUS_CHROMIUM  Chrome to drive; MAGNUS_SHOTS  where to keep screenshots
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -19,7 +18,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const { chromium } = createRequire(import.meta.url)(join(root, "browser/node_modules/playwright-core"));
 const env = k => { const v = process.env[k]; if (!v) { console.error(`${k} is not set`); process.exit(2); } return v; };
 const [base, person, password, item, app] = ["MAGNUS_URL", "MAGNUS_PERSON", "MAGNUS_PASSWORD", "MAGNUS_ITEM", "MAGNUS_APP"].map(env);
-const decides = !!process.env.MAGNUS_DECIDES;
 const shots = process.env.MAGNUS_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -45,27 +43,15 @@ await step("sign in", async () => {
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
 });
 
-const card = page.locator(`#detail article[data-id="${item}"] .conncard[data-connector="${app}"]`);
-await step(decides ? "the approval carries the app's card, saying the person needs to sign in again" : "the approval waiting on another person remains available in Activity", async () => {
-  await page.locator("nav a.needs").click();
-  if(!decides){
-    if(await page.locator(`#detail [data-needs="${item}"]`).count())throw new Error("a non-actionable approval appeared in Needs you");
-    await page.getByRole("link",{name:"Activity",exact:true}).click();
-    await page.locator('details[data-key="other"] > summary').click();
-  }
+const decision = page.locator(`article[data-id="${item}"]`).first();
+const card = decision.locator(`.conncard[data-connector="${app}"]`);
+await step("the approval carries the app's card, asking the person to sign in again", async () => {
+  await page.getByRole("link", { name: /^Approvals/ }).first().click();
   await card.waitFor({ timeout: T });
   if ((await card.getAttribute("data-state")) !== "needs_attention") throw new Error(`the card is ${await card.getAttribute("data-state")}, not needs_attention`);
   await card.locator(".ctile").waitFor({ timeout: T });
-  if (decides) {
-    // Only the person signs in to their own app; the one deciding sees
-    // where they stand, and makes the decision.
-    await card.getByText("Needs signing in again", { exact: true }).waitFor({ timeout: T });
-    if (await card.locator("button").count()) throw new Error("someone else's card offers a button");
-    await page.locator(`#detail [data-needs="${item}"] button[data-offer="allow"]`).waitFor({ timeout: T });
-  } else {
-    if(await page.locator(`#detail article[data-id="${item}"] button[data-offer="allow"]`).count())throw new Error("the requester can decide another person’s approval");
-    await card.getByRole("button", { name: /^Sign in to .+ again$/ }).waitFor({ timeout: T });
-  }
+  await card.getByRole("button", { name: /^Sign in to .+ again$/ }).waitFor({ timeout: T });
+  await decision.locator(`button[data-offer="allow"]`).waitFor({ timeout: T });
   const said = await card.innerText();
   if (PROTOCOL.test(said)) throw new Error(`the card shows a protocol word: ${said}`);
 });

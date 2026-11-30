@@ -47,7 +47,7 @@ function card(i, composed) {
     // An ask: the server's one sentence, the content one tap away, and
     // its answers (asks.js). In the conversation the work came from too.
     case "approval":
-      return `<article class="card item approval" data-id="${esc(i.id)}">${head}${i.app ? appOfferCard(i.app, i.person === App.me?.id) : ""}${askCard(i, i.can_respond)}</article>`;
+      return `<article class="card item approval" data-id="${esc(i.id)}">${head}${i.app ? appOfferCard(i.app) : ""}${askCard(i, i.can_respond)}</article>`;
     case "question": {
       const opts = Array.isArray(d.options) ? d.options : [];
       body = `${taintNote(d.taint)}${i.can_respond ? `${opts.length ? `<div class="row">${opts.map(o => `<button data-item="${esc(i.id)}" data-decision="answer" data-text="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
