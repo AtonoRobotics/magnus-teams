@@ -43,31 +43,58 @@ await step("sign in", async () => {
   await page.getByRole("button", { name: "Sign in" }).click();
   // Signed in: the workspace, with Approvals in the sidebar.
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
+  // A newcomer is shown the onboarding once; close it as they would.
+  await page.locator("#onboarding[open] [data-onb-close]").click({ timeout: 10000 }).catch(() => {});
 });
 
+// A project's home is a page of its own: its name, a composer that starts a
+// chat in it, its chats, files and instructions
+// (decisions/2026-11-28-chat-first-navigation.md).
+const home = page.locator("[data-project-page]");
+const openProject = async () => {
+  await page.locator("#side").getByRole("link", { name: "Projects", exact: true }).click();
+  await page.locator(".project-list").getByRole("link", { name: /Kitchen remodel/ }).click();
+  await home.getByLabel("Project name").waitFor({ timeout: T });
+  if (await home.getByLabel("Project name").inputValue() !== "Kitchen remodel") throw new Error("another project opened");
+};
+// The panel beside the conversation: Approvals, at the navigation's foot,
+// opens it, and its tabs move between its pages.
+const panelTab = async name => {
+  await page.locator("#side").getByRole("link", { name: /^Approvals/ }).click();
+  await page.locator("#detail").getByRole("navigation", { name: "Inspector" }).getByRole("link", { name }).click();
+};
+
 await step("make a project with instructions", async () => {
-  // Projects, and a new one, open beside the conversation.
-  await page.getByRole("link", { name: "All", exact: true }).click();
-  await page.getByLabel("Name").fill("Kitchen remodel");
-  await page.getByLabel(/Instructions for everything in it/).fill(instructions);
-  await page.getByRole("button", { name: "Create" }).click();
-  await page.getByRole("heading", { name: "Kitchen remodel" }).waitFor({ timeout: T });
-  if (await page.locator("#pin").inputValue() !== instructions) throw new Error("the instructions were not kept");
+  await page.locator("#side").getByRole("link", { name: "Projects", exact: true }).click();
+  await page.getByLabel("New project name").fill("Kitchen remodel");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await home.getByLabel("Project name").waitFor({ timeout: T });
+  await home.locator(".project-instructions > summary").click();
+  await home.locator("#pin").fill(instructions);
+  await home.locator("[data-project-save-ins]").click();
+  await page.getByText("Instructions saved.").waitFor({ timeout: T });
+  // Opened again, the project shows the instructions it was given.
+  await openProject();
+  if (await home.locator("#pin").inputValue() !== instructions) throw new Error("the instructions were not kept");
 });
 
 await step("upload a file into the project", async () => {
-  await page.locator("#detail input[data-attach]").setInputFiles({ name: "prices.csv", mimeType: "text/csv", buffer: Buffer.from(prices) });
-  await page.locator("[data-project-file]", { hasText: "prices.csv" }).waitFor({ timeout: T });
+  await home.locator("input[data-attach]").setInputFiles({ name: "prices.csv", mimeType: "text/csv", buffer: Buffer.from(prices) });
+  await home.locator("[data-project-file]", { hasText: "prices.csv" }).waitFor({ timeout: T });
 });
 
 await step("ask for work in the project and see its output in full", async () => {
-  await page.getByRole("link", { name: "New conversation in this project" }).click();
+  // The project's composer sends: the message starts a chat in the project.
+  await home.getByRole("textbox", { name: "New chat in Kitchen remodel" }).fill("Total the prices in prices.csv.");
+  await home.getByRole("button", { name: "Send", exact: true }).click();
   await page.locator(".conv-head").getByRole("link", { name: "Kitchen remodel" }).waitFor({ timeout: T });
-  await page.getByRole("textbox", { name: "Message", exact: true }).fill("Total the prices in prices.csv.");
-  await page.getByRole("button", { name: "Send" }).click();
   await page.locator("#thread [data-chat-task][data-status=completed]").waitFor({ timeout: T });
   await page.locator("#thread [data-chat-task] a.rg-row").click();
-  await page.locator("#detail .detail-head .chip", { hasText: "Done" }).waitFor({ timeout: T });
+  // The task opens beside the conversation, finished. A finished task wears
+  // no status chip (cd566648: done is the quiet default); its card above says
+  // completed, and its panel no longer says it is working.
+  await page.locator("#detail .detail-body[data-panel=task]").waitFor({ timeout: T });
+  if (await page.locator("#detail #plive").count()) throw new Error("the finished task's panel still says it is working");
   // The delivered report is in the panel, drawn as a table, without opening it.
   const frame = page.frameLocator("#detail iframe.composed");
   await frame.getByText("Total: 42 EUR").waitFor({ timeout: T });
@@ -75,7 +102,7 @@ await step("ask for work in the project and see its output in full", async () =>
 });
 
 await step("find the output in Files under the project", async () => {
-  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await panelTab("Files");
   await page.getByLabel("Filter by project").selectOption({ label: "Kitchen remodel" });
   const row = page.locator("[data-lib-file]", { hasText: "report.md" });
   await row.waitFor({ timeout: T });
@@ -100,7 +127,7 @@ await step("open files from the library", async () => {
   // A delivered report opens beside the conversation, drawn in full, with
   // where it came from and a way to save it.
   await page.locator("[data-lib-file]", { hasText: "report.md" }).getByRole("link", { name: "report.md" }).click();
-  await page.getByRole("heading", { name: "report.md" }).waitFor({ timeout: T });
+  await page.getByRole("heading", { name: "report.md", exact: true }).waitFor({ timeout: T });
   const frame = page.frameLocator("#detail iframe.composed");
   await frame.getByText("Total: 42 EUR").waitFor({ timeout: T });
   await frame.getByRole("cell", { name: "widget", exact: true }).waitFor({ timeout: T });
@@ -108,16 +135,15 @@ await step("open files from the library", async () => {
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator("#detail").getByRole("button", { name: "Download report.md", exact: true }).click()]);
   if (download.suggestedFilename() !== "report.md") throw new Error(`downloaded ${download.suggestedFilename()}`);
   // An uploaded CSV opens as a table.
-  await page.getByRole("link", { name: "Files", exact: true }).first().click();
+  await panelTab("Files");
   await page.locator("[data-lib-file]", { hasText: "prices.csv" }).getByRole("link", { name: "prices.csv" }).click();
-  await page.getByRole("heading", { name: "prices.csv" }).waitFor({ timeout: T });
+  await page.getByRole("heading", { name: "prices.csv", exact: true }).waitFor({ timeout: T });
   await page.frameLocator("#detail iframe.composed").getByRole("cell", { name: "bolt", exact: true }).waitFor({ timeout: T });
   await page.locator("#detail").getByText("Uploaded by you").waitFor({ timeout: T });
 });
 
 await step("the task is listed in Tasks", async () => {
-  await page.getByRole("link", { name: "Activity", exact: true }).click();
-  await page.getByRole("navigation", { name: "Activity views" }).getByRole("link", { name: "Tasks", exact: true }).click();
+  await panelTab(/^Tasks/);
   // Under the request that started it, a conversation; done work is folded.
   const group = page.locator("#detail .tgroup", { hasText: "Total the prices" });
   await group.locator("summary").click();
@@ -125,15 +151,17 @@ await step("the task is listed in Tasks", async () => {
 });
 
 await step("chat in the project with a file attached", async () => {
-  await page.getByRole("link", { name: "All", exact: true }).click();
-  await page.locator(".plist").getByRole("link", { name: /Kitchen remodel/ }).click();
-  await page.getByRole("heading", { name: "Kitchen remodel" }).waitFor({ timeout: T });
-  await page.getByRole("link", { name: "New conversation in this project" }).click();
-  await page.locator(".conv-head").getByRole("heading", { name: "New conversation" }).waitFor({ timeout: T });
-  await page.locator(".conv-head").getByRole("link", { name: "Kitchen remodel" }).waitFor({ timeout: T });
+  await openProject();
+  // Sent empty, the project's composer opens the new chat to type in.
+  await home.getByRole("button", { name: "Send", exact: true }).click();
+  // Nova's top bar names a new chat, and the mockup draws no head under it
+  // (791fdf7d): the head naming its project is drawn, shown from the first
+  // message on (checked below).
+  await page.locator(".nova-frame-bar").getByText("New conversation", { exact: true }).waitFor({ timeout: T });
+  await page.locator(".conv-head a.conv-proj", { hasText: "Kitchen remodel" }).waitFor({ state: "attached", timeout: T });
   await page.locator("#say input[data-attach]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Bathroom tiles next.") });
   await page.locator("#pending").getByText("notes.txt").waitFor({ timeout: T });
-  await page.getByRole("textbox", { name: "Message", exact: true }).fill("Keep these notes for later.");
+  await page.getByRole("combobox", { name: "Message", exact: true }).fill("Keep these notes for later.");
   await page.getByRole("button", { name: "Send" }).click();
   await page.waitForURL(/#\/chat\/thread_/, { timeout: T });
   await page.locator(".msg.me").getByRole("link", { name: "notes.txt" }).waitFor({ timeout: T });
