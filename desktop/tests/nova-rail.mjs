@@ -1,12 +1,14 @@
 // Nova's rail (decisions/2026-11-21-aurora-rail.md), in the real app:
-// - the navigation is a rail of icons: the avatar, then New chat,
-//   Search, Conversations and Explore, and Settings at its foot; Trash, the
-//   tree and the old collapse control are not on it;
-// - Conversations, or Ctrl+B, slides the full sidebar in over the stage,
-//   which does not move; it closes on Esc (the focus back on Conversations),
-//   on a click outside it, and when a conversation is picked (which opens);
-// - its pin keeps it open beside the stage, after a reload too, and
-//   unpinned it is the rail again;
+// - the navigation is a rail of icons: the avatar, then New chat and
+//   Projects; at its foot Conversations, the row of Approvals, Briefing,
+//   Explore, Apps and Trash, then Search and Settings
+//   (decisions/2026-11-28-chat-first-navigation.md,
+//   2026-11-26-nova-has-one-top-bar.md); the tree, the old collapse control
+//   and the open sidebar's own collapse are not on it;
+// - Conversations, or Ctrl+B, opens the full sidebar beside the stage,
+//   which moves over for it (decisions/2026-11-26-nova-has-one-top-bar.md);
+//   it stays when a conversation is picked and after a reload, and its
+//   header's collapse, or Ctrl+B, puts the rail back;
 // - its rows take the room their words need;
 // - another style keeps the navigation as it was, and a narrow window its
 //   drawer.
@@ -24,6 +26,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const { chromium } = createRequire(import.meta.url)(join(root, "browser/node_modules/playwright-core"));
 const browser = await chromium.launch({ executablePath: process.env.MAGNUS_CHROMIUM, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+/** The rail's width: a 60px column (Nova spec 4.1, nova-shell.css). */
+const RAIL_PX = 60;
+/** The docked sidebar's width: the expanded navigation's (theme.js). */
+const SIDEBAR_PX = 216;
 /** @type {string[]} */
 const errors = [];
 page.on("pageerror", e => errors.push(e.message));
@@ -52,9 +58,6 @@ const state = () => page.evaluate(() => {
 });
 /** Once the navigation's column has finished moving to its width. */
 const settled = (/** @type {number} */ w, /** @type {string} */ what) => until(new Function(`return Math.abs(document.querySelector("nav.side").getBoundingClientRect().width - ${w}) < 0.01;`), what);
-/** Once the sidebar has closed and is the rail again: the dialog's close
- * event, which puts it back, comes a moment after the dialog shuts. */
-const railAgain = (/** @type {string} */ what) => until(() => document.body.dataset.navigation === "compact" && !document.querySelector("#navigation-drawer")?.contains(document.querySelector("nav.side")), what);
 /** What the rail shows, top to bottom, by name. */
 const rail = () => page.evaluate(() => {
   const nav = /** @type {HTMLElement} */ (document.querySelector("nav.side"));
@@ -72,88 +75,71 @@ try {
   await page.locator("#msg").waitFor();
   await page.evaluate(() => Theme.set({ style: "nova", mode: "dark", motion: "full" }));
   await until(() => document.body.dataset.navigation === "compact", "the rail");
-  await settled(64, "the rail's width");
+  await settled(RAIL_PX, "the rail's width");
 
   // 1. The rail.
   let s = await state();
-  assert.equal(s.navWidth, 64, `the rail is the compact width: ${JSON.stringify(s)}`);
+  assert.equal(s.navWidth, RAIL_PX, `the rail is the compact width: ${JSON.stringify(s)}`);
   const items = await rail();
   const names = items.map(i => i.name);
   const at = (/** @type {string} */ n) => names.indexOf(n);
-  for (const n of ["avatar", "New chat", "Search conversations, tasks and files", "Conversations", "Explore", "Settings"]) assert.ok(at(n) >= 0, `the rail shows ${n}: ${JSON.stringify(names)}`);
-  assert.ok(at("avatar") < at("New chat") && at("New chat") < at("Search conversations, tasks and files") && at("Search conversations, tasks and files") < at("Conversations") && at("Conversations") < at("Explore") && at("Explore") < at("Settings"), `the rail's order: ${JSON.stringify(names)}`);
-  for (const n of ["Trash", "Projects and conversations", "Collapse navigation", "Expand navigation", "Pin the sidebar"]) assert.ok(at(n) < 0, `the rail has no ${n}: ${JSON.stringify(names)}`);
+  const order = ["avatar", "New chat", "Projects", "Conversations", "Explore", "Trash", "Search conversations, tasks and files", "Settings"];
+  for (const n of order) assert.ok(at(n) >= 0, `the rail shows ${n}: ${JSON.stringify(names)}`);
+  assert.ok(order.every((n, i) => i === 0 || at(order[i - 1]) < at(n)), `the rail's order: ${JSON.stringify(names)}`);
+  for (const n of ["Projects and conversations", "Collapse navigation", "Expand navigation", "Pin the sidebar", "Collapse the sidebar"]) assert.ok(at(n) < 0, `the rail has no ${n}: ${JSON.stringify(names)}`);
   assert.ok(items[items.length - 1].name === "Settings" && items[items.length - 1].y > 640, `Settings is at the rail's foot: ${JSON.stringify(items)}`);
   await shot("1-rail");
 
-  // 2. Conversations slides the full sidebar in over the stage, which stays.
+  // 2. Conversations opens the full sidebar beside the stage, which makes
+  //    room for it, rather than over it (2026-11-26-nova-has-one-top-bar).
   const before = s.mainLeft;
   await page.getByRole("button", { name: "Conversations", exact: true }).click();
-  await until(() => /** @type {HTMLDialogElement} */ (document.querySelector("#navigation-drawer")).open, "the sidebar opening");
-  await page.waitForTimeout(320);
+  await until(() => document.body.dataset.navigation === "expanded", "the sidebar opening");
+  await settled(SIDEBAR_PX, "the sidebar's width");
   s = await state();
-  assert.ok(s.inDrawer && s.navigation === "expanded", `the full sidebar is in the slide-out: ${JSON.stringify(s)}`);
-  assert.equal(s.mainLeft, before, "the stage does not move under the sidebar");
-  assert.ok(s.drawer && s.drawer.left === 8 && s.drawer.width === 264, `the sidebar floats over the stage's edge: ${JSON.stringify(s.drawer)}`);
-  assert.ok(await page.locator("#navigation-drawer .nav-tree a.conv").first().isVisible(), "its conversations are listed");
-  assert.ok(await page.locator("#navigation-drawer").getByRole("link", { name: "Trash" }).isVisible(), "Trash is in the full sidebar");
+  assert.ok(s.sidebar === "pinned" && !s.inDrawer && !s.drawerOpen, `the full sidebar is beside the stage, not in a slide-out: ${JSON.stringify(s)}`);
+  assert.equal(s.mainLeft, before + SIDEBAR_PX - RAIL_PX, "the stage moves over to make room for it");
+  assert.ok(await page.locator("nav.side .nav-tree a.conv").first().isVisible(), "its conversations are listed");
   assert.ok(await page.locator("#navigation-flyout").isHidden(), "the old flyout stays shut");
-  await shot("2-slid-in");
+  await shot("2-docked");
 
   // Its rows take the room their words need.
   const rows = await page.evaluate(() => {
-    const convs = [...document.querySelectorAll("#navigation-drawer .nav-tree a.conv")].map(a => a.getBoundingClientRect());
+    const convs = [...document.querySelectorAll("nav.side .nav-tree a.conv")].map(a => a.getBoundingClientRect());
     return { heights: convs.map(r => r.height), gaps: convs.slice(1).map((r, i) => Math.round(r.top - convs[i].bottom)) };
   });
   assert.ok(rows.heights.every(h => h <= 30), `a conversation's row is no taller than it needs: ${JSON.stringify(rows)}`);
   assert.ok(rows.gaps.every(g => g <= 2), `rows sit close: ${JSON.stringify(rows)}`);
 
-  // 3. Esc closes it and gives the focus back to Conversations.
-  await page.keyboard.press("Escape");
-  await until(() => !(/** @type {HTMLDialogElement} */ (document.querySelector("#navigation-drawer")).open), "Esc closing");
-  await settled(64, "the rail after Esc");
-  s = await state();
-  assert.ok(!s.inDrawer && s.navigation === "compact" && s.navWidth === 64, `the rail again: ${JSON.stringify(s)}`);
-  assert.equal(s.focus, "Conversations", "the focus goes back to Conversations");
-
-  // 4. Ctrl+B opens it; a click outside closes it.
-  await page.keyboard.press("Control+b");
-  await until(() => /** @type {HTMLDialogElement} */ (document.querySelector("#navigation-drawer")).open, "Ctrl+B");
-  await page.mouse.click(900, 400);
-  await until(() => !(/** @type {HTMLDialogElement} */ (document.querySelector("#navigation-drawer")).open), "a click outside closing");
-  await railAgain("the rail after a click outside");
-
-  // 5. Picking a conversation opens it and closes the sidebar.
-  await page.keyboard.press("Control+b");
-  await until(() => /** @type {HTMLDialogElement} */ (document.querySelector("#navigation-drawer")).open, "Ctrl+B again");
-  const pick = page.locator("#navigation-drawer .nav-tree a.conv").first();
+  // 3. Picking a conversation opens it, and the sidebar stays beside it.
+  const pick = page.locator("nav.side .nav-tree a.conv").first();
   const href = await pick.getAttribute("href");
   await pick.click();
-  await until(() => !(/** @type {HTMLDialogElement} */ (document.querySelector("#navigation-drawer")).open), "a pick closing");
-  await railAgain("the rail after a pick");
+  await until(new Function(`return location.hash === ${JSON.stringify(href)};`), "the pick opening");
   s = await state();
-  assert.equal(s.hash, href, "the conversation picked opens");
-  assert.equal(s.navigation, "compact");
+  assert.ok(s.navigation === "expanded" && s.navWidth === SIDEBAR_PX, `the sidebar stays after a pick: ${JSON.stringify(s)}`);
 
-  // 6. The pin keeps it beside the stage, through a reload; unpinned, the rail.
-  await page.getByRole("button", { name: "Conversations", exact: true }).click();
-  await until(() => /** @type {HTMLDialogElement} */ (document.querySelector("#navigation-drawer")).open, "opening to pin");
-  await page.getByRole("button", { name: "Pin the sidebar", exact: true }).click();
-  await until(() => document.body.dataset.navigation === "expanded" && !document.querySelector("#navigation-drawer")?.contains(document.querySelector("nav.side")), "pinning");
-  await settled(216, "the pinned sidebar's width");
-  s = await state();
-  assert.ok(s.sidebar === "pinned" && s.navWidth === 216 && !s.drawerOpen, `pinned beside the stage: ${JSON.stringify(s)}`);
-  assert.equal(await page.getByRole("button", { name: "Unpin the sidebar", exact: true }).getAttribute("aria-pressed"), "true");
-  await shot("3-pinned");
+  // 4. It stays through a reload; its header's collapse puts the rail back,
+  //    the focus on Conversations.
   await page.reload();
   await page.locator("#msg").waitFor();
-  await until(() => document.body.dataset.navigation === "expanded", "pinned after a reload");
-  await page.getByRole("button", { name: "Unpin the sidebar", exact: true }).click();
-  await until(() => document.body.dataset.navigation === "compact", "unpinning");
-  await settled(64, "the rail after unpinning");
+  await until(() => document.body.dataset.navigation === "expanded", "the sidebar after a reload");
+  await page.getByRole("button", { name: "Collapse the sidebar", exact: true }).click();
+  await until(() => document.body.dataset.navigation === "compact", "collapsing");
+  await settled(RAIL_PX, "the rail after collapsing");
   s = await state();
-  assert.ok(s.sidebar === "rail" && s.navWidth === 64, `the rail again: ${JSON.stringify(s)}`);
-  assert.equal(s.focus, "Conversations", "unpinned, the focus is on Conversations");
+  assert.ok(s.sidebar === "rail" && s.navWidth === RAIL_PX && s.mainLeft === before, `the rail again: ${JSON.stringify(s)}`);
+  await until(() => document.activeElement?.getAttribute("aria-label") === "Conversations", "the focus back on Conversations");
+
+  // 5. Ctrl+B opens it and closes it again.
+  await page.keyboard.press("Control+b");
+  await until(() => document.body.dataset.navigation === "expanded", "Ctrl+B");
+  await settled(SIDEBAR_PX, "the sidebar after Ctrl+B");
+  await page.keyboard.press("Control+b");
+  await until(() => document.body.dataset.navigation === "compact", "Ctrl+B again");
+  await settled(RAIL_PX, "the rail after Ctrl+B again");
+  assert.equal((await state()).sidebar, "rail");
+  await shot("3-rail-again");
 
   // The avatar stands for Magnus at the rail's top and in a new conversation
   // (nova-avatar.js).
@@ -185,7 +171,7 @@ try {
   await page.keyboard.press("Escape");
 
   assert.deepEqual(errors, []);
-  console.log("nova rail: rail, slide-out, Esc, Ctrl+B, outside click, pick, pin through reload, density, other style, narrow window passed");
+  console.log("nova rail: rail, docked sidebar, pick, reload, collapse, Ctrl+B, density, other style, narrow window passed");
 } finally {
   await browser.close();
 }
