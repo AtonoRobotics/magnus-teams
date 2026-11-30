@@ -44,7 +44,26 @@ async fn replayed(s: &Server) -> State {
 /// Whether any row of these kinds still holds `text`, in its record or its content.
 async fn logged(s: &Server, kinds: &[&str], text: &str) -> bool {
     let seqs: Vec<i64> = s.k.log.of_kinds(kinds, 500).await.unwrap().into_iter().map(|(seq, ..)| seq).collect();
-    s.k.log.contents(&seqs).await.unwrap().values().any(|b| b.to_string().contains(text))
+    s.k.log.contents(&seqs).await.unwrap().values().any(|b| holds(b, text))
+}
+
+/// Whether a value's words hold `text`. A removed content's `sha256` is a
+/// hash, not words, and four given digits turn up in about one in a
+/// thousand of them.
+fn holds(v: &Value, text: &str) -> bool {
+    match v {
+        Value::String(s) => s.contains(text),
+        Value::Array(a) => a.iter().any(|v| holds(v, text)),
+        Value::Object(o) => o.iter().any(|(k, v)| k != "sha256" && holds(v, text)),
+        other => other.to_string().contains(text),
+    }
+}
+
+#[test]
+fn a_hash_that_happens_to_hold_the_digits_is_not_the_words() {
+    let removed = json!({ "kind": "team", "content": { "bytes": 150, "sha256": "2cb00da288bb94471ec0730c4696a2103aad131e" } });
+    assert!(!holds(&removed, "4471"));
+    assert!(holds(&json!({ "kind": "team", "history": "mo: the door code is 4471" }), "4471"));
 }
 
 async fn mission(s: &Server, ev: MissionEvent) -> i64 {
