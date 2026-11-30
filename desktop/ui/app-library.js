@@ -430,15 +430,15 @@ function wirePanel() {
           return;
         }
         case "stop-schedule":
-          if (!await ask("Stop this schedule? No more of its runs start. Active runs stop too. Work already done stays done. The schedule stays here, ended, until you delete it.", "Stop schedule")) return;
+          if (!await ask("Stop this schedule? No more of its runs start, and a run still going stops. The schedule stays, ended, until you delete it.", "Stop schedule")) return;
           await Server.schedules.stop(id);
           toast("The schedule is stopped.");
           break;
         case "delete-schedule": {
           const sc = (App.schedules || []).find(x => x.id === id);
           const msg = sc?.ended
-            ? "Delete this schedule? Its past runs stay in Tasks."
-            : "Delete this schedule? No more runs will start and any active run will stop. Past runs stay in Tasks.";
+            ? "Delete this schedule? It has ended, so nothing stops; its runs stay in Tasks."
+            : "Delete this schedule? No more of its runs start, and a run still going stops. Its runs stay in Tasks.";
           if (!await ask(msg, "Delete schedule")) return;
           await Server.schedules.remove(id);
           App.schedules = (App.schedules || []).filter(x => x.id !== id);
