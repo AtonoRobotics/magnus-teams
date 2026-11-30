@@ -2,12 +2,15 @@
 
 Scratch tests that drive the app in a browser had failed since before
 2026-11-29 (desktop_flow's two, kill_switch's, task_volume, workspace_layout's
-four, and library's upload check). Most waited for a control that had moved
-on purpose; five found real faults, fixed in the app with their own commits:
-a Settings tab chosen again drew blank; the open sidebar's collapse showed
-on Nova's compact rail; Classic's composer pushed its send button out of its
-box; a Files row offered two Download buttons of one name; on a touch
-screen, sidebar and panel controls were smaller than 44px. The checks now go where the app sends a person, and keep
+four, library's upload check, and workspace_continuity). Most waited for a
+control that had moved on purpose; seven found real faults, fixed in the app
+with their own commits: a Settings tab chosen again drew blank; the open
+sidebar's collapse showed on Nova's compact rail; Classic's composer pushed
+its send button out of its box; a Files row offered two Download buttons of
+one name; on a touch screen, sidebar and panel controls were smaller than
+44px; opening or closing a Nova panel sent the focus to a hidden heading;
+a late image above the reader moved what they were reading, because Nova's
+history redraw took the grown message as their anchor. The checks now go where the app sends a person, and keep
 checking the same promise:
 
 - **Admin is a group of Settings' tabs** (2026-11-20 unified Settings,
@@ -69,6 +72,14 @@ checking the same promise:
   navigation and its Collapse button, and the 360px panel are Classic's;
   Nova's rail and panel have their own checks (nova-rail.mjs,
   nova-screens.mjs).
+
+- **A send in flight shows the Stop square** (chat-composer.js): the
+  continuity check reads `#send.is-stop` where it had wanted a disabled
+  Send, and waits for Magnus's answer before typing what it sends next,
+  since text typed during a run steers it.
+- **The person's own message brings them to the latest** (a245a076), so
+  the reader-anchor step's new data is Magnus's answer, which the fake
+  model gives a moment after the message.
 
 ## Reason
 A check that waits on a control the app removed on purpose proves nothing
