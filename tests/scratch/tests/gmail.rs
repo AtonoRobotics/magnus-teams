@@ -96,6 +96,23 @@ async fn approve(p: &Api, ask: &Value) {
     assert!(p.respond(ask["id"].as_str().unwrap(), json!({ "decision": "approve", "scope": "once" })).await.is_success());
 }
 
+/// The send held for the person once there is one: having read mail
+/// (untrusted and private), a send to an address the person never wrote is
+/// staged for them, not asked about
+/// (decisions/2026-11-20-compartmentalized-security-and-envelopes.md).
+async fn held(p: &Api, task: &str) -> Value {
+    eventually("the send held for the person", PATIENCE, || async {
+        p.get("/v1/staged").await.1["items"].as_array().cloned().unwrap_or_default().into_iter().find(|i| i["task"] == task && i["tool"] == "gmail__send_draft")
+    })
+    .await
+}
+
+/// The person sends what was held for them: it goes through the gate then.
+async fn send_held(p: &Api, item: &Value) {
+    let (st, v) = p.post(&format!("/v1/staged/{}", item["id"].as_str().unwrap()), json!({ "outcome": "sent", "scope": "once" })).await;
+    assert!(st.is_success(), "{st} {v}");
+}
+
 fn calls(gmail: &StandInGmail) -> Vec<(String, String)> {
     gmail.requests().iter().map(|r| (r.method.clone(), r.path.split('?').next().unwrap().replace("/gmail/v1/users/me", ""))).collect()
 }
@@ -180,10 +197,10 @@ async fn an_approved_send_whose_task_is_cancelled_while_the_gate_reads_the_draft
 
 /// Having read her mail (private, and written by others), Magnus labels the
 /// thread and writes the draft without asking: they stay in her own account
-/// and reach no one (approvals spec, Email end to end). It asks once, before
-/// the send.
+/// and reach no one (approvals spec, Email end to end). The send waits for
+/// her: it is held for her to send, and goes only when she does.
 #[tokio::test(flavor = "multi_thread")]
-async fn having_read_mail_gmail_labels_and_drafts_without_asking_and_asks_only_before_the_send() {
+async fn having_read_mail_gmail_labels_and_drafts_without_asking_and_holds_the_send_for_the_person() {
     let gmail = StandInGmail::start().await;
     let m = FakeModel::start(script(|c| async move {
         match c.turn() {
@@ -202,22 +219,22 @@ async fn having_read_mail_gmail_labels_and_drafts_without_asking_and_asks_only_b
     let post = |p: &str| ("POST".to_string(), p.to_string());
 
     let task = alice.submit("Send Bob the plan he asked for.").await;
-    let (ask, tool) = asked(&alice, &task).await;
-    assert_eq!(
-        (tool.as_str(), calls(&gmail)),
-        ("send_draft", vec![get("/threads"), post("/threads/t1/modify"), post("/drafts"), get("/drafts/d1")]),
-        "the label or the draft asked first"
-    );
+    let item = held(&alice, &task).await;
+    assert_eq!(calls(&gmail), [get("/threads"), post("/threads/t1/modify"), post("/drafts"), get("/drafts/d1")], "the label or the draft waited, or the send went");
+    assert!(alice.open_items(&task, "approval").await.is_empty(), "the label or the draft asked");
     let (_, t) = alice.get(&format!("/v1/tasks/{task}")).await;
     assert_eq!(t["taint"], json!({ "untrusted": true, "private": true }), "{t}");
     let draft: Value = serde_json::from_str(&gmail.requests()[2].body).unwrap();
     let raw = String::from_utf8(base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE, draft["message"]["raw"].as_str().unwrap()).unwrap()).unwrap();
     assert!(raw.starts_with("To: bob@example.com\r\nSubject: The plan\r\n"), "{raw}");
-    approve(&alice, &ask).await;
-
-    alice.wait_status(&task, &["completed"]).await;
     assert_eq!(alice.wait_settled(&task).await["status"], "completed");
-    assert_eq!(calls(&gmail), [get("/threads"), post("/threads/t1/modify"), post("/drafts"), get("/drafts/d1"), get("/drafts/d1"), post("/drafts/send")]);
+    send_held(&alice, &item).await;
+    eventually("the held send went to Gmail", PATIENCE, || async { calls(&gmail).contains(&post("/drafts/send")).then_some(()) }).await;
+    // On Send the server reads the draft again to see it is still what
+    // Alice saw, then sends it once.
+    let after = calls(&gmail)[4..].to_vec();
+    let (send, reads) = after.split_last().unwrap();
+    assert!(*send == post("/drafts/send") && !reads.is_empty() && reads.iter().all(|c| *c == get("/drafts/d1")), "{after:?}");
     only_gmail(&app, &gmail, &provider);
 }
 
@@ -349,8 +366,9 @@ async fn a_change_to_a_part_the_card_does_not_show_asks_again() {
 
 /// Google's refusals reach the boundary as what they mean: a sign-in
 /// without Gmail's access asks the person for it with the app's card, and a
-/// send with no clear answer is an unknown outcome, never a failure that
-/// could be tried again as if nothing happened.
+/// send with no clear answer (here the one the person sends from what was
+/// held for them) is an unknown outcome, never a failure that could be
+/// tried again as if nothing happened.
 #[tokio::test(flavor = "multi_thread")]
 async fn gmail_s_refusals_reach_the_boundary_as_what_they_mean() {
     let gmail = StandInGmail::start().await;
@@ -373,17 +391,12 @@ async fn gmail_s_refusals_reach_the_boundary_as_what_they_mean() {
         json!({ "error": { "code": 403, "message": "Request had insufficient authentication scopes.", "errors": [{ "reason": "insufficientPermissions" }] } }).to_string(),
     ));
     let task = alice.submit("Send Bob the plan.").await;
-    let mut ask = asked(&alice, &task).await;
+    let item = held(&alice, &task).await;
     let said = m.requests().iter().filter(|c| c.text().contains("Send Bob the plan.")).map(|c| c.text()).max_by_key(|t| t.len()).unwrap();
     assert!(said.contains("needs more access from the person for search_threads"), "the refusal was not a request for access: {said}");
-    if ask.1 == "create_draft" {
-        approve(&alice, &ask.0).await;
-        ask = asked(&alice, &task).await;
-    }
-    assert_eq!(ask.1, "send_draft");
     // The send: Gmail breaks off with 503, so it may have gone.
     *gmail.next_send.lock().unwrap() = Some((503, String::new(), json!({ "error": { "code": 503, "message": "The service is currently unavailable." } }).to_string()));
-    approve(&alice, &ask.0).await;
+    send_held(&alice, &item).await;
     eventually("the send's unknown outcome", std::time::Duration::from_secs(60), || async {
         app.logs().contains("send_draft: outcome unknown: Gmail answered HTTP 503 and whether it did this is unknown.").then_some(())
     })
