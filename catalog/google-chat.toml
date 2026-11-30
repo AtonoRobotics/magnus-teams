@@ -21,7 +21,7 @@ tint = "#1A7F64"
 # each person's runs in a microVM of its own that reaches Chat's API and
 # Google's UserInfo endpoint, used only to verify ownership before deletion.
 kind = "brokered"
-endpoint = "sha256:1fa03af3740d11679ed1160e833eaa01eab772a0be49288d3031cb8c8efae742"
+endpoint = "sha256:9efba91825dc2f3944f3f1263437e7070088b3b7d462e8664747fa0fdc58d924"
 hosts = ["chat.googleapis.com", "openidconnect.googleapis.com"]
 issuer = "https://accounts.google.com"
 # Messages reach a conversation's members, who may be outside the organisation.

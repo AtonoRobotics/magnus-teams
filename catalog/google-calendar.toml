@@ -21,7 +21,7 @@ tint = "#2F5BD3"
 # commit by `brokered/build.sh`; each person's runs in a microVM of its own
 # that reaches only Google's API host, and people sign in at Google.
 kind = "brokered"
-endpoint = "sha256:f7409ac108f08d6dc95b00054505308be5cd8d4f279120300f73ab9235dcfd86"
+endpoint = "sha256:1bebcfc17c33c83c73c664ca6421465c8850f7c76024549f287bfa4b7306ce3b"
 hosts = ["www.googleapis.com"]
 issuer = "https://accounts.google.com"
 # Events and replies reach their attendees, who may be anyone.

@@ -5,24 +5,29 @@
 //! microVM for each person: each call comes with the person's access
 //! token, goes to Graph through the server's egress proxy over TLS
 //! checked here, and leaves nothing behind. Its tools are those a person
-//! uses in Outlook: find and read mail, write drafts and replies, and send
-//! a draft; and who the person is and who they work with, from their
-//! profile, the people they work with most and their contacts (`profile`).
+//! uses in Outlook: find and read mail, write drafts and replies, send a
+//! draft, and move a message to another of their folders (the trash, the
+//! archive, junk, back to the inbox); and who the person is and who they
+//! work with, from their profile, the people they work with most and their
+//! contacts (`profile`). A message read whole says how to unsubscribe from
+//! its sender, from its own headers (`magnus_brokered_kit::unsubscribe`).
 //! Every tool is classified in the catalog manifest
 //! (`catalog/microsoft-outlook.toml`); sending asks the person first, and
 //! the gate reads who it reaches from the draft itself.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use magnus_brokered_kit::unsubscribe::unsubscribe;
 use magnus_brokered_kit::{serve, Failure, Tool};
 use magnus_brokered_microsoft::{addresses, id, list, next_page, obj, opt_num, page, people, query, s, Graph};
 use serde_json::{json, Value};
 
 mod profile;
 
-/// `Mail.ReadWrite` reads, searches and writes drafts; `Mail.Send` sends
-/// (Microsoft Graph permissions reference: each method's least privileged
-/// delegated permission). Neither can delete mail for good.
+/// `Mail.ReadWrite` reads, searches, writes drafts and moves a message
+/// between folders; `Mail.Send` sends (Microsoft Graph permissions
+/// reference: each method's least privileged delegated permission). No tool
+/// here deletes mail for good: the trash is a folder it can be moved out of.
 const API: Graph = Graph { name: "Outlook", scopes: &["https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send"] };
 
 /// Where every path this server asks for begins, and every page token.
@@ -30,8 +35,10 @@ const ME: &str = "/v1.0/me/";
 
 /// The fields of a message in a list.
 const SUMMARY: &str = "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,isDraft,hasAttachments,bodyPreview";
-/// And of one read whole.
-const WHOLE: &str = "id,conversationId,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,body";
+/// And of one read whole. Its headers are asked for only to find how to
+/// unsubscribe; they are not returned.
+const WHOLE: &str =
+    "id,conversationId,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,internetMessageHeaders,body";
 
 /// The most messages one page of a list asks for, when the call names none.
 const PAGE_SIZE_DEFAULT: u64 = 25;
@@ -47,7 +54,9 @@ fn summary(m: &Value) -> Value {
 }
 
 /// A message read whole: its every recipient (a draft's Bcc too, shown
-/// before the person approves sending it), its text and its attachments.
+/// before the person approves sending it), how to unsubscribe from it (null
+/// when it does not say), its text and its attachments. The text comes
+/// last but for the attachments: a long one is cut where the model reads it.
 fn message(m: &Value) -> Value {
     let files: Vec<Value> = m["attachments"].as_array().into_iter().flatten().map(|a| json!({ "name": a["name"], "type": a["contentType"], "size": a["size"] })).collect();
     json!({
@@ -55,6 +64,7 @@ fn message(m: &Value) -> Value {
         "from": m["from"]["emailAddress"]["address"], "to": addresses(&m["toRecipients"]), "cc": addresses(&m["ccRecipients"]),
         "bcc": addresses(&m["bccRecipients"]), "reply_to": addresses(&m["replyTo"]),
         "received": m["receivedDateTime"], "sent": m["sentDateTime"], "draft": m["isDraft"] == true,
+        "unsubscribe": unsubscribe(&m["internetMessageHeaders"]),
         "body_type": m["body"]["contentType"].as_str().unwrap_or("text").to_ascii_lowercase(), "body": m["body"]["content"].as_str().unwrap_or_default(),
         "attachments": files,
     })
@@ -229,6 +239,30 @@ fn sending(a: &Value, call: &mut Call) -> Result<Value, Failure> {
     Ok(json!({ "sent": true, "internet_message_id": m["internetMessageId"] }))
 }
 
+/// The folders that hold mail deleted for good (Outlook's well-known names
+/// `recoverableitemsdeletions` and its kin): nothing is moved there.
+const FOR_GOOD: &str = "recoverableitems";
+
+fn move_message(a: &Value, t: &str) -> Result<Value, Failure> {
+    moving(a, &mut |method, path, body| API.call(method, path, t, body))
+}
+
+/// A message moved to another folder of the person's own mailbox: the
+/// trash (`deleteditems`), `archive`, `junkemail`, `inbox`, or a folder's
+/// id. It stays in the mailbox and can be moved back the same way. Outlook
+/// gives a moved message a new id, which is returned.
+fn moving(a: &Value, call: &mut Call) -> Result<Value, Failure> {
+    let to = s(a, "folder").trim().to_string();
+    if to.is_empty() {
+        return Err("folder is missing. Nothing was moved.".to_string().into());
+    }
+    if to.to_ascii_lowercase().starts_with(FOR_GOOD) {
+        return Err("That folder holds mail deleted for good, so nothing is moved there. Nothing was moved.".to_string().into());
+    }
+    let m = call("POST", &format!("{ME}messages/{}/move", id(a, "message_id")?), Some(&json!({ "destinationId": to })))?;
+    Ok(json!({ "message_id": m["id"], "folder": to, "folder_id": m["parentFolderId"] }))
+}
+
 /// How many times a sent message is looked for in Sent Items, and how long
 /// apart: Graph files it there shortly after the send, not at once.
 const SENT_LOOKUP_ATTEMPTS: u32 = 5;
@@ -300,7 +334,7 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "get_message",
-            "Read one message: who it is from and to, its text and its attachments.",
+            "Read one message: who it is from and to, how to unsubscribe from it (from its headers: https links, mailto addresses, and one_click when one POST to the https link unsubscribes), its text and its attachments.",
             obj(json!({ "message_id": st }), &["message_id"]),
             whole.clone(),
             get_message,
@@ -334,6 +368,13 @@ fn tools() -> Vec<Tool> {
             obj(json!({ "draft_id": st }), &["draft_id"]),
             obj(json!({ "sent": yes, "internet_message_id": maybe }), &["sent", "internet_message_id"]),
             send_draft,
+        ),
+        tool(
+            "move_message",
+            "Move a message to another folder of the person's mailbox: deleteditems (the trash), archive, junkemail, inbox, or a folder's id. It can be moved back the same way. Its id changes: use the one returned.",
+            obj(json!({ "message_id": st, "folder": st }), &["message_id", "folder"]),
+            obj(json!({ "message_id": st, "folder": st, "folder_id": maybe }), &["message_id", "folder"]),
+            move_message,
         ),
         tool(
             "get_sent_message",

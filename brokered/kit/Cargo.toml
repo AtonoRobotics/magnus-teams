@@ -10,7 +10,11 @@ publish.workspace = true
 base64 = "0.22"
 libc = "0.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-serde_json = "1"
+# A tool's answer reaches the model as text that is cut at a length
+# (crates/magnus/src/run/mod.rs, MAX_RESULT_IN_CONTEXT), so its fields keep
+# the order each server writes them in, short ones before a long body, not
+# the alphabet's.
+serde_json = { version = "1", features = ["preserve_order"] }
 webpki-roots = "1"
 
 [dev-dependencies]

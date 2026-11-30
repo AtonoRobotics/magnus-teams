@@ -12,7 +12,7 @@ fn every_tool_is_classed_in_the_manifest() {
     listed.sort();
     assert_eq!(classed, listed);
     assert_eq!(m["tools"]["send_draft"].as_str(), Some("irreversible"));
-    for t in ["create_draft", "update_draft", "reply_draft"] {
+    for t in ["create_draft", "update_draft", "reply_draft", "move_message"] {
         assert_eq!(m["tools"][t].as_str(), Some("reversible_write"), "{t}");
         assert_eq!(m["reach"][t].as_str(), Some("self"), "{t}");
     }
@@ -82,6 +82,58 @@ fn a_message_in_a_list_is_read_as_a_person_reads_it() {
         &json!({ "id": "m1", "subject": "Hi", "from": { "emailAddress": { "address": "bo@example.com" } }, "receivedDateTime": "2026-11-10T09:00:00Z", "isRead": false, "bodyPreview": "Hello" }),
     );
     assert_eq!((v["message_id"].as_str(), v["from"].as_str(), v["read"].as_bool(), v["preview"].as_str()), (Some("m1"), Some("bo@example.com"), Some(false), Some("Hello")));
+}
+
+/// A message read whole says how to unsubscribe, from its own headers,
+/// before its text, so a long text cut where the model reads it does not
+/// take it away; and none of the headers themselves.
+#[test]
+fn a_message_says_how_to_unsubscribe_before_its_text() {
+    let headers = json!([
+        { "name": "Received", "value": "from mail.example.com" },
+        { "name": "List-Unsubscribe", "value": "<mailto:leave@news.example.com?subject=unsubscribe>, <https://news.example.com/u/42>" },
+        { "name": "List-Unsubscribe-Post", "value": "List-Unsubscribe=One-Click" },
+    ]);
+    let m = json!({ "id": "m1", "subject": "Sale", "internetMessageHeaders": headers, "body": { "contentType": "html", "content": "<p>x</p>".repeat(5000) } });
+    let v = message(&m);
+    assert_eq!(v["unsubscribe"], json!({ "https": ["https://news.example.com/u/42"], "mailto": ["mailto:leave@news.example.com?subject=unsubscribe"], "one_click": true }));
+    let text = v.to_string();
+    assert!(text.find("\"unsubscribe\"").unwrap() < text.find("\"body\"").unwrap(), "the way to unsubscribe comes after the text");
+    assert!(text.find("\"subject\"").unwrap() < text.find("\"body\"").unwrap());
+    assert!(!text.contains("Received"), "a header was returned");
+    assert!(WHOLE.split(',').any(|f| f == "internetMessageHeaders"));
+    // A message that does not say has null, and its schema still holds.
+    let plain = message(&json!({ "id": "m2", "subject": "Hi", "body": { "contentType": "text", "content": "Hi" } }));
+    assert_eq!(plain["unsubscribe"], Value::Null);
+    assert_eq!(magnus_brokered_kit::schema::check(&tool_named("get_message").output, &plain), Ok(()));
+}
+
+/// A move asks for the folder by Outlook's name or id, returns the new id
+/// its schema promises, and refuses a folder that holds mail deleted for
+/// good, or none, before anything is asked.
+#[test]
+fn a_message_is_moved_to_a_folder_of_the_person_s_own() {
+    let mut asked: Vec<(String, String, Option<Value>)> = vec![];
+    let r = moving(&json!({ "message_id": "AAMk/1", "folder": " deleteditems " }), &mut |method, path, body| {
+        asked.push((method.to_string(), path.to_string(), body.cloned()));
+        Ok(json!({ "id": "AAMk2", "parentFolderId": "F-deleted", "subject": "Sale" }))
+    })
+    .unwrap();
+    assert_eq!(r, json!({ "message_id": "AAMk2", "folder": "deleteditems", "folder_id": "F-deleted" }));
+    assert_eq!(asked, vec![("POST".to_string(), "/v1.0/me/messages/AAMk%2F1/move".to_string(), Some(json!({ "destinationId": "deleteditems" })))]);
+    let mv = tool_named("move_message");
+    assert_eq!(magnus_brokered_kit::schema::check(&mv.output, &r), Ok(()));
+    assert!(magnus_brokered_kit::schema::check(&mv.input, &json!({ "message_id": "m1" })).is_err(), "a move without a folder passed");
+
+    for folder in ["RecoverableItemsDeletions", "recoverableitemspurges", ""] {
+        let mut called = false;
+        let e = moving(&json!({ "message_id": "m1", "folder": folder }), &mut |_, _, _| {
+            called = true;
+            Ok(json!({}))
+        });
+        assert!(matches!(e, Err(Failure::NotDone(_))), "{folder}");
+        assert!(!called, "{folder} was asked for");
+    }
 }
 
 fn tool_named(name: &str) -> Tool {

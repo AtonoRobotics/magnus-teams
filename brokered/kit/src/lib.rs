@@ -18,6 +18,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, OnceLock};
 
 pub mod schema;
+pub mod unsubscribe;
 
 /// The vsock port the server answers MCP on.
 pub const MCP_PORT: u32 = 5252;

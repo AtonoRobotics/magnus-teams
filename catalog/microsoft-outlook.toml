@@ -1,7 +1,7 @@
 id = "microsoft-outlook"
-version = "1.1.0"
+version = "1.2.0"
 name = "Outlook"
-summary = "Magnus can search and read your Outlook email, write drafts and replies, and send one when your request needs it."
+summary = "Magnus can search and read your Outlook email, write drafts and replies, send one when your request needs it, and move messages to the trash, the archive or junk."
 # The Library's card and page (connectors spec, Catalog and connector
 # manifests; Library): who makes it, its category chip, what Magnus can do
 # with it, each scope in plain words (in the order of `scopes`), and what it
@@ -9,10 +9,10 @@ summary = "Magnus can search and read your Outlook email, write drafts and repli
 # until the provider's own mark is in its listing.
 publisher = "Microsoft"
 category = "email"
-abilities = ["Find an email when you ask about it", "Read messages and catch you up", "Write drafts and replies, and send one when your request needs it", "Learn who you are and who you work with, from your profile, the people you work with most and your contacts"]
-asks = ["Read your email and write drafts", "Send email as you", "See your profile: your name, job title, department and company, and who your manager and direct reports are", "See the names and email addresses of people in your organisation", "See your mailbox settings: your time zone, working hours and language", "See the people you work with most", "See your contacts", "Stay connected, so you do not sign in again each hour"]
-can = "Read and search your email, write drafts and replies, and send a draft (each send is checked against what you asked for), and read your profile, your working hours, the people you work with most and your contacts"
-cannot = "Delete, move or file email, or change your mailbox settings, profile or contacts"
+abilities = ["Find an email when you ask about it", "Read messages and catch you up", "Write drafts and replies, and send one when your request needs it", "Move messages to the trash, the archive, junk or another folder", "Learn who you are and who you work with, from your profile, the people you work with most and your contacts"]
+asks = ["Read your email, write drafts and move messages between your folders", "Send email as you", "See your profile: your name, job title, department and company, and who your manager and direct reports are", "See the names and email addresses of people in your organisation", "See your mailbox settings: your time zone, working hours and language", "See the people you work with most", "See your contacts", "Stay connected, so you do not sign in again each hour"]
+can = "Read and search your email, write drafts and replies, send a draft (each send is checked against what you asked for), move a message to the trash, the archive, junk or another of your folders, and read your profile, your working hours, the people you work with most and your contacts"
+cannot = "Delete an email for good, or change your mailbox settings, profile or contacts"
 letters = "Ol"
 tint = "#0F6CBD"
 # Brokered (Microsoft has no remote mail server that a public client can
@@ -23,7 +23,7 @@ tint = "#0F6CBD"
 # that reaches only Graph, and people sign in at Microsoft, through
 # "common": from any organisation, or with a personal account.
 kind = "brokered"
-endpoint = "sha256:f4572294a287a0da0334dee6939a122c39ec9b7a0bf709ce23bdb8c9dcf7badc"
+endpoint = "sha256:57adbcf1da44be582dde07426908deb9c9872ba628737c59b4d0082823ec8d3c"
 hosts = ["graph.microsoft.com"]
 issuer = "https://login.microsoftonline.com/common/v2.0"
 # A draft it sends reaches anyone the person writes to. What comes back is
@@ -38,9 +38,12 @@ provider = "microsoft"
 remove_access = "https://myapps.microsoft.com"
 # Least privilege (Microsoft Graph permissions reference, each method's
 # least privileged delegated permission): `Mail.ReadWrite` lists, searches
-# and reads mail and writes drafts; `Mail.Send` sends. `offline_access`
-# keeps the sign-in past the hour an access token lasts. No tool deletes or
-# moves mail or changes a setting. The profile tools'
+# and reads mail, writes drafts and moves a message between folders;
+# `Mail.Send` sends. `offline_access` keeps the sign-in past the hour an
+# access token lasts. No tool deletes mail for good or changes a setting:
+# move_message moves a message between the person's own folders, the trash
+# (Deleted Items) among them, and refuses the folders of mail deleted for
+# good. The profile tools'
 # (decisions/2026-11-29-connector-profile-contacts.md), none of which needs
 # an admin's consent: `User.Read` reads /me and finds the person's own
 # manager and reports, `User.ReadBasic.All` gives those their names and
@@ -73,18 +76,23 @@ list_contacts = "read"
 create_draft = "reversible_write"
 update_draft = "reversible_write"
 reply_draft = "reversible_write"
+# Out of the inbox to the trash, the archive or junk, and back: it stays in
+# the person's own mailbox (decisions/2026-11-30-outlook-moves-mail-and-mail-shows-its-unsubscribe.md).
+move_message = "reversible_write"
 # Sent mail cannot be called back.
 send_draft = "irreversible"
 
 # What each tool reaches (approvals spec, The approval model; Email end to
-# end). `self`: a draft stays in the person's own mailbox and reaches no
-# one, so it does not count as sending under the Rule of Two. send_draft is
+# end). `self`: a draft, or a message moved between folders, stays in the
+# person's own mailbox and reaches no one, so it does not count as sending
+# under the Rule of Two. send_draft is
 # left out of [reach]: who it reaches is the draft's To, Cc and Bcc, read at
 # the gate in [destinations.send_draft].
 [reach]
 create_draft = "self"
 update_draft = "self"
 reply_draft = "self"
+move_message = "self"
 
 # Who a send reaches is read from the draft at the gate (get_draft), never
 # taken from what Magnus wrote: the card shows its To, Cc and Bcc, subject,
