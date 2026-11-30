@@ -110,19 +110,21 @@ impl Kernel {
     }
 
     /// Carry out a built-in tool, or a desktop program's, by its family.
+    /// Each family's future is boxed: an async match is as deep as its
+    /// deepest arm, and every tool call goes through this one.
     pub(crate) async fn carry_out(self: &Arc<Self>, a: &Action, key: &str) -> Result<(String, bool, Option<Value>)> {
         let no_executor = || anyhow!("no executor for {}", a.tool);
         match Family::of(&a.tool).ok_or_else(no_executor)? {
-            Family::Core => self.core_tool(crate::tools_core::op(&a.tool).ok_or_else(no_executor)?, a, key).await,
-            Family::Local => self.local_tool(a).await,
-            Family::Desktop => self.desktop_tool(a).await,
-            Family::Shared => self.shared_tool(a).await,
-            Family::Images => self.image_tool(a).await,
-            Family::Connector => self.connector_tool(a).await,
-            Family::Payments => self.purchase_tool(a).await,
+            Family::Core => Box::pin(self.core_tool(crate::tools_core::op(&a.tool).ok_or_else(no_executor)?, a, key)).await,
+            Family::Local => Box::pin(self.local_tool(a)).await,
+            Family::Desktop => Box::pin(self.desktop_tool(a)).await,
+            Family::Shared => Box::pin(self.shared_tool(a)).await,
+            Family::Images => Box::pin(self.image_tool(a)).await,
+            Family::Connector => Box::pin(self.connector_tool(a)).await,
+            Family::Payments => Box::pin(self.purchase_tool(a)).await,
             // Sent from the boundary's call stage, which records its task first (`a2a::outbound`).
             Family::OutsideAgent => Err(anyhow!("{} is carried out at the boundary", a.tool)),
-            Family::ReportChannel => self.report_tool(a).await,
+            Family::ReportChannel => Box::pin(self.report_tool(a)).await,
         }
     }
 }
