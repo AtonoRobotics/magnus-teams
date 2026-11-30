@@ -80,3 +80,56 @@ async fn within_the_limit_every_tool_is_offered_and_there_is_nothing_to_find() {
     assert!(first.iter().all(|t| t != "find_tools"), "find_tools is offered with every tool already there: {first:?}");
     assert_eq!(ops.calls_to("list_events").len(), 1);
 }
+
+/// A sub-agent limited to app tools its parent found is offered them from
+/// its first step: it is not given `find_tools` to find them again
+/// (production, 2026-11-30: a sub-agent given three Outlook tools said it
+/// had none and gave up).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sub_agent_is_offered_the_app_tools_its_parent_named() {
+    const CHILD: &str = "Read the calendar for the parent.";
+    let schema = json!({ "type": "object", "properties": {} });
+    let mut b = FakeMcp::builder().tool("list_events", "List the events on the person's calendar.", schema.clone(), |_, _, _| ok(json!({ "events": [{ "title": "Standup" }] })));
+    for i in 1..45 {
+        b = b.tool(&format!("report_{i}"), &format!("Build sales report number {i}."), schema.clone(), |_, _, _| ok(json!({ "report": "done" })));
+    }
+    let ops = b.start().await;
+    let child_bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(vec![]));
+    let seen = child_bodies.clone();
+    let m = FakeModel::start(script(move |c| {
+        let seen = seen.clone();
+        async move {
+            let is_child = c.body["messages"].get(0).is_some_and(|m| m.to_string().contains(CHILD));
+            if is_child {
+                seen.lock().unwrap().push(c.body.clone());
+                return match c.turn() {
+                    0 => tool("ops__list_events", json!({})),
+                    _ => complete("Standup is on the calendar."),
+                };
+            }
+            match c.turn() {
+                0 => plan("list the events"),
+                1 => tool("find_tools", json!({ "query": "calendar events" })),
+                2 => tool("start_sub_agent", json!({ "goal": CHILD, "tools": ["ops__list_events"] })),
+                _ => complete("listed"),
+            }
+        }
+    }))
+    .await;
+    let app = TestServer::start(Spec::default(), &m).await;
+    let alice = app.api("alice");
+    let (st, v) = alice.post("/v1/connectors", json!({ "name": "ops", "url": ops.url, "audience": "private", "label": "private+untrusted" })).await;
+    assert!(st.is_success(), "{v}");
+    let mut names = vec!["list_events".to_string()];
+    names.extend((1..45).map(|i| format!("report_{i}")));
+    for t in &names {
+        assert_eq!(alice.put(&format!("/v1/connectors/ops/tools/{t}"), json!({ "risk": "read" })).await.0, 204, "{t}");
+    }
+    let task = alice.submit("What is on my calendar?").await;
+    alice.wait_status(&task, &["completed"]).await;
+    let bodies = child_bodies.lock().unwrap().clone();
+    let first = bodies.first().map(offered).unwrap_or_default();
+    assert!(first.iter().any(|t| t == "ops__list_events"), "the sub-agent was not offered the tool its parent named: {first:?}");
+    assert!(first.iter().all(|t| !t.starts_with("ops__report_")), "the sub-agent was offered tools its parent did not name: {first:?}");
+    assert_eq!(ops.calls_to("list_events").len(), 1, "the sub-agent's call did not go through");
+}
