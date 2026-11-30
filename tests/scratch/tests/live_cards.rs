@@ -1,8 +1,8 @@
 //! Tasks and schedules as live cards in their conversation (behavior spec,
-//! Tasks and schedules in conversation): a task's card has Cancel while it
-//! runs or waits; a confirmed schedule's card shows its next run and latest
-//! result, with Pause, Resume and Cancel, acting directly and not through
-//! the model; a result that arrives after the person has moved on quotes
+//! Tasks and schedules in conversation): a task has Stop, on its tile on
+//! the stage, while it runs or waits; a confirmed schedule's card shows its
+//! next run and latest result, with Pause, Resume and Delete, acting
+//! directly and not through the model; a result that arrives after the person has moved on quotes
 //! what they asked. `desktop/tests/live-cards.mjs` drives the cards in a
 //! real browser.
 
@@ -117,10 +117,10 @@ async fn tasks_and_schedules_are_live_cards_in_their_conversation() {
     let log = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "the live cards failed:\n{log}");
     // What the buttons did, in the server itself.
-    assert_eq!(alice.wait_settled(&memo).await["status"], "cancelled", "Cancel on the task's card did not cancel it");
+    assert_eq!(alice.wait_settled(&memo).await["status"], "cancelled", "Stop on the task's tile did not cancel it");
     let (_, s) = alice.get("/v1/schedules").await;
     let left = s["schedules"].as_array().unwrap().clone();
-    assert_eq!(left.len(), 1, "Cancel on the schedule's card did not cancel it: {s}");
+    assert_eq!(left.len(), 1, "Delete on the schedule's card did not remove it: {s}");
     assert_eq!(left[0]["id"], ended, "the wrong schedule is left: {s}");
     assert!(!left[0]["ended"].is_null(), "the ended schedule lost its mark: {s}");
 }

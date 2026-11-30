@@ -1,9 +1,10 @@
 // Tasks and schedules as live cards in their conversation, in a real browser
-// (tests/scratch/tests/live_cards.rs sets it up): the waiting memo's card
-// has Cancel, which cancels it; the confirmed schedule's card shows its next
-// run, and Pause, Resume and Cancel act on it directly; an ended schedule's
-// card says it ended, with why, and its one act is Delete (#452); the plan's result, which came
-// after the person's newer message, quotes what they asked.
+// (tests/scratch/tests/live_cards.rs sets it up): the waiting memo's tile
+// on the stage has Stop, which cancels it; the confirmed schedule's card
+// shows its next run, and Pause, Resume and Delete act on it directly; an
+// ended schedule's card says it ended, with why, and its one act is Delete
+// (#452); the plan's result, which came after the person's newer message,
+// quotes what they asked.
 //
 // MAGNUS_URL, MAGNUS_PERSON, MAGNUS_PASSWORD  where and who
 // MAGNUS_THREAD  the conversation; MAGNUS_MEMO, MAGNUS_PLAN  its tasks
@@ -51,6 +52,9 @@ await step("sign in and open the conversation", async () => {
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
+  // Nova's rail lists no conversations: its Conversations button slides the
+  // full sidebar in (decisions/2026-11-21-aurora-rail.md).
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   await page.locator(`nav.side a[href="#/chat/${thread}"]`).first().click();
   await page.locator(`#thread [data-chat-task="${memo}"]`).waitFor({ timeout: T });
 });
@@ -78,15 +82,20 @@ await step("an ended schedule's card says it ended, with why, and offers only De
   if (acts.length !== 1 || acts[0].trim() !== "Delete") throw new Error(`an ended schedule's card offers ${JSON.stringify(acts)}, not Delete alone`);
 });
 
-await step("Cancel on the memo's card cancels it", async () => {
-  const card = page.locator(`#thread [data-chat-task="${memo}"]`);
-  await card.getByRole("button", { name: "Cancel" }).click();
+// A live task's Stop: in Nova the thread's task rows are its history, and
+// the task's tile on the stage carries Stop
+// (decisions/2026-11-24-side-and-bottom-bento-stage.md); its row in the
+// thread then says it was cancelled.
+await step("Stop on the memo's tile cancels it", async () => {
+  await page.locator(`[data-stage-stop="${memo}"]`).click();
   await page.locator(`#thread [data-chat-task="${memo}"][data-status="cancelled"]`).waitFor({ timeout: T });
-  if (await page.locator(`#thread [data-chat-task="${memo}"]`).getByRole("button", { name: "Cancel" }).count()) throw new Error("a cancelled task still offers Cancel");
+  await page.locator(`[data-stage-stop="${memo}"]`).waitFor({ state: "detached", timeout: T }).catch(() => { throw new Error("a cancelled task still offers Stop"); });
 });
 
-await step("Cancel on the schedule's card cancels it, and the card says so", async () => {
-  await page.locator("#thread .sched-state").getByRole("button", { name: "Cancel" }).click();
+// Delete removes a schedule, Stop keeps it ended
+// (decisions/2026-11-23-stop-keeps-a-schedule-not-now-keeps-a-card.md).
+await step("Delete on the schedule's card removes it, and the card says so", async () => {
+  await page.locator("#thread .sched-state", { hasText: "Water the plants" }).getByRole("button", { name: "Delete" }).click();
   await page.locator("#thread [data-schedule-gone]").getByText("Details unavailable", {exact:true}).waitFor({ timeout: T });
 });
 
