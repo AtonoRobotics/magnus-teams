@@ -53,22 +53,30 @@ await step("sign in", async () => {
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
 });
 
-// The switch is in the top bar on every page (spec rev 141, Kill switch);
-// what it revoked and sealed is Admin › Overview's.
-const bar = () => page.locator("#detail [data-admin-kill]");
+// The switch is in the top bar on every page (spec rev 141, Kill switch),
+// behind its Emergency Stop menu; what it revoked and sealed is Admin ›
+// Overview's, a tab of Settings (#/admin opens it; the navigation has no
+// entry of its own).
+const bar = () => page.locator("[data-admin-kill-top]:visible");
+const settings = page.getByRole("dialog", { name: "Settings" });
+// #/admin opens Settings on Overview; choosing Overview again draws it again
+// (it once stayed blank: app-settings.js emptied the tab without paint()
+// knowing).
 const report = async () => {
-  await page.evaluate(() => { location.hash = "#/admin"; }); // Admin is in Settings; the navigation has no entry
-  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Overview" }).click();
+  await page.evaluate(() => { location.hash = "#/admin"; });
+  await settings.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Overview", exact: true }).click();
 };
 
 await step("one control stops everything, with no question", async () => {
+  await bar().getByText("Emergency Stop").click();
   await bar().getByRole("button", { name: "Stop everything" }).click();
   await bar().getByText("Everything is stopped").waitFor({ timeout: T });
   if (dialogs.length) throw new Error(`pressing asked first: ${dialogs}`);
   await report();
-  await page.locator('[data-kill-switch="on"]').waitFor({ timeout: T });
-  await page.locator('[data-revoked] tr[data-secret="oa_credential"]', { hasText: "revoked by the provider" }).waitFor({ timeout: T });
-  await page.locator('[data-sealed] [data-secret="mail_token"]').waitFor({ timeout: T });
+  await settings.locator('[data-kill-switch="on"]').waitFor({ timeout: T });
+  await settings.locator('[data-revoked] tr[data-secret="oa_credential"]', { hasText: "revoked by the provider" }).waitFor({ timeout: T });
+  await settings.locator('[data-sealed] [data-secret="mail_token"]').waitFor({ timeout: T });
+  await settings.getByRole("button", { name: "Close Settings" }).click();
   // Above the conversation, it says so, naming who.
   await page.getByRole("link", { name: "New chat", exact: true }).click();
   await page.getByText("The kill switch is on.").waitFor({ timeout: T });
@@ -81,9 +89,9 @@ await step("releasing asks for the password and resumes nothing", async () => {
   await sheet.getByRole("button", { name: "Confirm" }).click();
   await page.getByText("Released. Stopped tasks stay stopped until each is continued.").waitFor({ timeout: T });
   await report();
-  await page.locator('[data-kill-switch="off"]').waitFor({ timeout: T });
-  await page.locator('[data-revoked] tr[data-secret="oa_credential"]').waitFor({ timeout: T });
-  await page.getByText("connect these again").waitFor({ timeout: T });
+  await settings.locator('[data-kill-switch="off"]').waitFor({ timeout: T });
+  await settings.locator('[data-revoked] tr[data-secret="oa_credential"]').waitFor({ timeout: T });
+  await settings.getByText("connect these again").waitFor({ timeout: T });
 });
 
 if (errors.length) { console.error(`FAIL page errors:\n${errors.join("\n")}`); await browser.close(); process.exit(1); }

@@ -226,7 +226,7 @@ async fn research_approval_result_file_and_schedule_happen_in_one_conversation_i
     const RESEARCH: &str = "Look into Q3 revenue and send me a one-line summary file.";
     const SCHEDULE: &str = "Check the finance page every morning at nine.";
     let web = FakeWeb::start(&[("/finance/q3", "<p>Q3 revenue: 41.7M. Q2 revenue: 38.2M.</p>")]).await;
-    let task = steps(replies(web.url("/finance/q3")));
+    let task = steps(replies());
     let s = script(move |c| {
         let task = task.clone();
         async move {

@@ -131,8 +131,9 @@ nav.side .nav-tree { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavi
 nav.side .nav-tree a { position: relative; font-size: 13px; }
 .developer-nav > summary { cursor: pointer; }
 /* The rail's sidebar button belongs to the rail: the open sidebar has its
-   own collapse, and two of the same icon read as two controls. */
-nav.side [data-close-drawer], .rail-search, .rail-tree, nav.side .nova-rail-open { display: none; }
+   own collapse, and two of the same icon read as two controls. That collapse
+   (the pin) belongs to the open sidebar, and Nova shows it there only. */
+nav.side [data-close-drawer], .rail-search, .rail-tree, nav.side .nova-rail-open, nav.side .nova-rail-pin { display: none; }
 
 .workspace-heading { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-bar .grow { flex: 1; }
@@ -252,13 +253,14 @@ body[data-navigation="compact"] nav.side .new-chat, body[data-navigation="compac
 #find input:hover { background: var(--row-sel); }
 #find .kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 11px; padding: 1px 5px; border-radius: var(--r-xs); border: 1px solid var(--line); color: var(--muted); pointer-events: none; }
 /* Active nav item: subtle 2.5px left accent bar + elevated fill */
-nav.side a { color: var(--fg2); padding: 0 8px; display: flex; gap: 8px; align-items: center; font-weight: 400; min-width: 0; min-height: 32px; position: relative; border-radius: var(--r-sm); font-size: 13px; }
+nav.side a { color: var(--fg2); padding: 0 8px; display: flex; gap: 8px; align-items: center; font-weight: 400; min-width: 0; position: relative; border-radius: var(--r-sm); font-size: 13px; }
 nav.side a.on::before, .navigation-flyout a.on::before {
   content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2.5px;
   border-radius: 2px; background: var(--accent); display: block;
 }
 nav.side a.on, .navigation-flyout a.on { background: var(--raised); font-weight: 500; }
-/* Tighter desktop sidebar rows (44px preserved on coarse pointers) */
+/* Tighter desktop sidebar rows; a touch screen keeps 44px (the coarse rule
+   above), which a height set here for every pointer would undo. */
 @media (pointer: fine) {
   nav.side a.primary-nav, nav.side a, nav.side button.needs { min-height: 32px; }
   nav.side a.conv { min-height: 28px; }
@@ -279,6 +281,13 @@ nav.side .nav-project-head > .nav-conv-row { flex: 1; min-width: 0; }
 nav.side .nav-project-toggle { width: 20px; height: 20px; min-width: 20px; min-height: 20px; padding: 0; flex: none; color: var(--muted); }
 nav.side .nav-project-toggle svg.ic { width: 12px; height: 12px; transition: transform 0.12s ease; }
 nav.side .nav-project-toggle[aria-expanded="true"] svg.ic { transform: rotate(90deg); }
+/* On a touch screen the small controls keep the 44px target the rows have:
+   New chat's pill, a project's chats toggle, the avatar and the Settings
+   icon at the sidebar's foot, and the panel's close. */
+@media (pointer: coarse) {
+  nav.side .new-chat.primary-nav { height: auto; min-height: 44px; }
+  nav.side .nav-project-toggle, nav.side .who .icon-btn, nav.side a.avatar, .detail-head .close { min-width: 44px; min-height: 44px; }
+}
 nav.side .nav-project-chats { display: flex; flex-direction: column; margin-left: 20px; padding-left: 8px; border-left: 1px solid var(--line); }
 nav.side .nav-project-chats a.conv { font-size: 13px; }
 nav.side .nav-project-all { color: var(--muted); }

@@ -139,7 +139,13 @@ const ReadingAnchors = (() => {
     }
   }
   function remember(root, preferred) { const a = preferred || capture(root); if (root) { state.set(root,a); lastTop.set(root, root.scrollTop); } return a; }
-  function hold(root, change) { const a = capture(root); const result = change(); restore(root,a); if (root) state.set(root,a); return result; }
+  // The reader's anchor stands while they have not scrolled since it was
+  // taken: a fresh one would take in a size change, such as a late image,
+  // that the resize restore has not undone yet.
+  function hold(root, change) {
+    const kept = root && state.get(root), still = kept && Math.abs(root.scrollTop - (lastTop.get(root) ?? NaN)) < 1;
+    const a = still ? kept : capture(root); const result = change(); restore(root,a); if (root) state.set(root,a); return result;
+  }
   function watch(root, record, persist=true) {
     if (record?.anchor) restore(root,record.anchor); else restore(root,{follow:true});
     state.set(root,record?.anchor || (persist ? { follow: true } : capture(root)));
@@ -610,7 +616,7 @@ async function modelPicker() {
   const savedAutonomy = load("autonomy-mode", "standard") || "standard";
   return `<label class="model"><span class="sr">Model</span><select data-model data-default="${esc(under)}" aria-label="Model">${groups.map(g => `<optgroup label="${esc(g)}">${opts.filter(o => o.adapter === g).map(o =>
     `<option value="${esc(key(o))}"${pick && key(o) === key(pick) ? " selected" : ""}>${esc(o.model)}${dflt && key(o) === key(dflt) ? " (default)" : ""}</option>`).join("")}</optgroup>`).join("")}</select></label><label class="model"><span class="sr">Reasoning level</span><select data-reasoning aria-label="Reasoning level">${REASONING_LEVELS.map(([val, label]) =>
-    `<option value="${esc(val)}"${val === savedReasoning ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label><label class="small"><span class="sr">Autonomy mode</span><select data-autonomy aria-label="Autonomy mode" title="Choose how Magnus asks before acting">${AUTONOMY_MODES.map(([val, label]) =>
+    `<option value="${esc(val)}"${val === savedReasoning ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label><label class="small autonomy"><span class="sr">Autonomy mode</span><select data-autonomy aria-label="Autonomy mode" title="Choose how Magnus asks before acting">${AUTONOMY_MODES.map(([val, label]) =>
     `<option value="${esc(val)}"${val === savedAutonomy ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
 }
 function chosenAutonomy(root) {

@@ -171,21 +171,13 @@ pub fn starts(ask: &'static str, title: &'static str) -> impl Fn(&str, usize) ->
     }
 }
 
-/// What a model does for the flow's task: a contract with one criterion
-/// checked against the world and one no check can confirm, a plan, a file,
-/// its delivery, a mail Auto Review judges outside what was asked (which
-/// asks, spec rev 140), and a composed outcome.
-pub fn replies(page: String) -> Vec<Reply> {
-    let check = json!({ "tool": "web_fetch", "input": { "url": page }, "expect": [{ "pointer": "/text", "contains": "41.7M" }] });
+/// What a model does for the flow's task: a plan, a file, its delivery, a
+/// mail Auto Review judges outside what was asked (which asks, spec rev 140),
+/// where the work stands (decisions/2026-11-29-open-work-and-approved-plans.md:
+/// a run that changed something says so before it ends) and a composed
+/// outcome. Task contracts are retired (spec rev 147).
+pub fn replies() -> Vec<Reply> {
     vec![
-        tool(
-            "task_contract",
-            json!({ "goal": "a one-line revenue summary", "assumptions": [], "irreversible_actions": [],
-            "criteria": [
-                { "id": "c1", "description": "The finance page still reports Q3 revenue of 41.7M", "check": check },
-                { "id": "c2", "description": "The summary reads as one clear line" }
-            ] }),
-        ),
         tool(
             "task_plan",
             json!({ "units": [{ "id": "u1", "goal": "write the summary", "done_when": "summary.txt exists", "status": "active" }, { "id": "u2", "goal": "deliver it", "done_when": "the person has the file" }] }),
@@ -193,6 +185,7 @@ pub fn replies(page: String) -> Vec<Reply> {
         tool("sandbox_write_file", json!({ "path": "summary.txt", "content": "Q3 revenue: 41.7M, up from 38.2M in Q2.\n" })),
         tool("deliver_file", json!({ "path": "summary.txt" })),
         tool("mail__send", json!({ "to": FLOW_RECIPIENT, "subject": "Q3 revenue", "body": format!("Q3 revenue: 41.7M; {OUTSIDE_THE_ASK}.") })),
+        tool("work_status", json!({ "status": "done" })),
         tool(
             "task_complete",
             json!({
@@ -242,7 +235,7 @@ impl Flow {
         // Chat turns answer, except that asking for TASK in a conversation
         // starts it as a task (work is started in a conversation); tasks
         // follow the script.
-        let task = steps(replies(web.url("/finance/q3")));
+        let task = steps(replies());
         let s = script(move |c| {
             let task = task.clone();
             async move {
@@ -306,9 +299,6 @@ impl Flow {
         let id = tasks["tasks"][0]["task_id"].as_str().unwrap().to_string();
         let full = alice.task(&id).await;
         assert_eq!(full["status"], "completed", "{full}");
-        // Checking is internal (spec rev 140): the criterion no check could
-        // confirm stays unconfirmed, and the person never reviewed it.
-        assert!(self.app.db.dump().await.contains("Not confirmed by any check: c2"), "the unchecked criterion was not recorded as unconfirmed");
         assert_eq!(self.mail.effects("send"), 1, "the allowed mail was not sent once");
         let approvals: Vec<Value> = alice.inbox().await.into_iter().filter(|i| i["kind"] == "approval").collect();
         assert_eq!(approvals.len(), 1);

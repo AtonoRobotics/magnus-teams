@@ -41,9 +41,14 @@ const step = async (name, f) => {
   catch (e) { await shot(`FAILED-${name}`); console.error(`FAIL ${name}: ${e.message}`); await browser.close(); process.exit(1); }
 };
 const T = 60_000;
+// The composer is a combobox: it offers commands and context as you type
+// (chat-composer.js, 003785db).
 // Signed in: the workspace, with Approvals in the sidebar.
 const home = () => page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
+// A newcomer is shown the onboarding once; close it as they would.
+const onboarded = () => page.locator("#onboarding[open] [data-onb-close]").click({ timeout: 10000 }).catch(() => {});
 const panel = page.locator("#detail");
+const settings = page.getByRole("dialog", { name: "Settings" });
 const conversations = () => page.locator('#side a[href^="#/chat/"]').count();
 
 if (provider) await step(`sign in with ${provider}`, async () => {
@@ -66,6 +71,7 @@ if (provider) await step(`sign in with ${provider}`, async () => {
   await idp.click("#kc-login");
   await idp.locator("input[name=accept], button[name=accept]").first().click({ timeout: T });
   await home();
+  await onboarded();
   const page_kept = await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + document.cookie);
   if (page_kept.includes("mgs_")) throw new Error("the session token reached the page");
 });
@@ -79,20 +85,25 @@ if (!provider) await step("sign in", async () => {
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await home();
+  await onboarded();
 });
 
 await step("connect Claude", async () => {
-  // Connecting the server's model provider is administration: Admin › Models.
+  // Connecting the server's model provider is administration: Admin › Models,
+  // a tab of Settings' Server & Admin group (#/admin opens Settings; the
+  // navigation has no entry of its own).
   const models = async () => {
-    await page.evaluate(() => { location.hash = "#/admin"; }); // Admin is in Settings; the navigation has no entry
-    await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Models" }).click();
+    await page.evaluate(() => { location.hash = "#/admin"; });
+    await settings.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Models & Providers" }).click();
   };
   await models();
   const card = page.locator("[data-adapter=anthropic]");
   await card.getByRole("button", { name: "Connect" }).click();
-  // An admin change: the server asks for the password again first.
+  // An admin change: the server asks for the password again first, checked
+  // where sign-in checks it: the identity provider for a person it keeps
+  // (admin_app/guard.rs, step_up).
   const sheet = page.getByRole("dialog", { name: "Confirm your password" });
-  await sheet.getByLabel("Password").fill(password);
+  await sheet.getByLabel("Password").fill(password ?? providerPassword);
   await sheet.getByRole("button", { name: "Confirm" }).click();
   await card.getByLabel("API key").fill(apiKey);
   await card.getByRole("button", { name: "Save to the vault" }).click();
@@ -106,12 +117,13 @@ await step("connect Claude", async () => {
   const make = provider.getByRole("button", { name: "Make default" }).first();
   if (await make.count()) { await make.click(); await page.getByText("New work runs on it now.").waitFor({ timeout: T }); }
   await provider.getByText("Default").waitFor({ timeout: T });
+  await settings.getByRole("button", { name: "Close Settings" }).click();
 });
 
 await step("ask for the work in a conversation", async () => {
   await page.getByRole("link", { name: "New chat", exact: true }).click();
-  await page.getByLabel("Model").waitFor({ timeout: T });
-  await page.getByRole("textbox", { name: "Message", exact: true }).fill(task);
+  await page.getByLabel("Model", { exact: true }).waitFor({ state: "attached", timeout: T }); // in the model chip's menu (nova-compact.js)
+  await page.getByRole("combobox", { name: "Message", exact: true }).fill(task);
   await page.getByRole("button", { name: "Send" }).click();
   await page.waitForURL(/#\/chat\/(?!new)/, { timeout: T });
   await page.locator("#thread [data-chat-task]").waitFor({ timeout: T });
@@ -133,7 +145,11 @@ await step("approve under Needs you", async () => {
 await step("see the outcome, not how it was checked", async () => {
   await page.locator("#thread [data-chat-task][data-status=completed]").waitFor({ timeout: T });
   await page.locator("#thread [data-chat-task] a.rg-row").click();
-  await panel.locator(".detail-head .chip", { hasText: "Done" }).waitFor({ timeout: T });
+  // The task opens beside the conversation, finished. A finished task wears
+  // no status chip (cd566648: done is the quiet default); its card above says
+  // completed, and its panel no longer says it is working.
+  await panel.locator(".detail-body[data-panel=task]").waitFor({ timeout: T });
+  if (await panel.locator("#plive").count()) throw new Error("the finished task's panel still says it is working");
   // Checking is internal (spec rev 140): no criteria, checks or contract.
   for (const gone of [".verification-detail", "[data-done-line]", ".evidence.pass"]) {
     if (await panel.locator(gone).count()) throw new Error(`the person sees how the work was checked: ${gone}`);
@@ -156,7 +172,7 @@ await step("see the outcome, not how it was checked", async () => {
   if (!files) throw new Error("the delivered file is not offered");
   await shot("outcome");
   // The plan left u1 active; once the task is done, nothing shows as active.
-  await panel.getByRole("tab", { name: "Plan" }).click();
+  await panel.getByRole("tab", { name: "Progress" }).click(); // the plan, named Progress since spec rev 147
   await panel.locator("[data-unit-status]").first().waitFor({ timeout: T });
   // Checking is internal (spec rev 140): the plan shows no verified checks.
   if (await panel.getByText(/server-verified/i).count()) throw new Error("the plan shows how the work was checked");
@@ -172,24 +188,28 @@ if (question) await step("ask in a new conversation and see the answer", async (
   const before = await conversations();
   await page.getByRole("link", { name: "New chat", exact: true }).click();
   await page.waitForURL(/#\/chat\/new$/, { timeout: T });
-  await page.locator('.conv-head').getByRole('heading',{name:'New conversation',exact:true}).waitFor({timeout:T});
-  await page.getByText("Magnus answers, starts a task, or proposes a schedule").waitFor({ timeout: T });
+  // Nova's top bar names a new chat; the mockup draws no head under it (791fdf7d).
+  await page.locator('.nova-frame-bar').getByText('New conversation',{exact:true}).waitFor({timeout:T});
+  // An empty conversation opens on its welcome (c5bb8af2 replaced the old hint).
+  await page.locator("#main .hello-hero").waitFor({ timeout: T });
   if (await page.locator("#thread [data-answer]").count()) throw new Error("a new conversation shows the old one's answers");
-  await page.getByLabel("Model").waitFor({ timeout: T });
-  const composer=page.getByRole("textbox", { name: "Message", exact: true });
+  await page.getByLabel("Model", { exact: true }).waitFor({ state: "attached", timeout: T }); // in the model chip's menu (nova-compact.js)
+  const composer=page.getByRole("combobox", { name: "Message", exact: true });
   if(await composer.inputValue()) throw new Error("a new draft retained another conversation's text");
   await composer.fill(question);
   await page.getByRole("button", { name: "Send" }).click();
   await answers(1);
   // The conversation goes on: a reply stays in the same thread.
-  await page.getByRole("textbox", { name: "Message", exact: true }).fill("And the quarter before?");
+  await page.getByRole("combobox", { name: "Message", exact: true }).fill("And the quarter before?");
   await page.getByRole("button", { name: "Send" }).click();
   await answers(2);
   await page.waitForFunction(n => document.querySelectorAll('#side a[href^="#/chat/"]').length === n, before + 1, { timeout: T });
   await shot("chat thread");
   // A chat turn is a conversation, not a task.
-  await page.getByRole("link", { name: "Activity", exact: true }).click();
-  await page.getByRole("navigation", { name: "Activity views" }).getByRole("link", { name: "Tasks", exact: true }).click();
+  // Tasks is a tab of the panel beside the conversation, which Approvals at
+  // the navigation's foot opens (decisions/2026-11-28-chat-first-navigation.md).
+  await page.locator("#side").getByRole("link", { name: /^Approvals/ }).click();
+  await panel.getByRole("navigation", { name: "Inspector" }).getByRole("link", { name: /^Tasks/ }).click();
   await panel.locator("section.tsec").first().waitFor({ timeout: T });
   if (await panel.getByText(question).count()) throw new Error("the chat message is listed as a task");
   // Opening Magnus again returns to the latest conversation, not a blank one.

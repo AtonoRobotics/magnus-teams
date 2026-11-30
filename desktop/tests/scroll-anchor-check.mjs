@@ -113,4 +113,26 @@ unwatchDetail();
 assert.match(personalSrc, /record\.anchor = \{ follow: true \};/, "personalComposer.send resets record.anchor to follow: true");
 assert.match(chatViewSrc, /const newUserMessage = newEntries\.some\(/, "chat-view draw pins follow: true on new user message");
 
+// Scenario D: an image above the reader grows its message, and a hold (Nova
+// redraws the thread's history on every change) runs before the resize
+// restore. The reader stays on what they were reading.
+const entries = [{ id: "m", y: 0, h: 200 }, { id: "a", y: 200, h: 300 }, { id: "n", y: 500, h: 1100 }];
+const reader = makeRoot(1600, 400);
+const node = e => ({ dataset: { entry: e.id }, getBoundingClientRect: () => ({ top: e.y - reader.scrollTop, bottom: e.y + e.h - reader.scrollTop }) });
+reader.querySelectorAll = sel => sel.startsWith("[data-entry]") ? entries.map(node) : [];
+reader.querySelector = sel => { const e = entries.find(x => sel === `[data-entry="${x.id}"]`); return e ? node(e) : null; };
+const unwatchReader = ReadingAnchors.watch(reader, { anchor: null }, true);
+reader._scrollTop = 250;
+reader.fireScroll();
+const grow = px => { entries[0].h += px; for (const e of entries.slice(1)) e.y += px; reader.scrollHeight += px; };
+grow(160);
+ReadingAnchors.hold(reader, () => {});
+resizeCb();
+assert.equal(reader.scrollTop, 410, "a late image above the reader keeps their answer where it was, through a hold");
+// A scroll whose event has not arrived yet is the reader's: a hold keeps it.
+reader._scrollTop = 600;
+ReadingAnchors.hold(reader, () => {});
+assert.equal(reader.scrollTop, 600, "a hold never takes back a scroll the reader just made");
+unwatchReader();
+
 console.log("scroll-anchor-check: ok");

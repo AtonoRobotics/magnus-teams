@@ -149,14 +149,20 @@ iframe.composed { width: 100%; border: 0; display: block; background: var(--surf
 .say textarea:focus { outline: none; }
 .say-bar { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .say-bar .grow { display: block; flex: 1; min-width: 0; }
+/* On a narrow composer the autonomy pick gives way too, not the send button:
+   the picks shrink together, their words cut short. */
+.say-bar label.autonomy { display: inline-flex; min-width: 0; }
+.say-bar select[data-autonomy] { min-width: 0; text-overflow: ellipsis; }
 .say-bar .icon-btn, .say-bar label.button { width: 44px; height: 44px; border-radius: var(--r-sm); color: var(--muted); }
 .say .pending { order: -1; min-width: 0; }
 .say .pending:empty { display: none; }
 .say-bar label.icon-btn { margin: 0; }
-button.send { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); border-radius: var(--r-send); transition: background-color .15s var(--ease), color .15s var(--ease), transform .12s var(--ease); }
+button.send { flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); border-radius: var(--r-send); transition: background-color .15s var(--ease), color .15s var(--ease), transform .12s var(--ease); }
 button.send:hover { background: var(--accent); filter: brightness(1.08); }
 button.send svg.ic { width: 20px; height: 20px; stroke-width: 2; }
-label.model { margin: 0; display: inline-flex; align-items: center; border-radius: var(--r-sm); background: transparent; padding: 0 8px; min-height: 28px; font-size: 12px; }
+/* The model picks give way when the bar is short, so the send button keeps
+   its size inside the composer. */
+label.model { margin: 0; min-width: 0; display: inline-flex; align-items: center; border-radius: var(--r-sm); background: transparent; padding: 0 8px; min-height: 28px; font-size: 12px; }
 
 .fchip { display: inline-block; margin: 2px 10px 2px 0; }
 .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
@@ -316,7 +322,7 @@ section.conv.side .composer-slot { padding-left: 12px; padding-right: 12px; }
 }
 /* Model selector */
 label.model:hover { background: var(--row-sel); }
-label.model select { border: 0; background-color: transparent; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; text-overflow: ellipsis; height: 32px; font-size: 12.5px; font-weight: 500; color: var(--fg2); cursor: pointer; width: auto; max-width: 210px; padding: 0 20px 0 6px; background-position: right 6px center, right 2px center; }
+label.model select { border: 0; background-color: transparent; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; text-overflow: ellipsis; height: 32px; font-size: 12.5px; font-weight: 500; color: var(--fg2); cursor: pointer; width: auto; min-width: 0; max-width: 210px; padding: 0 20px 0 6px; background-position: right 6px center, right 2px center; }
 /* Context-aware send button */
 
 button.send.is-empty {

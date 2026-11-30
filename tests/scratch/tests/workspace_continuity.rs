@@ -13,9 +13,22 @@ fn drafts_live_in_memory_one_per_conversation_and_never_on_the_device() {
     assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }
 
+/// The message whose answer comes late (desktop/tests/workspace-continuity.mjs).
+const LATE: &str = "Activity while reading above";
+/// How late it comes.
+const LATE_ANSWER_MS: u64 = 3000;
+
 #[tokio::test(flavor = "multi_thread")]
 async fn drafts_uploads_and_uncertain_sends_survive_navigation_without_resending() {
-    let m = FakeModel::start(script(|_| async { Reply::Text("Recorded.".into()) })).await;
+    // The answer to the message sent while the person reads above comes a
+    // moment late, so the check sees new data arrive that is not their own.
+    let m = FakeModel::start(script(|c| async move {
+        if c.messages().last().is_some_and(|m| m.to_string().contains(LATE)) {
+            tokio::time::sleep(std::time::Duration::from_millis(LATE_ANSWER_MS)).await;
+        }
+        Reply::Text("Recorded.".into())
+    }))
+    .await;
     let app = TestServer::start(Spec::default(), &m).await;
     assert!(set_password(&app, "alice", PASSWORD));
     assert!(set_password(&app, "bob", PASSWORD));
