@@ -3,9 +3,6 @@
 //! out (`Kernel::sweep_schedules`). The phases are planned one after another,
 //! each from the state the last one's steps left, as the sweep always did:
 //! a schedule that ends is not held or fired, one held is not fired.
-//!
-//! A shared project's routines are a different thing (`shared::routine_sweep`): only the
-//! arithmetic of when they are due is shared (`cadence`).
 use crate::events::Ev;
 use crate::kernel::{Kernel, NewRun};
 use crate::state::{Schedule, State};

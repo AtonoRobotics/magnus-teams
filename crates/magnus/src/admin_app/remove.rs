@@ -7,10 +7,9 @@
 //!   (`Kernel::erase_person`): a personal project holds what is theirs alone,
 //!   so it is never handed to someone else.
 //! - What they hold for a shared project is transferred to the person the admin names,
-//!   or deleted: the shared projects they own and the routines they set
-//!   up. A workspace they own always passes to that person, because
-//!   a workspace with members is never left without an owner; deleting asks
-//!   for someone to pass it to when there is such a workspace.
+//!   or deleted: the shared projects they own. A workspace they own always passes
+//!   to that person, because a workspace with members is never left without an owner;
+//!   deleting asks for someone to pass it to when there is such a workspace.
 //! - They leave every workspace.
 
 use super::mount::{audited, body_json, control, seg, Audit};
@@ -30,8 +29,6 @@ use std::sync::Arc;
 pub struct Held {
     /// (workspace, project) they own.
     pub projects: Vec<(String, String)>,
-    /// (workspace, routine) they set up.
-    pub routines: Vec<(String, String)>,
     /// Workspaces they own that have someone else in them.
     pub owned: Vec<String>,
     /// Every workspace they are in.
@@ -42,7 +39,6 @@ pub fn held(shared: &crate::shared::Ledger, id: &str) -> Held {
     let mut h = Held::default();
     for w in shared.all() {
         h.projects.extend(w.projects.values().filter(|p| p.owner == id).map(|p| (w.id.clone(), p.id.clone())));
-        h.routines.extend(w.routines.iter().filter(|(_, r)| r.by == id).map(|(r, _)| (w.id.clone(), r.clone())));
         if w.members.get(id) == Some(&Role::Owner) && w.members.keys().any(|m| m != id) {
             h.owned.push(w.id.clone());
         }
@@ -104,14 +100,6 @@ pub fn changes(shared: &crate::shared::Ledger, id: &str, h: &Held, to: Option<&s
             None => out.push(Change::ProjectRemoved { workspace: ws.clone(), id: p.clone() }),
         }
     }
-    for (ws, r) in &h.routines {
-        let Some(routine) = shared.workspace(ws).and_then(|w| w.routines.get(r)).cloned() else { continue };
-        let recipient = if to.is_some() { successor_in(shared, ws, id, to) } else { None };
-        match recipient {
-            Some(rec) => out.push(Change::Routine { workspace: ws.clone(), id: r.clone(), routine: crate::shared::routines::Routine { by: rec, ..routine } }),
-            None => out.push(Change::RoutineRemoved { workspace: ws.clone(), id: r.clone() }),
-        }
-    }
     for ws in &h.member_of {
         if shared.workspace(ws).is_some_and(|w| w.members.len() <= 1 && w.members.contains_key(id)) {
             out.push(Change::Deleted { workspace: ws.clone() });
@@ -148,7 +136,7 @@ pub(super) async fn remove(State(k): State<Arc<Kernel>>, Extension(a): Extension
         return refuse(StatusCode::BAD_REQUEST, "invalid", "Name who receives their projects and agents.");
     }
     let given = if transfer { to.as_deref() } else { None };
-    let counts = json!({ "projects": h.projects.len(), "routines": h.routines.len(), "workspaces_owned": h.owned.len(), "workspaces_left": h.member_of.len() });
+    let counts = json!({ "projects": h.projects.len(), "workspaces_owned": h.owned.len(), "workspaces_left": h.member_of.len() });
     let audit = Audit {
         action: "user_deleted".into(),
         target: Some(format!("people/{id}")),
@@ -179,25 +167,21 @@ mod tests {
         l.apply(&Change::Member { workspace: "w".into(), person: "bo".into(), role: Role::Member });
         let p = crate::shared::knowledge::Project { id: "p".into(), owner: "ann".into(), members: vec!["ann".into()], ..Default::default() };
         l.apply(&Change::Project { workspace: "w".into(), id: "p".into(), def: p });
-        let r = crate::shared::routines::Routine { channel: "c".into(), text: "t".into(), every_hours: 1, by: "ann".into(), last_at: None, ..Default::default() };
-        l.apply(&Change::Routine { workspace: "w".into(), id: "r".into(), routine: r });
         l
     }
 
-    /// Transferring hands the projects, routines and the workspace to the
-    /// person named; deleting removes the projects and routines. Either way
-    /// they leave every workspace.
+    /// Transferring hands the projects and the workspace to the person named;
+    /// deleting removes the projects. Either way they leave every workspace.
     #[test]
     fn removing_transfers_or_deletes_what_they_hold_for_shared_projects() {
         let mut l = shared();
         let h = held(&l, "ann");
-        assert_eq!((h.projects.len(), h.routines.len(), h.owned.clone(), h.member_of.clone()), (1, 1, vec!["w".to_string()], vec!["w".to_string()]));
+        assert_eq!((h.projects.len(), h.owned.clone(), h.member_of.clone()), (1, vec!["w".to_string()], vec!["w".to_string()]));
         for c in changes(&l, "ann", &h, Some("bo")) {
             l.apply(&c);
         }
         let w = l.workspace("w").unwrap();
         assert_eq!(w.projects["p"].owner, "bo");
-        assert_eq!(w.routines["r"].by, "bo");
         assert_eq!(l.role("w", "bo"), Some(Role::Owner), "the workspace was left without its owner");
         assert_eq!(l.role("w", "ann"), None, "they stayed in the workspace");
 
@@ -207,7 +191,7 @@ mod tests {
             l.apply(&c);
         }
         let w = l.workspace("w").unwrap();
-        assert!(w.projects.is_empty() && w.routines.is_empty(), "deleting kept their shared projects or routines");
+        assert!(w.projects.is_empty(), "deleting kept their shared projects");
         assert_eq!(l.role("w", "bo"), Some(Role::Owner), "deleting left a populated workspace without an owner");
         assert_eq!(held(&l, "bo"), Held { member_of: vec!["w".into()], ..Default::default() });
     }
@@ -223,6 +207,5 @@ mod tests {
         assert_eq!(l.role("w", "bo"), Some(Role::Owner), "existing workspace member was not promoted to owner");
         let w = l.workspace("w").unwrap();
         assert_eq!(w.projects["p"].owner, "bo");
-        assert_eq!(w.routines["r"].by, "bo");
     }
 }

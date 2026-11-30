@@ -50,7 +50,6 @@ pub fn router() -> Router<Arc<Kernel>> {
         .merge(super::chat_share::router())
         .merge(super::search::router())
         .merge(super::whisper::router())
-        .merge(super::routines::router())
         .merge(super::upkeep::router())
         .merge(super::own_view::router())
         .merge(super::membership::router())
@@ -129,7 +128,7 @@ async fn one(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Pat
         Some((v.workspace().clone(), channels, v.files().cloned().collect::<Vec<File>>()))
     });
     let Some((w, channels, files)) = seen else { return refuse(StatusCode::NOT_FOUND, "no such workspace") };
-    Ok(Json(json!({ "id": w.id, "name": w.name, "role": role, "members": w.members, "channels": channels, "connectors": w.connectors, "files": files, "knowledge": w.entries(None).iter().map(|e| (e.id.clone(), e.statement.clone())).collect::<BTreeMap<_, _>>(), "local_ceiling": w.local_ceiling, "routines": w.routines.iter().filter(|(_, r)| w.sees(&r.channel, &p.id)).collect::<BTreeMap<_, _>>(), "projects": w.projects.values().filter(|d| d.may_read(&p.id)).map(|d| json!({ "id": d.id, "name": d.name })).collect::<Vec<_>>(), "agent": { "id": crate::agent_id::of(&p.id), "name": super::chat_routes::name_of(&k, &crate::agent_id::of(&p.id)), "mention": crate::agent_id::MENTION } })).into_response())
+    Ok(Json(json!({ "id": w.id, "name": w.name, "role": role, "members": w.members, "channels": channels, "connectors": w.connectors, "files": files, "knowledge": w.entries(None).iter().map(|e| (e.id.clone(), e.statement.clone())).collect::<BTreeMap<_, _>>(), "local_ceiling": w.local_ceiling, "projects": w.projects.values().filter(|d| d.may_read(&p.id)).map(|d| json!({ "id": d.id, "name": d.name })).collect::<Vec<_>>(), "agent": { "id": crate::agent_id::of(&p.id), "name": super::chat_routes::name_of(&k, &crate::agent_id::of(&p.id)), "mention": crate::agent_id::MENTION } })).into_response())
 }
 
 /// Rename the shared project: any member may, as anyone in it may write its

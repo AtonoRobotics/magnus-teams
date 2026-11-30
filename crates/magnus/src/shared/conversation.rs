@@ -147,12 +147,29 @@ impl Kernel {
             self.emit("poll", Ev::Shared(Change::Chat { workspace: workspace.clone(), chat: Chat::FollowedUp { channel: channel.clone(), thread: thread.clone() } })).await?;
             let objective = follow_up_objective(&question);
             let pick = crate::say::Pick { model: None, reasoning: None };
-            if let Err(e) = self.reply_in_room_as("poll", &workspace, &channel, &person, &objective, Some(thread), None, pick, true, None).await {
+            if let Err(e) = self.reply_in_room_as("poll", &workspace, &channel, &person, &objective, Some(thread), pick, true).await {
                 tracing::warn!("shared follow-up for {person} in {workspace}: {e:#}");
             }
         }
         Ok(())
     }
+}
+
+const FOLLOW_UP_TICK_SECS: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Resumes pending shared-channel answer watchers on boot and checks each
+/// minute for quiet questions to follow up on.
+pub fn schedule(k: Arc<Kernel>) {
+    k.resume_answer_watchers();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval(FOLLOW_UP_TICK_SECS);
+        loop {
+            t.tick().await;
+            if let Err(e) = k.follow_up_quiet_threads().await {
+                tracing::warn!("shared follow-ups: {e:#}");
+            }
+        }
+    });
 }
 
 /// What a follow-up asks the person's own agent: their question, cut to

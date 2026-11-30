@@ -13,8 +13,8 @@ use crate::kernel::Kernel;
 use crate::people::{After, Refusal};
 use serde_json::{json, Value};
 
-/// What becomes of the shared project work of someone removed: the projects and
-/// routines they hold for workspaces, and the workspaces they own.
+/// What becomes of the shared project work of someone removed: the projects
+/// they hold for workspaces, and the workspaces they own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SharedWork {
     /// Left as it is: the console's removal, which never said.

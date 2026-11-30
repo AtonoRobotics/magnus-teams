@@ -1,7 +1,6 @@
 //! Shared project log change variants and payload types.
 
 use super::knowledge::{Entry, Project};
-use super::routines::Routine;
 use super::{chat, coedit, Role};
 use serde::{Deserialize, Serialize};
 
@@ -312,4 +311,20 @@ impl From<RecordedRun> for Change {
     fn from(t: RecordedRun) -> Change {
         Change::Run { workspace: t.workspace, channel: t.channel, thread: t.thread, task: t.task, requester: t.requester, history: t.history, sub: t.sub, outside: t.outside }
     }
+}
+
+/// Retired shared-workspace routine payload (`Change::Routine`), kept as an
+/// append-only serde reader so older event logs replay cleanly.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Routine {
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub every_hours: i64,
+    #[serde(default)]
+    pub by: String,
+    #[serde(default)]
+    pub last_at: Option<chrono::DateTime<chrono::Utc>>,
 }

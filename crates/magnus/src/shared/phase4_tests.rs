@@ -215,3 +215,39 @@ async fn peer_ask_queues_inbox_card_for_target_member_never_runs_unapproved_and_
     }
     panic!("approved peer ask reply never posted");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quiet_question_is_followed_up_by_its_askers_own_agent() {
+    let (s, _sam, _mo, ws, channel) = setup_shared().await;
+    s.k.emit("test", Ev::Shared(Change::Chat { workspace: ws.clone(), chat: Chat::AgentMode { channel: channel.clone(), mode: super::chat::AgentMode::WhenHelpful } }))
+        .await
+        .unwrap();
+    let at = chrono::Utc::now() - chrono::Duration::hours(30);
+    let message = super::Message { id: "q1".into(), sender: "mo".into(), text: "Who has the launch deck?".into(), thread: None, at };
+    s.k.emit("person:mo", Ev::Shared(Change::Message { workspace: ws.clone(), channel: channel.clone(), message })).await.unwrap();
+    s.k.follow_up_quiet_threads().await.unwrap();
+    let whispers = s.k.read(|st| st.shared.whispers_by(&ws, &channel, "mo").into_iter().cloned().collect::<Vec<_>>());
+    assert_eq!(whispers.len(), 1, "expected one follow-up reply: {whispers:?}");
+    assert!(!whispers[0].shared, "a follow-up nobody asked for stays unshared until released");
+    s.k.follow_up_quiet_threads().await.unwrap();
+    assert_eq!(s.k.read(|st| st.shared.whispers_by(&ws, &channel, "mo").len()), 1, "a quiet thread was followed up twice");
+    s.done().await;
+}
+
+#[test]
+fn retired_shared_routine_events_still_deserialize_and_replay_cleanly() {
+    let mut ledger = super::Ledger::default();
+    for raw in [
+        json!({ "change": "created", "workspace": "w1", "name": "Ops", "owner": "sam" }),
+        json!({ "change": "routine", "workspace": "w1", "id": "r1", "routine": { "channel": "c1", "text": "Daily check", "every_hours": 24, "by": "sam" } }),
+        json!({ "change": "routine_ran", "workspace": "w1", "id": "r1", "task": "t1", "at": "2026-11-30T08:00:00Z" }),
+        json!({ "change": "routine_failed", "workspace": "w1", "id": "r1", "error": "none", "at": "2026-11-30T09:00:00Z" }),
+        json!({ "change": "routine_skipped", "workspace": "w1", "id": "r1", "task": "t1", "reason": "open", "at": "2026-11-30T10:00:00Z" }),
+        json!({ "change": "routine_stopped", "workspace": "w1", "id": "r1", "reason": "stopped", "at": "2026-11-30T11:00:00Z" }),
+        json!({ "change": "routine_removed", "workspace": "w1", "id": "r1" }),
+    ] {
+        let c: Change = serde_json::from_value(raw).expect("retired routine Change variant deserializes");
+        ledger.apply(&c);
+    }
+    assert_eq!(ledger.workspace("w1").unwrap().name, "Ops");
+}

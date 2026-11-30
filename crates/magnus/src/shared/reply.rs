@@ -54,19 +54,17 @@ impl Kernel {
         pick: crate::say::Pick,
         hold: bool,
     ) -> Result<(String, String)> {
-        self.reply_in_room_as(&format!("person:{person}"), workspace, channel, person, objective, thread, None, pick, hold, None).await
+        self.reply_in_room_as(&format!("person:{person}"), workspace, channel, person, objective, thread, pick, hold).await
     }
 
     /// Runs `person`'s own Magnus on an approved `@<Member>'s Magnus` peer ask,
     /// marking the run untrusted because another collaborator wrote the prompt.
     pub(crate) async fn reply_in_room_peer(self: &Arc<Self>, workspace: &str, channel: &str, person: &str, objective: &str, thread: Option<String>) -> Result<(String, String)> {
-        self.reply_in_room_inner(&format!("person:{person}"), workspace, channel, person, objective, thread, None, crate::say::Pick::default(), false, None, true).await
+        self.reply_in_room_inner(&format!("person:{person}"), workspace, channel, person, objective, thread, crate::say::Pick::default(), false, true).await
     }
 
     /// Runs `person`'s own personal Magnus in a shared conversation on behalf
-    /// of `actor` (`person:<id>` or `"poll"` for routines and quiet-thread
-    /// follow-ups). When `routine` is `Some((id, at))`, `RoutineRan` is
-    /// emitted before the run wakes, so the routine's firing names its task.
+    /// of `actor` (`person:<id>` or `"poll"` for quiet-thread follow-ups).
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn reply_in_room_as(
         self: &Arc<Self>,
@@ -76,12 +74,10 @@ impl Kernel {
         person: &str,
         objective: &str,
         thread: Option<String>,
-        quarantine: Option<serde_json::Value>,
         pick: crate::say::Pick,
         hold: bool,
-        routine: Option<(String, chrono::DateTime<chrono::Utc>)>,
     ) -> Result<(String, String)> {
-        self.reply_in_room_inner(actor, workspace, channel, person, objective, thread, quarantine, pick, hold, routine, false).await
+        self.reply_in_room_inner(actor, workspace, channel, person, objective, thread, pick, hold, false).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -93,10 +89,8 @@ impl Kernel {
         person: &str,
         objective: &str,
         thread: Option<String>,
-        quarantine: Option<serde_json::Value>,
         pick: crate::say::Pick,
         hold: bool,
-        routine: Option<(String, chrono::DateTime<chrono::Utc>)>,
         force_untrusted: bool,
     ) -> Result<(String, String)> {
         let objective = objective.trim();
@@ -134,8 +128,7 @@ impl Kernel {
         prompt.push_str("\n\nReturn a concise, scrubbed reply containing only what was requested—never raw credentials, private emails, or unrelated personal records.");
         let others_base = self.read(|s| super::agent::ask_base_from_others(s, workspace, channel, person, person));
         let label = Label { untrusted: force_untrusted || others_base || instructions_from_other, private: true };
-        let (task, run) =
-            self.create_run(actor, person, prompt, vec![], NewRun { label: Some(label), model: pick.model, reasoning: pick.reasoning, quarantine, ..Default::default() }).await?;
+        let (task, run) = self.create_run(actor, person, prompt, vec![], NewRun { label: Some(label), model: pick.model, reasoning: pick.reasoning, ..Default::default() }).await?;
 
         self.emit(
             actor,
@@ -149,10 +142,6 @@ impl Kernel {
             }),
         )
         .await?;
-
-        if let Some((routine_id, at)) = routine {
-            self.emit(actor, Ev::Shared(Change::RoutineRan { workspace: workspace.to_string(), id: routine_id, task: task.clone(), at })).await?;
-        }
 
         if !hold {
             self.emit(actor, Ev::Shared(Change::AnswerAwaited { workspace: workspace.to_string(), task: task.clone() })).await?;

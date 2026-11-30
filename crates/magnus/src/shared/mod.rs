@@ -80,10 +80,6 @@ pub(crate) mod reply;
 pub(crate) mod report;
 mod role;
 mod routes;
-mod routine_sweep;
-#[cfg(test)]
-mod routine_tests;
-pub(crate) mod routines;
 mod search;
 pub(crate) mod sign_in;
 #[cfg(test)]
@@ -98,13 +94,12 @@ pub(crate) use agent::shared_specs as specs;
 pub(crate) use agent::signs_in_per_person;
 pub(crate) use agent::{SharedOp, BUILTINS};
 pub use change::{Change, File, Message, Note, RecordedRun};
+pub use conversation::schedule;
 pub use role::Role;
 pub use routes::router;
-pub use routines::schedule;
 pub use upkeep::{pack_files, unpack_files};
 
 use knowledge::{Entry, Project, Weight};
-use routines::Routine;
 use whisper::Whisper;
 
 use serde::Serialize;
@@ -124,7 +119,6 @@ pub struct Workspace {
     pub knowledge: BTreeMap<String, Entry>,
     pub projects: BTreeMap<String, Project>,
     pub local_ceiling: Option<crate::local::Mode>,
-    pub routines: BTreeMap<String, Routine>,
     pub chat: chat::ChatState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
@@ -245,7 +239,6 @@ impl Ledger {
             Change::Member { workspace, person, role } => {
                 if let Some(w) = self.workspaces.get_mut(workspace) {
                     w.members.insert(person.clone(), *role);
-                    routines::apply(w, c);
                 }
             }
             Change::Removed { workspace, person } => {
@@ -258,7 +251,6 @@ impl Ledger {
                         d.members.retain(|m| m != person);
                         d.curators.retain(|c| c != person);
                     }
-                    routines::apply(w, c);
                 }
             }
             Change::Channel { workspace, channel, name } => {
@@ -357,16 +349,12 @@ impl Ledger {
                     ch.project = project.clone();
                 }
             }
-            Change::Routine { workspace, .. }
-            | Change::RoutineRemoved { workspace, .. }
-            | Change::RoutineRan { workspace, .. }
-            | Change::RoutineFailed { workspace, .. }
-            | Change::RoutineSkipped { workspace, .. }
-            | Change::RoutineStopped { workspace, .. } => {
-                if let Some(w) = self.workspaces.get_mut(workspace) {
-                    routines::apply(w, c);
-                }
-            }
+            Change::Routine { .. }
+            | Change::RoutineRemoved { .. }
+            | Change::RoutineRan { .. }
+            | Change::RoutineFailed { .. }
+            | Change::RoutineSkipped { .. }
+            | Change::RoutineStopped { .. } => {}
             Change::Renamed { workspace, name } => {
                 // A deleted name reads empty: the name before it stands.
                 if let Some(w) = self.workspaces.get_mut(workspace).filter(|_| !name.is_empty()) {
