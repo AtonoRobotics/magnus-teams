@@ -20,6 +20,11 @@ pub enum RunKind {
     /// A chat turn the server started to return an ended task's outcome
     /// (`outcomes`): the person asked nothing in it.
     OutcomeTurn,
+    /// A chat turn the server started in the conversation open work came
+    /// from, once a reply or its time woke it (`open_work`): the person
+    /// asked nothing in it, and it is Magnus's own initiative, as a review
+    /// is.
+    WorkTurn,
     /// Work the person asked for, from a conversation or elsewhere.
     Task,
     /// A schedule's run.
@@ -83,7 +88,13 @@ impl RunKind {
     fn own(s: &State, run: &str) -> RunKind {
         let Some(t) = s.runs.get(run).and_then(|r| s.tasks.get(&r.task)) else { return RunKind::Task };
         if t.is_chat_turn() {
-            return if s.outcomes.of(&t.task_id).is_some() { RunKind::OutcomeTurn } else { RunKind::ChatTurn };
+            return if s.outcomes.of(&t.task_id).is_some() {
+                RunKind::OutcomeTurn
+            } else if s.open_work.turn(run).is_some() {
+                RunKind::WorkTurn
+            } else {
+                RunKind::ChatTurn
+            };
         }
         if t.review {
             RunKind::Review
@@ -96,11 +107,17 @@ impl RunKind {
         }
     }
 
-    /// A chat turn of the person's (an outcome turn too): offered the chat
-    /// tools and `show`, never a task's records, and told the person's
-    /// grants.
+    /// A chat turn of the person's (an outcome or work turn too): offered
+    /// the chat tools and `show`, never a task's records, and told the
+    /// person's grants.
     pub fn is_chat_turn(&self) -> bool {
-        matches!(self, RunKind::ChatTurn | RunKind::OutcomeTurn)
+        matches!(self, RunKind::ChatTurn | RunKind::OutcomeTurn | RunKind::WorkTurn)
+    }
+
+    /// A turn the server started, whose text is not the person's: an
+    /// outcome turn or a work turn. It reports, and asked nothing itself.
+    pub fn server_turn(&self) -> bool {
+        matches!(self, RunKind::OutcomeTurn | RunKind::WorkTurn)
     }
 
     /// The instructions it runs under. A sub-agent's are a task's.
@@ -131,18 +148,24 @@ impl RunKind {
         }
     }
 
-    /// Work nobody watches as it runs, whose asks expire (`unattended`).
+    /// Work nobody watches as it runs, whose asks expire (`unattended`): a
+    /// work turn too, which starts while the person may be away.
     pub fn unattended(&self) -> bool {
-        self.under_schedule() || self.is_background()
+        match self {
+            RunKind::WorkTurn => true,
+            RunKind::SubAgent(top) => top.unattended(),
+            _ => self.under_schedule() || self.is_background(),
+        }
     }
 
     /// Whether the loop policy (`suggest`, `interrupt`, `act`) governs it
     /// (#368): a review or a schedule's run, or a sub-agent of one, as its
     /// top run is (2026-11-13-loop-policy-through-the-chain). Work the
-    /// person directed is not the loop.
+    /// person directed is not the loop. A work turn is the review it
+    /// replaces, so it is governed as one.
     pub fn loop_governed(&self) -> bool {
         match self {
-            RunKind::Review | RunKind::Scheduled => true,
+            RunKind::Review | RunKind::Scheduled | RunKind::WorkTurn => true,
             RunKind::SubAgent(top) => top.loop_governed(),
             _ => false,
         }

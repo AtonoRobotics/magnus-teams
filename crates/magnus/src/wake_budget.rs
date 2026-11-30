@@ -22,7 +22,8 @@ pub const DAY_SECS: i64 = 86_400;
 /// Why no review may wake for `person` at `now`, when none may: the wakes
 /// of the last hour or day are spent.
 pub fn refused(s: &State, person: &str, now: DateTime<Utc>) -> Option<String> {
-    let since = |secs| s.inbox.wakes_of(person).filter(|t| **t > now - Duration::seconds(secs)).count();
+    // A turn woken for open work stands in for a review, so it counts as one.
+    let since = |secs| s.inbox.wakes_of(person).chain(s.open_work.turn_starts(person)).filter(|t| **t > now - Duration::seconds(secs)).count();
     if since(DAY_SECS) >= MAX_WAKES_PER_DAY {
         return Some(format!("{MAX_WAKES_PER_DAY} reviews woke in the last day, the most a day allows"));
     }

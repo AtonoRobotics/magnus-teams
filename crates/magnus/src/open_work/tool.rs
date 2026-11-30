@@ -229,8 +229,7 @@ impl Kernel {
             return None;
         }
         let open = if here.is_empty() { String::new() } else { format!(" Open here: {}.", here.join(", ")) };
-        let again =
-            if kind.is_chat_turn() || kind == RunKind::OutcomeTurn { " Then give your answer again in full: it is what the person sees." } else { " Then finish as before." };
+        let again = if kind.is_chat_turn() { " Then give your answer again in full: it is what the person sees." } else { " Then finish as before." };
         Some(format!(
             "Before this run ends, say where the work stands with work_status: done; waiting (what for, what reply on which thread or from whom, by when, and what you will do then); needs_you; or handed_back.{open}{again}"
         ))

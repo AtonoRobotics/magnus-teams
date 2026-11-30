@@ -7,7 +7,8 @@
 //! then), needs the person, or handed back. A run that changed something,
 //! or that runs where an item is open, is asked once to say so before it
 //! ends (`Kernel::open_work_nudge`). A waited-for reply, or the time, wakes
-//! a review that names the item (`wake.rs`). The person sees the open
+//! a review that names the item (`wake.rs`), or, for work that came from a
+//! conversation, a turn in it (`turn.rs`). The person sees the open
 //! items in the app and can drop one.
 //!
 //! The ledger keeps no words: what an item is for, what Magnus does then
@@ -15,6 +16,7 @@
 //! through the person's wall like a commitment's.
 
 mod tool;
+mod turn;
 mod wake;
 
 use crate::tools::Label;
@@ -23,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub use tool::router;
+pub(crate) use turn::{turn_reply_shows, turn_thread};
 pub(crate) use wake::{due_to_wake, is_reply, news, of_reason, reason, same_app};
 
 /// Where a piece of work stands.
@@ -126,6 +129,8 @@ pub enum Change {
     Set(Box<Set>),
     /// A review started for it.
     Woken { id: String, run: String, why: Why },
+    /// A turn started for it in the conversation it came from (`turn.rs`).
+    TurnStarted { id: String, person: String, run: String, why: Why },
     /// The person dropped it.
     Dropped { id: String, person: String },
 }
@@ -134,7 +139,7 @@ impl Change {
     pub fn run(&self) -> Option<&str> {
         match self {
             Change::Set(set) => Some(&set.run),
-            Change::Woken { run, .. } => Some(run),
+            Change::Woken { run, .. } | Change::TurnStarted { run, .. } => Some(run),
             Change::Dropped { .. } => None,
         }
     }
@@ -172,16 +177,30 @@ impl Item {
     }
 }
 
-/// Every person's items, open or closed. A dropped one leaves.
+/// A turn started in an item's conversation: the item, its person, when,
+/// and where the turn left the item, once it said.
+#[derive(Clone, Debug)]
+pub struct Turn {
+    pub item: String,
+    pub person: String,
+    pub at: DateTime<Utc>,
+    pub left: Option<Status>,
+}
+
+/// Every person's items, open or closed. A dropped one leaves; the turns
+/// woken for it stay, so a turn's text still reads as the server's.
 #[derive(Default, Clone, Debug)]
 pub struct Ledger {
     items: BTreeMap<String, Item>,
+    /// Turns by their run.
+    turns: BTreeMap<String, Turn>,
 }
 
 /// Their items, which say what they are working on.
 impl crate::forget::Forget for Ledger {
     fn forget(&mut self, who: &crate::forget::Erased) {
         self.items.retain(|_, i| !who.is(&i.person));
+        self.turns.retain(|_, t| !who.is(&t.person));
     }
 }
 
@@ -190,6 +209,9 @@ impl Ledger {
         match c {
             Change::Set(set) => {
                 let Set { id, person, run, task, thread, status, waiting_app, waiting_thread, by, label, .. } = &**set;
+                if let Some(t) = self.turns.get_mut(run).filter(|t| &t.item == id && &t.person == person) {
+                    t.left = Some(*status);
+                }
                 let i = self.items.entry(id.clone()).or_insert_with(|| Item {
                     id: id.clone(),
                     person: person.clone(),
@@ -228,6 +250,12 @@ impl Ledger {
                     i.woken_runs.push(run.clone());
                 }
             }
+            Change::TurnStarted { id, person, run, why } => {
+                let Some(i) = self.items.get_mut(id).filter(|i| &i.person == person) else { return };
+                i.woken.push(*why);
+                i.woken_runs.push(run.clone());
+                self.turns.insert(run.clone(), Turn { item: id.clone(), person: person.clone(), at, left: None });
+            }
             Change::Dropped { id, person } => {
                 if self.items.get(id).is_some_and(|i| &i.person == person) {
                     self.items.remove(id);
@@ -245,6 +273,16 @@ impl Ledger {
         let mut v: Vec<&Item> = self.items.values().filter(|i| i.person == person && i.status.open()).collect();
         v.sort_by_key(|i| i.at);
         v.into_iter()
+    }
+
+    /// The turn `run` is, when it is one started for an item.
+    pub fn turn(&self, run: &str) -> Option<&Turn> {
+        self.turns.get(run)
+    }
+
+    /// When the person's turns for items started, which their wake budget counts.
+    pub fn turn_starts<'a>(&'a self, person: &'a str) -> impl Iterator<Item = &'a DateTime<Utc>> + 'a {
+        self.turns.values().filter(move |t| t.person == person).map(|t| &t.at)
     }
 
     /// The person's items, open and closed.
@@ -290,6 +328,26 @@ mod tests {
         l.apply(4, Utc::now(), &set("work_1", "sam", "r2", Status::Done));
         assert_eq!(l.open_of("sam").count(), 0);
         assert_eq!(l.of("sam").count(), 1);
+    }
+
+    /// A turn woken for an item is known by its run, keeps where it left
+    /// the item, counts for its person's wake budget, and stays known once
+    /// the item is dropped, so its text still reads as the server's.
+    #[test]
+    fn a_turn_for_an_item_keeps_where_it_left_it() {
+        let mut l = Ledger::default();
+        l.apply(1, Utc::now(), &set("work_1", "sam", "r1", Status::Waiting));
+        l.apply(2, Utc::now(), &Change::TurnStarted { id: "work_1".into(), person: "bob".into(), run: "r_bob".into(), why: Why::Replied });
+        assert!(l.turn("r_bob").is_none(), "someone else's turn for sam's item");
+        l.apply(3, Utc::now(), &Change::TurnStarted { id: "work_1".into(), person: "sam".into(), run: "r2".into(), why: Why::Replied });
+        assert_eq!(l.get("work_1").unwrap().woken_runs, vec!["r2".to_string()]);
+        assert_eq!(l.turn("r2").map(|t| (t.item.as_str(), t.left)), Some(("work_1", None)));
+        l.apply(4, Utc::now(), &set("work_1", "sam", "r2", Status::Done));
+        assert_eq!(l.turn("r2").and_then(|t| t.left), Some(Status::Done));
+        assert_eq!(l.turn_starts("sam").count(), 1);
+        assert_eq!(l.turn_starts("bob").count(), 0);
+        l.apply(5, Utc::now(), &Change::Dropped { id: "work_1".into(), person: "sam".into() });
+        assert!(l.turn("r2").is_some());
     }
 
     #[test]

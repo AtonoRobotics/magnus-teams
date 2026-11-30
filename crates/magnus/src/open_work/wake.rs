@@ -97,8 +97,9 @@ impl Kernel {
         out
     }
 
-    /// What a review woken for an item reads first.
-    pub(crate) async fn open_work_woke(&self, person: &str, id: &str, why: Why) -> String {
+    /// What a review woken for an item reads first, or a turn in its
+    /// conversation (`into` names which).
+    pub(crate) async fn open_work_woke(&self, person: &str, id: &str, why: Why, into: &str) -> String {
         let Some(i) = self.read(|s| s.open_work.get(id).cloned()) else { return String::new() };
         let words = self.open_work_words(person, std::slice::from_ref(&i)).await.unwrap_or_default();
         let happened = match why {
@@ -111,12 +112,13 @@ impl Kernel {
         };
         let stopped = if stopped.is_empty() { String::new() } else { format!(" Its planned send {} did not go: the reply came first.", stopped.join(", ")) };
         let from = match (&i.thread, &i.task) {
+            (Some(_), _) if into == "turn" => String::new(),
             (Some(t), _) => format!(" It came from conversation {t}."),
             (None, Some(t)) => format!(" It came from task {t}."),
             _ => String::new(),
         };
         format!(
-            "The open work that woke this review:\n{}{happened}, carry the work on, and record where it stands now with work_status and id {id}.{stopped}{from}\n\n",
+            "The open work that woke this {into}:\n{}{happened}, carry the work on, and record where it stands now with work_status and id {id}.{stopped}{from}\n\n",
             super::tool::line(&i, words.get(&i.id))
         )
     }

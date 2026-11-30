@@ -46,8 +46,8 @@ its deadline. A wake is a review of the person that names the item and
 reads it first: what it is for, what it waits on and what to do now, with
 the item's thread or task to carry on from. It takes the same wake budget
 as any review. Arrivals that match no wait go to the review loop as
-before. (A turn inside the item's own thread would read better, but the
-thread turn is tied to returning a task's outcome today; it can follow.)
+before. Work that came from a conversation wakes as a turn in that
+conversation instead (2026-11-29-woken-work-carries-on-in-its-conversation).
 
 **Approved plans.** Magnus may plan a message for later with `plan_send`:
 the exact send (a mail, calendar or chat send, as it would call it), a

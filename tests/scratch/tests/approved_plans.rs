@@ -2,7 +2,7 @@
 //! Magnus plans a message for later with `plan_send`, staged like any
 //! send. Nothing goes until the person approves it; once they have, it goes
 //! at its time without them. A reply its work waits on stops it first, and
-//! wakes the work.
+//! wakes the work in its conversation.
 
 use magnus_invariants::*;
 use serde_json::{json, Value};
@@ -12,7 +12,8 @@ use std::time::Duration;
 const CHAT: &str = "talking with the person you work for in a chat";
 const PASS: &str = "You keep the person's long-term memory";
 const REVIEW: &str = "reviewing one person's state";
-const WOKE: &str = "The open work that woke this review";
+const WOKE: &str = "The open work that woke this turn";
+const TURN: &str = "open work you recorded in this conversation woke";
 const STOPPED: &str = "did not go: the reply came first";
 
 fn said(c: &Conversation) -> String {
@@ -40,8 +41,8 @@ async fn planned(api: &Api) -> Vec<Value> {
     v["items"].as_array().cloned().unwrap_or_default().into_iter().filter(|i| !i["plan"].is_null()).collect()
 }
 
-/// Chat turns follow `turns`; reviews keep their first message in `woke`
-/// and finish; the memory pass finishes quietly.
+/// Chat turns follow `turns`; a turn woken for open work keeps its text in
+/// `woke` and finishes; reviews and the memory pass finish quietly.
 fn model(turns: impl Fn(&str, usize) -> Reply + Send + Sync + 'static, woke: Arc<Mutex<Vec<String>>>) -> model::Script {
     let turns = Arc::new(turns);
     script(move |c| {
@@ -52,10 +53,13 @@ fn model(turns: impl Fn(&str, usize) -> Reply + Send + Sync + 'static, woke: Arc
                 return Reply::Text(String::new());
             }
             if sys.contains(REVIEW) {
-                if c.turn() == 0 {
-                    woke.lock().unwrap().push(said(&c));
-                }
                 return done("Reviewed.");
+            }
+            if sys.contains(CHAT) && c.text().contains(TURN) {
+                if c.turn() == 0 {
+                    woke.lock().unwrap().push(c.text());
+                }
+                return Reply::Text("Dana replied.".into());
             }
             if sys.contains(CHAT) {
                 return turns(&said(&c), c.turn());
@@ -123,7 +127,7 @@ async fn a_planned_send_goes_at_its_time_only_once_approved() {
 }
 
 /// The reply the work waits on comes before the plan's time: the plan does
-/// not go, and the woken review says so.
+/// not go, and the turn woken in the work's conversation says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_reply_the_work_waits_on_stops_its_plan_and_wakes_the_work() {
     let mail = mcp::mail().start().await;
@@ -181,7 +185,7 @@ async fn the_reply_the_work_waits_on_stops_its_plan_and_wakes_the_work() {
         async move { woke.lock().unwrap().iter().find(|w| w.contains(WOKE) && w.contains(&work)).cloned() }
     })
     .await;
-    assert!(first.contains(STOPPED), "the woken review does not say its plan was stopped: {first}");
+    assert!(first.contains(STOPPED), "the woken turn does not say its plan was stopped: {first}");
     assert!(planned(&bob).await.is_empty(), "the stopped plan is still on the person's list");
     assert_eq!(mail.effects("send"), 0, "a stopped plan went out");
 }
