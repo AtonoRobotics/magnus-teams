@@ -53,7 +53,7 @@ await step("sign in and open the conversation", async () => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
   // Nova's rail lists no conversations: its Conversations button slides the
-  // full sidebar in (decisions/2026-11-21-aurora-rail.md).
+  // full sidebar in (the 2026-11-21 rail decision in decisions/).
   await page.getByRole("button", { name: "Conversations", exact: true }).click();
   await page.locator(`nav.side a[href="#/chat/${thread}"]`).first().click();
   await page.locator(`#thread [data-chat-task="${memo}"]`).waitFor({ timeout: T });

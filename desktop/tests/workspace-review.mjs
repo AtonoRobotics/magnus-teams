@@ -73,7 +73,7 @@ await step("a card's other copy, redrawn, leaves the one being typed in alone", 
 
 // The sidebar lists each project with its chats under it, not again in
 // Recents; Nova's rail opens it from Conversations
-// (decisions/2026-11-21-aurora-rail.md).
+// (the 2026-11-21 rail decision in decisions/).
 await step("every conversation in a project sits under it", async () => {
   await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const toggle = page.locator("nav.side .nav-project-toggle").first();
