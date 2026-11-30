@@ -71,8 +71,6 @@ const NOT_NAMES: &[&str] = &[
     "anyone",
     "anybody",
     "all",
-    "team",
-    "the team",
     "them all",
     "myself",
     "yourself",
