@@ -147,7 +147,10 @@ async function openSettingsModal(which) {
     const host = $("#setting", d);
     if (host) {
       host.dataset.section = sec[0];
+      // Emptied here, so paint() must not think it still shows what it drew
+      // last: choosing the same tab again would leave it blank.
       host.innerHTML = "";
+      host._html = null;
     }
     if (!d.open) d.showModal();
     if (host) await sec[2](host);
