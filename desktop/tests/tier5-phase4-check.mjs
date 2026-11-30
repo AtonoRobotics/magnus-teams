@@ -73,7 +73,6 @@ import vm from "node:vm";
     MobileApprove: { show: noop },
     Projects: { showList: noop, show: noop },
     Discover: { show: noop },
-    PlanSurface: { renderLiveCard: () => "" },
     ExploreIdeas: { open: () => [], isNotice: () => false, isIdea: () => false },
     ConnectWeb: { finish: async () => {} },
     AdminState: { standing: null },

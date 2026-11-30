@@ -1,6 +1,7 @@
-// A shared project's views in the Canvas (shared-canvas.js): SharedCanvas.view()
-// renders Tasks, Files, Routines, Knowledge and Project settings natively in
-// the single Canvas (#detail).
+// A shared conversation's side views in the Canvas (shared-canvas.js):
+// SharedCanvas.view() renders Project settings (people + shared apps), Search,
+// and Activity natively in the single Canvas (#detail), while Files, Knowledge,
+// and Instructions live on Shared Project Home (#/shared/:ws).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -16,29 +17,15 @@ const home = {
   me: "bob",
   me_name: "Bob",
   agent: { id: "agent:me", name: "My Magnus", mention: "Magnus" },
-  computer: "comp-ws1",
   members: [
     { id: "bob", name: "Bob", role: "owner", online: true },
     { id: "alice", name: "Alice", role: "member", online: true },
   ],
   channels: [
-    { id: "c1", name: "general", project: "p1", mode: "mentions", notify: "all", unread: 0, mentions: 0, direct: null },
+    { id: "c1", name: "general", project: null, mode: "mentions", notify: "all", unread: 0, mentions: 0, direct: null },
   ],
-  projects: [{ id: "p1", name: "Launch Q4", owner: "bob", members: ["bob", "alice"], progress: { done: 1, total: 2 }, channels: ["c1"] }],
+  projects: [],
   apps: [],
-};
-const panelData = {
-  project: home.projects[0],
-  channels: ["c1"],
-  files: [{ name: "brief.pdf", size: 2048, by: "bob", by_name: "Bob", project: "p1" }],
-  tasks: [{ id: "t1", project: "p1", title: "Ship release", status: "doing", assignee: "bob", from: null, by: "bob" }],
-  work: [],
-  delegations: [],
-  routines: [{ id: "r1", channel: "c1", text: "Weekly digest", every_hours: 168, stopped: null }],
-  members: home.members,
-  knowledge: 1,
-  progress: { done: 1, total: 2 },
-  computer: "comp-ws1",
 };
 
 const ctx = {
@@ -46,7 +33,7 @@ const ctx = {
   PANEL_TITLES: {},
   PANELS: {},
   Panel: { what: null },
-  App: { me: { id: "bob", name: "Bob" }, shared: { ws: "ws1", channel: "c1", project: "p1", home } },
+  App: { me: { id: "bob", name: "Bob" }, shared: { ws: "ws1", channel: "c1", project: null, home } },
   route: () => {},
   esc,
   enc: encodeURIComponent,
@@ -64,11 +51,17 @@ const ctx = {
   Magnus: { kind: "web" },
   Server: {
     workspaces: {
-      panel: async () => panelData,
       capabilities: async () => [{ id: "alice", name: "Alice", apps: [{ name: "linear", title: "Linear" }] }],
       people: async () => [{ id: "carol", name: "Carol" }],
-      knowledge: async () => [{ id: "k1", kind: "decision", statement: "Launch Tuesday", source: "chat", weight: "team", author: "bob", owner: "bob", thread: null, reviewed_at: "2026-11-22T00:00:00Z" }],
-      activity: async () => ({ mentions: [], replies: [] }),
+      search: async (_ws, q) => ({
+        messages: [{ channel: "c1", channel_name: "general", id: "m1", thread: null, sender: "alice", text: `Found ${q}` }],
+        files: [{ name: "brief.pdf", by: "bob" }],
+        knowledge: [{ id: "k1", kind: "decision", statement: "Launch Tuesday" }],
+      }),
+      activity: async () => ({
+        mentions: [{ channel: "c1", channel_name: "general", sender: "alice", text: "@Bob ready?", at: "2026-11-29T00:00:00Z" }],
+        replies: [],
+      }),
     },
   },
   document: { addEventListener: () => {} },
@@ -79,7 +72,7 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const f of ["side-panel.js", "user-avatar.js", "coedit.js", "shared.js", "shared-chat.js", "shared-panel.js", "shared-people.js", "shared-apps.js", "shared-command.js", "shared-canvas.js"]) {
+for (const f of ["side-panel.js", "user-avatar.js", "coedit.js", "shared.js", "shared-chat.js", "shared-knowledge.js", "shared-people.js", "shared-apps.js", "shared-command.js", "shared-canvas.js"]) {
   vm.runInContext(readFileSync(join(here, "../ui", f), "utf8"), ctx, { filename: f });
 }
 vm.runInContext("globalThis.__x = { Shared, PANELS };", ctx);
@@ -87,24 +80,7 @@ const { Shared, PANELS } = /** @type {any} */ (ctx.__x);
 Shared.home = home;
 Shared.ws = "ws1";
 
-// The Canvas renders shared views via PANELS.shared.
 assert.equal(typeof PANELS.shared, "function", "PANELS.shared is registered");
-
-const vTasks = await PANELS.shared("tasks");
-assert.match(vTasks.head, /Tasks/);
-assert.match(vTasks.body, /Ship release/);
-
-const vFiles = await PANELS.shared("files");
-assert.match(vFiles.head, /Files/);
-assert.match(vFiles.body, /brief\.pdf/);
-
-const vRoutines = await PANELS.shared("routines");
-assert.match(vRoutines.head, /Routines/);
-assert.match(vRoutines.body, /Weekly digest/);
-
-const vKnowledge = await PANELS.shared("knowledge");
-assert.match(vKnowledge.head, /Knowledge/);
-assert.match(vKnowledge.body, /Launch Tuesday/);
 
 const vSettings = await PANELS.shared("settings");
 assert.match(vSettings.head, /Project settings/);
@@ -113,6 +89,17 @@ assert.match(vSettings.body, /data-quick-add="carol"/);
 assert.match(vSettings.body, /data-invite-link/);
 assert.match(vSettings.body, /Linear/);
 assert.match(vSettings.body, /Danger zone/);
-assert.doesNotMatch(vSettings.body, /data-shared-limit|data-role/, "retired Shared Spend, role dropdowns, or Shared Apps leaked into Project settings");
+assert.doesNotMatch(vSettings.body, /data-shared-limit|data-role/, "retired Shared Spend or role dropdowns leaked into Project settings");
+
+const vSearch = await PANELS.shared("search:launch");
+assert.match(vSearch.head, /Search: launch/);
+assert.match(vSearch.body, /Found launch/);
+assert.match(vSearch.body, /brief\.pdf/);
+assert.match(vSearch.body, /Launch Tuesday/);
+
+const vActivity = await PANELS.shared("activity");
+assert.match(vActivity.head, /Activity/);
+assert.match(vActivity.body, /Alice/);
+assert.match(vActivity.body, /@Bob ready\?/);
 
 console.log("shared canvas check passed");

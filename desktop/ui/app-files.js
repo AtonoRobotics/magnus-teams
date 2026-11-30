@@ -2,16 +2,16 @@
 // verdict bars (extracted from app.js in Tier 3 Phase 4 to shrink app.js).
 "use strict";
 
-// A file wherever it is listed: its name opens it, Download saves it, and text files can open in Split Co-Edit.
+// A file wherever it is listed: its name opens it, text files can be edited in place, and Download saves it.
 // A row that has its own size and download (the Files list) asks for the name
-// and Split edit only, so the row offers one Download, not two of one name.
+// and Edit only, so the row offers one Download, not two of one name.
 /** @param {any} f @param {{ row?: boolean }} [o] */
 function fileChip(f, o = {}) {
   const editable = /\.(md|txt|json|csv|ya?ml|toml|js|ts|py|rs|html?|css)$/i.test(f.name || "") || /^text\//i.test(f.media_type || "");
-  const split = editable ? ` <button type="button" class="link small" data-file-coedit="${esc(f.id)}" data-name="${esc(f.name)}" aria-label="Edit ${esc(f.name)} in Split Co-Edit">Split edit</button>` : "";
+  const edit = editable ? ` <button type="button" class="link small" data-file-edit="${esc(f.id)}" data-name="${esc(f.name)}" data-media="${esc(f.media_type || "text/plain")}" aria-label="Edit ${esc(f.name)}">Edit</button>` : "";
   const name = `<a href="#/file/${enc(f.id)}" data-open="file:${esc(f.id)}">${esc(f.name)}</a>`;
-  if (o.row) return `<span class="fchip">${name}${split}</span>`;
-  return `<span class="fchip">${name} <span class="small faint">${esc(kb(f.size))}</span>${split} <button class="link small" data-file-download="${esc(f.id)}" data-name="${esc(f.name)}" aria-label="Download ${esc(f.name)}">Download</button></span>`;
+  if (o.row) return `<span class="fchip">${name}${edit}</span>`;
+  return `<span class="fchip">${name} <span class="small faint">${esc(kb(f.size))}</span>${edit} <button class="link small" data-file-download="${esc(f.id)}" data-name="${esc(f.name)}" aria-label="Download ${esc(f.name)}">Download</button></span>`;
 }
 
 // One tap records the person's verdict on an outcome; a note is optional.
@@ -84,19 +84,41 @@ async function drawPageCards(root) {
   }));
 }
 
+function textToBase64(text) {
+  return btoa(Array.from(new TextEncoder().encode(text), b => String.fromCharCode(b)).join(""));
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("click", async e => {
-    const btn = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest?.("[data-file-coedit]"));
-    if (!btn || typeof globalThis.SplitCoedit === "undefined") return;
-    const id = btn.dataset.fileCoedit;
+    const btn = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest?.("[data-file-edit]"));
+    if (!btn || typeof globalThis.DocEditor === "undefined") return;
+    const id = btn.dataset.fileEdit;
     const name = btn.dataset.name || "Document";
-    let content = "";
+    const mediaType = btn.dataset.media || "text/plain";
+    let content = "", meta = null;
     try {
       if (id && typeof Magnus !== "undefined" && typeof Magnus.dataUrl === "function") {
         content = decodeText(await Magnus.dataUrl(`/v1/files/${enc(id)}`, "text/plain"));
       }
-    } catch { /* open empty draft if offline */ }
-    globalThis.SplitCoedit.open({ title: name, content });
+      if (id && typeof Server !== "undefined" && Server.files?.info) {
+        meta = await Server.files.info(id).catch(() => null);
+      }
+    } catch (err) { toast(err.message); return; }
+    globalThis.DocEditor.open({
+      title: name,
+      content,
+      onSave: typeof Server !== "undefined" && Server.files?.upload ? async text => {
+        const known = meta || (typeof App !== "undefined" && (App.files || []).find(x => x.id === id)) || null;
+        await Server.files.upload({
+          name,
+          media_type: known?.media_type || mediaType,
+          data_b64: textToBase64(text),
+          project: known?.project?.id || undefined,
+        });
+        if (id) { delete glimpses[id]; delete pageTexts[id]; }
+        if (typeof refresh === "function") await refresh();
+      } : undefined,
+    });
   });
 }
 async function loadGlimpses(root) {

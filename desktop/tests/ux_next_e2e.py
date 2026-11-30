@@ -120,6 +120,8 @@ class MockMagnusHandler(http.server.SimpleHTTPRequestHandler):
             return self._send_json({"ended": [], "arrived": [], "decided": []})
         return self._send_json({"ok": True})
 
+    do_PUT = do_POST
+
 
 class MockServer(http.server.ThreadingHTTPServer):
     request_queue_size = 256
@@ -200,42 +202,28 @@ def main():
             chips_text = page.locator("[data-composer-chips]").inner_text()
             assert "@file:pricing-memo.md" in chips_text, f"Expected file chip, got: {chips_text}"
 
-            # 3. Inline Plan Comments inside PlanSurface.open().
+            # 3. DocEditor modal: edit, save via real onSave, and close.
             page.evaluate("""() => {
-              window.__planPromise = PlanSurface.open("Audit renewals, then update pricing-memo.md, then email admins");
-            }""")
-            page.wait_for_selector("[data-plan-comment='0']", timeout=3000)
-            page.locator("[data-plan-comment='0']").click()
-            page.locator("[data-plan-comment-input='0']").fill("Exclude pilot accounts")
-            page.locator("[data-plan-comment-save='0']").click()
-            page.wait_for_selector(".ic-pill", timeout=3000)
-            assert "Exclude pilot accounts" in page.locator(".ic-pill").first.inner_text()
-            rev_btn = page.locator("[data-ic-revise]")
-            assert "Revise with 1 comment" in rev_btn.inner_text()
-            rev_btn.click()
-            plan_out = page.evaluate("() => window.__planPromise")
-            assert "Exclude pilot accounts" in plan_out, f"Expected inline comment in plan output, got: {plan_out}"
-
-            # 4. Split Co-Edit Canvas: open, propose edit, accept hunk.
-            page.evaluate("""() => {
-              SplitCoedit.open({
+              window.__savedDoc = null;
+              DocEditor.open({
                 title: "pricing-memo.md",
                 content: "Legacy annual accounts renew immediately.",
-                hunks: [{ id: "h1", heading: "Grandfathering", before: "Legacy annual accounts renew immediately.", after: "Legacy annual accounts get a 90-day grandfathering window.", status: "pending" }]
+                onSave: async text => { window.__savedDoc = text; }
               });
             }""")
-            page.wait_for_selector(".split-coedit-dialog[open]", timeout=3000)
-            page.locator("[data-sc-act='accept'][data-sc-id='h1']").click()
-            merged = page.locator("[data-sc-editor]").input_value()
-            assert "90-day grandfathering window" in merged, f"Expected accepted hunk in editor, got: {merged}"
-            page.locator("[data-sc-close]").click()
+            page.wait_for_selector(".doc-editor-dialog[open]", timeout=3000)
+            page.locator("[data-doc-editor]").fill("Legacy annual accounts get a 90-day grandfathering window.")
+            page.locator("[data-doc-save]").click()
+            saved = page.evaluate("() => window.__savedDoc")
+            assert "90-day grandfathering window" in (saved or ""), f"Expected saved document text, got: {saved}"
+            page.locator("[data-doc-close]").click()
 
-            # 5. Universal Ctrl+K CommandBar.
+            # 4. Universal Ctrl+K CommandBar.
             page.keyboard.press("Control+k")
             page.wait_for_selector("#workspace-search[open]", timeout=3000)
             pal_text = page.locator("#workspace-search .palette-list").inner_text()
             assert "Approve next ask" in pal_text, f"Expected 'Approve next ask' in palette, got: {pal_text}"
-            assert "Open Split Co-Edit Canvas" in pal_text, f"Expected Split Co-Edit in palette, got: {pal_text}"
+            assert "What Magnus knows about you" in pal_text, f"Expected You page in palette, got: {pal_text}"
             page.locator("#workspace-query").fill("pricing-memo")
             assert "pricing-memo.md" in page.locator("#workspace-search .palette-list").inner_text()
             page.keyboard.press("Escape")

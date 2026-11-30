@@ -1,6 +1,6 @@
 // The page's one client of its server (decisions/2026-11-14-desktop-server-client.md).
 // Each request the page makes is a named call here, grouped by what it acts
-// on: `Server.schedules.remove(id)`, `Server.workspaces.addTask(ws, body)`.
+// on: `Server.schedules.remove(id)`, `Server.workspaces.invite(ws, email)`.
 // This file builds every path, encodes every id and holds the one error
 // policy; a script never spells out a method or a route. It sends through
 // the host's transport, `Magnus.api` (bridge.js): the app's Rust side or the
@@ -436,12 +436,10 @@ const Server = (() => {
       setInstructions: (/** @type {Id} */ w, /** @type {string} */ instructions) => put(`${ws(w)}/instructions`, { instructions }),
       capabilities: (/** @type {Id} */ w) => get(`${ws(w)}/capabilities`),
       activity: (/** @type {Id} */ w) => get(`${ws(w)}/activity`),
-      /** What a shared project's views show, for a project or the whole workspace. @param {Id} w @param {?Id} [project] */
-      panel: (w, project) => get(`${ws(w)}/panel${query({ project })}`),
       search: (/** @type {Id} */ w, /** @type {string} */ q) => get(`${ws(w)}/search${query({ q })}`),
       /** Open a direct conversation. @param {Id} w @param {{people: Id[]}} body */
       direct: (w, body) => post(`${ws(w)}/direct`, body),
-      /** Start a channel or a project. @param {Id} w @param {{kind: string, name: string}} body */
+      /** Start a channel by name. @param {Id} w @param {{name: string}} body */
       start: (w, body) => post(`${ws(w)}/start`, body),
       /** Invite by email, or make a link with no email. @param {Id} w @param {string} [email] */
       invite: (w, email) => post(`${ws(w)}/invites`, email === undefined ? {} : { email }),
@@ -456,12 +454,6 @@ const Server = (() => {
       /** @param {Id} w @param {string} app @param {{state: string, code: string, iss?: string}} body */
       appSignInComplete: (w, app, body) => post(`${ws(w)}/connectors/${enc(app)}/sign-in/complete`, body),
       appDisconnect: (/** @type {Id} */ w, /** @type {string} */ app) => del(`${ws(w)}/connectors/${enc(app)}/connection`),
-      /** @param {Id} w @param {{title: string, project?: Id, status?: string, from?: any}} body */
-      addTask: (w, body) => post(`${ws(w)}/tasks`, body),
-      updateTask: (/** @type {Id} */ w, /** @type {Id} */ id, /** @type {any} */ body) => put(`${ws(w)}/tasks/${enc(id)}`, body),
-      removeTask: (/** @type {Id} */ w, /** @type {Id} */ id) => del(`${ws(w)}/tasks/${enc(id)}`),
-      setProjectMembers: (/** @type {Id} */ w, /** @type {Id} */ project, /** @type {Id[]} */ members) => put(`${ws(w)}/projects/${enc(project)}`, { members }),
-      removeProject: (/** @type {Id} */ w, /** @type {Id} */ project) => del(`${ws(w)}/projects/${enc(project)}`),
       removeFile: (/** @type {Id} */ w, /** @type {Id} */ file) => del(`${ws(w)}/files/${enc(file)}`),
       // A co-edited file (coedit.js): its history, a check-out, a revert, and this person's open changes.
       coedit: (/** @type {Id} */ w, /** @type {string} */ name) => get(`${ws(w)}/coedit/${enc(name)}`),
@@ -481,11 +473,6 @@ const Server = (() => {
       /** Share Magnus's private answer, or a whisper, with the channel. */
       shareAnswer: (/** @type {Id} */ w, /** @type {Id} */ id) => post(`${ws(w)}/answers/${enc(id)}/share`),
       shareWhisper: (/** @type {Id} */ w, /** @type {Id} */ id) => post(`${ws(w)}/whispers/${enc(id)}/share`),
-      /** @param {Id} w @param {{channel: Id, text: string, every_hours: number}} body */
-      addRoutine: (w, body) => post(`${ws(w)}/routines`, body),
-      /** @param {Id} w @param {Id} id @param {{channel?: Id, text?: string, every_hours?: number}} body */
-      updateRoutine: (w, id, body) => patch(`${ws(w)}/routines/${enc(id)}`, body),
-      removeRoutine: (/** @type {Id} */ w, /** @type {Id} */ id) => del(`${ws(w)}/routines/${enc(id)}`),
     },
 
     /** A shared conversation or a direct one. */

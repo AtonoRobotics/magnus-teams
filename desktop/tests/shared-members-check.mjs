@@ -41,7 +41,7 @@ const sandbox = {
   location: { hash: "#/shared/w/people", origin: "https://server", pathname: "/" }, setTimeout: () => 0, clearTimeout: () => {}, console,
 };
 sandbox.globalThis = sandbox;
-const files = ["server.js", "shared.js", "shared-chat.js", "coedit.js", "shared-panel.js", "shared-command.js", "shared-people.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
+const files = ["server.js", "shared.js", "shared-chat.js", "coedit.js", "shared-knowledge.js", "shared-command.js", "shared-people.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
 vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Shared };`, sandbox);
 const { Shared } = sandbox.__x;
 Shared.home = home; Shared.ws = "w"; Shared.homes = { w: home };

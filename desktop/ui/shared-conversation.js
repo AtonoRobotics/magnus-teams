@@ -194,11 +194,7 @@ function sharedTransport(s, r) {
     // No shared route writes a spoken script: the answer is read as written.
     script: e => String(e.text || ""),
     feedback: e => ({ task: e.task_id, verdict: null }),
-    task: async e => {
-      const c = home().channels.find(x => x.id === s.channel);
-      await Server.workspaces.addTask(s.ws, { title: firstLine(String(e.text || "")).slice(0, 200), project: c?.project || undefined, from: { channel: s.channel, message: e.id } });
-      toast("Added to the board."); redrawSharedPanel();
-    },
+    task: async () => { throw new Error("Tasks belong to your own Magnus. Use Branch to take this into a chat of your own."); },
     pin: e => Server.messages.pin(s.ws, s.channel, e.id, !e.pinned),
     deleting: "Delete this message for everyone? It cannot be brought back.",
     remove: e => Server.messages.remove(s.ws, s.channel, e.id),

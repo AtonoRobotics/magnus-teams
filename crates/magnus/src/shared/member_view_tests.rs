@@ -311,16 +311,16 @@ fn what_a_member_may_do_travels_with_each_entry() {
         all.iter().filter(|(_, on)| *on).map(|(w, _)| *w).collect::<Vec<_>>().join(" ")
     };
     for (who, channel, id, want) in [
-        ("mo", "c", "m1", "edit share save task pin delete"),
-        ("mo", "c", "agent:t1", "retry feedback share save task pin delete"),
-        ("mo", "c", "agent:t2", "retry feedback task pin delete"),
-        ("sam", "c", "m1", "share save task pin delete"),
-        ("sam", "c", "agent:t1", "share save task pin delete"),
-        ("sam", "c", "agent:t2", "task pin delete"),
+        ("mo", "c", "m1", "edit share save pin delete"),
+        ("mo", "c", "agent:t1", "retry feedback share save pin delete"),
+        ("mo", "c", "agent:t2", "retry feedback pin delete"),
+        ("sam", "c", "m1", "share save pin delete"),
+        ("sam", "c", "agent:t1", "share save pin delete"),
+        ("sam", "c", "agent:t2", "pin delete"),
         ("ana", "c", "m1", "share"),
         ("ana", "c", "agent:t1", "share"),
-        ("sam", "d", "m2", "share save task pin"),
-        ("mo", "d", "m2", "edit share save task pin delete"),
+        ("sam", "d", "m2", "share save pin"),
+        ("mo", "d", "m2", "edit share save pin delete"),
     ] {
         assert_eq!(words(may(who, channel, id)), want, "{who} on {id} in {channel}");
     }

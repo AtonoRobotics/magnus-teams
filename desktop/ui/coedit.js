@@ -68,8 +68,8 @@ const Coedit = (() => {
     const url = `/v1/workspaces/${enc(ws)}/files/${enc(name)}`;
     let base = (await Server.workspaces.coedit(ws, name)).version;
     const content = decodeText(await Magnus.dataUrl(url, "text/plain"));
-    SplitCoedit.open({
-      title: name, content, companion: false,
+    DocEditor.open({
+      title: name, content,
       onSave: async (/** @type {string} */ text) => {
         try { await Magnus.putBytes(`${url}?base=${base}`, new TextEncoder().encode(text)); } catch (err) { if (!(await resolve(ws, name))) throw err; }
         base = (await Server.workspaces.coedit(ws, name)).version;

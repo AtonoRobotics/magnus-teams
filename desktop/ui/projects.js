@@ -68,8 +68,8 @@ const Projects = (() => {
     const title = home?.name || name || "this project";
     const memberCount = home?.members?.length || 1;
     const confirmed = memberCount > 1
-      ? await askTyped(`Delete “${title}” for all ${memberCount} people? Its chats, files and tasks are deleted for everyone.`, title, "Delete project")
-      : await ask(`Delete “${title}”? Its chats and files are deleted.`, "Delete project");
+      ? await askTyped(`Delete “${title}” for all ${memberCount} people? Its chats, files and knowledge are deleted for everyone.`, title, "Delete project")
+      : await ask(`Delete “${title}”? Its chats, files and knowledge are deleted.`, "Delete project");
     if (!confirmed) return false;
     try {
       await Server.workspaces.remove(wsId);
@@ -159,7 +159,7 @@ const Projects = (() => {
    * instructions, and what only one kind has (tasks and routines; people).
    * @param {{ root: string, name: string, rename: string, ask: string, acts: string,
    *   chats: Array<{ href: string, title: string, note: string }>, addFiles: string, files: string,
-   *   ins: { id: string, draft: string, text: string, save: string }, side: string, notice?: string }} h
+   *   mainAfter?: string, ins: { id: string, draft: string, text: string, save: string }, side: string, notice?: string }} h
    */
   function homeHtml(h) {
     const ins = (h.ins.text || "").trim();
@@ -188,6 +188,7 @@ const Projects = (() => {
             <div class="spread"><h2>Files</h2>${h.addFiles}</div>
             ${h.files || `<p class="small muted">No files yet.</p>`}
           </section>
+          ${h.mainAfter || ""}
         </div>
         <div class="project-hub-side">
           <details class="project-sec project-instructions"${ins ? " open" : ""}>
@@ -317,13 +318,13 @@ const Projects = (() => {
     };
   }
 
-  /** A shared project's home: the personal one, with its people. */
-  function sharedPageHtml(home, panel) {
+  /** A shared project's home: chats, files (copy or co-edit), shared knowledge, instructions and people. */
+  function sharedPageHtml(home, knowledge = []) {
     const ws = home.id;
     const edit = home.role !== "guest";
     const owns = home.role === "owner";
     const chats = (home.channels || []).filter(c => !c.direct && !c.deleted);
-    const files = panel?.files || [];
+    const files = home.files || [];
     const members = home.members || [];
     const role = m => typeof sharedRoleLabel === "function" ? sharedRoleLabel(m.role) : m.role;
     const person = m => m.id === home.me
@@ -340,8 +341,9 @@ const Projects = (() => {
         // This person's own chats from before it was shared: still theirs alone.
         ...(App.threads || []).filter(t => t.project?.shared_as === ws).map(t => ({ href: `#/chat/${enc(t.thread)}`, title: typeof displayTitle === "function" ? displayTitle(t.title) : String(t.title || ""), note: "only you" })),
       ],
-      addFiles: edit ? `<label class="button">${icon("file")}<span>Add files</span><input type="file" multiple data-shared-upload hidden></label>` : "",
-      files: files.length ? `<ul class="flist">${files.map(f => `<li data-shared-file="${esc(f.name)}" data-coedit-file="${esc(f.name)}"><span class="fchip"><span>${esc(f.name)}</span> ${typeof Coedit !== "undefined" ? Coedit.badge(f, home.me, edit) : ""} <button type="button" class="link small" data-shared-file-dl="${esc(f.name)}">Download</button>${edit ? ` <button type="button" class="link small" data-shared-file-del="${esc(f.name)}">Delete</button>` : ""}</span> <span class="small faint">${esc(f.by_name || "")}${f.size ? ` · ${esc(kb(f.size))}` : ""}</span></li>`).join("")}</ul>` : "",
+      addFiles: edit ? `<div class="row small">${typeof Coedit !== "undefined" ? Coedit.choice() : ""}<label class="button">${icon("file")}<span>Add files</span><input type="file" multiple data-shared-upload hidden></label></div>` : "",
+      files: files.length ? `<ul class="flist">${files.map(f => `<li data-shared-file="${esc(f.name)}" data-coedit-file="${esc(f.name)}"><span class="fchip"><span>${esc(f.name)}</span> ${typeof Coedit !== "undefined" ? Coedit.badge(f, home.me, edit) : ""} <button type="button" class="link small" data-shared-file-dl="${esc(f.name)}">Download</button>${edit ? ` <button type="button" class="link small" data-shared-file-del="${esc(f.name)}">Delete</button>` : ""}</span> <span class="small faint">${esc(f.coedit ? "the project's" : (f.by_name || ""))}${f.size ? ` · ${esc(kb(f.size))}` : ""}</span></li>`).join("")}</ul>` : "",
+      mainAfter: typeof SharedKnowledge !== "undefined" ? SharedKnowledge.sectionHtml(home, Array.isArray(knowledge) ? knowledge : []) : "",
       ins: { id: "spin", draft: `spin-${ws}`, text: home.instructions || "", save: edit ? `data-shared-save-ins="${esc(ws)}"` : "" },
       side: `<section class="project-sec">
             <div class="spread"><h2>People</h2>${edit ? `<button type="button" class="link small" data-open="shared:settings">Add people</button>` : ""}</div>
@@ -375,9 +377,9 @@ const Projects = (() => {
     const open = (home.channels || []).filter(c => !c.direct && !c.deleted);
     const name = chatName(text);
     let ch = null;
-    if (open.length && name) ch = await Server.workspaces.start(ws, { kind: "channel", name }).then(r => r?.channel || null, () => null);
+    if (open.length && name) ch = await Server.workspaces.start(ws, { name }).then(r => r?.channel || null, () => null);
     ch = ch || defaultChannel(home);
-    if (!ch) ch = (await Server.workspaces.start(ws, { kind: "channel", name: "general" })).channel;
+    if (!ch) ch = (await Server.workspaces.start(ws, { name: "general" })).channel;
     await Server.channels.post(ws, ch, { text: body });
     if (typeof loadHome === "function") await loadHome(ws).catch(() => null);
     return `#/shared/${enc(ws)}/c/${enc(ch)}`;
@@ -387,16 +389,18 @@ const Projects = (() => {
   async function showShared(main, wsId) {
     App.thread = null;
     if (typeof Shared !== "undefined") { Shared.ws = wsId; Shared.place = { kind: "home" }; }
+    let knowledge = [];
     const draw = async () => {
       try {
-        const [home, panel] = await Promise.all([
+        const [home, kbList] = await Promise.all([
           typeof loadHome === "function" ? loadHome(wsId) : Server.workspaces.home(wsId),
-          Server.workspaces.panel ? Server.workspaces.panel(wsId, null).catch(() => ({ files: [] })) : Promise.resolve({ files: [] }),
+          Server.workspaces.knowledge ? Server.workspaces.knowledge(wsId, "").catch(() => []) : Promise.resolve([]),
         ]);
         if (location.hash !== `#/shared/${enc(wsId)}`) return;
-        App.shared = { ws: wsId, channel: firstChannel(home), project: null, home, panel };
+        knowledge = Array.isArray(kbList) ? kbList : [];
+        App.shared = { ws: wsId, channel: firstChannel(home), project: null, home };
         if (typeof sidebar === "function") sidebar();
-        paint(main, sharedPageHtml(home, panel));
+        paint(main, sharedPageHtml(home, knowledge));
       } catch (err) {
         if (err?.status === 404 && typeof leftWorkspace === "function") return leftWorkspace(wsId);
         paint(main, `<div class="project-page"><div class="banner bad">${esc(err.message)}</div><p><a href="#/projects">Back to Projects</a></p></div>`);
@@ -412,6 +416,7 @@ const Projects = (() => {
       });
     }
     main.onsubmit = async e => {
+      if (typeof SharedKnowledge !== "undefined" && await SharedKnowledge.onSubmit(e, wsId, draw)) return;
       const askForm = /** @type {HTMLElement} */ (e.target).closest?.("[data-shared-project-ask]");
       if (askForm) {
         e.preventDefault();
@@ -437,9 +442,12 @@ const Projects = (() => {
     main.onchange = async e => {
       const t = /** @type {HTMLInputElement} */ (e.target);
       if (t.matches?.("[data-shared-upload]") && t.files?.length) {
+        const shareAs = /** @type {?HTMLSelectElement} */ ($("[data-share-as]", main))?.value || "copy";
+        const known = App.shared?.home?.files || [];
         try {
           for (const f of t.files) {
-            await Magnus.putBytes(`/v1/workspaces/${enc(wsId)}/files/${enc(f.name)}`, new Uint8Array(await f.arrayBuffer()));
+            if (typeof Coedit !== "undefined") await Coedit.upload(wsId, f, null, shareAs, known);
+            else await Magnus.putBytes(`/v1/workspaces/${enc(wsId)}/files/${enc(f.name)}`, new Uint8Array(await f.arrayBuffer()));
           }
           toast(`Uploaded ${[...t.files].map(f => f.name).join(", ")}.`);
           t.value = "";
@@ -450,6 +458,7 @@ const Projects = (() => {
     main.onclick = async e => {
       const t = /** @type {HTMLElement} */ (e.target);
       if (typeof Coedit !== "undefined" && await Coedit.click(e, wsId, App.shared?.home?.role !== "guest", draw)) return;
+      if (typeof SharedKnowledge !== "undefined" && await SharedKnowledge.onClick(e, wsId, knowledge, draw)) return;
       if (t.closest?.("[data-shared-save-ins]")) {
         try {
           const val = /** @type {?HTMLTextAreaElement} */ ($("#spin", main))?.value || "";

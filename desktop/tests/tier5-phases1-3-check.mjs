@@ -1,8 +1,7 @@
 // Regression tests for Tier 5 Phases 1–3:
 //   - Rich Visual Task Replay metadata (tool input summary, Input details, verified count)
 //   - Native OS folder picker hook (Magnus.pickFolder + Browse folder button in computers.js)
-//   - Outside-agent admission revoke (Server.outsideAgents.revoke + Stop letting it ask me)
-//   - Inline live Plan Card tracking via UIStore in plan-surface.js + personal-chat.js
+//   - Outside-agent admission badge wiring
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,16 +30,5 @@ assert.match(read("desktop/ui/bridge.js"), /async pickFolder\(\)/);
 assert.match(read("desktop/ui/computers.js"), /data-act="local-browse-folder"/);
 assert.match(read("desktop/ui/computers.js"), /Magnus\.pickFolder\(\)/);
 assert.match(read("desktop/ui/outside-agents.js"), /data-outside-allowed/);
-
-// 3. Inline live Plan Card via UIStore
-const planCtx = vm.createContext({ Date });
-vm.runInContext(`${read("desktop/ui/ui-store.js")}\n${read("desktop/ui/plan-surface.js")}\nthis.__UIStore = UIStore; this.__PlanSurface = PlanSurface;`, planCtx);
-planCtx.__PlanSurface.trackTask("task-77", ["Read inbox", "Draft replies"]);
-planCtx.__UIStore.setTask({ id: "task-77", status: "running", plan: { units: [{ status: "done" }, { status: "active" }] } });
-const liveHtml = planCtx.__PlanSurface.renderLiveCard("task-77");
-assert.match(liveHtml, /data-live-plan="task-77"/);
-assert.match(liveHtml, /data-plan-unit-state="done"[\s\S]*?Read inbox/);
-assert.match(liveHtml, /data-plan-unit-state="active"[\s\S]*?Draft replies/);
-assert.match(read("desktop/ui/personal-chat.js"), /PlanSurface\.trackTask\(startedId,\s*approvedSteps\)/);
 
 console.log("tier5-phases1-3-check: ok");

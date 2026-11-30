@@ -73,11 +73,12 @@ const App = {
   schedules: [],
   threads: [],
   projects: [],
+  files: [],
   workspaces: [],
   connectors: null,
   health: null,
   thread: null,
-  /** Active shared conversation context (`{ ws, channel, project, home, panel }`) when viewing a shared conversation. */
+  /** Active shared conversation context (`{ ws, channel, project, home }`) when viewing a shared conversation. */
   shared: null,
   /** The person closed this session's "Updates since your last session" notice. */
   feedDismissed: false,
@@ -392,7 +393,6 @@ const STATUS = {
 };
 const WAITING = {
   approval: "waiting for an approval", review: "waiting for your review", question: "waiting for your answer", budget: "paused: budget reached",
-  contract_change: "waiting to go on",
   provider: "paused: the model provider is unavailable", usage_limit: "paused: model usage limit", auth: "paused: sign in to the model again",
   monitor: "waiting for you: the safety monitor held an action", secure_form: "waiting for you to sign in", payment: "waiting for you to approve a purchase", takeover: "paused: you have control of the computer", takeover_request: "waiting for you to take over the computer",
   kill_switch: "stopped by the kill switch", timer: "waiting until a set time", invalid_request: "paused: the model rejected the request",
@@ -485,10 +485,13 @@ async function refresh() {
     const staged = typeof Server !== "undefined" && Server.staged?.list
       ? Server.staged.list().then(r => { App.staged = r?.items || []; }, () => {})
       : Promise.resolve();
+    const files = typeof Server !== "undefined" && Server.files?.list
+      ? Server.files.list().then(r => { App.files = Array.isArray(r) ? r : (r?.files || []); }, () => {})
+      : Promise.resolve();
     const briefing = typeof Server !== "undefined" && Server.briefing
       ? Server.briefing().then(b => { App.briefing = b; }, () => {})
       : Promise.resolve();
-    const [tasks, schedules, threads, projects, connectors, health] = await Promise.all([get("/v1/tasks", "tasks"), get("/v1/schedules", "schedules"), get("/v1/chat", "threads"), get("/v1/projects", "projects"), get("/v1/connectors", "connectors"), Resources.read("Server", "/v1/health"), pollInbox(), computers, workspaces, version, staged, briefing]);
+    const [tasks, schedules, threads, projects, connectors, health] = await Promise.all([get("/v1/tasks", "tasks"), get("/v1/schedules", "schedules"), get("/v1/chat", "threads"), get("/v1/projects", "projects"), get("/v1/connectors", "connectors"), Resources.read("Server", "/v1/health"), pollInbox(), computers, workspaces, version, staged, files, briefing]);
     if (!App.me) return;
     // Magnus's own background reviews are plumbing, not the person's tasks
     // (owner, 2026-11-07): developers see them in the run inspector.
@@ -535,6 +538,9 @@ async function refreshDomains(domains) {
   const staged = want.has("staged") && typeof Server !== "undefined" && Server.staged?.list
     ? Server.staged.list().then(r => { App.staged = r?.items || []; }, () => {})
     : Promise.resolve();
+  const files = want.has("files") && typeof Server !== "undefined" && Server.files?.list
+    ? Server.files.list().then(r => { App.files = Array.isArray(r) ? r : (r?.files || []); }, () => {})
+    : Promise.resolve();
   const [tasks, schedules, threads, projects, connectors] = await Promise.all([
     want.has("tasks") ? get("/v1/tasks", "tasks") : null,
     want.has("schedules") ? get("/v1/schedules", "schedules") : null,
@@ -542,7 +548,7 @@ async function refreshDomains(domains) {
     want.has("projects") ? get("/v1/projects", "projects") : null,
     want.has("connectors") ? get("/v1/connectors", "connectors") : null,
     want.has("inbox") ? pollInbox() : null,
-    computers, workspaces, staged,
+    computers, workspaces, staged, files,
   ]);
   if (!App.me) return;
   if (tasks) App.tasks = tasks.filter(t => !t.review);
@@ -596,12 +602,6 @@ function killSwitch(ks) {
 // picks another; a pick holds only while the default it was made under is
 // still the default, so changing the default reaches new messages (#540).
 const REASONING_LEVELS = [["", "Reasoning: Auto"], ["off", "Reasoning: Off"], ["low", "Reasoning: Low"], ["medium", "Reasoning: Medium"], ["high", "Reasoning: High"]];
-const AUTONOMY_MODES = [
-  ["standard", "Ask on external & money"],
-  ["cautious", "Ask on every write"],
-  ["draft_only", "Draft & read only"],
-  ["plan_first", "Review plan first"],
-];
 
 async function modelPicker() {
   const { default: dflt, adapters } = await Server.models.list().catch(() => ({ default: null, adapters: [] }));
@@ -613,17 +613,9 @@ async function modelPicker() {
   const pick = opts.find(o => saved?.under === under && key(o) === key(saved)) || dflt || opts[0];
   const groups = [...new Set(opts.map(o => o.adapter))];
   const savedReasoning = load("reasoning-choice", "") || "";
-  const savedAutonomy = load("autonomy-mode", "standard") || "standard";
   return `<label class="model"><span class="sr">Model</span><select data-model data-default="${esc(under)}" aria-label="Model">${groups.map(g => `<optgroup label="${esc(g)}">${opts.filter(o => o.adapter === g).map(o =>
     `<option value="${esc(key(o))}"${pick && key(o) === key(pick) ? " selected" : ""}>${esc(o.model)}${dflt && key(o) === key(dflt) ? " (default)" : ""}</option>`).join("")}</optgroup>`).join("")}</select></label><label class="model"><span class="sr">Reasoning level</span><select data-reasoning aria-label="Reasoning level">${REASONING_LEVELS.map(([val, label]) =>
-    `<option value="${esc(val)}"${val === savedReasoning ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label><label class="small autonomy"><span class="sr">Autonomy mode</span><select data-autonomy aria-label="Autonomy mode" title="Choose how Magnus asks before acting">${AUTONOMY_MODES.map(([val, label]) =>
-    `<option value="${esc(val)}"${val === savedAutonomy ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
-}
-function chosenAutonomy(root) {
-  const sel = $("select[data-autonomy]", root);
-  const mode = sel && AUTONOMY_MODES.some(([v]) => v === sel.value) ? sel.value : "standard";
-  if (sel) save("autonomy-mode", mode);
-  return mode;
+    `<option value="${esc(val)}"${val === savedReasoning ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
 }
 function chosenModel(root) {
   const sel = $("select[data-model]", root);

@@ -1,7 +1,7 @@
 /* Theme-agnostic styles for UX Next consolidated components:
-   composer chips (/ and @), inline plan comments, assistant refinement bar,
-   optimistic undo toast, inbox keyboard focus ring, split co-edit canvas,
-   and compact ambient work-queue strip. */
+   composer chips (/ and @), assistant refinement bar, optimistic undo toast,
+   inbox keyboard focus ring, compact ambient work-queue strip, and document
+   editor modal. */
 
 .composer-chips {
   display: flex;
@@ -40,51 +40,6 @@
 .say-mention-hint {
   margin-left: auto;
   padding-left: 10px;
-}
-
-.plan-step-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ic-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-left: 24px;
-}
-
-.ic-pill {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--fg);
-  font-size: 12px;
-}
-
-.ic-editor {
-  display: flex;
-  gap: 6px;
-  padding-left: 24px;
-}
-
-.ic-editor input {
-  flex: 1;
-  font-size: 12px;
-}
-
-.ic-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--panel);
 }
 
 .msg-refine-bar {
@@ -207,9 +162,9 @@
   border-radius: var(--r-pill);
 }
 
-.split-coedit-dialog {
-  width: min(1040px, 94vw);
-  height: min(760px, 88vh);
+.doc-editor-dialog {
+  width: min(860px, 94vw);
+  height: min(720px, 88vh);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -217,13 +172,13 @@
   color: var(--fg);
 }
 
-.sc-shell {
+.de-shell {
   display: flex;
   flex-direction: column;
   height: 100%;
 }
 
-.sc-head {
+.de-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -234,125 +189,41 @@
   background: var(--panel);
 }
 
-.sc-title {
+.de-title {
   font-size: 14px;
 }
 
-.sc-panes {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.9fr);
-  flex: 1;
-  min-height: 0;
-}
-
-.sc-left {
+.de-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  flex: 1;
+  min-height: 0;
   padding: 14px;
-  border-right: 1px solid var(--line);
-  overflow-y: auto;
 }
 
-.sc-editor {
+.de-editor {
   width: 100%;
   min-height: 220px;
   flex: 1;
   padding: 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong, var(--line));
   border-radius: var(--r-sm);
   background: var(--main);
   color: var(--fg);
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.5;
-  resize: vertical;
+  resize: none;
 }
 
-.sc-hunks {
+.de-ask {
   display: flex;
-  flex-direction: column;
   gap: 8px;
-}
-
-.sc-hunk {
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  padding: 10px;
-  background: var(--panel);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sc-hunk-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.sc-hunk-done {
-  padding: 6px 10px;
-}
-
-.sc-diff-del {
-  padding: 6px 8px;
-  border-left: 2px solid var(--bad);
-  background: color-mix(in srgb, var(--bad) 12%, transparent);
-  text-decoration: line-through;
-  font-size: 13px;
-}
-
-.sc-diff-add {
-  padding: 6px 8px;
-  border-left: 2px solid var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  font-size: 13px;
-}
-
-.sc-right {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--panel);
-}
-
-.sc-log {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.sc-note {
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--main);
-  font-size: 13px;
-}
-
-.sc-ask {
-  display: flex;
-  gap: 6px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border-top: 1px solid var(--line);
+  background: var(--panel);
 }
 
-.sc-ask input {
+.de-ask input {
   flex: 1;
-}
-
-@media (max-width: 780px) {
-  .sc-panes {
-    grid-template-columns: 1fr;
-  }
-
-  .sc-left {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
 }

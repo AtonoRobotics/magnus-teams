@@ -108,12 +108,12 @@ const sandbox = {
   UI: {}, route: () => {}, esc: s => String(s ?? ""), voice: { entry: null }, ICONS: new Proxy({}, { get: () => "" }), App: { canReadAloud: true }, enc: encodeURIComponent,
   $: () => ({ value: "dana" }), $$: () => [], paint: () => true, when: () => "", firstLine: s => String(s || "").split("\n")[0], icon: () => "", toast: () => {}, ask: async () => true,
   Magnus: {}, Compose: { markdown: s => s, maskedText: s => s }, CSS: { escape: s => s },
-  Panel: { what: "shared:tasks" }, drawPanel: () => { redrawn++; },
+  Panel: { what: "shared:settings" }, drawPanel: () => { redrawn++; },
   api: async (m, p, b) => { calls.push([m, p, b]); return {}; },
   document: { addEventListener: () => {} }, location: { hash: "" }, setTimeout, clearTimeout, console,
 };
 sandbox.globalThis = sandbox;
-const files = ["server.js", "message-controls.js", "chat-view.js", "personal-chat.js", "shared.js", "shared-chat.js", "shared-conversation.js", "coedit.js", "shared-panel.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
+const files = ["server.js", "message-controls.js", "chat-view.js", "personal-chat.js", "shared.js", "shared-chat.js", "shared-conversation.js", "coedit.js", "shared-knowledge.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
 vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Shared, SharedChat, MessageControls };`, sandbox);
 
 // An item as the server sends it (crates/magnus/src/chat_entry.rs): the personal
@@ -132,12 +132,9 @@ for (const [act, route, body_] of [["save", "save", {}], ["share-send", "share",
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ["POST", `/v1/workspaces/w/channels/c1/messages/agent%3At1/${route}`, body_], `${act} did not go to the server`);
 }
 
-// Putting a message on the board draws the open Tasks view again, so the
-// task shows there at once.
-calls.length = 0;
-await sandbox.sharedTransport(state, sandbox.sharedReader(state, null)).task(answer);
-assert.deepEqual(JSON.parse(JSON.stringify(calls.map(c => c.slice(0, 2)))), [["POST", "/v1/workspaces/w/tasks"]], "a message was not put on the board");
-assert.equal(redrawn, 1, "the open Tasks view was not drawn again after a task was added");
+// Tasks belong to one's own Magnus (may.task is false on shared entries), just as pins belong to shared channels.
+await assert.rejects(() => sandbox.sharedTransport(state, sandbox.sharedReader(state, null)).task(answer), /Branch/);
+await assert.rejects(() => sandbox.personalTransport("th1").pin(answer), /pinned/);
 
 // One adapter for both conversations, each with its own transport: the two
 // transports have the same keys, and every control has an adapter method.

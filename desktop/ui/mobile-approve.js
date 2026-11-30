@@ -133,8 +133,19 @@ const MobileApprove = (() => {
       const t = /** @type {HTMLElement} */ (e.target);
       if (t.closest?.("[data-mobile-refresh]")) { await draw(); return; }
       if (t.closest?.("[data-mobile-admin-kill]")) {
-        if (typeof adminStop === "function") await adminStop();
-        else location.hash = "#/admin/operations";
+        if (typeof Server !== "undefined" && Server.admin?.press) {
+          try {
+            await Server.admin.press("server", null);
+            if (typeof toast === "function") toast("Everything is stopped.");
+            if (typeof adminPoll === "function") await adminPoll();
+            if (typeof drawKillControl === "function") drawKillControl();
+            await draw();
+          } catch (err) {
+            if (!err?.cancelled && typeof toast === "function") toast(err?.message || "Could not stop the server.");
+          }
+        } else {
+          location.hash = "#/admin/operations";
+        }
         return;
       }
       const decisionBtn = /** @type {?HTMLButtonElement} */ (t.closest?.("button[data-decision]"));

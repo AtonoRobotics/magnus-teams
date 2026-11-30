@@ -103,26 +103,27 @@ let editor = null, version = 6;
 ctx.Server.workspaces.coedit = async (w, n) => ({ version });
 ctx.Magnus.dataUrl = async path => { calls.push(["GET", path]); return `data:text/plain;base64,${Buffer.from("# Plan\n").toString("base64")}`; };
 ctx.decodeText = u => Buffer.from(u.slice(u.indexOf(",") + 1), "base64").toString();
-ctx.SplitCoedit = { open: o => { editor = o; } };
+ctx.DocEditor = { open: o => { editor = o; } };
 ctx.TextEncoder = TextEncoder;
 const edited = { target: { closest: s => s === "[data-coedit-file]" ? li("plan.md") : s.includes("data-coedit-edit") ? {} : null } };
 assert.equal(await Coedit.click(edited, "w", true, () => {}), true);
 assert.equal(editor?.content, "# Plan\n", "it did not open at its last version");
-assert.equal(editor.companion, false);
 version = 7; // what the first Save makes
 await editor.onSave("# Plan\n\nMo's line.\n");
 assert.ok(calls.some(c => c[0] === "PUT" && c[1] === "/v1/workspaces/w/files/plan.md?base=6"), JSON.stringify(calls));
 await editor.onSave("# Plan\n\nMo's lines.\n");
 assert.ok(calls.some(c => c[0] === "PUT" && c[1] === "/v1/workspaces/w/files/plan.md?base=7"), "a second Save is not made on the version the first one made");
 
-// 6. The shared project's page lists them with the same controls.
+// 6. The shared project's home page lists and uploads them with the same controls.
 assert.match(read("projects.js"), /Coedit\.badge\(f, home\.me, edit\)/);
 assert.match(read("projects.js"), /Coedit\.click\(e, wsId/);
+assert.match(read("projects.js"), /Coedit\.choice\(\)/, "projects.js offers no share choice");
+assert.match(read("projects.js"), /Coedit\.upload\(/, "projects.js uploads around co-editing");
 
 // 7. The page loads it before the shared chat's scripts, and the server serves it.
 const page = read("index.html");
-assert.ok(page.indexOf('src="coedit.js"') > 0 && page.indexOf('src="coedit.js"') < page.indexOf('src="shared-panel.js"'));
+assert.ok(page.indexOf('src="doc-editor.js"') > 0 && page.indexOf('src="doc-editor.js"') < page.indexOf('src="coedit.js"'));
+assert.ok(page.indexOf('src="coedit.js"') > 0 && page.indexOf('src="coedit.js"') < page.indexOf('src="shared-knowledge.js"'));
 assert.match(readFileSync(join(here, "../../crates/magnus/src/ui/assets.rs"), "utf8"), /"coedit\.js"/);
-assert.match(read("shared-canvas.js"), /Coedit\.choice\(\)/, "shared-canvas.js offers no share choice");
-assert.match(read("shared-canvas.js"), /Coedit\.upload\(/, "shared-canvas.js uploads around co-editing");
+assert.match(readFileSync(join(here, "../../crates/magnus/src/ui/assets.rs"), "utf8"), /"doc-editor\.js"/);
 console.log("coedit-check: ok");

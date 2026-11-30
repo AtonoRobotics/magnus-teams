@@ -22,20 +22,21 @@ const sandbox = {
   document: { addEventListener: (type, f) => (listeners[type] ||= []).push(f) }, location: { hash: "#/shared/w", origin: "https://server", pathname: "/" }, setTimeout, clearTimeout, console,
 };
 sandbox.globalThis = sandbox;
-const files = ["server.js", "message-controls.js", "chat-view.js", "chat-composer.js", "side-panel.js", "shared.js", "shared-chat.js", "shared-conversation.js", "coedit.js", "shared-panel.js", "shared-command.js", "shared-people.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
-vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Shared, SharedChat, SharedPanel, SharedCommand, ChatView, Conversation, MessageDrafts };`, sandbox);
+const files = ["server.js", "message-controls.js", "chat-view.js", "chat-composer.js", "side-panel.js", "shared.js", "shared-chat.js", "shared-conversation.js", "coedit.js", "shared-knowledge.js", "shared-command.js", "shared-people.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
+vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Shared, SharedChat, SharedKnowledge, SharedCommand, ChatView, Conversation, MessageDrafts };`, sandbox);
 
 // An item as the server sends it (crates/magnus/src/chat_entry.rs): the personal
 // chat's entry, its files as file entries, work no message carries as a `tasks` entry.
 const served = m => { const files = m.files || String(m.text || "").split("\n").filter(l => l.startsWith("📎 ")).map(l => l.slice(2).trim()).map(name => ({ id: name, name })); const kind = m.kind || (m.deleted ? "deleted" : !String(m.sender).startsWith("agent:") ? "message" : m.text ? "answer" : "tasks"); return kind === "tasks" && m.work ? { ...m, kind, files, work: undefined, tasks: [m.work], from_run: m.work.task_id } : { ...m, kind, files, text: String(m.text || "").split("\n").filter(l => !l.startsWith("📎 ")).join("\n"), task_id: m.task_id ?? m.task, for: m.for ?? (kind === "answer" && m.requester ? m.requester[0].toUpperCase() + m.requester.slice(1) : undefined) }; };
-const { Shared, SharedChat } = sandbox.__x;
+const { Shared, SharedChat, SharedKnowledge } = sandbox.__x;
 
-// Places and links.
+// Places and links: legacy project/files/knowledge paths resolve to Shared Project Home.
 assert.deepEqual(plain({ ...sandbox.sharedPlace("/c/ch1/t/m9") }), { kind: "channel", id: "ch1", thread: "m9" });
-assert.deepEqual(plain({ ...sandbox.sharedPlace("/p/p1/board") }), { kind: "project", id: "p1", tab: "board" });
+assert.deepEqual(plain({ ...sandbox.sharedPlace("/p/p1/board") }), { kind: "home" });
+assert.deepEqual(plain({ ...sandbox.sharedPlace("/knowledge") }), { kind: "home" });
 assert.equal(sandbox.sharedPlace("/channels/ch1").id, "ch1", "an old link no longer lands");
 assert.equal(sandbox.sharedHref("w", { kind: "channel", id: "ch1", thread: "m9" }), "#/shared/w/c/ch1/t/m9");
-assert.equal(sandbox.sharedHref("w", { kind: "project", id: "p1" }), "#/shared/w/p/p1");
+assert.equal(sandbox.sharedHref("w", { kind: "home" }), "#/shared/w");
 
 // Shared conversations: clean titles (no Slack # prefix), minimal header tools
 // (faces, Auto-join toggle, Members chip, no Join Call), and firstChannel selection.
@@ -138,55 +139,25 @@ assert.deepEqual(plain(sandbox.mentionChoices(home, "d").map(p => p.name)), ["Da
 // A shared conversation's draft is the personal chat's (shared-draft-check.mjs).
 assert.equal(typeof sandbox.SharedDrafts, "undefined", "a shared conversation keeps a second draft on the device");
 
-// The board and progress.
-const board = sandbox.boardHtml([{ id: "t1", title: "Fix takeover", status: "doing", assignee: "agent:dana", from: { channel: "c1", message: "m1" }, by: "dana" }, { id: "t2", title: "Raise budget", status: "todo", by: "leo" }], "w", id => (id === "agent" ? "Magnus" : id), true);
-assert.equal((board.match(/data-col=/g) || []).length, 3, "the board does not have three columns");
-assert.match(board, /href="#\/shared\/w\/c\/c1\/t\/m1">From the conversation/, "a task from a conversation does not link back");
-assert.match(board, /data-new-task="todo"/, "a task cannot be added by typing");
-assert.doesNotMatch(sandbox.boardHtml([], "w", name, false), /data-new-task/, "a guest can add tasks");
-assert.match(sandbox.progressBar({ done: 1, total: 4 }), /aria-valuenow="25"/);
-// Routines in the shared project's Routines view: any collaborator can add
-// routines and manage their own; guests see them read-only; the project's
-// creator can manage any routine.
-const where = () => "magnus-alpha";
-const withRoutines = {
-  project: null, files: [], tasks: [], members: [], knowledge: 0, progress: null, computer: null,
-  channels: ["c1"],
-  routines: [
-    { id: "r1", channel: "c1", text: "Sum up the day", every_hours: 24, by: "dana", by_name: "Dana", last_at: null, stopped: null },
-    { id: "r2", channel: "c1", text: "Check alerts", every_hours: 1, by: "sam", by_name: "Sam", last_at: null, stopped: "its last 3 runs failed" },
-  ],
-};
-const memberRoutines = sandbox.routinesHtml(withRoutines, { ...home, role: "member", me: "sam" }, "c1", where);
-assert.match(memberRoutines, /data-routines[^]*Sum up the day[^]*Daily/, "a peer does not see active routines");
-assert.match(memberRoutines, /Stopped: its last 3 runs failed/, "a peer does not see why a routine stopped");
-assert.match(memberRoutines, /data-routine-new/, "a peer cannot add a shared routine");
-assert.match(memberRoutines, /data-routine-restart="r2"/, "a peer cannot restart their own stopped routine");
-assert.doesNotMatch(memberRoutines, /data-routine-remove="r1"/, "a peer can remove someone else's routine");
-const guestRoutines = sandbox.routinesHtml(withRoutines, { ...home, role: "guest", me: "leo" }, "c1", where);
-assert.doesNotMatch(guestRoutines, /data-routine-new|data-routine-restart|data-routine-remove/, "a guest is offered routine management controls");
-const ownerRoutines = sandbox.routinesHtml(withRoutines, { ...home, role: "owner", me: "dana" }, "c1", where);
-assert.match(ownerRoutines, /data-routine-restart="r2"/, "the project creator cannot restart a stopped routine");
-assert.match(ownerRoutines, /data-routine-remove="r1"/, "the project creator cannot remove a routine");
 assert.equal(sandbox.workTitle("@Magnus pull together the feedback\nmore"), "Pull together the feedback", "a work card's title keeps the mention that asked");
 assert.equal(sandbox.workTitle("Magnus, sum it up"), "Magnus, sum it up");
 assert.match(card, /<span class="ttl">Pull together the alpha feedback<\/span>/);
 
-// The command menu: making things by typing their name, asking the agent,
-// settings for the channel, and search.
+// The command menu: making channels by typing their name, asking the agent,
+// settings for the channel, and search (no retired sub-projects or Kanban tasks).
 Shared.place = { kind: "channel", id: "c1" };
 const cmds = sandbox.commandsFor(home, Shared.place, "Launch site");
 const labels = cmds.map(c => c.label);
-assert.ok(labels.includes("New project Launch site"), "a project cannot be made by typing its name");
+assert.ok(!labels.some(l => /^New project |^New task:/.test(l)), "retired sub-projects or Kanban tasks leaked into command menu");
 assert.ok(labels.includes("New channel #launch-site"));
 assert.ok(labels.includes("Ask your Magnus: Launch site"));
 assert.ok(labels.includes("Search everything for “Launch site”"));
-assert.equal(cmds.find(c => c.label === "New task: Launch site").run.project, "p1", "a task from the menu is not on this channel's project");
 assert.equal(sandbox.channelSlug("#Alpha  testers!"), "alpha-testers");
 const bare = sandbox.commandsFor(home, Shared.place, "").map(c => c.label);
 assert.ok(bare.includes("Magnus here: join when it can help") && bare.includes("Magnus here: answer only when mentioned"), "the channel's agent setting is not in the menu");
 assert.ok(bare.includes("Notifications here: mentions only"));
 assert.ok(bare.includes("Activity: mentions and replies"));
+assert.ok(bare.some(l => l.includes("files, knowledge and instructions")), "Shared Project Home is reachable from the command menu");
 const guest = sandbox.commandsFor({ ...home, role: "guest" }, Shared.place, "Launch").map(c => c.group);
 assert.ok(!guest.includes("Create") && !guest.includes("Ask Magnus"), "a guest is offered to create or to have the agent act");
 assert.ok(sandbox.commandsFor(home, Shared.place, "ann@example.com").some(c => c.run.kind === "invite"), "a peer collaborator cannot invite by email from the command menu");
@@ -205,9 +176,13 @@ assert.match(sandbox.inviteOutcome("leo@example.com", { added: "leo" }), /leo@ex
 assert.match(sandbox.inviteOutcome("dee@example.com", { added: "dee", no_password: true, emailed: true }), /emailed them a link to choose one/);
 assert.match(sandbox.inviteOutcome("dee@example.com", { added: "dee", no_password: true, emailed: false, mail: false, link: "https://server/invite?token=t" }), /has not chosen a password yet.*https:\/\/server\/invite\?token=t/);
 assert.equal(sandbox.serverLink({ code: "c", link: null, path: "/join?code=c" }), "https://server/join?code=c", "a copied link is not one a newcomer can open");
-const found = sandbox.foundItems({ messages: [{ channel: "c1", channel_name: "magnus-alpha", id: "m1", thread: null, sender: "dana", text: "the deck" }], tasks: [{ id: "t", title: "Deck", status: "todo", project: "p1" }], files: [], knowledge: [] }, home);
-assert.deepEqual(plain(found.map(f => f.run.place?.kind)), ["channel", "project"]);
-assert.equal(found[1].run.place.tab, "board");
+const found = sandbox.foundItems({
+  messages: [{ channel: "c1", channel_name: "magnus-alpha", id: "m1", thread: null, sender: "dana", text: "the deck" }],
+  files: [{ name: "deck.pdf" }],
+  knowledge: [{ id: "k1", kind: "decision", statement: "Ship Tuesday" }],
+}, home);
+assert.deepEqual(plain(found.map(f => f.run.kind)), ["go", "download", "go"]);
+assert.equal(found[2].run.place.kind, "home", "knowledge search hits open Shared Project Home");
 const groups = sandbox.commandsFor({ ...home, role: "owner" }, Shared.place, "ann@example.com").map(c => c.group);
 assert.equal(groups.filter((g, i) => g !== groups[i - 1]).length, new Set(groups).size, "a group of the menu is split in two");
 
@@ -227,17 +202,17 @@ assert.match(faces, /shared-face on/, "who is here now is not shown in the heade
 assert.match(sandbox.channelFaces(home, home.channels[2], null), /Sam, Dana, Leo, Magnus/, "a workspace channel does not show the workspace's people");
 
 // A knowledge entry shows what the spec gives each: type, statement,
-// source, owner and last review, its relations and flags.
+// source, owner and last review, its relations and flags (SharedKnowledge).
 const older = { id: "k0", statement: "Ship on Fridays" };
 const entry = { id: "k1", kind: "decision", statement: "Ship on <Tuesdays>", source: "web", weight: "outside", author: "agent", owner: "dana", thread: "m1", reviewed_at: "2026-11-09T10:00:00Z", relations: [{ kind: "supersedes", to: "k0" }], flags: [{ by: "leo", why: "we moved it" }] };
-const kbHtml = sandbox.kbEntryHtml(entry, [older, entry], name, false);
+const kbHtml = SharedKnowledge.entryHtml(entry, [older, entry], name, false);
 assert.match(kbHtml, /<span class="chip">decision<\/span><span class="grow">Ship on &#60;Tuesdays&#62;/, "an entry's type and statement are not shown, or not escaped");
 assert.match(kbHtml, /from outside the workspace/, "an entry from outside is not marked for its weight");
 assert.match(kbHtml, /owner Dana · reviewed now · from a thread/, "an entry's owner, review or thread is missing");
 assert.match(kbHtml, /supersedes “Ship on Fridays”/, "an entry's relation is not shown");
 assert.match(kbHtml, /Flagged by Leo: we moved it/);
 assert.doesNotMatch(kbHtml, /data-entry-correct|data-entry-retire/, "someone who is not a curator is offered to correct or retire");
-assert.match(sandbox.kbEntryHtml(entry, [entry], name, true), /data-entry-correct[^]*data-entry-retire/, "a curator cannot correct or retire");
+assert.match(SharedKnowledge.entryHtml(entry, [entry], name, true), /data-entry-correct[^]*data-entry-retire/, "a curator cannot correct or retire");
 
 // SharedCommand no longer hijacks global Ctrl+K; unified app.js palette owns it.
 assert.equal((listeners.keydown || []).length, 0, "SharedCommand does not hijack global Ctrl+K");

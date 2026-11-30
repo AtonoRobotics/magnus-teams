@@ -83,7 +83,7 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const f of ["projects.js", "shared.js", "shared-chat.js"]) {
+for (const f of ["shared-knowledge.js", "projects.js", "shared.js", "shared-chat.js"]) {
   vm.runInContext(readFileSync(join(here, "../ui", f), "utf8"), ctx, { filename: f });
 }
 vm.runInContext("globalThis.__x = { Projects, sharedDeepLinkPanel, channelTools };", ctx);
@@ -128,31 +128,35 @@ assert.equal(await Projects.deleteShared("ws_ops", "Ops"), true);
 assert.equal(askTypedCalls, 1, "multi-member shared project delete should confirm by name");
 assert.deepEqual(calls[0], ["DELETE", "/v1/workspaces/ws_ops"]);
 
-// 6. A project's overview link opens its conversation, with no view beside it.
-assert.equal(sharedDeepLinkPanel({ kind: "project", id: "p1", tab: "overview" }), null, "a project's overview link opened a view");
+// 6. Shared Project Home link opens no side panel.
+assert.equal(sharedDeepLinkPanel({ kind: "home" }), null, "Shared Project Home link opened a side view");
 
 // 7. Shared conversation header gives creator a direct delete button.
 const ownerHome = { id: "ws_1", name: "Launch", role: "owner", me: "sam", agent: { id: "agent:me", name: "My Magnus", mention: "Magnus" }, members: [{ id: "sam", name: "Sam", role: "owner", online: true }], channels: [{ id: "c1", name: "general", direct: null }] };
 const tools = channelTools(ownerHome, { id: "c1", name: "general", mode: "mentions", direct: null }, null);
 assert.match(tools, /data-nav-del-shared="ws_1"/, "creator missing direct delete button in shared header");
 
-// 8. Unified Shared Project Home renders shared chats, shared documents, instructions, people, and hero ask composer.
-const sharedHtml = Projects.sharedPageHtml({ ...ownerHome, instructions: "Keep updates concise." }, { files: [{ name: "spec.pdf", size: 2048, by_name: "Sam" }] });
+// 8. Unified Shared Project Home renders shared chats, shared documents, shared knowledge, instructions, people, and hero ask composer.
+const sharedHtml = Projects.sharedPageHtml(
+  { ...ownerHome, instructions: "Keep updates concise.", files: [{ name: "spec.pdf", size: 2048, by_name: "Sam" }] },
+  [{ id: "k1", kind: "decision", statement: "Launch Friday", source: "chat", weight: "member", author: "sam", owner: "sam", reviewed_at: "2026-11-29T00:00:00Z" }],
+);
 assert.match(sharedHtml, /data-shared-project-page="ws_1"/, "shared project home missing root");
 assert.match(sharedHtml, /data-shared-project-ask="ws_1"/, "shared project home missing hero composer");
 assert.doesNotMatch(sharedHtml, /data-shared-new-chat|New shared chat name/, "a chat is not named before anyone talks");
 assert.match(sharedHtml, /data-shared-rename="ws_1"[\s\S]*class="project-title-input"/, "the shared project's name is edited in place, as a personal one's");
 assert.match(sharedHtml, /spec\.pdf/, "shared project home missing shared documents");
+assert.match(sharedHtml, /data-shared-knowledge[\s\S]*Launch Friday/, "shared project home missing Shared Knowledge");
 assert.match(sharedHtml, /project-instructions" open/, "populated shared instructions should open automatically");
 assert.match(sharedHtml, /data-shared-save-ins="ws_1"/, "shared project home missing instructions save button");
 assert.match(sharedHtml, /data-shared-project-delete="ws_1"/, "shared project home missing creator delete");
 assert.deepEqual(JSON.parse(JSON.stringify(ctx.sharedPlace(""))), { kind: "home" }, "bare #/shared/:ws opens Shared Project Home");
 
-// 9. One project home: the same parts, and People only on the shared one.
-const parts = h => ["project-rename-form", "project-hero-composer", "<h2>Chats</h2>", "<h2>Files</h2>", "project-instructions", "<h2>People</h2>"].filter(p => h.includes(p));
+// 9. One project home: the same parts, and Knowledge + People on the shared one.
+const parts = h => ["project-rename-form", "project-hero-composer", "<h2>Chats</h2>", "<h2>Files</h2>", "<h2>Knowledge</h2>", "project-instructions", "<h2>People</h2>"].filter(p => h.includes(p));
 assert.deepEqual(parts(emptyProjHtml), ["project-rename-form", "project-hero-composer", "<h2>Chats</h2>", "<h2>Files</h2>", "project-instructions"]);
-assert.deepEqual(parts(sharedHtml), [...parts(emptyProjHtml), "<h2>People</h2>"]);
-const memberHtml = Projects.sharedPageHtml({ ...ownerHome, role: "member", channels: [] }, { files: [] });
+assert.deepEqual(parts(sharedHtml), ["project-rename-form", "project-hero-composer", "<h2>Chats</h2>", "<h2>Files</h2>", "<h2>Knowledge</h2>", "project-instructions", "<h2>People</h2>"]);
+const memberHtml = Projects.sharedPageHtml({ ...ownerHome, role: "member", channels: [] }, []);
 assert.match(memberHtml, /data-shared-project-ask="ws_1"/, "a shared project with no chat still has its composer");
 assert.match(memberHtml, /data-shared-rename/, "a member renames the shared project (decisions/2026-11-28-projects-without-hoops.md)");
 assert.doesNotMatch(memberHtml, /data-shared-project-delete/, "only its admins delete it");
@@ -176,13 +180,13 @@ calls.length = 0;
 const withGeneral = { ...ownerHome, channels: [{ id: "c1", name: "general", direct: null }] };
 assert.equal(await Projects.askShared("ws_1", withGeneral, "Draft the launch plan for Friday please now"), "#/shared/ws_1/c/ch_Draft-the-launch-plan-for-Friday");
 assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 2))), [
-  ["START", "ws_1", { kind: "channel", name: "Draft the launch plan for Friday" }],
+  ["START", "ws_1", { name: "Draft the launch plan for Friday" }],
   ["POST", "/v1/workspaces/ws_1/channels/ch_Draft-the-launch-plan-for-Friday", { text: "@Magnus Draft the launch plan for Friday please now" }],
 ]);
 calls.length = 0;
 assert.equal(await Projects.askShared("ws_1", { ...ownerHome, channels: [] }, "@Magnus hello"), "#/shared/ws_1/c/ch_general");
 assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(0, 2))), [
-  ["START", "ws_1", { kind: "channel", name: "general" }],
+  ["START", "ws_1", { name: "general" }],
   ["POST", "/v1/workspaces/ws_1/channels/ch_general", { text: "@Magnus hello" }],
 ], "with no chat, the message goes to the project's general chat");
 calls.length = 0;
@@ -198,7 +202,7 @@ const twinHtml = Projects.pageHtml({ id: "proj_2", name: "launch", instructions:
 assert.match(twinHtml, /data-project-into="ws_1"/, "a same-named copy is not offered to become the shared project");
 assert.doesNotMatch(emptyProjHtml, /data-project-into/, "a project with no shared twin offers to become one");
 ctx.App.threads = [{ thread: "t1", title: "Old plan", project: { id: "proj_2", name: "Launch", shared_as: "ws_1" } }];
-const withOld = Projects.sharedPageHtml(ownerHome, { files: [] });
+const withOld = Projects.sharedPageHtml(ownerHome, []);
 assert.match(withOld, /href="#\/chat\/t1"[\s\S]*only you/, "the person's own chats from before are not with the shared project");
 ctx.App.threads = [];
 ctx.Server.projects.get = async id => ({ id, name: "Launch", shared_as: "ws_1", files: [], threads: [], tasks: [], schedules: [] });

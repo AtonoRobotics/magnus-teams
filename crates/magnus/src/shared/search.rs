@@ -1,4 +1,4 @@
-//! One search over a workspace: messages, files, tasks and knowledge, each
+//! One search over a workspace: messages, files and knowledge, each
 //! limited to what the person searching may see.
 use super::caller::{at, Member};
 use super::member_view::{MemberView, Runs};
@@ -29,7 +29,7 @@ pub fn find<R: Runs>(v: &MemberView<R>, query: &str) -> Value {
     let (w, person) = (v.workspace(), v.person());
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
-        return json!({ "messages": [], "files": [], "tasks": [], "knowledge": [] });
+        return json!({ "messages": [], "files": [], "knowledge": [] });
     }
     let hit = |text: &str| {
         let t = text.to_lowercase();
@@ -45,14 +45,6 @@ pub fn find<R: Runs>(v: &MemberView<R>, query: &str) -> Value {
     messages.truncate(MAX_RESULTS_PER_KIND);
     let files: Vec<Value> =
         v.files().filter(|f| hit(&f.name)).take(MAX_RESULTS_PER_KIND).map(|f| json!({ "name": f.name, "by": f.by, "project": w.chat.file_projects.get(&f.name) })).collect();
-    let tasks: Vec<Value> = w
-        .chat
-        .tasks
-        .values()
-        .filter(|t| w.may_read(t.project.as_deref(), person) && hit(&t.title))
-        .take(MAX_RESULTS_PER_KIND)
-        .map(|t| json!({ "id": t.id, "title": t.title, "status": t.status, "project": t.project }))
-        .collect();
     let knowledge: Vec<Value> = w
         .knowledge
         .values()
@@ -60,7 +52,7 @@ pub fn find<R: Runs>(v: &MemberView<R>, query: &str) -> Value {
         .take(MAX_RESULTS_PER_KIND)
         .map(|e| json!({ "id": e.id, "statement": snippet(&e.statement), "kind": e.kind, "project": e.project }))
         .collect();
-    json!({ "messages": messages, "files": files, "tasks": tasks, "knowledge": knowledge })
+    json!({ "messages": messages, "files": files, "knowledge": knowledge })
 }
 
 async fn search(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(ws): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -71,7 +63,7 @@ async fn search(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path(w
 
 #[cfg(test)]
 mod tests {
-    use super::super::chat::{Direct, Task};
+    use super::super::chat::Direct;
     use super::super::knowledge::{Entry, Project};
     use super::super::member_view::Outcome;
     use super::super::Role;
@@ -89,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn one_search_finds_messages_files_tasks_and_knowledge_that_one_may_see() {
+    fn one_search_finds_messages_files_and_knowledge_that_one_may_see() {
         let mut w = Workspace::default();
         w.members.insert("ann".into(), Role::Member);
         w.members.insert("bo".into(), Role::Member);
@@ -98,16 +90,14 @@ mod tests {
         w.chat.direct.insert("d".into(), Direct { people: vec!["ann".into()], agent: false });
         w.files.insert("launch-plan.pdf".into(), File { name: "launch-plan.pdf".into(), size: 1, by: "ann".into(), coedit: false });
         w.projects.insert("p".into(), Project { id: "p".into(), owner: "ann".into(), ..Default::default() });
-        w.chat.tasks.insert("t".into(), Task { id: "t".into(), project: Some("p".into()), title: "Plan the launch".into(), ..Default::default() });
-        w.knowledge.insert("k".into(), Entry { id: "k".into(), statement: "Launch is in March".into(), ..Default::default() });
+        w.knowledge.insert("k".into(), Entry { id: "k".into(), project: Some("p".into()), statement: "Launch is in March".into(), ..Default::default() });
         let ann = look(&w, "ann", "LAUNCH");
         assert_eq!(ann["messages"].as_array().unwrap().len(), 2);
         assert_eq!(ann["files"].as_array().unwrap().len(), 1);
-        assert_eq!(ann["tasks"].as_array().unwrap().len(), 1);
         assert_eq!(ann["knowledge"].as_array().unwrap().len(), 1);
         let bo = look(&w, "bo", "launch");
         assert_eq!(bo["messages"].as_array().unwrap().len(), 1, "another's direct message stays out");
-        assert!(bo["tasks"].as_array().unwrap().is_empty(), "a project bo is not in stays out");
+        assert!(bo["knowledge"].as_array().unwrap().is_empty(), "a project bo is not in stays out");
         assert!(look(&w, "ann", "launch march")["messages"].as_array().unwrap().is_empty(), "every word must match");
     }
 }

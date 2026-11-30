@@ -24,7 +24,7 @@ const sandbox = {
   location: { hash: "#/inbox", origin: "https://server", pathname: "/" }, setTimeout: () => 0, clearTimeout: () => {}, console,
 };
 sandbox.globalThis = sandbox;
-const files = ["server.js", "message-controls.js", "chat-view.js", "chat-composer.js", "shared.js", "shared-chat.js", "shared-conversation.js", "coedit.js", "shared-panel.js", "shared-command.js", "shared-people.js", "notices.js", "admin-workspaces.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
+const files = ["server.js", "message-controls.js", "chat-view.js", "chat-composer.js", "shared.js", "shared-chat.js", "shared-conversation.js", "coedit.js", "shared-knowledge.js", "shared-command.js", "shared-people.js", "notices.js", "admin-workspaces.js"].map(f => readFileSync(join(here, "../ui", f), "utf8"));
 vm.runInNewContext(`${files.join("\n")}\nglobalThis.Magnus = Object.assign(globalThis.Magnus || {}, { api: (m, p, b) => api(m, p, b) });\nglobalThis.__x = { Shared, Notices, ChatView };`, sandbox);
 
 // An item as the server sends it (crates/magnus/src/chat_entry.rs): the personal

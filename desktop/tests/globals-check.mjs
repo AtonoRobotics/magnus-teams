@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const ui = join(dirname(fileURLToPath(import.meta.url)), "../ui");
 const page = readFileSync(join(ui, "index.html"), "utf8");
 const scripts = [...page.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
-assert.ok(scripts.includes("app.js") && scripts.includes("shared-panel.js"), `index.html loads the page's scripts: ${scripts}`);
+assert.ok(scripts.includes("app.js") && scripts.includes("shared-knowledge.js") && scripts.includes("doc-editor.js"), `index.html loads the page's scripts: ${scripts}`);
 
 /** @type {Map<string, string[]>} */
 const where = new Map();

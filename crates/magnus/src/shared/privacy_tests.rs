@@ -71,8 +71,8 @@ async fn a_projects_channel_messages_and_files_are_its_peoples_only() {
         }
         assert_eq!(s.post(t, &format!("/v1/workspaces/{ws}/channels/{channel}/messages"), json!({ "text": "hi" })).await.0, 404, "{who} posts in it");
         assert_eq!(s.get(t, &format!("/v1/workspaces/{ws}/files/terms.txt")).await.0, 404, "{who} reads a project file");
-        let (_, panel) = s.get(t, &format!("/v1/workspaces/{ws}/panel")).await;
-        assert!(!panel["files"].to_string().contains("terms.txt"), "{who} sees the file on the panel: {panel}");
+        let (_, home) = s.get(t, &format!("/v1/workspaces/{ws}/home")).await;
+        assert!(!home["files"].to_string().contains("terms.txt"), "{who} sees the file on home: {home}");
     }
     // A member who owns a project of their own cannot tie the channel to it,
     // which would make it theirs to read.

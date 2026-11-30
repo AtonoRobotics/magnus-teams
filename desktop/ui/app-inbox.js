@@ -159,7 +159,7 @@ async function respond(btn, root) {
   if (decision === "ask-more") { if (typeof askMoreFromNotice === "function") askMoreFromNotice(btn); return; }
   const body = { decision };
   if (scope) body.scope = scope;
-  const box = $(`[data-draft="ans-${CSS.escape(id)}"]`, root) || $(`[data-draft="rev-${CSS.escape(id)}"]`, root);
+  const box = $(`[data-draft="ans-${CSS.escape(id)}"]`, root);
   if (btn.dataset.text) body.text = btn.dataset.text;
   else if (box && box.value.trim()) body.text = box.value.trim();
   if (decision === "approve") {
@@ -192,7 +192,7 @@ async function respond(btn, root) {
       commit: async () => {
         await Server.inbox.answer(id, body);
         document.dispatchEvent(new CustomEvent("magnus:answered", { detail: { item: id, decision, button: btn } }));
-        delete drafts[`ans-${id}`]; delete drafts[`rev-${id}`]; delete drafts[`cc-${id}`];
+        delete drafts[`ans-${id}`];
         await refresh();
       },
       undo: () => {
@@ -210,7 +210,7 @@ async function respond(btn, root) {
     const res = await Server.inbox.answer(id, body);
     // Said as given only now the server took it (nova-alerts.js, nova-stage.js).
     document.dispatchEvent(new CustomEvent("magnus:answered", { detail: { item: id, decision, button: btn } }));
-    delete drafts[`ans-${id}`]; delete drafts[`rev-${id}`]; delete drafts[`cc-${id}`];
+    delete drafts[`ans-${id}`];
     if (decision === "approve" && scope === "always") toast("Allowed from now on. You can review or remove this anytime in Rules.", 5000);
     else if (decision === "reject" && idea) toast("Magnus won't suggest this again.");
     else if (decision === "accept" && idea && res?.task) toast("Started. Here it is.");

@@ -323,7 +323,10 @@ function wireComposer(form, record, conv) {
       } finally { record.sending = false; MessageDrafts.changed(); }
       return;
     }
-    const files = [...record.files];
+    const chipFiles = conv.verify
+      ? sentChips.filter(c => c.kind === "file" && c.fileId && !record.files.some(f => f.id === c.fileId)).map(c => ({ id: c.fileId, name: c.fileName || c.token, state: "ready" }))
+      : [];
+    const files = [...record.files, ...chipFiles];
     record.sending = true; record.pendingRun = !!conv.stopRun; record.cancelRequested = false; MessageDrafts.changed();
     try {
       const then = await conv.send({ text, files, form, record });

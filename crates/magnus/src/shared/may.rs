@@ -46,7 +46,7 @@ pub fn may<R: Runs>(v: &MemberView<R>, channel: &str, e: &SharedItem) -> Option<
         feedback: asked,
         share: !private,
         save: !guest && !private,
-        task: !guest,
+        task: false,
         pin: !guest,
         delete: (mine && !agent) || for_me || moderates,
     })

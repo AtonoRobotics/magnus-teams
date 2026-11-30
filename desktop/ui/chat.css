@@ -149,10 +149,6 @@ iframe.composed { width: 100%; border: 0; display: block; background: var(--surf
 .say textarea:focus { outline: none; }
 .say-bar { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .say-bar .grow { display: block; flex: 1; min-width: 0; }
-/* On a narrow composer the autonomy pick gives way too, not the send button:
-   the picks shrink together, their words cut short. */
-.say-bar label.autonomy { display: inline-flex; min-width: 0; }
-.say-bar select[data-autonomy] { min-width: 0; text-overflow: ellipsis; }
 .say-bar .icon-btn, .say-bar label.button { width: 44px; height: 44px; border-radius: var(--r-sm); color: var(--muted); }
 .say .pending { order: -1; min-width: 0; }
 .say .pending:empty { display: none; }
@@ -316,8 +312,6 @@ section.conv.side .composer-slot { padding-left: 12px; padding-right: 12px; }
       width: 32px; height: 32px; min-width: 32px; min-height: 32px; border-radius: var(--r-sm);
     }
   button.send { width: 32px; height: 32px; border-radius: var(--r-send); }
-  /* The autonomy pick reads as the model chip beside it, not a form field. */
-  .say-bar select[data-autonomy] { min-height: 28px; height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12px; border-color: var(--hair); }
   button.send svg.ic { width: 17px; height: 17px; }
 }
 /* Model selector */

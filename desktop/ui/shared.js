@@ -1,7 +1,7 @@
 // Shared projects: the routes into one, where its conversation opens, and
 // what the rest of the shared code reads about it. The conversation is in
-// shared-chat.js, its views in the Canvas in shared-canvas.js (drawn with
-// shared-panel.js's parts) and its commands in shared-command.js.
+// shared-chat.js, its side views in shared-canvas.js, its knowledge on project
+// home in shared-knowledge.js, and its commands in shared-command.js.
 UI.people = '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5M18 14.5a6 6 0 0 1 3 5.5"/>';
 const SHARED_FALLBACK_POLL_MS = 30000;
 
@@ -14,8 +14,8 @@ const sharedRoleLabel = r => ({ owner: "Owner", member: "Collaborator", guest: "
  * @typedef {{ id: string, name: string, project: ?string, mode: "mentions"|"when_helpful", notify: "all"|"mentions"|"off", unread: number, mentions: number, direct: ?{ people: string[], agent: boolean }, deleted?: boolean }} SharedChannel
  * @typedef {{ id: string, name: string, owner: string, members: string[], progress: { done: number, total: number }, channels: string[] }} SharedProject
  * @typedef {{ name: string, title: string, roles: string[], signs_in: boolean, signed_in: boolean, web_sign_in?: boolean, web_return?: ?string }} SharedApp
- * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: SharedMember[], channels: SharedChannel[], projects: SharedProject[], apps?: SharedApp[] }} SharedHome
- * @typedef {{ kind: "home"|"channel"|"project"|"activity"|"search"|"people", id?: string, thread?: string, tab?: string, q?: string }} SharedPlace
+ * @typedef {{ id: string, name: string, role: string, me: string, me_name: string, agent: { id: string, name: string, mention: string }, members: SharedMember[], channels: SharedChannel[], files?: any[], projects: SharedProject[], apps?: SharedApp[], instructions?: string }} SharedHome
+ * @typedef {{ kind: "home"|"channel"|"activity"|"search"|"people", id?: string, thread?: string, q?: string }} SharedPlace
  */
 
 /** What the open workspace looks like now, kept between views so a switch paints at once. */
@@ -30,11 +30,9 @@ function sharedPlace(rest) {
   const [kind, id, sub, more] = rest.split("/").filter(Boolean).map(decode);
   if (!kind) return { kind: "home" };
   if (kind === "c" || kind === "channels") return { kind: "channel", id, thread: sub === "t" ? more : undefined };
-  if (kind === "p") return { kind: "project", id, tab: sub || "overview" };
   if (kind === "activity") return { kind: "activity" };
   if (kind === "search") return { kind: "search", q: id || "" };
   if (kind === "people" || kind === "members") return { kind: "people" };
-  if (kind === "files" || kind === "knowledge") return { kind: "project", id: "", tab: kind };
   return { kind: "home" };
 }
 
@@ -43,7 +41,6 @@ function sharedHref(ws, place) {
   const base = `#/shared/${enc(ws)}`;
   if (place.kind === "home") return base;
   if (place.kind === "channel") return place.id ? `${base}/c/${enc(place.id)}${place.thread ? `/t/${enc(place.thread)}` : ""}` : base;
-  if (place.kind === "project") return `${base}/p/${enc(place.id || "")}${place.tab && place.tab !== "overview" ? `/${place.tab}` : ""}`;
   if (place.kind === "search") return `${base}/search/${enc(place.q || "")}`;
   return `${base}/${place.kind}`;
 }
@@ -112,14 +109,6 @@ function sharedDeepLinkPanel(place) {
   if (place.kind === "people") return "shared:settings";
   if (place.kind === "activity") return "shared:activity";
   if (place.kind === "search") return `shared:search:${place.q || ""}`;
-  if (place.kind === "project") {
-    const tab = place.tab || "overview";
-    if (tab === "files") return "shared:files";
-    if (tab === "knowledge") return "shared:knowledge";
-    if (tab === "members") return "shared:settings";
-    if (tab === "board") return "shared:tasks";
-    return null;
-  }
   return null;
 }
 

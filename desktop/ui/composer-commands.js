@@ -84,7 +84,7 @@ const ComposerCommands = (() => {
     for (const f of (app?.files || []).slice(0, 8)) {
       const name = f.name || f.path || "";
       if (name && (matches(name) || matches(`file:${name}`))) {
-        out.push({ token: `@file:${name}`, label: `@file:${name}`, hint: "File", kind: "file" });
+        out.push({ token: `@file:${name}`, label: `@file:${name}`, hint: "File", kind: "file", fileId: f.id || undefined, fileName: name });
       }
     }
     for (const c of (app?.connectors || app?.apps || []).slice(0, 8)) {

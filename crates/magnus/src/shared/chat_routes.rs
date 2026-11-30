@@ -72,6 +72,21 @@ async fn home(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Pa
             json!({ "id": id, "name": c.name, "project": c.project, "mode": w.agent_mode(id), "notify": w.notify_level(id, &p.id), "unread": unread, "mentions": mentions, "direct": direct, "deleted": deleted, "last_at": c.messages.last().map(|m| m.at) })
         })
         .collect();
+    let files: Vec<Value> = w
+        .files
+        .values()
+        .filter(|f| w.sees_file(&f.name, &p.id))
+        .map(|f| {
+            json!({
+                "name": f.name,
+                "size": f.size,
+                "by": f.by,
+                "by_name": name_of(&k, &f.by),
+                "project": w.chat.file_projects.get(&f.name),
+                "coedit": super::coedit::listed(&w, &f.name, &p.id),
+            })
+        })
+        .collect();
     let projects: Vec<Value> = w
         .projects
         .values()
@@ -87,8 +102,8 @@ async fn home(State(k): K, Member { person: p, role, .. }: Member<at::Guest>, Pa
         "instructions": w.instructions,
         // The viewer's own agent, and what they type to ask it.
         "agent": { "id": crate::agent_id::of(&p.id), "name": crate::agent_id::name(&me), "mention": crate::agent_id::MENTION },
-        "members": members, "channels": channels, "projects": projects,
-                "apps": k.workspace_app_list(&w),
+        "members": members, "channels": channels, "files": files, "projects": projects,
+        "apps": k.workspace_app_list(&w),
     }))
     .into_response())
 }

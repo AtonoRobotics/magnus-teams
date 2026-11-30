@@ -56,9 +56,9 @@ table.t tr.click:hover td { background: var(--raised); }
 .item.question .kind { color: var(--k-question); }
 .item.review .kind { color: var(--k-review); }
 .item.notice .kind { color: var(--k-notice); }
-.item.policy_proposal .kind, .item.schedule_proposal .kind { color: var(--k-proposal); }
+.item.suggestion .kind { color: var(--k-proposal); }
 .item.message .kind { color: var(--k-message); }
-.item.tool_change .kind, .item.tool_review .kind { color: var(--k-tool); }
+.item.app_tools .kind { color: var(--k-tool); }
 .item h4 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; }
 /* An approval reads as one: warm, with its tier still on its edge. */
 .item.approval { background: var(--approval-bg); border-color: var(--approval-border); box-shadow: none; }

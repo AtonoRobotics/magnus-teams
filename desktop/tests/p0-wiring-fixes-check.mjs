@@ -4,10 +4,10 @@
 // 2. MobileApprove (#/approve) calls real Server.inbox.list(), Server.inbox.batch(),
 //    delegates individual button[data-decision] clicks to respond(btn, main),
 //    renders Admin Emergency Stop when AdminState.standing.admin is true,
-//    and filters real `status === "open"` items.
-// 3. PlanSurface.renderLiveCard(e.task_id) is mounted in app.js `case "turn"`.
-// 4. Desktop Tauri bridge in bridge.js exposes pickFolder().
-// 5. Blocking approval notices in app-polling.js deep-link to #/approve?ask=<id> on mobile widths.
+//    presses the real server kill switch via Server.admin.press("server", null)
+//    (never sign-out teardown adminStop()), and filters real `status === "open"` items.
+// 3. Desktop Tauri bridge in bridge.js exposes pickFolder() and live() UIStore updates.
+// 4. Blocking approval notices in app-polling.js deep-link to #/approve?ask=<id> on mobile widths.
 import assert from "node:assert/strict";
 import { readAppBundle } from "./app-bundle.mjs";
 import fs from "node:fs";
@@ -38,7 +38,7 @@ const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
     { id: "ask_fin_1", status: "open", can_respond: true, tier: "financial", summary: "Pay $500 invoice" },
     { id: "ask_closed", status: "resolved", can_respond: true, tier: "reversible", summary: "Already done" },
   ];
-  const calls = { list: 0, batch: [], respond: [], adminStop: 0 };
+  const calls = { list: 0, batch: [], respond: [], press: [], adminPoll: 0, adminStop: 0 };
   const main = { innerHTML: "", onclick: null };
   const ctx = vm.createContext({
     URLSearchParams,
@@ -50,9 +50,13 @@ const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
         list: async () => { calls.list += 1; return { items: inboxItems }; },
         batch: async (ids, body) => { calls.batch.push({ ids, body }); },
       },
+      admin: {
+        press: async (level, target) => { calls.press.push([level, target]); },
+      },
     },
     askCard: (a, can) => `<div class="ask" data-ask="${a.id}"><button data-item="${a.id}" data-decision="approve:once" data-can="${can}">Allow</button></div>`,
     respond: async (btn, root) => { calls.respond.push({ item: btn.dataset.item, decision: btn.dataset.decision, root }); },
+    adminPoll: async () => { calls.adminPoll += 1; },
     adminStop: async () => { calls.adminStop += 1; },
     toast: () => {},
   });
@@ -79,42 +83,28 @@ const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
   assert.deepEqual([...calls.batch[0].ids].sort(), ["ask_rev_1", "ask_rev_2"], "batch must only include reversible asks");
   assert.deepEqual({ ...calls.batch[0].body }, { decision: "approve", scope: "once" });
 
-  // Click Emergency Stop -> calls adminStop()
+  // Click Emergency Stop -> presses server kill switch and never calls sign-out teardown adminStop()
   const fakeKillBtn = { closest: s => (s === "[data-mobile-admin-kill]" ? fakeKillBtn : null) };
   await main.onclick({ target: fakeKillBtn });
-  assert.equal(calls.adminStop, 1, "Emergency Stop button must invoke adminStop()");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.press)), [["server", null]], "Emergency Stop must call Server.admin.press('server', null)");
+  assert.equal(calls.adminPoll, 1, "Emergency Stop must refresh active stops via adminPoll()");
+  assert.equal(calls.adminStop, 0, "Emergency Stop must never call sign-out teardown adminStop()");
 }
 
-// 3. PlanSurface.renderLiveCard mounted in app.js case "turn"
-assert.match(readAppBundle(), /PlanSurface\.renderLiveCard\(e\.task_id\)/, "app.js must mount PlanSurface.renderLiveCard(e.task_id) in turn entries");
-
-// 4. Desktop Tauri bridge exposes pickFolder()
+// 3. Desktop Tauri bridge exposes pickFolder()
 const bridge = read("desktop/ui/bridge.js");
 const desktopSlice = bridge.slice(0, bridge.indexOf("const webBridge ="));
 assert.match(desktopSlice, /async pickFolder\(\)\s*\{\s*return this\.invoke\("pick_folder"\)/, "desktop Tauri bridge must expose pickFolder()");
 
-// 5. Blocking notices deep-link to #/approve?ask=<id> on mobile viewports
+// 4. Blocking notices deep-link to #/approve?ask=<id> on mobile viewports
 assert.match(read("desktop/ui/app-polling.js"), /#\/approve\?ask=\$\{enc\(i\.id\)\}/, "app-polling.js must deep-link blocking notices to #/approve?ask=<id> on mobile");
 
-// 6. Desktop Tauri live() feeds UIStore.setLiveWriting and UIStore.setTask
+// 5. Desktop Tauri live() feeds UIStore.setLiveWriting and UIStore.setTask
 assert.match(desktopSlice, /UIStore\.setLiveWriting\(task,\s*true\)/, "desktop live() must set liveWriting true");
 assert.match(desktopSlice, /UIStore\.setLiveWriting\(task,\s*false\)/, "desktop live() must set liveWriting false on close");
 assert.match(desktopSlice, /UIStore\.setTask\(/, "desktop live() must forward task updates into UIStore");
 
-// 7. PlanSurface livePlans survives reload via sessionStorage
-{
-  const bag = new Map();
-  const storage = { getItem: k => bag.get(k) ?? null, setItem: (k, v) => bag.set(k, String(v)) };
-  const c1 = vm.createContext({ sessionStorage: storage, Date });
-  vm.runInContext(`${read("desktop/ui/plan-surface.js")}\nthis.__P = PlanSurface;`, c1);
-  c1.__P.trackTask("t_reload_1", ["Step A", "Step B"]);
-  const c2 = vm.createContext({ sessionStorage: storage, Date });
-  vm.runInContext(`${read("desktop/ui/plan-surface.js")}\nthis.__P = PlanSurface;`, c2);
-  const reloadedHtml = c2.__P.renderLiveCard("t_reload_1");
-  assert.match(reloadedHtml, /Step A[\s\S]*Step B/, "PlanSurface livePlans must hydrate from sessionStorage across reload");
-}
-
-// 8. MobileApprove subscribes to UIStore asks updates and unsubscribes onLeave
+// 6. MobileApprove subscribes to UIStore asks updates and unsubscribes onLeave
 {
   let leaveFn = null;
   const main = { innerHTML: "", onclick: null };

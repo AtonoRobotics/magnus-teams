@@ -47,14 +47,14 @@ const MessageControls = (() => {
   const METHODS = {
     "share-send": "shareSend", "share-cancel": "shareCancel", "edit-send": "editSend", "edit-cancel": "editCancel",
     "refine-shorter": "refineShorter", "refine-direct": "refineDirect", "refine-table": "refineTable",
-    "refine-schedule": "refineSchedule", "refine-split": "refineSplit",
+    "refine-schedule": "refineSchedule", "refine-edit": "refineEdit",
   };
   const REFINE_ACTIONS = [
     ["refine-shorter", "Shorter"],
     ["refine-direct", "More direct"],
     ["refine-table", "Turn into table"],
     ["refine-schedule", "Schedule"],
-    ["refine-split", "Open in split view"],
+    ["refine-edit", "Open in editor"],
   ];
   const QUICK_REACTIONS = [["great", "That was great"], ["annoying", "That was annoying"]];
   const escape = s => (typeof esc === "function" ? esc(s) : String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`));
@@ -195,11 +195,25 @@ const MessageControls = (() => {
       refineDirect: () => queueRefine(view, "Rewrite your previous response to be more direct and action-oriented."),
       refineTable: () => queueRefine(view, "Turn your previous response into a clean Markdown table."),
       refineSchedule: () => queueRefine(view, "/schedule Turn your previous response into a recurring schedule and confirm the cadence."),
-      refineSplit: () => {
+      refineEdit: () => {
         const content = String(t.text(e) || "").trim();
         const title = content.split("\n")[0].replace(/^#+\s*/, "").slice(0, 60) || "Draft";
-        if (typeof globalThis.SplitCoedit !== "undefined") globalThis.SplitCoedit.open({ title, content, onSend: msg => queueRefine(view, msg) });
-        else if (typeof toast === "function") toast("Split Co-Edit is not ready yet.");
+        if (typeof globalThis.DocEditor !== "undefined") {
+          globalThis.DocEditor.open({
+            title,
+            content,
+            onSave: typeof Server !== "undefined" && Server.files?.upload ? async text => {
+              const stem = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "draft";
+              const name = /\.\w+$/.test(title) ? title : `${stem}.md`;
+              const data_b64 = btoa(Array.from(new TextEncoder().encode(text), x => String.fromCharCode(x)).join(""));
+              await Server.files.upload({ name, media_type: "text/markdown", data_b64 });
+              if (typeof refresh === "function") await refresh();
+            } : undefined,
+            onAsk: (req, text) => queueRefine(view, `Update this draft (${req}):\n\n${text}`),
+          });
+        } else if (typeof toast === "function") {
+          toast("Editor is not ready yet.");
+        }
       },
     };
   }

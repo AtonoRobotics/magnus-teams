@@ -43,9 +43,6 @@ async fn a_project_deleted_with_its_owner_opens_to_no_one() {
     assert_eq!(s.post(&mo, &format!("/v1/workspaces/{ws}/channels/{channel}/messages"), json!({ "text": "the price is 4m" })).await.0, 200);
     let put = reqwest::Client::new().put(format!("{}/v1/workspaces/{ws}/files/terms.txt?project={project}", s.base)).bearer_auth(&mo).body("terms").send().await.unwrap();
     assert_eq!(put.status().as_u16(), 200);
-    let (st, v) = s.post(&mo, &format!("/v1/workspaces/{ws}/tasks"), json!({ "title": "close the deal", "project": project })).await;
-    assert_eq!(st, 200, "{v}");
-    let task = v["id"].as_str().unwrap().to_string();
 
     // What `DELETE /v1/admin/people/mo` with `projects: "delete"` writes.
     let removal = s.k.read(|st| {
@@ -62,12 +59,10 @@ async fn a_project_deleted_with_its_owner_opens_to_no_one() {
     assert_eq!(s.get(&sam, &format!("/v1/workspaces/{ws}/channels/{channel}/messages")).await.0, 404, "the deleted project's messages were read");
     let file = reqwest::Client::new().get(format!("{}/v1/workspaces/{ws}/files/terms.txt", s.base)).bearer_auth(&sam).send().await.unwrap();
     assert_eq!(file.status().as_u16(), 404, "the deleted project's file was read");
-    let (st, v) = s.call(&sam, reqwest::Method::PUT, &format!("/v1/workspaces/{ws}/tasks/{task}"), Some(json!({ "status": "done" }))).await;
-    assert_eq!(st, 404, "the deleted project's task was open: {v}");
+    let (_, home) = s.get(&sam, &format!("/v1/workspaces/{ws}/home")).await;
+    assert!(!home["files"].to_string().contains("terms.txt"), "home listed the deleted project's file: {home}");
     let (_, v) = s.get(&sam, &format!("/v1/workspaces/{ws}/search?q=price")).await;
     assert!(!v.to_string().contains("4m"), "search found the deleted project's words: {v}");
-    let (_, v) = s.get(&sam, &format!("/v1/workspaces/{ws}/search?q=deal")).await;
-    assert!(!v.to_string().contains("close the deal"), "search found the deleted project's task: {v}");
     s.done().await;
 }
 

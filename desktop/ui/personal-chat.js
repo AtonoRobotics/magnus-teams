@@ -21,30 +21,11 @@ function personalComposer() {
       await refresh();
     },
     send: async ({ text, files, form, record }) => {
-      const autonomy = typeof chosenAutonomy === "function" ? chosenAutonomy(form) : "standard";
-      let finalText = text;
-      /** @type {?string[]} */
-      let approvedSteps = null;
-      if (autonomy === "plan_first" && text && typeof PlanSurface !== "undefined" && typeof PlanSurface.open === "function") {
-        const approved = await PlanSurface.open(text);
-        if (!approved) return;
-        finalText = approved;
-        const planPart = approved.split("Follow this approved plan in order:\n")[1] || "";
-        approvedSteps = planPart ? PlanSurface.parseSteps(planPart) : null;
-      } else if (autonomy === "cautious" && text) {
-        finalText = `[Session leash: Ask for my explicit approval before any write or modification.]\n\n${text}`;
-      } else if (autonomy === "draft_only" && text) {
-        finalText = `[Session leash: Draft and read only. Do not send, publish, or modify external state—stage drafts or present results for my review only.]\n\n${text}`;
-      }
-      const body = { text: finalText, model: chosenModel(form), files: files.map(f => f.id) };
-      if (autonomy !== "standard") body.autonomy_mode = autonomy;
+      const body = { text, model: chosenModel(form), files: files.map(f => f.id) };
       if (record.thread) body.thread = record.thread; else if (record.project) body.project = record.project;
       const response = await Server.chat.send(body);
       const startedId = response?.task_id || response?.task || null;
       if (startedId) {
-        if (approvedSteps && typeof PlanSurface !== "undefined" && typeof PlanSurface.trackTask === "function") {
-          PlanSurface.trackTask(startedId, approvedSteps);
-        }
         record.runningIds = [...new Set([...(record.runningIds || []), startedId])];
         if (record.cancelRequested) {
           record.cancelRequested = false;
