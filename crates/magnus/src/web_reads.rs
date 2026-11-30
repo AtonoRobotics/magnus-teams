@@ -16,7 +16,7 @@
 use crate::boundary::{Action, Facts};
 use crate::kernel::Kernel;
 use crate::state::{Run, State};
-use crate::tool_registry::{navigates, web_read, WebRead};
+use crate::tool_registry::{navigates, sender_header, web_read, WebRead};
 use crate::tools::Risk;
 use anyhow::Result;
 
@@ -71,11 +71,21 @@ pub(crate) fn page_host(s: &State, run: &str) -> Option<String> {
     url::Url::parse(last.input["url"].as_str()?).ok()?.host_str().map(str::to_lowercase)
 }
 
-/// What the web returned to this run and the runs above it.
+/// What the web returned to this run and the runs above it, and the pages
+/// a mail sender's own unsubscribe header gave them: the sender's
+/// addresses, which carry nothing the model added
+/// (decisions/2026-11-30-unsubscribe-by-the-senders-own-header.md).
 fn returned(s: &State, run: &str) -> Vec<String> {
     let tasks = s.lineage(run);
-    let runs = tasks.iter().filter_map(|t| s.tasks.get(t)).filter_map(|t| s.runs.get(&t.run_id));
-    runs.flat_map(|r| r.intents.values()).filter(|i| is_source(&i.tool)).filter_map(|i| i.result.as_ref().filter(|res| !res.is_error).map(|res| res.text.clone())).collect()
+    let runs: Vec<&Run> = tasks.iter().filter_map(|t| s.tasks.get(t)).filter_map(|t| s.runs.get(&t.run_id)).collect();
+    let read = runs.iter().flat_map(|r| r.intents.values()).filter(|i| is_source(&i.tool)).filter_map(|i| done(i).map(|res| res.text.clone()));
+    let pages = runs.iter().flat_map(|r| r.intents.values()).filter(|i| sender_header(&i.tool)).filter_map(|i| done(i)?.data.as_ref()?["page"].as_str().map(String::from));
+    read.chain(pages).collect()
+}
+
+/// An intent's result, when it did not fail.
+fn done(i: &crate::state::Intent) -> Option<&crate::state::ResultRec> {
+    i.result.as_ref().filter(|res| !res.is_error)
 }
 
 impl Kernel {

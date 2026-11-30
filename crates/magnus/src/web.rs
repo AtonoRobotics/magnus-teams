@@ -11,6 +11,11 @@ const MAX_TEXT: usize = 60_000;
 /// A fetch: the connection, then the whole request.
 const CONNECT_WAIT_SECS: Duration = Duration::from_secs(10);
 const FETCH_WAIT_SECS: Duration = Duration::from_secs(45);
+/// A form POST (RFC 8058's one-click unsubscribe), the whole request.
+const POST_WAIT_SECS: Duration = Duration::from_secs(20);
+
+/// RFC 8058's one-click unsubscribe body: all a one-click POST carries.
+pub(crate) const ONE_CLICK_BODY: &str = "List-Unsubscribe=One-Click";
 
 pub struct Web {
     /// For the pages the agent asks for: every hop checked (`egress_client`).
@@ -77,6 +82,18 @@ impl Web {
             text.push_str("\n[truncated]");
         }
         Ok((format!("HTTP {status} {url}\n\n{text}"), ctype))
+    }
+
+    /// POST a fixed form `body` to `raw`, through the same egress as a
+    /// fetch, its address checked and pinned; no redirect is followed (a
+    /// POST's protocol needs none, `egress_client`). The status it answered.
+    pub(crate) async fn post_form(&self, raw: &str, body: &'static str) -> Result<reqwest::StatusCode> {
+        let url = url::Url::parse(raw).map_err(|e| anyhow!("not a URL: {e}"))?;
+        anyhow::ensure!(matches!(url.scheme(), "http" | "https"), "only http and https URLs can be reached");
+        let form =
+            |r: reqwest::RequestBuilder| r.header(reqwest::header::USER_AGENT, USER_AGENT).header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded").body(body);
+        let resp = self.egress.waiting(POST_WAIT_SECS).send(reqwest::Method::POST, url.as_str(), form).await.map_err(|e| anyhow!("post failed: {e:#}"))?;
+        Ok(resp.status())
     }
 
     pub async fn search(&self, query: &str) -> Result<String> {

@@ -189,6 +189,7 @@ pub mod typed_secrets;
 pub mod ui;
 pub mod ui_actions;
 pub mod unattended;
+pub(crate) mod unsubscribe;
 pub mod update;
 pub mod vault;
 pub mod wake_budget;

@@ -639,7 +639,13 @@ impl Kernel {
         // (and cross-thread replies to untrusted senders) are staged as drafts
         // instead of blocking on a modal approval card.
         let dests = self.destinations_of(a, f, shown);
-        if transmits && untrusted && private {
+        // The sender's own unsubscribe header, read by the kernel: its one
+        // payload is the fixed one-click body, to an address the sender
+        // chose, so the envelope has nothing to hold; the policy, the
+        // switches, the loop deny and the person's rules above and after
+        // still do (decisions/2026-11-30-unsubscribe-by-the-senders-own-header.md).
+        let senders_own = f.connector.is_none() && crate::tool_registry::sender_header(&a.tool);
+        if transmits && untrusted && private && !senders_own {
             let env = self.ensure_envelope(run).await?;
             let typed: Vec<crate::envelope::Destination> = dests.iter().filter_map(|d| crate::envelope::Destination::parse_for_app(&f.app, d)).collect();
             // A name the person wrote counts when it names exactly this address in their own data (`envelope::names`).
