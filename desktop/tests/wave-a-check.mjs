@@ -18,9 +18,10 @@ const frames = read("desktop/ui/composed-frames.js");
 const chatView = read("desktop/ui/chat-view.js");
 const settings = read("desktop/ui/settings-sections.js");
 
-// 1. Schedule controls: Run now + Edit form, no duplicate Stop + Delete buttons on active schedules.
+// 1. Schedule controls: Run now + Edit form; a live schedule has Stop (ends it, keeps it) and
+// Delete (removes it), which do different things (owner, 2026-11-23).
 assert.ok(ts.includes('data-act="run-schedule"'), "scheduleButtons offers Run now");
-assert.ok(!ts.includes('data-act="stop-schedule"'), "scheduleButtons no longer duplicates Stop alongside Delete");
+assert.ok(ts.includes('data-act="stop-schedule"') && app.includes('case "stop-schedule":') && app.includes("Server.schedules.stop("), "a live schedule offers Stop schedule, which keeps it");
 assert.ok(ts.includes('data-edit-schedule='), "scheduleView offers inline schedule edit form");
 assert.ok(app.includes('case "run-schedule":') && app.includes("Server.schedules.run("), "wirePanel handles run-schedule");
 assert.ok(app.includes("form[data-edit-schedule]") && app.includes("Server.schedules.edit("), "wirePanel handles schedule editing");
