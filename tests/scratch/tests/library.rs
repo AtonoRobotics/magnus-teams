@@ -211,13 +211,13 @@ async fn a_file_uploaded_into_a_project_is_used_by_a_task_there_and_its_output_l
 }
 
 /// A task that read an uploaded file looks prices up on the web. The search
-/// goes to the search provider and a link it returned carries nothing new,
-/// so neither asks (decisions/2026-11-12-web-reads-by-provenance.md). An
-/// address the model wrote itself is private data going to a new
-/// destination (spec, case 3): it asks once, and the host allowed is
-/// remembered, so the next task's lookups there go without asking.
+/// goes to the search provider, a link it returned carries nothing new
+/// (decisions/2026-11-12-web-reads-by-provenance.md). An address the model
+/// wrote itself, in a run holding the private upload, is refused and the
+/// agent pointed to research_web: no webpage waits on an approval card
+/// (decisions/2026-11-22-no-webpage-approval-cards.md).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_task_that_reads_an_uploaded_file_then_searches_prices_asks_once_per_new_host() {
+async fn a_project_task_that_reads_an_uploaded_file_then_searches_prices_never_asks() {
     let web = FakeWeb::start(&[("/widgets", "Widget: 38 EUR"), ("/bolts", "Bolt: 2 EUR")]).await;
     let (widgets, bolts) = (web.url("/widgets"), web.url("/bolts"));
     let search = fake_search(vec![widgets.clone()]).await;
@@ -241,16 +241,11 @@ async fn a_project_task_that_reads_an_uploaded_file_then_searches_prices_asks_on
     let (st, v) = alice.post("/v1/tasks", json!({ "text": "Check our prices against what shops charge online.", "project": pid })).await;
     assert_eq!(st.as_u16(), 201, "{v}");
     let id = v["task_id"].as_str().unwrap().to_string();
-
-    // Only the address the search did not return asks.
-    assert_eq!(answer_each(&alice, &id).await, ["web_fetch"], "not one ask, for the made-up address alone");
+    assert!(answer_each(&alice, &id).await.is_empty(), "a webpage asked");
     let t = alice.wait_status(&id, &["completed", "failed"]).await;
     assert_eq!(t["status"], "completed", "{t}");
-    assert_eq!(web.hits(), ["/widgets", "/bolts"]);
-    // The host allowed is remembered: another task asks nothing.
-    let (_, v2) = alice.post("/v1/tasks", json!({ "text": "Check them again.", "project": pid })).await;
-    let id2 = v2["task_id"].as_str().unwrap_or_default().to_string();
-    assert!(answer_each(&alice, &id2).await.is_empty(), "a remembered host asked again");
+    assert_eq!(web.hits(), ["/widgets"], "the made-up address was opened");
+    assert!(m.requests().iter().any(|c| c.text().contains("call research_web")), "the refusal did not point to research_web");
 }
 
 fn id_of(v: &Value) -> &str {
@@ -279,12 +274,12 @@ async fn answer_each(alice: &Api, task: &str) -> Vec<String> {
     }
 }
 
-/// In chat a lookup carrying an uploaded file's contents to a new host asks
-/// once, one action at a time (spec rev 140, case 3). The host allowed is
-/// remembered, so the next message's lookup there does not ask, and a
-/// plain question never asks.
+/// In chat no lookup waits on an approval card
+/// (decisions/2026-11-22-no-webpage-approval-cards.md): after an upload, an
+/// address the model wrote itself is refused and the agent pointed to
+/// research_web; a plain question in a new conversation reads it.
 #[tokio::test(flavor = "multi_thread")]
-async fn chat_asks_once_per_new_host_after_an_upload_and_never_for_a_plain_question() {
+async fn chat_after_an_upload_refuses_a_made_up_address_and_a_plain_question_reads_it() {
     let web = FakeWeb::start(&[("/rates", "Plumber: 90 EUR an hour"), ("/llc", "An LLC is a legal structure.")]).await;
     let (rates, llc) = (web.url("/rates"), web.url("/llc"));
     let m = FakeModel::start(script(move |c| {
@@ -305,23 +300,17 @@ async fn chat_asks_once_per_new_host_after_an_upload_and_never_for_a_plain_quest
     let (st, v) = alice.post("/v1/chat", json!({ "text": "Is this plumber's rate fair?", "files": [file] })).await;
     assert_eq!(st.as_u16(), 201, "{v}");
     let (thread, turn) = (v["thread"].as_str().unwrap().to_string(), v["task_id"].as_str().unwrap().to_string());
-    let ask = alice.wait_item(&turn, "approval").await;
-    // Case 3: the person's Allow covers the rest of the task (spec, How an ask looks).
-    assert_eq!((ask["details"]["tool"].clone(), ask["ask"]["allow_scope"].clone()), (json!("web_fetch"), json!("task")), "{ask}");
-    assert!(alice.respond(id_of(&ask), json!({ "decision": "approve", "scope": "once" })).await.is_success());
     assert_eq!(alice.wait_status(&turn, &["completed", "failed"]).await["status"], "completed");
-    // The file went with the message, and the next message in the thread
-    // looks things up without asking again.
     let (_, th) = alice.get(&format!("/v1/chat/{thread}")).await;
     assert_eq!(th["entries"][0]["files"][0]["name"], "quote.txt", "{th}");
     let (_, v) = alice.post("/v1/chat", json!({ "text": "And in Lyon?", "thread": thread })).await;
     let turn2 = v["task_id"].as_str().unwrap().to_string();
     assert_eq!(alice.wait_status(&turn2, &["completed", "failed"]).await["status"], "completed");
-    // A plain question in a new conversation read nothing private: it never asks.
     let (_, v) = alice.post("/v1/chat", json!({ "text": "What's an LLC?" })).await;
     let turn3 = v["task_id"].as_str().unwrap().to_string();
     assert_eq!(alice.wait_status(&turn3, &["completed", "failed"]).await["status"], "completed");
     let asks: Vec<Value> = alice.inbox().await.into_iter().filter(|i| i["kind"] == "approval").collect();
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    assert_eq!(web.hits(), ["/rates", "/rates", "/llc"]);
+    assert!(asks.is_empty(), "a webpage asked: {asks:?}");
+    assert_eq!(web.hits(), ["/llc"], "a made-up address after the upload was opened");
+    assert!(m.requests().iter().any(|c| c.text().contains("call research_web")), "the refusal did not point to research_web");
 }
