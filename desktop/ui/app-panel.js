@@ -63,7 +63,10 @@ function closePanel(restoreFocus=false) {
   if ($("#side")) sidebar();
   Workspace.closed();
   if (restoreFocus) {
-    const target=Panel.opener?.isConnected ? Panel.opener : $("#conv-head h1");
+    // Back where the person came from; else the conversation's title, or,
+    // where none is shown (Nova's new chat), its message box.
+    const head=$("#conv-head h1");
+    const target=Panel.opener?.isConnected ? Panel.opener : head?.getClientRects().length ? head : $("#msg");
     if (target) { target.tabIndex=target.tabIndex<0?-1:target.tabIndex; target.focus({preventScroll:true}); }
   }
   Panel.focusNext=false;
@@ -130,7 +133,7 @@ async function drawPanel() {
   if (typeof showKillControl === "function" && typeof AdminState !== "undefined" && AdminState.standing?.admin) showKillControl();
   if (!changed) {
     reportOpenedSoon();
-    if (Panel.focusNext) { const heading=$("h2",el); if (heading) { heading.tabIndex=-1; heading.focus({preventScroll:true}); } Panel.focusNext=false; }
+    if (Panel.focusNext) { const heading=shownHeading(el); if (heading) { heading.tabIndex=-1; heading.focus({preventScroll:true}); } Panel.focusNext=false; }
     return;
   }
   Panel.unwatch?.(); Panel.drawn=Panel.what;
@@ -139,7 +142,7 @@ async function drawPanel() {
   for (const [iid, view, , task] of composed) fill($(`iframe[data-view="${CSS.escape(iid)}"]`, el), view, task);
   if (after) await after(el);
   loadGlimpses(el);
-  if (Panel.focusNext && n===Panel.seq) { if (!el.contains(document.activeElement)) { const heading=$("h2",el); if (heading) { heading.tabIndex=-1; heading.focus({preventScroll:true}); } } Panel.focusNext=false; }
+  if (Panel.focusNext && n===Panel.seq) { if (!el.contains(document.activeElement)) { const heading=shownHeading(el); if (heading) { heading.tabIndex=-1; heading.focus({preventScroll:true}); } } Panel.focusNext=false; }
 }
 
 // A view whose content is already read (App's objects) or read here.
@@ -213,6 +216,9 @@ function appOfferCard(e) {
 // conversation), then its outcome, what was asked and its plan, or its
 // trace. How the agent checked its work is internal (spec rev 140): it is in
 // the developer view and the run inspector, not here.
+// The heading the person sees: Nova's canvas keeps the head's title hidden
+// under the panel's tabs, and a hidden heading cannot take the focus.
+function shownHeading(el) { return [...el.querySelectorAll("h2")].find(h => h.getClientRects().length) || null; }
 async function taskView(id, composed) {
   const [t, tl] = await Promise.all([Server.tasks.get(id), Panel.layer === "trace" ? Server.tasks.timeline(id) : null]);
   const running = t.status === "running";
