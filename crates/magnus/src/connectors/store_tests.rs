@@ -140,7 +140,7 @@ async fn a_store_is_connected_through_its_own_signed_sign_in() {
     let q = query(&address);
     assert_eq!(
         (q["client_id"].as_str(), q["scope"].as_str(), q["redirect_uri"].as_str(), q["state"].as_str()),
-        ("the-app-id", "read_products,read_orders,read_reports,read_inventory", CALLBACK, state.as_str())
+        ("the-app-id", "read_products,read_orders,read_reports,read_inventory,write_draft_orders,write_orders", CALLBACK, state.as_str())
     );
     assert!(!address.contains(SECRET) && !q.contains_key("grant_options[]"), "an offline sign-in, with no secret in the address: {address}");
 

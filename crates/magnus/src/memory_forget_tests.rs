@@ -24,14 +24,28 @@ async fn kept(s: &Server, id: &str, fact: &str) -> String {
     id.to_string()
 }
 
+/// The pipeline's futures are deep: the server runs them on worker stacks
+/// of this size (`cli.rs`), and so does the test that searches and forgets
+/// in one run.
+const WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn on_big_stacks(f: impl std::future::Future<Output = ()> + Send + 'static) {
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(WORKER_STACK_BYTES).build().unwrap();
+    rt.block_on(async { tokio::spawn(f).await.unwrap() })
+}
+
 fn current(s: &Server) -> Vec<String> {
     s.k.read(|st| st.current_memory("mo").into_iter().map(|m| m.id).collect())
 }
 
 /// The person corrects a fact: Magnus forgets the old one by the id shown
 /// with it, and it goes to their trash, not out of reach.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_wrong_fact_is_forgotten_into_the_trash() {
+#[test]
+fn a_wrong_fact_is_forgotten_into_the_trash() {
+    on_big_stacks(a_wrong_fact_is_forgotten_into_the_trash_at());
+}
+
+async fn a_wrong_fact_is_forgotten_into_the_trash_at() {
     let s = server_with("", |_| Router::new()).await;
     let id = kept(&s, "m_austin", "Mo lives in Austin.").await;
     let run = idle_run(&s).await;
