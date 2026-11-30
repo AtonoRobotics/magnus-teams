@@ -38,7 +38,7 @@ await step("sign in", async () => {
   await page.getByLabel("Username").fill(person);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: /^Needs you/ }).waitFor({ timeout: T });
+  await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
 });
 
 const card = page.locator(`.conncard[data-connector="${app}"]`);
