@@ -1,8 +1,8 @@
 //! Regressions from the review of master's workspace (2026-10-31): the
 //! server is set up here, and the browser checks the app
 //! (`desktop/tests/workspace-review.mjs`): a card's two copies, a decision
-//! in Settings > Connectors sent once, a project's conversations under it,
-//! the backups' disk, and the Library after a sign-out.
+//! on an app's card in Approvals sent once, a project's conversations under
+//! it, the backups' disk, and Files after a sign-out.
 
 use base64::Engine;
 use magnus_invariants::server::workspace_root;
@@ -42,7 +42,7 @@ async fn the_workspace_keeps_typing_sends_once_nests_warns_and_forgets_the_last_
     let first = alice.submit("Check my calendar.").await;
     alice.wait_settled(&first).await;
     cal.state.lock().unwrap().retired.clear();
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    tokio::time::sleep(PAST_APP_TOOLS_MEMORY).await;
     let second = alice.submit("Check my calendar again.").await;
     alice.wait_settled(&second).await;
     let item = eventually("the app's card", PATIENCE, || async { alice.inbox().await.into_iter().find(|i| i["kind"] == "app_tools") }).await;
