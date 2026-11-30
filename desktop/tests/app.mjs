@@ -40,7 +40,7 @@ await step("ask for the work in a conversation", async () => {
 });
 
 await step("approve under Needs you", async () => {
-  await click(xpath("//nav//*[self::a or self::button][@aria-label='Needs you' or starts-with(@aria-label,'Needs you,') or starts-with(normalize-space(),'Needs you')]"));
+  await click(xpath("//nav//*[self::a or self::button][@aria-label='Approvals' or starts-with(@aria-label,'Approvals,')]"));
   const card = "//aside[@id='detail']//article[contains(@class,'approval')]";
   await xpath(`${card}//*[contains(., 'A task is waiting')]`);
   // The panel fades in; its text is read once it is shown.

@@ -200,11 +200,16 @@ async fn evidence_that_points_at_nothing_real_is_refused() {
     let (_, bob_task) = chat(&bob, "Hello.").await;
     *bobs.lock().unwrap() = bob_task;
 
-    for (text, why) in [("Cite a call that never was.", "toolu_never_made"), ("Cite a card.", "no tool result"), ("Cite Bob's task.", "no task of this person's")] {
+    // A call that is no evidence is told what is (65c598e5); a task that is not theirs, that a retry will not help.
+    for (text, why, next) in [
+        ("Cite a call that never was.", "toolu_never_made", "then suggest"),
+        ("Cite a card.", "no tool result", "then suggest"),
+        ("Cite Bob's task.", "no task of this person's", "will not help"),
+    ] {
         let (thread, _) = chat(&alice, text).await;
         let turn = if text == "Cite a card." { 2 } else { 1 };
         let r = request(&m, text, turn).last_results();
-        assert!(r[0].is_error && r[0].text.contains("evidence item 1") && r[0].text.contains(why) && r[0].text.contains("will not help"), "{text}: {r:?}");
+        assert!(r[0].is_error && r[0].text.contains("evidence item 1") && r[0].text.contains(why) && r[0].text.contains(next), "{text}: {r:?}");
         assert!(!entries(&alice, &thread).await.iter().any(|e| e["kind"] == "suggestion_card"), "{text}: a card was made");
     }
     // A task of her own is real.

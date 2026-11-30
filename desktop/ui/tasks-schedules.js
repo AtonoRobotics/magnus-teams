@@ -118,12 +118,14 @@ function scheduleFacts(sc) {
     ${sc.paused ? `<div class="small" data-paused><span class="chip bad">Paused</span> ${esc(sc.paused)}. ${sc.paused_on ? `It goes on once you answer that run (<a href="#/task/${enc(sc.paused_on)}" data-open="task:${esc(sc.paused_on)}">open it</a>).` : ""}</div>` : ""}
     ${sc.skipped ? `<div class="small muted" data-skipped>Skipped a run ${esc(when(sc.skipped.at))}: ${esc(sc.skipped.why)} (<a href="#/task/${enc(sc.skipped.task)}" data-open="task:${esc(sc.skipped.task)}">open it</a>)</div>` : ""}`;
 }
-// Every schedule (active, paused, or ended) offers clear actions without redundant Stop/Delete buttons.
+// A live schedule offers Run now, Pause or Resume, Stop and Delete; an ended one only Delete.
 function scheduleButtons(sc) {
   if (sc.ended) return `<button type="button" class="danger" data-act="delete-schedule" data-id="${esc(sc.id)}">Delete schedule</button>`;
   const runNow = `<button type="button" data-act="run-schedule" data-id="${esc(sc.id)}">Run now</button>`;
   const toggle = sc.paused ? (!sc.paused_on ? `<button type="button" data-act="resume-schedule" data-id="${esc(sc.id)}">Resume</button>` : "") : `<button type="button" data-act="pause-schedule" data-id="${esc(sc.id)}">Pause</button>`;
-  return `${runNow}${toggle}<button type="button" class="danger" data-act="delete-schedule" data-id="${esc(sc.id)}">Delete</button>`;
+  // Stop ends it and keeps it, with its runs; Delete removes it (owner, 2026-11-23).
+  const stop = `<button type="button" data-act="stop-schedule" data-id="${esc(sc.id)}">Stop schedule</button>`;
+  return `${runNow}${toggle}${stop}<button type="button" class="danger" data-act="delete-schedule" data-id="${esc(sc.id)}">Delete</button>`;
 }
 
 const WEEKDAY_OPTS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];

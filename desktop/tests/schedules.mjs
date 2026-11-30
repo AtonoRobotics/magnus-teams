@@ -1,7 +1,7 @@
 // The Schedules screen shows a paused schedule as paused, with why, its
 // end and its budget per run; Resume starts it again, and Stop schedule,
-// once confirmed, removes it. An ended schedule has Delete schedule, which
-// removes it too (#452).
+// once confirmed, ends it and keeps it. An ended schedule has Delete
+// schedule, which removes it (#452).
 //
 // MAGNUS_URL, MAGNUS_PERSON, MAGNUS_PASSWORD  where and who
 // MAGNUS_SCHEDULE  a paused schedule
@@ -52,8 +52,8 @@ await step("sign in", async () => {
   await page.getByLabel("Username").fill(person);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  // The conversation is home: the workspace shows, with Needs you.
-  await page.getByRole("link", { name: /^Needs you/ }).waitFor({ timeout: T });
+  // The conversation is home: the workspace shows, with Approvals.
+  await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
 });
 
 await step("the paused schedule says so, with its end and budget", async () => {
@@ -72,9 +72,11 @@ await step("Resume starts it again", async () => {
   await card().locator("[data-last]", { hasText: "Next run" }).waitFor({ timeout: T });
 });
 
-await step("Stop schedule, once confirmed, removes it", async () => {
+await step("Stop schedule, once confirmed, ends it and keeps it", async () => {
   await card().getByRole("button", { name: "Stop schedule" }).click();
-  await card().waitFor({ state: "detached", timeout: T });
+  // Stop keeps a schedule, ended, until it is deleted (owner, 2026-11-23).
+  await card().locator("[data-ended]", { hasText: "Ended" }).waitFor({ timeout: T });
+  await card().getByRole("button", { name: "Delete schedule" }).waitFor({ timeout: T });
   if (!dialogs.some(m => m.includes("No more of its runs start"))) throw new Error(`no confirmation said what it does: ${dialogs}`);
 });
 

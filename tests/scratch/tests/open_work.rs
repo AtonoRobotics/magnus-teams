@@ -1,8 +1,8 @@
 //! Open work (decisions/2026-11-29-open-work-and-approved-plans.md): a run
 //! that acted says where its work stands before it ends; work that waits
 //! on a reply or a time is kept by the server, and the reply or the time
-//! wakes a review that names it and carries it on. The person sees it and
-//! can drop it.
+//! wakes it: work from a conversation carries on in a turn there, which
+//! names it. The person sees it and can drop it.
 
 use magnus_invariants::*;
 use serde_json::{json, Value};
@@ -13,7 +13,9 @@ const CHAT: &str = "talking with the person you work for in a chat";
 const PASS: &str = "You keep the person's long-term memory";
 const REVIEW: &str = "reviewing one person's state";
 const ASK: &str = "say where the work stands with work_status";
-const WOKE: &str = "The open work that woke this review";
+const WOKE: &str = "The open work that woke this turn";
+const TURN: &str = "open work you recorded in this conversation woke";
+const CARRIED: &str = "Dana sent the figures (carried-9).";
 
 fn done(summary: &str) -> Reply {
     tool("task_complete", json!({ "summary": summary, "deliverable": [{ "type": "text", "text": summary }] }))
@@ -24,8 +26,9 @@ fn said(c: &Conversation) -> String {
     first["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")
 }
 
-/// The item a woken review names: "... with work_status and id work_x."
+/// The item a woken turn names: "... with work_status and id work_x."
 fn woken_id(text: &str) -> String {
+    let text = &text[text.find(WOKE).unwrap_or(0)..];
     let at = text.find("and id ").map(|i| i + "and id ".len()).unwrap_or(text.len());
     text[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()
 }
@@ -43,9 +46,9 @@ async fn chat(api: &Api, text: &str) -> String {
     task
 }
 
-/// Chat turns follow `turns` (what the person said, the turn); a woken
-/// review records the item done; other reviews and the memory pass finish
-/// quietly. Every review's first message is kept in `woke`.
+/// Chat turns follow `turns` (what the person said, the turn); a turn
+/// woken for open work records the item done; reviews and the memory pass
+/// finish quietly. Every woken turn's text is kept in `woke`.
 fn model(turns: impl Fn(&str, usize, &Conversation) -> Reply + Send + Sync + 'static, woke: Arc<Mutex<Vec<String>>>) -> model::Script {
     let turns = Arc::new(turns);
     script(move |c| {
@@ -56,16 +59,16 @@ fn model(turns: impl Fn(&str, usize, &Conversation) -> Reply + Send + Sync + 'st
                 return Reply::Text(String::new());
             }
             if sys.contains(REVIEW) {
-                let first = said(&c);
+                return done("Reviewed quietly.");
+            }
+            if sys.contains(CHAT) && c.text().contains(TURN) {
+                let all = c.text();
                 if c.turn() == 0 {
-                    woke.lock().unwrap().push(first.clone());
-                }
-                if !first.contains(WOKE) {
-                    return done("Reviewed quietly.");
+                    woke.lock().unwrap().push(all.clone());
                 }
                 return match c.turn() {
-                    0 => tool("work_status", json!({ "status": "done", "id": woken_id(&first) })),
-                    _ => done("Carried it on."),
+                    0 => tool("work_status", json!({ "status": "done", "id": woken_id(&all) })),
+                    _ => Reply::Text(CARRIED.into()),
                 };
             }
             if sys.contains(CHAT) {
@@ -117,7 +120,8 @@ async fn a_turn_that_acted_says_where_its_work_stands_and_a_question_is_not_aske
 
 /// Work waits on a reply from a sender in a watched app. Magnus's own
 /// read just after does not wake it; the reply that arrives later does,
-/// in a review that names it, which carries it on and closes it.
+/// in a turn in its conversation that names it, which carries it on and
+/// closes it. The conversation shows the turn's reply, never its text.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reply_wakes_the_work_that_waits_on_it() {
     let crm = mcp::crm().start().await;
@@ -184,12 +188,12 @@ async fn a_reply_wakes_the_work_that_waits_on_it() {
     let Some(first) = first else {
         let (_, tasks) = bob.get("/v1/tasks").await;
         let (_, open) = bob.get("/v1/open-work").await;
-        panic!("the reply woke no review naming the work.\nreviews: {:?}\ntasks: {tasks}\nopen: {open}", woke.lock().unwrap());
+        panic!("the reply woke no turn naming the work.\nwoken: {:?}\ntasks: {tasks}\nopen: {open}", woke.lock().unwrap());
     };
-    assert!(first.contains(&format!("open {id} replied")), "{first}");
-    assert!(first.contains("then-jaz-3"), "the woken review does not read the item: {first}");
+    assert!(first.contains("A new message arrived"), "{first}");
+    assert!(first.contains("then-jaz-3"), "the woken turn does not read the item: {first}");
     let me = bob.clone();
-    eventually("the woken review closed it", Duration::from_secs(60), || {
+    eventually("the woken turn closed it", Duration::from_secs(60), || {
         let me = me.clone();
         async move {
             let (_, v) = me.get("/v1/open-work").await;
@@ -197,12 +201,23 @@ async fn a_reply_wakes_the_work_that_waits_on_it() {
         }
     })
     .await;
+    let thread = open[0]["thread"].as_str().unwrap_or_else(|| panic!("the work names no conversation: {}", open[0])).to_string();
+    let me = bob.clone();
+    let shown = eventually("the turn's reply shows in the conversation", Duration::from_secs(30), || {
+        let (me, thread) = (me.clone(), thread.clone());
+        async move {
+            let (_, c) = me.get(&format!("/v1/chat/{thread}")).await;
+            c.to_string().contains("carried-9").then_some(c)
+        }
+    })
+    .await;
+    assert!(!shown.to_string().contains(TURN), "the server's text shows as a message: {shown}");
 }
 
-/// Work whose time comes with no reply wakes a review that names it.
+/// Work whose time comes with no reply wakes a turn that names it.
 /// What the person drops leaves their list, and no one else can drop it.
 #[tokio::test(flavor = "multi_thread")]
-async fn work_whose_time_comes_wakes_a_review_and_the_person_can_drop_work() {
+async fn work_whose_time_comes_wakes_it_and_the_person_can_drop_work() {
     let crm = mcp::crm().start().await;
     let woke = Arc::new(Mutex::new(vec![]));
     let past = (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
@@ -228,10 +243,10 @@ async fn work_whose_time_comes_wakes_a_review_and_the_person_can_drop_work() {
     chat(&bob, "Chase Lee for the lease.").await;
     let (_, v) = bob.get("/v1/open-work").await;
     let id = open_work_of(&v).first().and_then(|w| w["id"].as_str()).map(String::from).unwrap_or_else(|| panic!("nothing open: {v}"));
-    let first = eventually("its time woke a review naming it", Duration::from_secs(150), || {
+    let first = eventually("its time woke a turn naming it", Duration::from_secs(150), || {
         let woke = woke.clone();
         let id = id.clone();
-        async move { woke.lock().unwrap().iter().find(|w| w.contains(&format!("open {id} due"))).cloned() }
+        async move { woke.lock().unwrap().iter().find(|w| w.contains(WOKE) && w.contains(&id) && w.contains("Its time came")).cloned() }
     })
     .await;
     assert!(first.contains("Write to Lee again"), "{first}");

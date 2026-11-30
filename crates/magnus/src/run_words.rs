@@ -97,12 +97,13 @@ impl RunWords {
 }
 
 /// The request a run acts on: its requester's task (the top of a
-/// sub-agent's parents), whether that task is an outcome's turn, and who
+/// sub-agent's parents), whether the server started that turn (an outcome's
+/// or open work's), and who
 /// wrote the text of the schedule it fires for, if any.
 #[derive(Clone, Debug)]
 pub struct Request {
     pub task: Task,
-    outcome_turn: bool,
+    server_turn: bool,
     schedule: Option<Source>,
 }
 
@@ -112,7 +113,7 @@ pub fn request_of(s: &State, run: &Run) -> Option<Request> {
     let top = s.requester_run(run);
     let task = s.tasks.get(&top.task)?;
     let schedule = task.schedule.as_deref().map(|id| schedule_source(s, id));
-    Some(Request { task: task.clone(), outcome_turn: s.outcomes.of(&task.task_id).is_some(), schedule })
+    Some(Request { task: task.clone(), server_turn: s.outcomes.of(&task.task_id).is_some() || s.open_work.turn(&task.run_id).is_some(), schedule })
 }
 
 /// Who wrote a schedule's text: its person, when they set it up themselves
@@ -166,7 +167,7 @@ pub fn of_task(r: &Request, text: &str) -> RunWords {
     } else {
         match &task.chat {
             Some(c) if !c.turn => Source::Model,
-            Some(c) if c.opener.is_some() || r.outcome_turn => Source::Server,
+            Some(c) if c.opener.is_some() || r.server_turn => Source::Server,
             _ => Source::Person,
         }
     };

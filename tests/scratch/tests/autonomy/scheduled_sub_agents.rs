@@ -132,7 +132,7 @@ async fn a_scheduled_run_uses_sub_agents() {
     let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", NOTES_ASK).await.is_success());
-    let b = before(&alice).await;
+    let b = before(&app, "alice").await;
     let origin = accepted_in_chat(&alice, ASK).await;
     until_outcome(&m).await;
     let e = result_in_origin(&m, &alice, &origin).await;
@@ -230,7 +230,7 @@ async fn a_failing_scheduled_run_wakes_the_agent_where_it_was_set_up() {
     let mail = mcp::mail().start().await;
     let app = TestServer::start(proactive_on().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
     let alice = app.api("alice");
-    let b = before(&alice).await;
+    let b = before(&app, "alice").await;
     let origin = schedule_in_chat(&alice, ASK).await;
     until_outcome(&m).await;
     // A failed run with no retry stops to tell the person: that report shows.

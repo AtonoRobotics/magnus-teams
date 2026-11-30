@@ -324,8 +324,9 @@ async fn an_app_that_refuses_magnus_its_tools_is_said_to_refuse_from_the_first_s
     // Signed in, yet the app answers every request for its tools with 403,
     // as Google's Gmail server did on strix-alpha (2026-11-03).
     cal.state.lock().unwrap().forbids_listing = true;
-    // Past the kernel's two-second memory of the app's last listing.
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    // Past the kernel's 30-second memory of the app's last listing
+    // (`LIVE_TOOLS_FRESH`).
+    tokio::time::sleep(std::time::Duration::from_secs(31)).await;
 
     let (_, thread) = say(&carol, &plan, "Draft an email to Dana.", vec![("app_details", json!({ "name": name }))]).await;
     let first_said = opening(&seen);

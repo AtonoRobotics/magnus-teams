@@ -383,13 +383,19 @@ impl Kernel {
         Ok(())
     }
 
-    /// What a task started from this chat turn may do: from an outcome
+    /// What a task started from this chat turn may do: from a work turn,
+    /// nothing; from an outcome
     /// turn, a retry within the ended task's authority; otherwise the
     /// person's, or a grant of theirs the model named (#235).
     /// `key` is the call's: one outcome turn starts one task, and the
     /// call resent after a restart finds it again.
     pub(crate) async fn task_authority(&self, run: &Run, turn: &Task, input: &Value, key: &str) -> Result<NewRun, String> {
         let named = input["grant"].as_str().map(str::trim).filter(|g| !g.is_empty());
+        // A work turn is Magnus's own initiative under the loop policy: a task
+        // it started would not be (open_work/turn.rs).
+        if self.run_kind(&run.id) == crate::run::kind::RunKind::WorkTurn {
+            return Err("a turn woken for open work does the work itself, here: it starts no task".into());
+        }
         if let Some(of) = self.read(|s| s.outcomes.of(&turn.task_id).map(String::from)) {
             let mine = derived("task", key);
             if self.read(|s| s.tasks.values().any(|t| t.task_id != mine && t.chat.as_ref().is_some_and(|c| c.from_run.as_deref() == Some(run.id.as_str())))) {

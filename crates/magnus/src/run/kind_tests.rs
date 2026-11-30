@@ -37,6 +37,10 @@ fn every_kind() -> State {
     task(&mut s, "person:carol", "turn", json!({ "thread": "th", "turn": true }), false);
     task(&mut s, "chat:r_turn", "fromchat", json!({ "thread": "th", "turn": false, "from_run": "r_turn" }), true);
     task(&mut s, "outcome:fromchat", "oturn", json!({ "thread": "th", "turn": true }), false);
+    // A turn started for open work, in the same write as its turn_started.
+    ev(&mut s, "kernel", json!({ "kind": "open_work", "change": "set", "id": "work_1", "person": "carol", "run": "r_turn", "thread": "th", "status": "waiting" }));
+    task(&mut s, "open_work:work_1:0", "wturn", json!({ "thread": "th", "turn": true }), false);
+    ev(&mut s, "kernel", json!({ "kind": "open_work", "change": "turn_started", "id": "work_1", "person": "carol", "run": "r_wturn", "why": "replied" }));
     task(&mut s, "person:carol", "plain", Value::Null, false);
     task(&mut s, "schedule:sc1", "sched", json!({ "thread": "schedule-sc1", "turn": false }), true);
     task(&mut s, "review", "review", Value::Null, false);
@@ -91,6 +95,8 @@ fn every_kind_answers_every_question() {
         // label, outcome)
         ("r_turn", RunKind::ChatTurn, a(true, Chat, false, false, false, false, false, "chat", None)),
         ("r_oturn", RunKind::OutcomeTurn, a(true, Chat, false, false, false, false, false, "chat", None)),
+        // A work turn talks in its conversation, but is Magnus's own: governed, and unwatched.
+        ("r_wturn", RunKind::WorkTurn, a(true, Chat, false, false, true, true, false, "chat", None)),
         ("r_plain", RunKind::Task, a(false, Task, false, false, false, false, true, "task", None)),
         ("r_fromchat", RunKind::Task, a(false, Task, false, false, false, false, false, "task", Some(ToConversation))),
         ("r_sched", RunKind::Scheduled, a(false, Task, false, true, true, true, false, "scheduled", Some(ToScheduleThread))),

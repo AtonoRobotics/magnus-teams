@@ -2,7 +2,7 @@
 //! waits, observations and interrupts) that the loop writes to the log
 //! itself (K21). Run records grant nothing.
 
-use super::{admission, kind, Flow, CONTRACT_RETIRED};
+use super::{admission, Flow, CONTRACT_RETIRED};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use crate::state::Run;
@@ -244,10 +244,10 @@ impl Kernel {
         let rid = run.id.as_str();
         let run = self.read(|s| s.runs.get(rid).cloned()).unwrap_or_else(|| run.clone());
         // What the person asked for and did not happen is in the inbox too (K24), in the same write as the turn's end.
-        // In an outcome turn they asked nothing: a refused retry is the limit at work, which the answer reports.
+        // In an outcome or work turn they asked nothing: what did not happen is what the answer reports.
         let unfinished = self.unfinished_chat_actions(&run);
         let mut evs = vec![("kernel", Ev::Completed { run: rid.into(), summary: answer, view: run.shown(), spoken: None })];
-        if !unfinished.is_empty() && self.run_kind(rid) != kind::RunKind::OutcomeTurn {
+        if !unfinished.is_empty() && !self.run_kind(rid).server_turn() {
             evs.push(("kernel", self.notice_of(&run, format!("Not done: {}", self.title_of(&run).await), json!({ "reason": "chat_action_failed", "evidence": unfinished }))));
         }
         self.emit_all(evs).await?;

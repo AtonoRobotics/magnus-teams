@@ -44,7 +44,7 @@ async fn the_agent_uses_its_computer_with_nobody_having_set_one_up() {
     let id = made["id"].as_str().unwrap_or_default().to_string();
     assert_ne!(made["status"], "running", "the computer was running before anything used it: {made}");
     assert!(computerd.procs(&id).is_empty(), "the computer was started before anything used it");
-    let b = before(&alice).await;
+    let b = before(&app, "alice").await;
 
     let (thread, turn) = chat(&alice, ASK).await;
     let t = alice.wait_settled(&turn).await;

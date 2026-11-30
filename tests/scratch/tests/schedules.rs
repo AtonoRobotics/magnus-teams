@@ -287,9 +287,11 @@ async fn a_schedule_that_keeps_failing_pauses_until_its_person_resumes_it() {
         .unwrap();
     let log = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "the Schedules screen check failed:\n{log}");
-    assert!(schedule(&alice, &id).await.is_none(), "Stop schedule left it set");
+    // Stop keeps a schedule, ended, until it is deleted (owner, 2026-11-23).
+    let stopped = schedule(&alice, &id).await.expect("Stop schedule removed it");
+    assert!(!stopped["ended"].is_null(), "Stop schedule left it running: {stopped}");
     assert!(schedule(&alice, &once).await.is_none(), "Delete schedule left the ended schedule");
-    assert_eq!(alice.post(&format!("/v1/schedules/{id}/resume"), json!({})).await.0.as_u16(), 404);
+    assert!(!alice.post(&format!("/v1/schedules/{id}/resume"), json!({})).await.0.is_success(), "a stopped schedule resumed");
 }
 
 /// An ended schedule is history: deleting it starts nothing and stops

@@ -77,6 +77,12 @@ impl Kernel {
                 if self.read(|s| crate::outcomes::reply_shows(s, &started_by, &of, r)) {
                     out.push(self.turn_reply(t, r));
                 }
+            } else if self.read(|s| s.open_work.turn(&r.id).is_some()) {
+                // A work turn: what it asks the person, and its reply unless it left the work waiting (open_work/turn.rs).
+                out.extend(self.turn_cards(person, t, r));
+                if self.read(|s| crate::open_work::turn_reply_shows(s, r)) {
+                    out.push(self.turn_reply(t, r));
+                }
             } else if t.is_chat_turn() {
                 out.extend(self.turn_message(t, w));
                 out.extend(self.turn_cards(person, t, r));

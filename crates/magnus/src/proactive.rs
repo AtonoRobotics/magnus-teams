@@ -351,12 +351,18 @@ impl crate::kernel::Kernel {
             tracing::debug!("no review for {person} ({reason}): {why}");
             return false;
         }
+        // Work that came from a conversation carries on there (open_work/turn.rs).
+        if let Some((id, why)) = &open {
+            if let Some(thread) = self.read(|s| crate::open_work::turn_thread(s, person, id)) {
+                return Box::pin(self.start_work_turn(person, id, *why, thread)).await;
+            }
+        }
         if open.as_ref().is_some_and(|(id, _)| self.read(|s| s.reviewing(person) || !s.open_work.get(id).is_some_and(|i| i.status.open()))) {
             return false;
         }
         self.note_reviewed_state(person, Utc::now());
         let woke = match &open {
-            Some((id, why)) => self.open_work_woke(person, id, *why).await,
+            Some((id, why)) => self.open_work_woke(person, id, *why, "review").await,
             None => String::new(),
         };
         let item_label = open.as_ref().and_then(|(id, _)| self.read(|s| s.open_work.get(id).map(|i| i.label)));
