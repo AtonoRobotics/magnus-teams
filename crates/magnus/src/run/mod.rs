@@ -445,6 +445,10 @@ impl Kernel {
         }
         specs.extend(self.family_specs(&run.person));
         let apps = self.app_tool_specs(run).await;
+        // unsubscribe only where the person's mail is read, whose header it acts on.
+        if !crate::unsubscribe::reads_mail(&apps) {
+            specs.retain(|t| t.name != crate::unsubscribe::TOOL);
+        }
         if apps.len() > tools::LOAD_ALL && !every {
             let found = self.found_tools(run);
             specs.extend(apps.into_iter().filter(|t| found.contains(&t.name)));

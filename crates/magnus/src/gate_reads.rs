@@ -114,7 +114,11 @@ impl Kernel {
     /// the gate reads it (`destinations_of`), so its receipt names where it
     /// went and never the addresses the model wrote.
     pub(crate) async fn destinations(&self, a: &Action, f: &Facts, run: &Run, person: &Person) -> std::result::Result<Option<Shown>, String> {
-        let shown = self.read_destinations(a, f, run, person).await?;
+        let shown = if f.connector.is_none() && crate::tool_registry::sender_header(&a.tool) {
+            self.unsubscribe_destinations(a, run, person).await?
+        } else {
+            self.read_destinations(a, f, run, person).await?
+        };
         if a.issuer == Issuer::Model && f.risk.changes_state() {
             let to = self.destinations_of(a, f, shown.as_ref());
             let went = Ev::Evidence(Change::Destinations { run: a.run.clone(), call_id: a.call_id.clone(), to });

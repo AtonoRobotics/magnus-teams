@@ -49,11 +49,12 @@ pub(crate) enum Op {
     CommitmentsSearch,
     NoticeFact,
     NoticeSchedule,
+    Unsubscribe,
 }
 
 /// Every op, for the test that each is declared: a new one is added here too.
 #[cfg(test)]
-pub(crate) const ALL: [Op; 36] = [
+pub(crate) const ALL: [Op; 37] = [
     Op::WebFetch,
     Op::WebSearch,
     Op::CreateTask,
@@ -90,6 +91,7 @@ pub(crate) const ALL: [Op; 36] = [
     Op::CommitmentsSearch,
     Op::NoticeFact,
     Op::NoticeSchedule,
+    Op::Unsubscribe,
 ];
 
 /// The op that carries out a core tool, by its name.
@@ -107,6 +109,7 @@ impl Kernel {
                 Ok((text, false, Some(json!({ "content_type": ctype }))))
             }
             Op::WebSearch => Ok((self.web.search(&s("query")).await?, false, None)),
+            Op::Unsubscribe => self.unsubscribe_tool(a).await,
             Op::CreateTask => self.chat_task(a, key).await,
             Op::CreateSchedule => self.chat_schedule(a, key).await,
             Op::Suggest => self.suggest(a, key).await,

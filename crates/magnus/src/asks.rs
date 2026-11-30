@@ -278,6 +278,9 @@ pub fn sentence(tool: &str, app: &str, title: Option<&str>, risk: &str, dests: &
     if app == crate::channels::slack::report::APP {
         return "Magnus wants to post a report to the company's Slack report channel.".into();
     }
+    if crate::tool_registry::sender_header(tool) {
+        return format!("Magnus wants to unsubscribe you from the mailing list{}.", if to.is_empty() { String::new() } else { format!(" at {to}") });
+    }
     if app == "web" && !to.is_empty() {
         return format!("Magnus wants to look up {to} on the web.");
     }

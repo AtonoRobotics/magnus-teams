@@ -32,6 +32,9 @@ const BROWSE_ACT: Class = Class::new("browser", Risk::ReversibleWrite, Label::UN
 const SIGNED_IN: Label = Label { untrusted: true, private: true };
 const AS_READ: Class = Class::new("browser", Risk::Read, SIGNED_IN, Audience::Private);
 const AS_ACT: Class = Class::new("browser", Risk::ReversibleWrite, SIGNED_IN, Audience::Private);
+/// A write to the web whose address the sender of the person's mail chose:
+/// a person's rule on the list's site takes it in, as it does a web read.
+const UNSUBSCRIBE: Class = Class::new("web", Risk::ReversibleWrite, SIGNED_IN, Audience::Public);
 const MEMORY: Class = mine("memory", Risk::ReversibleWrite);
 const APPS: Class = mine("apps", Risk::Read);
 
@@ -151,6 +154,20 @@ pub(super) static DECLS: &[Decl] = &[
     Decl::record("observe", ALWAYS, |_| obj(json!({ "what": { "type": "string" }, "why": { "type": "string" }, "evidence": { "type": "string" } }), &["what", "why", "evidence"])),
     Decl::record("interrupt", ALWAYS, |_| obj(json!({ "what": { "type": "string" }, "why": { "type": "string" } }), &["what", "why"])),
     Decl::tool("web_fetch", WEB, Exec::Core(Op::WebFetch), ALWAYS, |_| obj(json!({ "url": { "type": "string" } }), &["url"])).doing(PAGE_WORDS).web(WebRead::OpensUrl),
+    // The sender's own List-Unsubscribe, read by the kernel through the
+    // person's sign-in: a reversible write to the list's host. Offered
+    // where the person's mail is read (`run::tool_catalog`).
+    Decl::tool(crate::unsubscribe::TOOL, UNSUBSCRIBE, Exec::Core(Op::Unsubscribe), ALWAYS, |_| {
+        obj(
+            json!({
+                "app": { "type": "string", "enum": crate::unsubscribe::MAIL_APPS, "description": "the mail app the message is in" },
+                "message_id": { "type": "string", "description": "the message's id, as that app gave it" }
+            }),
+            &["app", "message_id"],
+        )
+    })
+    .doing("Unsubscribing")
+    .sender_header(),
     Decl::tool("memory_write", MEMORY, Exec::Core(Op::MemoryWrite), ALWAYS, |_| obj(json!({ "fact": { "type": "string" }, "topic": { "type": "string" } }), &["fact"])),
     // A remembered fact that is wrong or taken back, by the id shown with
     // it: into the person's trash, where they can restore it.

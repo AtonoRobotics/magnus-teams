@@ -119,16 +119,21 @@ pub(crate) struct Decl {
     pub taint: Taint,
     /// Its calls are its person's alone (#232, #233, #257).
     pub person_only: bool,
+    /// It acts only on what a message's sender wrote in its header, read by
+    /// the kernel, never on an address the model gives: outside the
+    /// envelope, and a `page` its result gives is a source of addresses
+    /// (decisions/2026-11-30-unsubscribe-by-the-senders-own-header.md).
+    pub sender_header: bool,
 }
 
 impl Decl {
     /// A tool that passes the boundary.
     pub(crate) const fn tool(name: &'static str, class: Class, exec: Exec, offer: Offer, schema: fn(&Describe) -> Value) -> Decl {
-        Decl { name, class: Some(class), exec, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false }
+        Decl { name, class: Some(class), exec, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false, sender_header: false }
     }
     /// A run record.
     pub(crate) const fn record(name: &'static str, offer: Offer, schema: fn(&Describe) -> Value) -> Decl {
-        Decl { name, class: None, exec: Exec::Record, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false }
+        Decl { name, class: None, exec: Exec::Record, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false, sender_header: false }
     }
     pub(crate) const fn doing(mut self, words: &'static str) -> Decl {
         self.doing = Some(words);
@@ -144,6 +149,10 @@ impl Decl {
     }
     pub(crate) const fn person_only(mut self) -> Decl {
         self.person_only = true;
+        self
+    }
+    pub(crate) const fn sender_header(mut self) -> Decl {
+        self.sender_header = true;
         self
     }
 }
@@ -190,6 +199,11 @@ pub(crate) fn shared_op(name: &str) -> Option<SharedOp> {
 
 pub(crate) fn web_read(name: &str) -> WebRead {
     decl(name).map_or(WebRead::No, |d| d.web)
+}
+
+/// Whether the tool acts only on a message sender's own header (`Decl::sender_header`).
+pub(crate) fn sender_header(name: &str) -> bool {
+    decl(name).is_some_and(|d| d.sender_header)
 }
 
 pub(crate) fn taint(name: &str) -> Taint {
