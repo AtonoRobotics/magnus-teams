@@ -25,6 +25,8 @@ pub use checks::*;
 pub use dev_view::*;
 mod keycloak;
 pub mod mail;
+mod reviews;
+pub use reviews::*;
 pub mod stand_in;
 pub use keycloak::*;
 mod oauth_app;

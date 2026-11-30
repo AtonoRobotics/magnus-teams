@@ -16,16 +16,8 @@ fn done() -> Reply {
     tool("task_complete", json!({ "summary": "Reviewed quietly.", "deliverable": [{ "type": "text", "text": "Reviewed." }] }))
 }
 
-async fn drain_reviews(bob: &Api) {
-    eventually("all reviews settled", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-            (!reviews.is_empty() && reviews.iter().all(|t| t["status"] == "completed" || t["status"] == "failed")).then_some(())
-        }
-    })
-    .await;
+async fn drain_reviews(app: &TestServer, who: &str) {
+    eventually("all reviews settled", Duration::from_secs(60), || async move { magnus_scratch::reviews_ended(app, who).await.then_some(()) }).await;
 }
 
 async fn enable_loop(app: &mut TestServer) {
@@ -54,9 +46,9 @@ async fn a_suggest_deny_stops_observations_but_not_the_review() {
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"suggest", resource);"#)).await.is_success());
     enable_loop(&mut app).await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
-    let (_, v) = bob.get("/v1/tasks").await;
-    assert!(v["tasks"].as_array().cloned().unwrap_or_default().iter().any(|t| t["review"] == true && t["status"] == "completed"), "the denied review did not complete: {v}");
+    drain_reviews(&app, "bob").await;
+    let v = magnus_scratch::reviews(&app, "bob").await;
+    assert!(v.iter().any(|t| t["status"] == "completed"), "the denied review did not complete: {v:?}");
     assert!(bob.inbox().await.iter().all(|i| !(i["kind"] == "observation" && i["person"] == "bob")), "a denied suggestion was queued");
 }
 
@@ -82,7 +74,7 @@ async fn an_interrupt_deny_queues_an_observation_instead() {
     assert!(st.is_success(), "{st} {v}");
     enable_loop(&mut app).await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     let inbox = bob.inbox().await;
     assert!(inbox.iter().all(|i| !(i["kind"] == "interrupt" && i["person"] == "bob")), "a denied interruption was delivered: {inbox:?}");
     assert!(inbox.iter().any(|i| i["kind"] == "observation" && i["person"] == "bob"), "a denied interruption left nothing behind: {inbox:?}");
@@ -115,21 +107,28 @@ async fn a_suggest_deny_stops_the_out_of_hours_fallback() {
     assert!(st.is_success(), "{st} {v}");
     enable_loop(&mut app).await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     let inbox = bob.inbox().await;
     assert!(inbox.iter().all(|i| !(i["person"] == "bob" && (i["kind"] == "observation" || i["kind"] == "interrupt"))), "the fallback bypassed the suggest denial: {inbox:?}");
 }
 
 /// A denied suggestion stops the budget-spent fallback too: the first
-/// three interruptions deliver, the fourth queues nothing (#402).
+/// three interruptions deliver, the fourth queues nothing (#402). Each is
+/// different news: the same news twice is told once (27653cc2).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_suggest_deny_stops_the_budget_spent_fallback() {
+    const NEWS: [(&str, &str); 4] = [
+        ("The overnight backup failed", "Last night's files are not saved"),
+        ("Acme's invoice is two weeks overdue", "They may stop the service"),
+        ("Dana cancelled Friday's board meeting", "The agenda needs a new date"),
+        ("The website certificate expires tomorrow", "Visitors will see a warning"),
+    ];
     let m = FakeModel::start(script(|c| async move {
         if !c.body["system"].to_string().contains(REVIEW) {
             return tool("task_fail", json!({ "reason": "not under test" }));
         }
-        if c.turn() <= 3 {
-            return tool("interrupt", json!({ "what": "Something urgent happened", "why": "It cannot wait" }));
+        if let Some((what, why)) = NEWS.get(c.turn()) {
+            return tool("interrupt", json!({ "what": what, "why": why }));
         }
         done()
     }))
@@ -140,7 +139,7 @@ async fn a_suggest_deny_stops_the_budget_spent_fallback() {
     assert!(st.is_success(), "{st} {v}");
     enable_loop(&mut app).await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     let inbox = bob.inbox().await;
     let (interrupts, observations) =
         (inbox.iter().filter(|i| i["person"] == "bob" && i["kind"] == "interrupt").count(), inbox.iter().filter(|i| i["person"] == "bob" && i["kind"] == "observation").count());
@@ -168,7 +167,7 @@ async fn an_act_deny_stops_loop_tool_calls_per_tool() {
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"act", resource == Tool::"mail__list_inbox");"#)).await.is_success());
     enable_loop(&mut app).await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     assert!(mail.calls_to("list_inbox").is_empty(), "a denied loop act executed");
     assert!(!mail.calls_to("list_sent").is_empty(), "an allowed loop act did not execute");
 }

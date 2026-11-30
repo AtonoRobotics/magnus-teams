@@ -23,16 +23,8 @@ fn model() -> Script {
     })
 }
 
-async fn drain_reviews(bob: &Api) {
-    eventually("all reviews settled", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-            (!reviews.is_empty() && reviews.iter().all(|t| t["status"] == "completed" || t["status"] == "failed")).then_some(())
-        }
-    })
-    .await;
+async fn drain_reviews(app: &TestServer, who: &str) {
+    eventually("all reviews settled", Duration::from_secs(60), || async move { magnus_scratch::reviews_ended(app, who).await.then_some(()) }).await;
 }
 
 async fn wait_observation(bob: &Api) -> Value {
@@ -58,7 +50,7 @@ async fn home_shows_what_changed_and_tracks_opened() {
     let m = FakeModel::start(model()).await;
     let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     let o = wait_observation(&bob).await;
     let oid = o["id"].as_str().unwrap().to_string();
     let tid = bob.submit("Back up the photos.").await;
@@ -66,7 +58,7 @@ async fn home_shows_what_changed_and_tracks_opened() {
     assert_eq!(settled["status"], "failed", "{settled}");
     // The failure's own review observes and settles before the first
     // open, so nothing lands between the opens below.
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
 
     let first = home(&bob).await;
     assert!(

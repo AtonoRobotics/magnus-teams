@@ -54,7 +54,10 @@ async fn prefer(api: &Api, body: Value) {
 
 /// Set preferences, then a schedule due in five minutes: its coming-up
 /// review starts after both land, so it always sees these preferences.
-async fn trigger_review(api: &Api, prefs: Value) {
+/// The hours here are UTC (`away_from_now`, `quiet_around`): the person's
+/// zone says so, or the server reads them in its own.
+async fn trigger_review(api: &Api, mut prefs: Value) {
+    prefs["timezone"] = json!("UTC");
     prefer(api, prefs).await;
     let (st, v) = api.post("/v1/schedules", json!({ "text": "Check the backups.", "every_minutes": 5 })).await;
     assert_eq!(st.as_u16(), 201, "{v}");
@@ -118,15 +121,10 @@ async fn review_observes_and_the_person_sees_it() {
     assert!(notify_at(&item) <= chrono::Utc::now() + chrono::Duration::minutes(2), "it should ping at once: {item}");
 
     // The review itself ran to completion, marked as a review.
-    let me = bob.clone();
-    let task = eventually("completed review task", Duration::from_secs(60), || {
-        let me = me.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            v["tasks"].as_array().cloned().unwrap_or_default().into_iter().find(|t| t["review"] == true && t["status"] == "completed")
-        }
-    })
-    .await;
+    let app = &app;
+    let task =
+        eventually("completed review task", Duration::from_secs(60), || async move { magnus_scratch::reviews(app, "bob").await.into_iter().find(|t| t["status"] == "completed") })
+            .await;
     assert_eq!(task["person"], "bob");
 }
 
@@ -215,17 +213,12 @@ async fn cadence_and_event_due_together_start_one_review() {
     let bob = app.api("bob");
     // Wait for a finished review: a buggy second starts in the same sweep,
     // so it exists by then.
-    eventually("a finished review", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-            (reviews.iter().any(|t| t["status"] == "completed" || t["status"] == "failed")).then_some(())
-        }
+    let at = &app;
+    eventually("a finished review", Duration::from_secs(60), || async move {
+        magnus_scratch::reviews(at, "bob").await.iter().any(|t| t["status"] == "completed" || t["status"] == "failed").then_some(())
     })
     .await;
-    let (_, v) = bob.get("/v1/tasks").await;
-    let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
+    let reviews = magnus_scratch::reviews(&app, "bob").await;
     assert_eq!(reviews.len(), 1, "one sweep started {} reviews", reviews.len());
     assert!(prompts.lock().unwrap().iter().any(|p| p.contains("coming up")), "the event did not go first");
 }
@@ -253,15 +246,8 @@ async fn a_failed_task_wakes_a_review_that_names_it() {
     // Drain the boot review first: a wake during an active review is
     // dropped for the backstop to pick up (#386), so the failing task
     // waits its turn to exercise the fast wake.
-    eventually("bob's boot review drained", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-            (!reviews.is_empty() && reviews.iter().all(|t| t["status"] == "completed" || t["status"] == "failed")).then_some(())
-        }
-    })
-    .await;
+    let at = &app;
+    eventually("bob's boot review drained", Duration::from_secs(60), || async move { magnus_scratch::reviews_ended(at, "bob").await.then_some(()) }).await;
     let id = bob.submit("Back up the photos.").await;
     let t = bob.wait_settled(&id).await;
     assert_eq!(t["status"], "failed", "{t}");
@@ -297,13 +283,12 @@ async fn a_task_ending_during_an_active_review_is_picked_up_by_the_backstop() {
     let bob = app.api("bob");
     // The boot review must be active when the task fails: wait for it
     // to be running, then fail immediately.
-    eventually("bob's boot review running", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            v["tasks"].as_array().cloned().unwrap_or_default().into_iter().any(|t| t["review"] == true && t["status"] == "running").then_some(())
-        }
-    })
+    let at = &app;
+    eventually(
+        "bob's boot review running",
+        Duration::from_secs(60),
+        || async move { magnus_scratch::reviews(at, "bob").await.iter().any(|t| t["status"] == "running").then_some(()) },
+    )
     .await;
     let id = bob.submit("Back up the photos.").await;
     let t = bob.wait_settled(&id).await;
@@ -335,31 +320,14 @@ async fn a_review_woken_by_a_tainted_task_carries_the_taint() {
     let bob = app.api("bob");
     // Drain the boot review first: a wake during an active review is
     // dropped for the backstop to pick up (#386).
-    eventually("bob's boot review drained", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-            (!reviews.is_empty() && reviews.iter().all(|t| t["status"] == "completed" || t["status"] == "failed")).then_some(())
-        }
-    })
-    .await;
+    let at = &app;
+    eventually("bob's boot review drained", Duration::from_secs(60), || async move { magnus_scratch::reviews_ended(at, "bob").await.then_some(()) }).await;
     let id = bob.submit("Read the mail.").await;
     let t = bob.wait_settled(&id).await;
     assert_eq!(t["status"], "failed", "{t}");
     assert_eq!(t["taint"], json!({ "untrusted": true, "private": true }), "the failed task is not tainted: {t}");
-    eventually("a tainted review", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-            let mut tainted = false;
-            for r in &reviews {
-                let t = me.task(r["task_id"].as_str().unwrap()).await;
-                tainted |= t["taint"] == json!({ "untrusted": true, "private": true });
-            }
-            tainted.then_some(())
-        }
+    eventually("a tainted review", Duration::from_secs(60), || async move {
+        magnus_scratch::reviews(at, "bob").await.iter().any(|t| t["taint"] == json!({ "untrusted": true, "private": true })).then_some(())
     })
     .await;
 }
@@ -403,18 +371,9 @@ async fn a_review_that_decides_nothing_needs_no_review_whatever_its_contract() {
 
     // The triggered review records its contract, decides nothing, and
     // completes without waiting on the person.
-    let me = bob.clone();
-    eventually("the coming-up review completed", Duration::from_secs(60), || {
-        let me = me.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            v["tasks"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .find(|t| t["review"] == true && t["status"] == "completed" && t["text"].as_str().is_some_and(|x| x.contains("coming up")))
-        }
+    let at = &app;
+    eventually("the coming-up review completed", Duration::from_secs(60), || async move {
+        magnus_scratch::reviews(at, "bob").await.into_iter().find(|t| t["status"] == "completed" && t["text"].as_str().is_some_and(|x| x.contains("coming up")))
     })
     .await;
     let me = bob.clone();
@@ -492,20 +451,9 @@ async fn a_review_stopped_by_its_budget_ends_quietly_and_reviews_go_on() {
     let app = TestServer::start(Spec::default().proactive(json!({ "on": true })), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
+    let at = &app;
     let coming_up = |status: &'static str| {
-        let me = bob.clone();
-        move || {
-            let me = me.clone();
-            async move {
-                let (_, v) = me.get("/v1/tasks").await;
-                v["tasks"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .find(|t| t["review"] == true && t["status"] == status && t["text"].as_str().is_some_and(|x| x.contains("coming up")))
-            }
-        }
+        move || async move { magnus_scratch::reviews(at, "bob").await.into_iter().find(|t| t["status"] == status && t["text"].as_str().is_some_and(|x| x.contains("coming up"))) }
     };
     eventually("the first review ended on its budget", Duration::from_secs(90), coming_up("failed")).await;
 

@@ -195,8 +195,9 @@ fn ids(v: &[Value], key: &str) -> BTreeSet<String> {
 
 /// Once the server's first reviews have ended (they list and screen each
 /// app's tools), what the person has.
-async fn before(api: &Api) -> Before {
-    reviews_settled(api).await;
+async fn before(app: &TestServer, who: &str) -> Before {
+    reviews_settled(app, who).await;
+    let api = &app.api(who);
     Before { tasks: ids(&visible_tasks(api).await, "task_id"), items: ids(&api.inbox().await, "id"), threads: threads(api).await }
 }
 
@@ -250,13 +251,8 @@ where
 }
 
 /// Wait until the person's reviews so far have all ended.
-async fn reviews_settled(api: &Api) {
-    eventually("the person's reviews ended", PATIENCE, || async {
-        let (_, v) = api.get("/v1/tasks").await;
-        let reviews: Vec<Value> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-        (!reviews.is_empty() && reviews.iter().all(|t| t["status"] == "completed" || t["status"] == "failed")).then_some(())
-    })
-    .await;
+async fn reviews_settled(app: &TestServer, who: &str) {
+    eventually("the person's reviews ended", PATIENCE, || async move { magnus_scratch::reviews_ended(app, who).await.then_some(()) }).await;
 }
 
 fn proactive_on() -> Spec {
@@ -291,7 +287,7 @@ async fn a_chat_request_is_done_in_the_chat_with_no_task_and_no_approval() {
     );
     let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
-    let b = before(&alice).await;
+    let b = before(&app, "alice").await;
     let (thread, turn) = chat(&alice, ASK).await;
     let t = alice.wait_settled(&turn).await;
     assert_eq!(t["status"], "completed", "{t}\n-- the model saw:\n{}\n-- the inbox: {:?}", story(&m), alice.inbox().await);
@@ -347,7 +343,7 @@ async fn a_schedule_fires_with_nobody_present_and_posts_its_first_result() {
     let mail = mcp::mail().start().await;
     let app = TestServer::start(proactive_on().app("mail", &mail, "public", "private", &[("list_inbox", "read")]), &m).await;
     let alice = app.api("alice");
-    let b = before(&alice).await;
+    let b = before(&app, "alice").await;
     let origin = schedule_in_chat(&alice, ASK).await;
     // Nobody is present: no request reaches the server until the run has
     // ended and its outcome turn has answered.
@@ -454,7 +450,7 @@ async fn a_failing_task_wakes_its_agent_which_retries_and_reports() {
     let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     assert!(alice.put_policy("org", &permits).await.is_success());
-    let b = before(&alice).await;
+    let b = before(&app, "alice").await;
 
     // The person asks once.
     let (thread, turn) = chat(&alice, ASK).await;
@@ -555,7 +551,7 @@ async fn an_event_from_a_connected_app_leads_to_a_suggestion() {
         .access("mail", &["finance"]);
     let app = TestServer::start(spec, &m).await;
     let bob = app.api("bob");
-    let b = before(&bob).await;
+    let b = before(&app, "bob").await;
 
     // The app pushes: the server reads the inbox at once, and the first
     // read only learns what is there.
@@ -683,7 +679,7 @@ async fn connecting_an_app_needs_no_further_approval_to_use_it() {
     let alice = app.api("alice");
     let (st, v) = alice.post("/v1/connectors", json!({ "name": "calendar", "url": cal.url, "audience": "private", "label": "private" })).await;
     assert!(st.is_success(), "{v}");
-    let b = before(&alice).await;
+    let b = before(&app, "alice").await;
 
     // The one screen, in plain words, with nothing to decide per tool.
     let terms = connect(&alice, "calendar").await;
@@ -692,7 +688,7 @@ async fn connecting_an_app_needs_no_further_approval_to_use_it() {
     }
     assert!(terms["risks"].to_string().contains("Magnus can use all of it"), "the screen does not say what connecting grants: {terms}");
     // The conversation Magnus opens about a newly connected app is not the scenario.
-    let connected = before(&alice).await;
+    let connected = before(&app, "alice").await;
 
     let (thread, turn) = chat(&alice, ASK).await;
     let t = alice.wait_settled(&turn).await;

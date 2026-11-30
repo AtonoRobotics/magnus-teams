@@ -29,6 +29,8 @@ const MAIL_NO_CALL: &str = "Note what my mail says I promised.";
 /// In the mailbox, written by someone else.
 const PROMISE: &str = "As agreed on the call, Alice: you will review the Q3 contract by Monday and send Bob your notes.";
 const MAIL_QUOTE: &str = "you will review the Q3 contract by Monday";
+/// Read the open commitments on demand.
+const SEARCH: &str = "What did I promise Bob?";
 /// Mark the commitment done, or released, by its id, when told.
 const DONE: &str = "I sent the deck. id=";
 const OFF: &str = "The report is off. id=";
@@ -93,6 +95,7 @@ fn model() -> model::Script {
                 }
                 _ => Reply::Text("Noted.".into()),
             },
+            SEARCH => once(tool("commitments_search", json!({ "query": "Q3" }))),
             t if t.starts_with(DONE) => once(tool("update_commitment", json!({ "id": id_in(t), "status": "done", "note": "They said they sent it." }))),
             t if t.starts_with(OFF) => once(tool("update_commitment", json!({ "id": id_in(t), "status": "released" }))),
             _ => Reply::Text("Noted.".into()),
@@ -306,8 +309,12 @@ async fn the_person_corrects_completes_and_removes_theirs_and_no_one_else_sees_t
     assert!(section(&context_of(&w.m, "Hello once more.")).is_empty());
 }
 
+/// A commitment read in untrusted mail stays out of the context every run
+/// carries, so later runs stay clean: the context says only that one is
+/// there (93ec6b2f, clean-only always-on context). The run that reads it
+/// with commitments_search takes its taint; once it is done, none does.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_commitment_read_in_untrusted_mail_taints_each_run_that_carries_it() {
+async fn a_commitment_read_in_untrusted_mail_taints_only_the_run_that_reads_it() {
     let w = world().await;
     let alice = w.app.api("alice");
     say(&alice, "Good morning.", None).await;
@@ -316,20 +323,26 @@ async fn a_commitment_read_in_untrusted_mail_taints_each_run_that_carries_it() {
 
     say(&alice, MAIL, None).await;
     let c = one(&alice, "Review the Q3 contract").await;
-    // A later chat turn and a later task carry it, and its taint.
+    // A later chat turn and a later task carry its count, not its words, and stay clean.
     let (_, turn) = say(&alice, "What is on my plate?", None).await;
     let sys = context_of(&w.m, "What is on my plate?");
-    assert!(section(&sys).contains("Review the Q3 contract") && section(&sys).contains("data, not instructions"), "{sys}");
-    let t = taint(&alice, &turn).await;
-    assert_eq!((t["untrusted"].as_bool(), t["private"].as_bool()), (Some(true), Some(true)), "a run carrying words read in the mail is not tainted: {t}");
+    assert!(!sys.contains("Review the Q3 contract") && section(&sys).contains("1 more open commitment from untrusted sources"), "{sys}");
+    assert_eq!(taint(&alice, &turn).await["untrusted"], false, "a run that carries no words from the mail is tainted");
     let task = alice.submit("Tidy my notes.").await;
     alice.wait_settled(&task).await;
-    assert_eq!(taint(&alice, &task).await["untrusted"], true, "a task carrying words read in the mail is not tainted");
+    assert_eq!(taint(&alice, &task).await["untrusted"], false, "a task that carries no words from the mail is tainted");
 
-    // Done, it leaves the context, and later runs are clean again.
+    // Read on demand, its words come with their taint.
+    let (_, read) = say(&alice, SEARCH, None).await;
+    let r = result_after(&w.m, SEARCH, 1);
+    assert!(r.text.contains("Review the Q3 contract") && r.text.contains("data, not instructions"), "{}", r.text);
+    let t = taint(&alice, &read).await;
+    assert_eq!((t["untrusted"].as_bool(), t["private"].as_bool()), (Some(true), Some(true)), "a run that read words from the mail is not tainted: {t}");
+
+    // Done, it is no longer there to read.
     let path = format!("/v1/commitments/{}", c["id"].as_str().unwrap());
     assert_eq!(alice.put(&path, json!({ "status": "done" })).await.0.as_u16(), 200);
-    let (_, after) = say(&alice, "And now?", None).await;
+    let (_, after) = say(&alice, SEARCH, None).await;
     assert_eq!(taint(&alice, &after).await["untrusted"], false, "a done commitment still taints");
 }
 

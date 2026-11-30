@@ -16,16 +16,8 @@ fn done(summary: &str) -> Reply {
     tool("task_complete", json!({ "summary": summary, "deliverable": [{ "type": "text", "text": summary }] }))
 }
 
-async fn drain_reviews(bob: &Api) {
-    eventually("all reviews settled", Duration::from_secs(60), || {
-        let me = bob.clone();
-        async move {
-            let (_, v) = me.get("/v1/tasks").await;
-            let reviews: Vec<_> = v["tasks"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["review"] == true).collect();
-            (!reviews.is_empty() && reviews.iter().all(|t| t["status"] == "completed" || t["status"] == "failed")).then_some(())
-        }
-    })
-    .await;
+async fn drain_reviews(app: &TestServer, who: &str) {
+    eventually("all reviews settled", Duration::from_secs(60), || async move { magnus_scratch::reviews_ended(app, who).await.then_some(()) }).await;
 }
 
 fn seen(prompts: &Arc<Mutex<Vec<String>>>, needle: &str) -> bool {
@@ -70,10 +62,10 @@ async fn a_watch_with_an_interval_polls_without_reads() {
     )
     .await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     let first = bob.submit("Check the inbox.").await;
     assert_eq!(bob.wait_settled(&first).await["status"], "failed");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     assert!(!seen(&prompts, "new in mail"), "the seeding read woke a review");
     // A message arrives; nobody reads again. The next poll wakes.
     mail.set_world(
@@ -182,10 +174,10 @@ async fn a_poll_with_a_transient_read_error_retries_quietly() {
     )
     .await;
     let bob = app.api("bob");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     let first = bob.submit("Check the inbox.").await;
     assert_eq!(bob.wait_settled(&first).await["status"], "failed");
-    drain_reviews(&bob).await;
+    drain_reviews(&app, "bob").await;
     assert!(!seen(&prompts, "new in mail"), "the seeding read woke a review");
     // The next read fails once; a message arrives behind it. The
     // poll retries, reads, and wakes — with no budget notice.
@@ -244,7 +236,7 @@ async fn a_task_read_postpones_the_next_poll() {
         let api = app.api(who);
         let t = api.submit("Check the inbox.").await;
         assert_eq!(api.wait_settled(&t).await["status"], "failed");
-        drain_reviews(&api).await;
+        drain_reviews(&app, who).await;
     }
     // The old schedule would poll a minute after the first poll;
     // the reads postponed every clock past the window.
