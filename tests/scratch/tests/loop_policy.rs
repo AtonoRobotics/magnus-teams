@@ -166,7 +166,6 @@ async fn an_act_deny_stops_loop_tool_calls_per_tool() {
     let mut app = TestServer::start(Spec::default().app("mail", &mail, "public", "private", &[("list_inbox", "read"), ("list_sent", "read")]), &m).await;
     assert!(app.api("alice").put_policy("org", &org_policy(r#"forbid(principal, action == Action::"act", resource == Tool::"mail__list_inbox");"#)).await.is_success());
     enable_loop(&mut app).await;
-    let bob = app.api("bob");
     drain_reviews(&app, "bob").await;
     assert!(mail.calls_to("list_inbox").is_empty(), "a denied loop act executed");
     assert!(!mail.calls_to("list_sent").is_empty(), "an allowed loop act did not execute");

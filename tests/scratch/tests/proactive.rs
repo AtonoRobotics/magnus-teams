@@ -210,7 +210,6 @@ async fn cadence_and_event_due_together_start_one_review() {
         cfg["proactive"].as_table_mut().unwrap().insert("on".into(), toml::Value::Boolean(true));
     })
     .await;
-    let bob = app.api("bob");
     // Wait for a finished review: a buggy second starts in the same sweep,
     // so it exists by then.
     let at = &app;
