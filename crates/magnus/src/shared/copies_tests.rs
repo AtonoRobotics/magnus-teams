@@ -61,9 +61,9 @@ fn holds(v: &Value, text: &str) -> bool {
 
 #[test]
 fn a_hash_that_happens_to_hold_the_digits_is_not_the_words() {
-    let removed = json!({ "kind": "team", "content": { "bytes": 150, "sha256": "2cb00da288bb94471ec0730c4696a2103aad131e" } });
+    let removed = json!({ "kind": "shared", "content": { "bytes": 150, "sha256": "2cb00da288bb94471ec0730c4696a2103aad131e" } });
     assert!(!holds(&removed, "4471"));
-    assert!(holds(&json!({ "kind": "team", "history": "mo: the door code is 4471" }), "4471"));
+    assert!(holds(&json!({ "kind": "shared", "history": "mo: the door code is 4471" }), "4471"));
 }
 
 async fn mission(s: &Server, ev: MissionEvent) -> i64 {
