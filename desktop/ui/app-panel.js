@@ -9,6 +9,9 @@
 const Panel = { anchors:{}, layers:{}, unwatch:null, opener:null, focusNext:false, drawn:null, what: null, layer: "outcome", seq: 0, live: null, liveFor: null, liveText: "", autoOpened: false, userClosed: false, lib: { q: "", project: "", kind: "all" } };
 
 function openPanel(what, options={}) {
+  // A task with no conversation opens on its own page, never beside another conversation.
+  const tk = /^task:(.+)$/.exec(what || "");
+  if (tk && !options.auto && (App.tasks || []).some(t => t.task_id === tk[1] && !t.thread)) { location.hash = `#/task/${enc(tk[1])}`; return; }
   // Nova's automatic overview is the bento under the conversation; explicit Activity tab clicks still open it.
   if (what === "activity" && options.auto && typeof NovaStage !== "undefined" && NovaStage.on()) { if (Panel.what) closePanel(false); return; }
   if (options.history && Panel.what!==what) {

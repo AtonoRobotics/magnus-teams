@@ -121,6 +121,8 @@ const table = [
   ["tasks.pause", ["t 1"], "POST", "/v1/tasks/t%201/pause", {}],
   ["tasks.resume", ["t1"], "POST", "/v1/tasks/t1/resume", {}],
   ["tasks.steer", ["t 1", "use staging"], "POST", "/v1/tasks/t%201/steer", { text: "use staging" }],
+  ["tasks.plan", ["t 1", { version: 2, units: [{ id: "u1", goal: "g" }] }], "POST", "/v1/tasks/t%201/plan", { version: 2, units: [{ id: "u1", goal: "g" }] }],
+  ["tasks.start", ["Do it", "p1"], "POST", "/v1/tasks", { text: "Do it", project: "p1" }],
   ["tasks.undo", ["t 1", "c 1"], "POST", "/v1/tasks/t%201/undo/c%201", {}],
   ["tasks.stopAll", [], "POST", "/v1/tasks/stop-all", {}],
   ["routines.catalog", [], "GET", "/v1/routines/catalog", undefined],

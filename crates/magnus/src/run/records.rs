@@ -308,8 +308,9 @@ impl Kernel {
     }
 }
 
-/// Shape only, never content (K36).
-fn validate_plan(p: &Value) -> std::result::Result<(), String> {
+/// Shape only, never content (K36). The agent's `task_plan` and the
+/// person's edit on the task page (`api::task_plan`) both meet it.
+pub(crate) fn validate_plan(p: &Value) -> std::result::Result<(), String> {
     let units = p["units"].as_array().filter(|u| !u.is_empty()).ok_or("it has no units")?;
     if units.len() > 50 {
         return Err("at most 50 units; group some".into());

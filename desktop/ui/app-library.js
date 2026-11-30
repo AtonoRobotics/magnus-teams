@@ -346,6 +346,15 @@ function wirePanel() {
   // Connect and Disconnect in any panel view, answered once, by the same
   // handler as the Apps page.
   bindConnectorActs(el);
+  // Its Steer box sends, as the task page's does.
+  el.addEventListener("submit", async e => {
+    const form = e.target.closest?.("[data-task-steer]");
+    if (!form) return;
+    e.preventDefault();
+    const box = $("input", form), text = box?.value.trim();
+    if (!text) return;
+    try { await TaskPage.steer(form.dataset.taskSteer, text); box.value = ""; } catch (err) { toast(err.message); }
+  });
   el.addEventListener("click", async e => {
     if (e.target.closest("[data-act=close-panel]")) return closePanel(true);
     if (e.target.closest("[data-dismiss-routine]")) { save("routine-hint-dismissed", true); return drawPanel(); }

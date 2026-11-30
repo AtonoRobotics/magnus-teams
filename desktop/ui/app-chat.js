@@ -123,12 +123,16 @@ route(/^#\/library(?:\/([^/]+))?$/, (main, name) => showLibrary(main, name));
 route(/^#\/new$/, main => home(main), true);
 route(/^#\/file\/([^/]+)$/, (main, id) => home(main, `file:${id}`), true);
 route(/^#\/project\/([^/]+)$/, (main, id) => Projects.show(main, id));
-// A task opens beside the conversation it came from.
+// A task opens beside the conversation it came from; one with no
+// conversation has a page of its own (task-page.js).
 route(/^#\/task\/([^/]+)$/, async (main, id) => {
   const seq = App.seq;
   const t = await Server.tasks.get(id);
   if (seq !== App.seq) return;
-  if (!t.thread) return home(main, `task:${id}`);
+  if (!t.thread) {
+    App.workspace = false; App.thread = null; closePanel(); sidebar();
+    return TaskPage.show(main, id);
+  }
   return showChat(main, `#/chat/${enc(t.thread)}`, m => showThread(m, t.thread), `task:${id}`);
 }, true);
 

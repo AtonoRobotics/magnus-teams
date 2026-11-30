@@ -11,6 +11,9 @@ mod me_tests;
 mod owner;
 mod schedules;
 mod sign_in;
+mod task_plan;
+#[cfg(test)]
+mod task_plan_tests;
 mod work;
 #[cfg(test)]
 mod work_list_tests;
@@ -118,7 +121,7 @@ fn same_origin(h: &HeaderMap) -> bool {
 }
 
 pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
-    use {owner::*, schedules::*, sign_in::*, work::*};
+    use {owner::*, schedules::*, sign_in::*, task_plan::*, work::*};
     Router::new()
         .route("/", get(crate::ui::assets::ui_index))
         .route(crate::connectors::web::RETURN_PATH, get(crate::connectors::web::connected))
@@ -154,6 +157,7 @@ pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
         .route("/v1/tasks/{id}/pause", post(pause_task))
         .route("/v1/tasks/{id}/cancel", post(cancel))
         .route("/v1/tasks/{id}/steer", post(steer))
+        .route("/v1/tasks/{id}/plan", post(edit_plan))
         .route("/v1/tasks/{id}/verdict", post(verdict))
         .route("/v1/tasks/{id}/undo/{call_id}", post(undo_task_action))
         .route("/v1/briefing", get(briefing))
