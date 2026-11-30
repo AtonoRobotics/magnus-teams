@@ -226,6 +226,8 @@ pub struct Arrangements {
     cards: HashMap<String, CardState>,
     /// Optional quarantine extraction schemas keyed by schedule id (W1.1, N12).
     quarantine_schemas: HashMap<String, Value>,
+    /// Optional per-routine account-slot allowlists keyed by schedule id.
+    allowed_accounts: HashMap<String, Vec<String>>,
 }
 
 /// Their schedules, their grants (none covers whoever is next known by
@@ -236,6 +238,7 @@ impl crate::forget::Forget for Arrangements {
         let p = who.person.as_str();
         self.schedules.retain(|_, x| x.person != p);
         self.quarantine_schemas.retain(|id, _| self.schedules.contains_key(id));
+        self.allowed_accounts.retain(|id, _| self.schedules.contains_key(id));
         self.grants.retain(|_, g| g.person != p);
         self.commitments.retain(|_, c| c.person != p);
         self.cards.retain(|_, c| c.person.as_deref() != Some(p));
@@ -245,6 +248,10 @@ impl crate::forget::Forget for Arrangements {
 impl Arrangements {
     pub fn quarantine_schema(&self, schedule_id: &str) -> Option<&Value> {
         self.quarantine_schemas.get(schedule_id)
+    }
+
+    pub fn allowed_accounts(&self, schedule_id: &str) -> &[String] {
+        self.allowed_accounts.get(schedule_id).map_or(&[], Vec::as_slice)
     }
 
     /// The schedule (but `ScheduleFired`), grant, commitment and card
@@ -384,6 +391,7 @@ impl Arrangements {
             Ev::ScheduleRemoved(crate::events::ScheduleRemovedPayload { id, .. }) => {
                 self.schedules.remove(id);
                 self.quarantine_schemas.remove(id);
+                self.allowed_accounts.remove(id);
             }
             Ev::ScheduleEnded(crate::events::ScheduleEndedPayload { id, reason, .. }) => {
                 // It stays, marked with why: its card says it ended, with
@@ -421,6 +429,15 @@ impl Arrangements {
                     // A new end puts an ended one back: edits only move the
                     // end forward, so it runs again (#264).
                     s.ended = None;
+                }
+            }
+            Ev::ScheduleAccountsSet(crate::events::ScheduleAccountsSetPayload { id, allowed_accounts }) => {
+                if self.schedules.contains_key(id) {
+                    if allowed_accounts.is_empty() {
+                        self.allowed_accounts.remove(id);
+                    } else {
+                        self.allowed_accounts.insert(id.clone(), allowed_accounts.clone());
+                    }
                 }
             }
             Ev::ScheduleResumed(crate::events::ScheduleResumedPayload { id, source, .. }) => {

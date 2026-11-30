@@ -548,7 +548,7 @@ function stagedDraftCard(st) {
       : `<button type="button" class="primary" data-staged-act="sent" data-id="${esc(st.id)}">Approve</button>
       <button type="button" data-staged-act="discarded" data-id="${esc(st.id)}">Discard</button>`;
   return `<article class="card item" data-staged="${esc(st.id)}">
-    <div class="spread"><span class="kind">${plan ? "Planned send" : "Staged draft"} · ${esc(st.app_title || st.app)}</span><span class="small faint">${esc(when(st.created_at))}</span></div>
+    <div class="spread"><span class="kind">${plan ? "Planned send" : "Staged draft"} · ${esc(st.app_title || st.app)}${st.account ? ` · ${esc(st.account)}` : ""}</span><span class="small faint">${esc(when(st.created_at))}</span></div>
     <p class="ask-sentence">${esc(st.sentence || st.tool)}</p>
     ${plan ? `<p class="small" data-staged-plan>${esc(planLine(st))}</p>` : ""}
     ${fieldsHtml && !approved ? `<details class="ask-edit" data-staged-edit><summary class="small">${plan ? "Edit before approving" : "Edit draft before sending"}</summary><div class="stack" style="margin-top:6px">${fieldsHtml}</div></details>` : ""}

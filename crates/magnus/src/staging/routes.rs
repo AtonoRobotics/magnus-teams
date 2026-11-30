@@ -207,6 +207,7 @@ pub async fn list_route(
                     "tool": item.tool,
                     "app": item.app,
                     "app_title": item.app_title,
+                    "account": item.account,
                     "kind": item.kind,
                     "sentence": item.sentence,
                     "input": item.input,

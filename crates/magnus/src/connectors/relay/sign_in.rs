@@ -192,11 +192,12 @@ pub(crate) async fn handoff(k: &Arc<Kernel>, env: &Signed) -> Result<(), String>
     }
     let mut t = fresh_tokens(granted(&tokens.as_answer())?, w.client);
     t.account = tokens.account.or(t.account);
+    let base_person = super::super::split_slot(&w.person).0;
     for target in &targets {
         k.keep_sign_in(target, &w.person, t.clone()).await.map_err(|e| format!("{e:#}"))?;
         // As a sign-in completed from the desktop app.
-        k.open_after_connect(&w.person, target);
-        k.signed_in_after_consent(target, &w.person).await;
+        k.open_after_connect(base_person, target);
+        k.signed_in_after_consent(target, base_person).await;
     }
     tracing::info!("{} connected {} through the relay", w.person, targets.join(", "));
     Ok(())

@@ -46,6 +46,46 @@ impl Kernel {
         run.person.clone()
     }
 
+    /// Resolve the exact vault owner key (`<owner>` or `<owner>__<slot>`) for a
+    /// connector tool call, honouring `input["account_slot"]` and enforcing any
+    /// `allowed_accounts` boundary set on a scheduled routine.
+    pub(crate) fn action_app_owner(&self, run: &Run, c: &Connector, input: Option<&serde_json::Value>) -> std::result::Result<String, String> {
+        let base = self.app_owner(run, c);
+        if c.auth.as_deref() != Some(OAUTH) {
+            return Ok(base);
+        }
+        let raw_slot = input.and_then(|v| v.get("account_slot")).and_then(serde_json::Value::as_str);
+        let mut slot = crate::connectors::AccountSlot::parse_opt(raw_slot)?;
+        let allowed = self.read(|s| s.authority(&run.id).and_then(|t| t.schedule.as_deref()).map(|id| s.arrangements.allowed_accounts(id).to_vec()).unwrap_or_default());
+        if !allowed.is_empty() {
+            let mut permitted: Vec<Option<crate::connectors::AccountSlot>> = Vec::new();
+            for rule in &allowed {
+                let matched = match rule.split_once(':') {
+                    Some((app, sl)) if app == c.name => Some(sl),
+                    Some(_) => None,
+                    None => Some(rule.as_str()),
+                };
+                if let Some(sl) = matched {
+                    if let Ok(parsed) = crate::connectors::AccountSlot::parse_opt(Some(sl)) {
+                        if !permitted.contains(&parsed) {
+                            permitted.push(parsed);
+                        }
+                    }
+                }
+            }
+            if permitted.is_empty() {
+                return Err(format!("this routine is restricted to accounts [{}] and may not access {}", allowed.join(", "), c.name));
+            }
+            if raw_slot.is_none() && permitted.len() == 1 {
+                slot = permitted[0].clone();
+            } else if !permitted.contains(&slot) {
+                let asked = slot.as_ref().map_or("primary", crate::connectors::AccountSlot::as_str);
+                return Err(format!("this routine is restricted to accounts [{}] and may not use account slot {asked:?} on {}", allowed.join(", "), c.name));
+            }
+        }
+        Ok(crate::connectors::slot_owner(&base, slot.as_ref()))
+    }
+
     /// The shared project whose sign-in to `c` a person's own run asked in
     /// one of its chats acts through, when the person has none of their own:
     /// one that granted `c` to their role and is signed in to it

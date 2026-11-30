@@ -145,13 +145,14 @@ pub(crate) fn name_from(url: &str, own: Option<&str>, taken: impl Fn(&str) -> bo
 /// used. No protocol words.
 async fn card(k: &Kernel, c: &Connector, person: &str) -> Value {
     let (standing, at, account) = k.standing(c, person).await;
+    let accounts = k.connected_accounts(c, person).await;
     let (sentence, allows) = allows(c);
     let summary = c.summary.clone().unwrap_or(sentence);
     let last = k.recent_uses(&c.name, person, 1).first().map(|u| u["at"].clone());
     json!({
         "generated": c.owner.is_some(), "needs_token": c.owner.is_some() && c.credential.is_some(), "name": c.name, "title": c.title.clone().unwrap_or_else(|| title(&c.name)), "summary": summary, "allows": allows, "catalog": c.catalog,
         "state": standing.as_str(), "signed_in": standing == Standing::Connected, "signs_in": c.auth.as_deref() == Some(OAUTH),
-        "connected_at": at.and_then(|s| chrono::DateTime::from_timestamp(s, 0)), "account": account, "last_used": last,
+        "connected_at": at.and_then(|s| chrono::DateTime::from_timestamp(s, 0)), "account": account, "accounts": accounts, "last_used": last,
         "provider": c.registration, "suite_eligible": c.kind().signs_in_at_provider() && c.store_domain.is_none() && c.registration.is_some() && c.issuer.is_some(),
         // False only on a server Alpha Vector has not finished setting up.
         "ready": k.provider_ready(c), "watched": !c.watch.is_empty(), "instant": k.push_instant(c),
@@ -248,9 +249,14 @@ async fn sign_in(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, Bod
         }
         also.push(extra);
     }
+    let slot = match super::AccountSlot::parse_opt(b.slot.as_deref()) {
+        Ok(s) => s,
+        Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
+    };
+    let owner = super::slot_owner(&p.id, slot.as_ref());
     let begun = match c.store_domain {
-        Some(_) => k.store_sign_in(&c, &p.id, &b.redirect_uri, b.store.as_deref()).await,
-        None => k.connector_sign_in_with(&c, &also, &p.id, &b.redirect_uri).await,
+        Some(_) => k.store_sign_in(&c, &owner, &b.redirect_uri, b.store.as_deref()).await,
+        None => k.connector_sign_in_with(&c, &also, &owner, &b.redirect_uri).await,
     };
     Ok(match begun {
         Ok((url, state)) => Json(json!({ "authorize_url": url, "state": state })).into_response(),
@@ -274,13 +280,21 @@ async fn sign_in_complete(AxState(k): K, Caller(p): Caller, Path(name): Path<Str
     })
 }
 
-/// A person ends their own sign-in to an app.
-async fn disconnect(AxState(k): K, Caller(p): Caller, Path(name): Path<String>) -> ApiResult {
+/// A person ends their own sign-in (or a specific named slot) to an app.
+async fn disconnect(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, axum::extract::Query(q): axum::extract::Query<requests::DisconnectQuery>) -> ApiResult {
     // Turned off, an app keeps its sign-ins: each person can still end theirs.
     if !k.all_connectors().iter().any(|(c, _)| c.name == name) {
         return refuse(StatusCode::NOT_FOUND, "no such app");
     }
-    Ok(match k.disconnect(&name, &p.id, &format!("person:{}", p.id)).await {
+    let slot = match super::AccountSlot::parse_opt(q.slot.as_deref()) {
+        Ok(s) => s,
+        Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
+    };
+    let target = match slot {
+        Some(sl) => super::slot_owner(&p.id, Some(&sl)),
+        None => k.effective_slot_owner(&name, &p.id),
+    };
+    Ok(match k.disconnect(&name, &target, &format!("person:{}", p.id)).await {
         // Where the app could not end the sign-in itself, the person is
         // told where they remove Magnus there (connectors spec, Lifecycle).
         Ok(Some((at_provider, detail))) => {

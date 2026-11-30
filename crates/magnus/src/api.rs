@@ -38,6 +38,7 @@ use std::{net::SocketAddr, sync::Arc};
 type K = State<Arc<Kernel>>;
 
 pub(crate) use crate::api_error::{err, internal};
+pub(crate) use schedules::parse_allowed_accounts;
 pub(crate) use sign_in::{issue, on_this_machine, over_tls};
 pub(crate) use work::{chosen_model, chosen_reasoning, end_for, status_str, task_row, terms, timeline_of, title_of};
 

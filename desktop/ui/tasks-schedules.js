@@ -172,7 +172,8 @@ function scheduleCadenceFields(sc) {
       <label class="small" data-cadence-for="once"${hide("once")}>One-time date<input type="datetime-local" name="once_at" value="${esc(c.onceAt)}"></label>
       <label class="small" data-cadence-for="weekdays daily weekly monthly every"${hide("weekdays daily weekly monthly every")}>Max runs<input type="number" name="max_runs" min="0" placeholder="Unlimited" value="${esc(sc?.max_runs ? String(sc.max_runs) : "")}" style="width:6em"></label>
     </div>
-    <div class="row small" data-cadence-for="weekly"${hide("weekly")} style="flex-wrap:wrap;gap:6px" aria-label="Weekly days">${WEEKDAY_OPTS.map(([k, lbl]) => `<label class="row" style="gap:3px"><input type="checkbox" name="days" value="${k}"${c.days.includes(k) ? " checked" : ""}>${lbl}</label>`).join("")}</div>`;
+    <div class="row small" data-cadence-for="weekly"${hide("weekly")} style="flex-wrap:wrap;gap:6px" aria-label="Weekly days">${WEEKDAY_OPTS.map(([k, lbl]) => `<label class="row" style="gap:3px"><input type="checkbox" name="days" value="${k}"${c.days.includes(k) ? " checked" : ""}>${lbl}</label>`).join("")}</div>
+    <label class="small">Allowed account slots <span class="faint">(optional)</span><input type="text" name="allowed_accounts" placeholder="All connected accounts (or e.g. work, google-gmail:work)" value="${esc(Array.isArray(sc?.allowed_accounts) ? sc.allowed_accounts.join(", ") : "")}" style="width:100%"></label>`;
 }
 
 // Schedules, soonest first, ended last: each opens beside the conversation.
@@ -213,8 +214,11 @@ function scheduleView(id) {
       </form>
     </details>` : "";
   const dryRun = !sc.ended ? `<button type="button" data-act="dry-run-schedule" data-id="${esc(sc.id)}">Dry run</button>` : "";
+  const acctBadge = Array.isArray(sc.allowed_accounts) && sc.allowed_accounts.length
+    ? `<p class="small muted" data-schedule-accounts>Restricted to accounts: <span class="mono">${esc(sc.allowed_accounts.join(", "))}</span></p>`
+    : "";
   return `<h2 class="ptitle">${esc(sc.title)}</h2><p class="small muted">${esc(rule(sc))}</p>
-    <div class="card flat sched" data-schedule="${esc(sc.id)}"><p>${esc(sc.text)}</p>${scheduleFacts(sc)}<div class="small" data-last>${scheduleState(sc)}</div></div>
+    <div class="card flat sched" data-schedule="${esc(sc.id)}"><p>${esc(sc.text)}</p>${acctBadge}${scheduleFacts(sc)}<div class="small" data-last>${scheduleState(sc)}</div></div>
     <div class="row" style="flex-wrap:wrap">${moveControl(sc.id, sc.project, App.projects)}${dryRun}${scheduleButtons(sc)}</div>
     ${editForm}
     <h3>Runs</h3>${sc.runs.length ? `<ul class="tlist">${sc.runs.map(taskRow).join("")}</ul>` : `<p class="empty">None yet.</p>`}

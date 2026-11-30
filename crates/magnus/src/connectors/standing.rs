@@ -3,7 +3,7 @@
 
 use super::relay;
 use super::sign_in::{dead_token, granted, Tokens};
-use super::{connection_name, SignInOwner, Standing, Superseded, OAUTH};
+use super::{connection_name, slot_owner, split_slot, AccountSlot, SignInOwner, Standing, Superseded, OAUTH};
 use crate::config::Connector;
 use crate::events::Ev;
 use crate::kernel::Kernel;
@@ -11,19 +11,72 @@ use crate::vault::Secret;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
+/// One connected account slot on an app (`GET /v1/connectors` `accounts` list).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ConnectedAccount {
+    pub slot: Option<String>,
+    pub account: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub store: Option<String>,
+    pub state: &'static str,
+    pub connected_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 impl Kernel {
-    /// The bearer token for an app, for `person`: the organisation's key
-    /// for an app that takes one, or for an app people sign in to, the
-    /// person's own access token, refreshed when it has expired. None when
-    /// there is none (they have not signed in, or the refresh failed: they
-    /// sign in again). Each sign-in refreshes on its own turn, and a
-    /// refresh writes back only onto the sign-in it read (`SignInStore`).
+    /// Active `(Option<AccountSlot>, full_owner_key)` entries for `(app, owner_base)`,
+    /// ordered primary (`None`) first, then named slots alphabetically.
+    pub(crate) fn owner_slots(&self, app: &str, owner_base: &str) -> Vec<(Option<AccountSlot>, String)> {
+        let base = split_slot(owner_base).0;
+        let Ok(names) = self.vault.names() else { return Vec::new() };
+        let mut out: Vec<(Option<AccountSlot>, String)> = names
+            .into_iter()
+            .filter_map(|n| {
+                let (parsed_app, whose, slot) = SignInOwner::parse_slot(&n)?;
+                if parsed_app != app || whose.key() != base {
+                    return None;
+                }
+                self.connecting.store.get(&self.vault, &n).ok().flatten()?;
+                let full = slot_owner(base, slot.as_ref());
+                Some((slot, full))
+            })
+            .collect();
+        out.sort_by(|(a, _), (b, _)| a.cmp(b));
+        out
+    }
+
+    /// Resolve `person` (which may already carry `__<slot>`) to the effective vault owner key:
+    /// exact when present or slotted, falling back to the first connected slot when primary is empty.
+    pub(crate) fn effective_slot_owner(&self, app: &str, person: &str) -> String {
+        if split_slot(person).1.is_some() {
+            return person.to_string();
+        }
+        if self.connecting.store.get(&self.vault, &connection_name(app, person)).ok().flatten().is_some() {
+            return person.to_string();
+        }
+        self.owner_slots(app, person).into_iter().next().map_or_else(|| person.to_string(), |(_, full)| full)
+    }
+
+    /// Human-readable label of the connected account (`sam@work.com`, `eu-store.myshopify.com`, or slot name).
+    pub(crate) fn slot_account_label(&self, app: &str, person: &str) -> Option<String> {
+        let eff = self.effective_slot_owner(app, person);
+        let stored = self.stored_sign_in(app, &eff);
+        let slot_tag = split_slot(&eff).1.map(|s| s.as_str().to_string());
+        match (stored.and_then(|t| t.account.or(t.store)), slot_tag) {
+            (Some(acc), Some(sl)) if !acc.eq_ignore_ascii_case(&sl) && !acc.starts_with(&format!("{sl}.")) => Some(format!("{acc} ({sl})")),
+            (Some(acc), _) => Some(acc),
+            (None, Some(sl)) => Some(sl),
+            (None, None) => None,
+        }
+    }
+
+    /// The bearer token for an app, for `person` (or a specific `person__slot`).
     pub async fn connector_secret(&self, c: &Connector, person: &str) -> Result<Option<Secret>> {
         let Some(org) = &c.credential else { return Ok(None) };
         if c.auth.as_deref() != Some(OAUTH) {
             return self.vault.get(org);
         }
-        let name = &connection_name(&c.name, person);
+        let eff = self.effective_slot_owner(&c.name, person);
+        let name = &connection_name(&c.name, &eff);
         let store = &self.connecting.store;
         let _turn = store.refreshing(name).await;
         let (generation, raw) = store.read(&self.vault, name)?;
@@ -40,8 +93,6 @@ impl Kernel {
         let v = match refresh_at_app(self, c, &t, refresh).await {
             Answer::Tokens(v) if !dead_token(&v) => v,
             Answer::Unreachable => return Ok(None),
-            // Refused (not a failure to reach it): the sign-in no longer
-            // works until the person signs in again.
             Answer::Tokens(_) | Answer::Refused => {
                 let _ = store.write_back(&self.vault, name, generation, lapse)?;
                 return Ok(None);
@@ -55,8 +106,6 @@ impl Kernel {
         if g.account.is_some() {
             t.account = g.account;
         }
-        // A token that had a lifetime keeps one: without it, it would
-        // never be refreshed again and sign the person out at expiry.
         t.lifetime = g.expires.or(t.lifetime).or(Some(DEFAULT_LIFETIME_SECONDS));
         t.expires_at = t.lifetime.map(|s| now + s);
         let made = serde_json::to_string(&t)?;
@@ -68,13 +117,9 @@ impl Kernel {
         };
         match store.write_back(&self.vault, name, generation, onto)? {
             Ok(()) => Ok(Some(Secret::new(t.access_token))),
-            // A new sign-in took its place while this refresh was on its
-            // way: the new one is used, and what this refresh made is left.
             Err(Superseded::Replaced) => {
                 Ok(store.get(&self.vault, name)?.and_then(|raw| serde_json::from_str::<Tokens>(raw.expose()).ok()).filter(|t| !t.lapsed).map(|t| Secret::new(t.access_token)))
             }
-            // Ended while this refresh was on its way: it stays ended, and
-            // the tokens the refresh was given are revoked too.
             Err(Superseded::Ended) => {
                 let (done, detail) = revoke(self, &made).await;
                 tracing::info!("{}: a refresh finished after the sign-in ended; its tokens revoked {done}: {detail}", c.name);
@@ -83,22 +128,42 @@ impl Kernel {
         }
     }
 
-    /// Where `person` stands with an app, and when they signed in and as
-    /// whom, where known.
+    /// Where `person` stands with an app, and when they signed in and as whom.
     pub async fn standing(&self, c: &Connector, person: &str) -> (Standing, Option<i64>, Option<String>) {
         if c.credential.is_none() || c.auth.as_deref() != Some(OAUTH) {
             let connected = self.connected(c, person) && !crate::consent::awaits_connect(self, c);
             return (if connected { Standing::Connected } else { Standing::Available }, None, None);
         }
-        let Ok(Some(raw)) = self.connecting.store.get(&self.vault, &connection_name(&c.name, person)) else { return (Standing::Available, None, None) };
+        let eff = self.effective_slot_owner(&c.name, person);
+        let Ok(Some(raw)) = self.connecting.store.get(&self.vault, &connection_name(&c.name, &eff)) else { return (Standing::Available, None, None) };
         let t: Option<Tokens> = serde_json::from_str(raw.expose()).ok();
         let (at, account) = t.map(|t| (t.connected_at, t.account)).unwrap_or_default();
-        let works = self.connector_secret(c, person).await.ok().flatten().is_some();
+        let works = self.connector_secret(c, &eff).await.ok().flatten().is_some();
         (if works { Standing::Connected } else { Standing::NeedsAttention }, at, account)
     }
 
-    /// What Magnus did through an app for a person, newest first: each
-    /// call's tool in plain words, its task, when, and whether it worked.
+    /// Every connected account slot of `owner_base` on `c`, primary first.
+    pub async fn connected_accounts(&self, c: &Connector, owner_base: &str) -> Vec<ConnectedAccount> {
+        if c.credential.is_none() || c.auth.as_deref() != Some(OAUTH) {
+            return Vec::new();
+        }
+        let slots = self.owner_slots(&c.name, owner_base);
+        let mut out = Vec::with_capacity(slots.len());
+        for (slot, full) in slots {
+            let Some(t) = self.stored_sign_in(&c.name, &full) else { continue };
+            let works = self.connector_secret(c, &full).await.ok().flatten().is_some();
+            out.push(ConnectedAccount {
+                slot: slot.map(|s| s.as_str().to_string()),
+                account: t.account,
+                store: t.store,
+                state: if works { Standing::Connected.as_str() } else { Standing::NeedsAttention.as_str() },
+                connected_at: t.connected_at.and_then(|s| chrono::DateTime::from_timestamp(s, 0)),
+            });
+        }
+        out
+    }
+
+    /// What Magnus did through an app for a person, newest first.
     pub fn recent_uses(&self, app: &str, person: &str, n: usize) -> Vec<Value> {
         let prefix = format!("{app}__");
         let mut uses: Vec<(chrono::DateTime<chrono::Utc>, Value)> = self.read(|s| {
@@ -116,10 +181,10 @@ impl Kernel {
         uses.into_iter().take(n).map(|(_, v)| v).collect()
     }
 
-    /// The app asked for access the person's sign-in does not hold: kept on
-    /// it, so their next sign-in asks for it (MCP authorization, step-up).
+    /// The app asked for access the person's sign-in does not hold.
     pub fn want_scopes(&self, app: &str, person: &str, scopes: &[String]) -> Result<()> {
-        self.connecting.store.amend(&self.vault, &connection_name(app, person), |now| {
+        let eff = self.effective_slot_owner(app, person);
+        self.connecting.store.amend(&self.vault, &connection_name(app, &eff), |now| {
             let mut t: Tokens = serde_json::from_str(now).context("stored sign-in")?;
             for s in scopes {
                 if !t.wants.contains(s) {
@@ -137,42 +202,37 @@ impl Kernel {
 
     /// The access the app asked of the person's sign-in that it does not hold.
     pub fn wanted_scopes(&self, c: &Connector, person: &str) -> Vec<String> {
-        self.stored_sign_in(&c.name, person).map(|t| t.wants).unwrap_or_default()
+        let eff = self.effective_slot_owner(&c.name, person);
+        self.stored_sign_in(&c.name, &eff).map(|t| t.wants).unwrap_or_default()
     }
 
-    /// Whether the person's sign-in to an app was refused by the app: they
-    /// need to sign in again.
+    /// Whether the person's sign-in to an app was refused by the app.
     pub fn lapsed(&self, c: &Connector, person: &str) -> bool {
-        c.auth.as_deref() == Some(OAUTH) && self.stored_sign_in(&c.name, person).is_some_and(|t| t.lapsed)
+        let eff = self.effective_slot_owner(&c.name, person);
+        c.auth.as_deref() == Some(OAUTH) && self.stored_sign_in(&c.name, &eff).is_some_and(|t| t.lapsed)
     }
 
-    /// Whether `person` can use an app now: it takes no sign-in, or they
-    /// have signed in to it themselves.
+    /// Whether `person` (or `person__slot`) can use an app now.
     pub fn connected(&self, c: &Connector, person: &str) -> bool {
         match (&c.credential, c.auth.as_deref()) {
             (None, _) => true,
-            (Some(_), Some(OAUTH)) => self.connecting.store.get(&self.vault, &connection_name(&c.name, person)).is_ok_and(|s| s.is_some()),
+            (Some(_), Some(OAUTH)) => {
+                let eff = self.effective_slot_owner(&c.name, person);
+                self.connecting.store.get(&self.vault, &connection_name(&c.name, &eff)).is_ok_and(|s| s.is_some())
+            }
             (Some(org), _) => self.vault.names().is_ok_and(|n| n.contains(org)),
         }
     }
 
-    /// End one person's (or project's) sign-in to an app (connectors spec,
-    /// Lifecycle): first revoked at the app (unless another connected app of
-    /// theirs still shares the same grant), then deleted here, whatever the
-    /// app said, and recorded. From the moment it starts ending, no call is
-    /// made through it and no refresh begun earlier writes it back. None:
-    /// they were not signed in. Some: whether the app itself ended the
-    /// sign-in, and why not.
+    /// End one person's (or project's, or specific slot's) sign-in to an app.
     pub async fn disconnect(&self, app: &str, person: &str, actor: &str) -> Result<Option<(bool, String)>> {
         let name = connection_name(app, person);
         let store = &self.connecting.store;
         if store.get(&self.vault, &name)?.is_none() {
             return Ok(None);
         }
-        // Its push subscription is ended first, while the sign-in still works.
-        self.unsubscribe_push(app, person).await;
-        // A store's token is refreshed first, so the app can still remove
-        // itself from the store with it (`store::uninstall`).
+        let base_person = split_slot(person).0;
+        self.unsubscribe_push(app, base_person).await;
         if let Some(c) = self.connector(app).filter(|c| c.store_domain.is_some()) {
             let _ = self.connector_secret(&c, person).await;
         }
@@ -186,19 +246,22 @@ impl Kernel {
         self.live_tools.lock().await.remove(&name);
         self.brokered.stop(Some(app), Some(person)).await;
         tracing::info!("{person} disconnected {app}: revoked {done}: {detail}");
-        self.emit(actor, Ev::AppDisconnected { app: app.to_string(), person: person.to_string(), at_provider: done, detail: detail.clone() }).await?;
+        self.emit(actor, Ev::AppDisconnected { app: app.to_string(), person: base_person.to_string(), at_provider: done, detail: detail.clone() }).await?;
         Ok(Some((done, detail)))
     }
 
-    /// Whether another connected app of `person` holds the same OAuth grant
-    /// (from a suite sign-in), so ending `app` here must not revoke the
-    /// sibling app's grant at the provider until the last one disconnects.
+    /// Whether another connected app or slot of the same owner holds the same OAuth grant.
     fn shares_grant(&self, app: &str, person: &str, raw: &str) -> bool {
         let Ok(ending) = serde_json::from_str::<Tokens>(raw) else { return false };
         let Ok(names) = self.vault.names() else { return false };
+        let base = split_slot(person).0;
         for vault_name in names {
-            let Some((other_app, owner)) = SignInOwner::parse(&vault_name) else { continue };
-            if other_app == app || owner.key() != person {
+            let Some((other_app, owner, slot)) = SignInOwner::parse_slot(&vault_name) else { continue };
+            if owner.key() != base {
+                continue;
+            }
+            let other_full = slot_owner(&owner.key(), slot.as_ref());
+            if other_app == app && other_full == person {
                 continue;
             }
             let Ok(Some(other_raw)) = self.connecting.store.get(&self.vault, &vault_name) else { continue };
@@ -212,14 +275,16 @@ impl Kernel {
         false
     }
 
-    /// End every sign-in `owner` holds, to any app, on or off or removed
-    /// since: a shared project being deleted. The number ended.
+    /// End every sign-in `owner` holds across all apps and account slots.
     pub(crate) async fn end_sign_ins_of(&self, owner: &SignInOwner, actor: &str) -> Result<usize> {
         let mut n = 0;
         for name in self.vault.names()? {
-            let Some((app, whose)) = SignInOwner::parse(&name) else { continue };
-            if &whose == owner && self.disconnect(&app, &whose.key(), actor).await?.is_some() {
-                n += 1;
+            let Some((app, whose, slot)) = SignInOwner::parse_slot(&name) else { continue };
+            if &whose == owner {
+                let full = slot_owner(&whose.key(), slot.as_ref());
+                if self.disconnect(&app, &full, actor).await?.is_some() {
+                    n += 1;
+                }
             }
         }
         Ok(n)

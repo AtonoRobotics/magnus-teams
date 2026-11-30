@@ -252,6 +252,7 @@ impl State {
             | Ev::ScheduleSkipped { .. }
             | Ev::SchedulePaused(_)
             | Ev::ScheduleChanged(_)
+            | Ev::ScheduleAccountsSet(_)
             | Ev::ScheduleResumed(_)
             | Ev::ScheduleFailed { .. }
             | Ev::GrantSet(_)

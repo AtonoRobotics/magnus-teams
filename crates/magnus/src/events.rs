@@ -381,6 +381,7 @@ pub enum Ev {
     /// When a schedule runs and when it ends, changed by its person (or the
     /// owner or an admin); what each run does stays.
     ScheduleChanged(ScheduleChangedPayload),
+    ScheduleAccountsSet(ScheduleAccountsSetPayload),
     ScheduleResumed(ScheduleResumedPayload),
     /// The person declined a card proposed in chat (a schedule or a
     /// suggestion), with their reason (none in logs from before #253).

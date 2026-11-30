@@ -188,6 +188,13 @@ pub struct ScheduleChangedPayload {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ScheduleAccountsSetPayload {
+    pub id: String,
+    #[serde(default)]
+    pub allowed_accounts: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ScheduleResumedPayload {
     pub id: String,
     /// How it was done: "button", "conversation" or "console" (#267).

@@ -195,8 +195,9 @@ impl SignIns {
     /// waiting for them. None, too, once it is older than `PENDING_FOR`.
     fn take(&self, state: &str, app: &str, person: &str) -> Option<Pending> {
         let mut m = self.lock();
+        let caller_base = super::split_slot(person).0;
         let p = match m.get(state) {
-            Some(p) if p.app == app && p.person == person => m.remove(state),
+            Some(p) if p.app == app && super::split_slot(&p.person).0 == caller_base => m.remove(state),
             _ => None,
         };
         p.filter(|p| p.at.elapsed() < PENDING_FOR)
@@ -620,20 +621,20 @@ impl Kernel {
         let mut apps = vec![app.to_string()];
         apps.extend(p.also);
         for target in &apps {
-            self.keep_sign_in(target, person, t.clone()).await?;
+            self.keep_sign_in(target, &p.person, t.clone()).await?;
         }
         Ok(apps)
     }
 
-    /// Keep a person's new sign-in to an app, made here or through the
-    /// relay: its tokens in the vault, its tools asked for again, recorded.
+    /// Keep a person's (or slotted account's) new sign-in to an app.
     pub(crate) async fn keep_sign_in(&self, app: &str, person: &str, t: Tokens) -> Result<()> {
         let account = t.account.clone();
+        let base_person = super::split_slot(person).0;
         // In place of any sign-in before it: a refresh of that one on its
         // way does not write it back over this (`SignInStore`).
         self.connecting.store.replace(&self.vault, &connection_name(app, person), &serde_json::to_string(&t)?)?;
         self.live_tools.lock().await.remove(&connection_name(app, person));
-        self.emit(&format!("person:{person}"), Ev::AppConnected { app: app.to_string(), person: person.to_string(), account }).await?;
+        self.emit(&format!("person:{base_person}"), Ev::AppConnected { app: app.to_string(), person: base_person.to_string(), account }).await?;
         Ok(())
     }
 }

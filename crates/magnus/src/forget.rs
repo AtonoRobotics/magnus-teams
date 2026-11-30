@@ -64,11 +64,9 @@ pub trait Forget {
 }
 
 /// Their own sign-in to one of the organisation's apps:
-/// `connector_<app>__<person>`, where an app's name holds no `__` (it may
-/// end in `_`), so not anyone's whose name ends in theirs.
+/// `connector_<app>__<person>[__<slot>]`, where an app's name holds no `__`.
 pub fn their_sign_in(name: &str, person: &str) -> bool {
-    let tail = format!("__{person}");
-    name.strip_prefix("connector_").and_then(|r| r.strip_suffix(&tail)).is_some_and(|app| !app.is_empty() && !app.contains("__"))
+    matches!(crate::connectors::SignInOwner::parse_slot(name), Some((_, crate::connectors::SignInOwner::Person(p), _)) if p == person)
 }
 
 /// A vault secret of theirs alone: a sign-in, their card or Link wallet.

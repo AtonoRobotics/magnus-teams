@@ -69,6 +69,7 @@ pub struct Action {
     pub issuer: Issuer,
 }
 
+#[derive(Debug)]
 pub enum Verdict {
     /// A result was recorded for the call.
     Done { text: String, is_error: bool, data: Option<Value> },
@@ -285,7 +286,10 @@ impl Kernel {
         if let Some(c) = &f.connector {
             // Compare the live definition with the pin right before acting, so
             // a definition changed after it was listed cannot run (B10).
-            let person = self.app_owner(&run, c);
+            let person = match self.action_app_owner(&run, c, Some(&a.input)) {
+                Ok(o) => o,
+                Err(why) => return self.deny(a, "policy", &why, false, None).await,
+            };
             if !self.connected(c, &person) {
                 return self
                     .deny(
@@ -369,8 +373,14 @@ impl Kernel {
         if let Some((_, why)) = self.halt_of(&a.run, Some(&a.tool)) {
             return self.deny(a, "credentials", &why, false, None).await;
         }
-        // The person's own sign-in, or in a shared thread the workspace's, never anyone else's.
-        let person = f.connector.as_ref().map_or_else(|| run.person.clone(), |c| self.app_owner(&run, c));
+        // The person's own sign-in (or selected account slot), or in a shared thread the workspace's, never anyone else's.
+        let person = match f.connector.as_ref() {
+            Some(c) => match self.action_app_owner(&run, c, Some(&a.input)) {
+                Ok(o) => o,
+                Err(why) => return self.deny(a, "policy", &why, false, None).await,
+            },
+            None => run.person.clone(),
+        };
         // Taken before the sign-in is: a brokered call that waits while its
         // microVM is stopped (Disconnect, deletion, the kill switch) sees it
         // was, and sends nothing with the token it holds.

@@ -325,13 +325,14 @@ const Server = (() => {
       push: (/** @type {string} */ name) => get(`/v1/connectors/${enc(name)}/push`),
       setToken: (/** @type {string} */ name, /** @type {string} */ token) => put(`/v1/connectors/${enc(name)}/token`, { token }),
       removeGenerated: (/** @type {string} */ name) => del(`/v1/connectors/${enc(name)}/generated`),
-      disconnect: (/** @type {string} */ name) => del(`/v1/connectors/${enc(name)}/connection`),
-      // A per-store app's sign-in names the store (`store`); `also` signs in to companion suite apps in one consent.
-      signIn: (/** @type {string} */ name, /** @type {string} */ redirect, /** @type {?string=} */ store, /** @type {string[]=} */ also) => {
+      disconnect: (/** @type {string} */ name, /** @type {?string=} */ slot) => del(`/v1/connectors/${enc(name)}/connection${slot ? `?slot=${enc(slot)}` : ""}`),
+      // A per-store app's sign-in names the store (`store`); `also` signs in to companion suite apps in one consent; `slot` adds a named secondary account.
+      signIn: (/** @type {string} */ name, /** @type {string} */ redirect, /** @type {?string=} */ store, /** @type {string[]=} */ also, /** @type {?string=} */ slot) => {
         /** @type {Record<string, any>} */
         const body = { redirect_uri: redirect };
         if (store) body.store = store;
         if (Array.isArray(also) && also.length) body.also = also;
+        if (slot) body.slot = slot;
         return post(`/v1/connectors/${enc(name)}/sign-in`, body);
       },
       /** @param {string} name @param {{state: string, code: string, iss?: string}} body */

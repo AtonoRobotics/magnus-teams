@@ -127,17 +127,27 @@ async function showLibrary(main, name) {
 // as whom, what it can and cannot do, when, what Magnus did, Disconnect.
 function connectorBody(c) {
   const st = stateOf(c), L = c.listing || {};
-  const head = `<div class="cp-head">${tile(c, true)}<div><div class="cp-name"><h2 class="ptitle">${esc(c.title)}</h2>${st === "connected" ? `<span class="chip ok">${SVG.check}Connected</span>` : ""}</div>
+  const accounts = Array.isArray(c.accounts) ? c.accounts : [];
+  const head = `<div class="cp-head">${tile(c, true)}<div><div class="cp-name"><h2 class="ptitle">${esc(c.title)}</h2>${st === "connected" ? `<span class="chip ok">${SVG.check}Connected${accounts.length > 1 ? ` · ${accounts.length} accounts` : ""}</span>` : ""}</div>
     <p class="muted">${esc(byline(c))}${L.reviewed ? " · Reviewed by Alpha Vector" : ""}</p></div></div>`;
   const recent = `<h3>Recent actions</h3>${c.recent?.length ? `<ol class="cp-recent">${c.recent.map(u => `<li><a href="#/task/${enc(u.task)}" data-open="task:${esc(u.task)}">${esc(u.action.charAt(0).toUpperCase() + u.action.slice(1))}</a><span class="small faint">${esc(when(u.at))}${u.worked === false ? " · did not work" : ""}</span></li>`).join("")}</ol>` : `<p class="empty">Magnus has not used it for you yet.</p>`}`;
+  const accountsHtml = accounts.length > 1
+    ? `<h3>Connected accounts</h3><div class="stack" data-connected-accounts>${accounts.map(a => `<div class="card flat spread" data-account-slot="${esc(a.slot || "primary")}">
+        <div><strong>${esc(a.account || a.store || (a.slot ? `Slot ${a.slot}` : "Primary account"))}</strong>
+          <span class="chip">${esc(a.slot || "primary")}</span>
+          ${a.state === "needs_attention" ? `<span class="chip warn">Needs sign-in</span>` : ""}</div>
+        <button type="button" class="small" data-act="disconnect" data-app="${esc(c.name)}" data-slot="${esc(a.slot || "")}">Disconnect</button>
+      </div>`).join("")}</div>`
+    : "";
   if (st === "connected" || (st === "needs_attention" && c.connected_at)) {
     return `${head}${st === "needs_attention" ? `<p class="lc-note warn">Your sign-in to ${esc(c.title)} stopped working. Sign in again to keep using it.</p>` : ""}
       <dl class="kv cp-kv"><dt>Account</dt><dd>${esc(c.account || "Your own account")}</dd><dt>It can</dt><dd>${esc(L.can || c.summary)}</dd>${L.cannot ? `<dt>It cannot</dt><dd>${esc(L.cannot)}</dd>` : ""}
       ${c.connected_at ? `<dt>Connected</dt><dd>${esc(when(c.connected_at))}</dd>` : ""}<dt>Last used</dt><dd>${c.last_used ? esc(when(c.last_used)) : "Not yet"}</dd></dl>
+      ${accountsHtml}
       ${!c.watched ? "" : c.instant === "automatic" ? `<h3>Instant updates</h3><p class="small muted">Once you connect ${esc(c.title)}, Magnus signs up for its notifications for you and hears about new items as they arrive. It also checks on a schedule.</p>`
         : c.instant === "needs_public_url" ? `<h3>Instant updates</h3><p class="small muted">Magnus checks ${esc(c.title)} for new items on a schedule. Instant updates need a public address for this server, which your admin sets.</p>`
         : `<h3>Instant updates</h3><p class="small muted">Magnus checks ${esc(c.title)} for new items on a schedule. If ${esc(c.title)} can send notifications to an address, give it your push address and Magnus hears about new items as they arrive.</p><div class="row"><button data-act="push-copy" data-app="${esc(c.name)}">Copy push address</button></div>`}
-      ${recent}<div class="row cp-actions">${st === "needs_attention" ? `<button class="primary" data-act="connect" data-app="${esc(c.name)}">Sign in to ${esc(c.title)} again</button>` : ""}${c.signs_in ? `<button data-act="disconnect" data-app="${esc(c.name)}">Disconnect ${esc(c.title)}</button>` : ""}${c.generated ? `<button data-act="gen-download" data-app="${esc(c.name)}">Download definition</button><button data-act="gen-delete" data-app="${esc(c.name)}">Delete</button>` : ""}</div>${c.needs_token ? `<div class="row"><input type="password" autocomplete="off" aria-label="Token for ${esc(c.title)}" data-gen-token><button data-act="gen-token" data-app="${esc(c.name)}">Save token</button></div>` : ""}`;
+      ${recent}<div class="row cp-actions">${st === "needs_attention" ? `<button class="primary" data-act="connect" data-app="${esc(c.name)}">Sign in to ${esc(c.title)} again</button>` : ""}${c.signs_in ? `<button data-act="connect-slot" data-app="${esc(c.name)}">${c.store_domain ? "+ Connect another store" : "+ Add another account"}</button><button data-act="disconnect" data-app="${esc(c.name)}">Disconnect ${esc(c.title)}</button>` : ""}${c.generated ? `<button data-act="gen-download" data-app="${esc(c.name)}">Download definition</button><button data-act="gen-delete" data-app="${esc(c.name)}">Delete</button>` : ""}</div>${c.needs_token ? `<div class="row"><input type="password" autocomplete="off" aria-label="Token for ${esc(c.title)}" data-gen-token><button data-act="gen-token" data-app="${esc(c.name)}">Save token</button></div>` : ""}`;
   }
   const can = L.abilities?.length ? L.abilities : c.allows || [];
   const go = st === "connecting"
@@ -169,11 +179,6 @@ function disconnected(r) {
   toast(r.remove_at ? `Disconnected here. The app could not end your sign-in itself: remove Magnus at ${r.remove_at}` : "Disconnected here. The app could not end your sign-in itself: remove Magnus in its own settings.", 10000);
 }
 
-// Connect, again or for the first time, and Disconnect, wherever a card is.
-// Which roots listen is kept by the element itself, never in an attribute:
-// each view's main is a copy of the last one (go), attributes and all, and
-// a copied mark said its buttons listened when nothing did (owner,
-// 2026-11-28: "Disconnect outlook does not work").
 const ConnActRoots = new WeakSet();
 function bindConnectorActs(root) {
   if (ConnActRoots.has(root)) return;
@@ -187,13 +192,13 @@ function bindConnectorActs(root) {
     const a = e.target.closest("[data-act]");
     if (!a || !root.contains(a)) return;
     if (a.dataset.act === "connect") { e.preventDefault(); connectApp(a.dataset.app).catch(err => toast(err.message)); }
+    if (a.dataset.act === "connect-slot") { e.preventDefault(); connectApp(a.dataset.app, { addAccount: true }).catch(err => toast(err.message)); }
     if (a.dataset.act === "connect-suite") {
       e.preventDefault();
       const apps = (a.dataset.apps || "").split(",").map(s => s.trim()).filter(Boolean);
       if (apps.length) connectSuite(apps, a.dataset.suiteTitle || "Work suite").catch(err => toast(err.message));
     }
     if (a.dataset.act === "connect-page") { e.preventDefault(); Magnus.openExternal(a.dataset.url).catch(() => {}); }
-    // The address is this server's, as the app reaches it; it is a credential, so it is copied, not shown.
     if (a.dataset.act === "push-copy") { e.preventDefault(); try { const { url } = await Server.connectors.push(a.dataset.app); if (!url) { toast("Instant updates need a public address for this server, which your admin sets."); return; } await copyText(url); toast("Push address copied. Keep it private: anyone with it can make Magnus check this app."); } catch (err) { toast(err.message); } }
     if (a.dataset.act === "gen-download") { e.preventDefault(); try { toast(`Saved ${await Magnus.download(`/v1/connectors/${enc(a.dataset.app)}/definition`, `${a.dataset.app}.json`)}`); } catch (err) { toast(err.message); } }
     if (a.dataset.act === "gen-token") { e.preventDefault(); const input = $("[data-gen-token]", root); try { await Server.connectors.setToken(a.dataset.app, input.value); input.value = ""; toast("Saved."); connectorsChanged(); } catch (err) { toast(err.message); } }
@@ -204,13 +209,13 @@ function bindConnectorActs(root) {
     }
     if (a.dataset.act === "disconnect") {
       e.preventDefault();
+      const slot = a.dataset.slot || null;
       if (!await ask("Disconnect? Your sign-in is ended at the app, and Magnus can no longer use it for you until you connect again.", "Disconnect")) return;
-      try { disconnected(await Server.connectors.disconnect(a.dataset.app)); connectorsChanged(); } catch (err) { toast(err.message); }
+      try { disconnected(await Server.connectors.disconnect(a.dataset.app, slot)); connectorsChanged(); } catch (err) { toast(err.message); }
     }
   });
 }
 
-// Wherever connectors are shown, they are drawn again.
 async function connectorsChanged() {
   const list = await Resources.read("Apps", "/v1/connectors", "connectors", true);
   if (Array.isArray(list)) { App.connectors = list; Lib.all = list.filter(c => c.for_you !== false); }
@@ -220,8 +225,6 @@ async function connectorsChanged() {
   drawPanel();
 }
 
-// Connect: the system browser opens at the app's own sign-in page; the
-// answer comes back to this computer, and the card turns Connected.
 function onThisComputer(u) {
   try {
     const x = new URL(u);
@@ -229,35 +232,30 @@ function onThisComputer(u) {
   } catch { return false; }
 }
 
-async function connectApp(name) {
-  // Slack's registered address is https. The desktop listens on the handoff,
-  // and the sign-in tells Slack the https address, which the exchange repeats.
+async function connectApp(name, opts = {}) {
   let card = (Lib.all || []).find(c => c.name === name);
   if (!card) { try { card = await Server.connectors.get(name); } catch { card = null; } }
-  // A click on a connector this server cannot sign anyone in to yet used to
-  // do nothing at all (2026-11-09): say why instead.
   if (card && card.ready === false) {
     toast(`${card.title || name} can't be connected on this server yet: Alpha Vector has not set up its sign-in here. Ask your organisation's owner.`);
     return;
   }
-  // The one screen connecting shows; accepting it is all the approval Magnus
-  // needs to use the app (spec rev 140). Signing in again needs no new one.
-  const again = card && card.state === "needs_attention", signsIn = !card || card.signs_in !== false;
-  // A browser has no listener on this computer: the sign-in comes back to
-  // the server's own address instead, where it is finished (connect-web.js).
+  const addAccount = !!opts.addAccount;
+  const again = !addAccount && card && card.state === "needs_attention", signsIn = !card || card.signs_in !== false;
   const web = signsIn && !Magnus.loopbackOpen, back = web ? ConnectWeb.returnFor(card) : null;
   if (web && !back) { toast(ConnectWeb.why(card, name)); return; }
-  // A per-store app (Shopify) asks which store first; signing in again
-  // goes to the one connected before.
+  const slot = addAccount && !(card && card.store_domain) && typeof askAccountSlot === "function" ? await askAccountSlot(card?.title || name) : null;
+  if (addAccount && !(card && card.store_domain) && !slot) return;
   const store = card && card.store_domain && !again ? await askStore(card.title || name, card.store_domain) : null;
   if (card && card.store_domain && !again && !store) return;
-  if (!again && !await consentToConnect(name)) return;
+  if (!addAccount) {
+    if (!again && !await consentToConnect(name)) return;
+  }
   if (!signsIn) { toast("Connected."); connectorsChanged(); return; }
-  if (back) return ConnectWeb.go({ name, title: card?.title || name }, back, redirect => Server.connectors.signIn(name, redirect, store)).catch(e => toast(e.body?.message || e.message));
+  if (back) return ConnectWeb.go({ name, title: card?.title || name }, back, redirect => slot ? Server.connectors.signIn(name, redirect, store, undefined, slot) : Server.connectors.signIn(name, redirect, store)).catch(e => toast(e.body?.message || e.message));
   const listenAt = card && (card.handoff || (onThisComputer(card.redirect_uri) ? card.redirect_uri : null));
   const caught = await Magnus.loopbackOpen(listenAt || null);
   const redirect = card && card.redirect_uri && !onThisComputer(card.redirect_uri) ? card.redirect_uri : caught;
-  const r = await Server.connectors.signIn(name, redirect, store);
+  const r = await (slot ? Server.connectors.signIn(name, redirect, store, undefined, slot) : Server.connectors.signIn(name, redirect, store));
   Connecting[name] = r.authorize_url;
   connectorsChanged();
   Magnus.openExternal(r.authorize_url).catch(() => {});
@@ -586,6 +584,10 @@ function wirePanel() {
     else body.every_minutes = Math.max(5, Number(fd.get("every_minutes")) || 60);
     const mr = String(fd.get("max_runs") || "").trim();
     if (mr) body.max_runs = Math.max(1, Number(mr) || 1);
+    if (fd.has("allowed_accounts")) {
+      const acc = String(fd.get("allowed_accounts") || "").split(",").map(s => s.trim()).filter(Boolean);
+      body.allowed_accounts = acc;
+    }
     return body;
   };
   el.addEventListener("submit", async e => {

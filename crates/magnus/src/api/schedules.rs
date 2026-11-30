@@ -48,12 +48,45 @@ pub(super) async fn schedules(State(k): K, Caller(p): Caller, h: HeaderMap) -> A
                     "budget": crate::task_budget::scheduled(&k.cfg.budget, x.budget.as_ref()),
                     "skipped": x.skipped.as_ref().map(|(at, task, why)| json!({ "at": at, "task": task, "why": why })),
                     "last": last, "last_failed": last_failed, "failures": failures, "runs": rows,
+                    "allowed_accounts": s.arrangements.allowed_accounts(&x.id),
                     "project": s.project_of(&x.id).filter(|_| x.person == p.id).and_then(|id| s.library.projects().get(&id)).map(|p| json!({ "id": p.id, "name": p.name })),
                 })
             })
             .collect()
     });
     Ok(with_etag(Json(json!({ "schedules": list })).into_response(), &etag))
+}
+
+/// Validate `allowed_accounts` (`["work"]`, `["primary"]`, `["google-gmail:work"]`, `["shopify:eu-store"]`).
+pub(crate) fn parse_allowed_accounts(b: &Value) -> Result<Option<Vec<String>>, String> {
+    let Some(raw) = b.get("allowed_accounts") else { return Ok(None) };
+    if raw.is_null() {
+        return Ok(Some(Vec::new()));
+    }
+    let Some(arr) = raw.as_array() else {
+        return Err("allowed_accounts must be a list of account slot rules".into());
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            return Err("each entry in allowed_accounts must be a non-empty string".into());
+        };
+        let normalized = match s.split_once(':') {
+            Some((app, slot_part)) => {
+                let app = app.trim().to_ascii_lowercase();
+                if app.is_empty() || app.contains("__") || app.contains(':') {
+                    return Err(format!("{s:?} is not a valid app:slot rule"));
+                }
+                let norm_slot = crate::connectors::AccountSlot::parse_opt(Some(slot_part))?.map_or_else(|| "primary".to_string(), |sl| sl.as_str().to_string());
+                format!("{app}:{norm_slot}")
+            }
+            None => crate::connectors::AccountSlot::parse_opt(Some(s))?.map_or_else(|| "primary".to_string(), |sl| sl.as_str().to_string()),
+        };
+        if !out.contains(&normalized) {
+            out.push(normalized);
+        }
+    }
+    Ok(Some(out))
 }
 
 pub(super) async fn add_schedule(State(k): K, Caller(p): Caller, Body(b): Body<Value>) -> ApiResult {
@@ -67,6 +100,10 @@ pub(super) async fn add_schedule(State(k): K, Caller(p): Caller, Body(b): Body<V
     };
     let (until, max_runs) = match end_for(&b) {
         Ok(r) => r,
+        Err(m) => return refuse(StatusCode::BAD_REQUEST, m),
+    };
+    let allowed_accounts = match parse_allowed_accounts(&b) {
+        Ok(a) => a.unwrap_or_default(),
         Err(m) => return refuse(StatusCode::BAD_REQUEST, m),
     };
     let project = crate::library::chosen_project(&k, &p, &b)?;
@@ -100,10 +137,13 @@ pub(super) async fn add_schedule(State(k): K, Caller(p): Caller, Body(b): Body<V
     {
         return Ok(internal(e));
     }
+    if !allowed_accounts.is_empty() {
+        k.emit(&actor, Ev::ScheduleAccountsSet(crate::events::ScheduleAccountsSetPayload { id: id.clone(), allowed_accounts: allowed_accounts.clone() })).await?;
+    }
     if project.is_some() {
         k.emit(&actor, Ev::Moved { item: id.clone(), project }).await?;
     }
-    Ok((StatusCode::CREATED, Json(json!({ "id": id, "system": system }))).into_response())
+    Ok((StatusCode::CREATED, Json(json!({ "id": id, "system": system, "allowed_accounts": allowed_accounts }))).into_response())
 }
 
 /// Start a paused schedule again: failures count afresh, and the next run

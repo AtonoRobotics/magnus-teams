@@ -407,17 +407,22 @@ impl Kernel {
         if max_runs.is_some_and(|m| m <= sc.started) {
             return Err(Refused::Invalid(format!("it has already run {} times", sc.started)));
         }
+        let next_accounts = crate::api::parse_allowed_accounts(b).map_err(Refused::Invalid)?;
         let (source, turn_ev) = sources(turn);
         let actor = format!("person:{}", who.id);
         let mut evs = vec![(
             actor.as_str(),
             Ev::ScheduleChanged(crate::events::ScheduleChangedPayload { id: id.into(), every_minutes, daily_at: daily_at.clone(), until, max_runs, source, turn: turn_ev }),
         )];
+        if let Some(ref allowed_accounts) = next_accounts {
+            evs.push((actor.as_str(), Ev::ScheduleAccountsSet(crate::events::ScheduleAccountsSetPayload { id: id.into(), allowed_accounts: allowed_accounts.clone() })));
+        }
         evs.extend(self.clear_schedule_notices(&sc.person, id));
         self.emit_all(evs).await.map_err(|e| Refused::Failed(format!("{e:#}")))?;
+        let allowed_accounts = self.read(|s| s.arrangements.allowed_accounts(id).to_vec());
         // The zone its daily time is read in, named (`cadence::zone_of`).
         let zone = self.read(|s| s.identity.zone(&sc.person)).name(&self.cfg.server_zone);
-        Ok(json!({ "id": id, "every_minutes": every_minutes, "daily_at": daily_at, "time_zone": zone, "until": until, "max_runs": max_runs }))
+        Ok(json!({ "id": id, "every_minutes": every_minutes, "daily_at": daily_at, "time_zone": zone, "until": until, "max_runs": max_runs, "allowed_accounts": allowed_accounts }))
     }
 
     /// A list `who` asked for, with other people's rows in it carrying no

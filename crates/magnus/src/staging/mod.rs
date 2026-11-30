@@ -92,6 +92,9 @@ pub struct StagedItem {
     pub app: String,
     #[serde(default)]
     pub app_title: Option<String>,
+    /// Originating connected account (`sam@work.com`, `eu-store.myshopify.com`, or slot name), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// Written as `stage_kind`: carried in `Ev::Staged`, whose own tag is
     /// `kind`, a field of that name replaced the event's tag, and the event
     /// did not read back (`current_staged` reads those).
@@ -301,6 +304,7 @@ impl Kernel {
     pub(crate) async fn stage_item(&self, a: &Action, run: &Run, f: &Facts, shown: Option<&Shown>, meta: StageMeta<'_>) -> Result<String> {
         let id = new_id("staged");
         let title = f.connector.as_ref().and_then(|c| c.title.clone());
+        let account = f.connector.as_ref().and_then(|c| self.action_app_owner(run, c, Some(&a.input)).ok()).and_then(|owner| self.slot_account_label(&f.app, &owner));
         let sentence = crate::asks::sentence(&a.tool, &f.app, title.as_deref(), f.risk.as_str(), meta.dests);
         let provenance = meta.dests.iter().map(|d| DestinationProvenance { destination: d.clone(), source: meta.reason.to_string() }).collect();
         let item = StagedItem {
@@ -311,6 +315,7 @@ impl Kernel {
             tool: a.tool.clone(),
             app: f.app.clone(),
             app_title: title,
+            account,
             kind: meta.kind.clone(),
             sentence,
             input: a.input.clone(),

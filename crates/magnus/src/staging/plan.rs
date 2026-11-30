@@ -313,6 +313,7 @@ mod tests {
             tool: "gmail__send_message".into(),
             app: "gmail".into(),
             app_title: None,
+            account: None,
             kind: StageKind::NativeDraft { draft_id: None },
             sentence: "s".into(),
             input: json!({ "to": "jaz@example.com" }),

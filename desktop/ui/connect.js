@@ -137,6 +137,41 @@ function askStore(title, domain) {
   });
 }
 
+/** Normalize an account slot name (`work`, `personal`, `eu-store`), or null if invalid. */
+function normalizeAccountSlot(typed) {
+  const s = String(typed || "").trim().toLowerCase();
+  if (!s || s === "default" || s === "primary" || s.includes("__") || s.includes(":")) return null;
+  return /^[a-z0-9][a-z0-9._-]{0,47}$/.test(s) ? s : null;
+}
+
+/** Ask for a short label (`work`, `personal`, `client-a`) when adding a second account on an app. */
+function askAccountSlot(title) {
+  return new Promise(done => {
+    const d = document.createElement("dialog");
+    d.className = "ask connect";
+    d.innerHTML = `<form method="dialog" class="connect-screen" data-slot-ask><h2>Add another ${esc(title)} account</h2>
+      <label>Account slot label <input name="slot" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="work, personal, client-a" required></label>
+      <p class="small muted">Give this account a short label so routines and approvals clearly distinguish it from your primary account.</p>
+      <p class="small" data-slot-wrong hidden>Use letters, digits, hyphens, dots or underscores (up to 48 characters, not "primary").</p>
+      <div class="row"><button type="button" data-slot-answer="no">Back</button><button class="primary" data-slot-answer="yes">Next</button></div></form>`;
+    const input = /** @type {HTMLInputElement} */ (d.querySelector("input[name=slot]"));
+    let chosen = /** @type {string|null} */ (null);
+    d.addEventListener("click", e => {
+      const b = /** @type {HTMLElement} */ (e.target).closest("[data-slot-answer]");
+      if (!b) return;
+      e.preventDefault();
+      if (b.dataset.slotAnswer === "no") { d.close(); return; }
+      chosen = normalizeAccountSlot(input.value);
+      /** @type {HTMLElement} */ (d.querySelector("[data-slot-wrong]")).hidden = !!chosen;
+      if (chosen) d.close();
+    });
+    d.addEventListener("close", () => { d.remove(); done(chosen); });
+    document.body.append(d);
+    d.showModal();
+    input.focus();
+  });
+}
+
 /**
  * The one card for an app's new tools that change or send: what they do in
  * plain words, never their descriptions; keep them, or disconnect the app.

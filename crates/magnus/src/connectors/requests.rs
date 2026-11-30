@@ -19,9 +19,19 @@ pub(crate) struct SignIn {
     /// again to the one they connected before.
     #[serde(default)]
     pub store: Option<String>,
+    /// Optional account slot (`work`, `personal`, `eu-store`) for multi-account connections.
+    #[serde(default)]
+    pub slot: Option<String>,
     /// Companion apps of the same provider and issuer signed in to in one consent.
     #[serde(default)]
     pub also: Vec<String>,
+}
+
+/// Optional `?slot=` query parameter on `DELETE /v1/connectors/{name}/connection`.
+#[derive(Deserialize, Default)]
+pub(crate) struct DisconnectQuery {
+    #[serde(default)]
+    pub slot: Option<String>,
 }
 
 /// The provider's answer to a sign-in, as the app passes it on.

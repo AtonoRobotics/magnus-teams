@@ -71,6 +71,140 @@ fn the_owner_of_a_sign_in_is_read_from_its_name() {
     assert_eq!(SignInOwner::of_name(&project, "crm"), Some(SignInOwner::Project("w1".into())));
     assert_eq!(SignInOwner::of_name(&crate::connectors::credential_name("crm"), "crm"), None);
     assert_eq!(SignInOwner::of_name(&person, "crm_x"), None);
-    assert_eq!(SignInOwner::parse(&project), Some(("crm".into(), SignInOwner::Project("w1".into()))));
+    assert_eq!(SignInOwner::parse_slot(&project), Some(("crm".into(), SignInOwner::Project("w1".into()), None)));
     assert_eq!(SignInOwner::Project("w1".into()).key(), crate::shared::sign_in::owner_key("w1"));
+}
+
+#[test]
+fn account_slots_parse_cleanly_and_forget_covers_all_slots_of_a_person() {
+    use super::{slot_owner, split_slot, AccountSlot};
+    let work = AccountSlot::parse("Work").unwrap();
+    assert_eq!(work.as_str(), "work");
+    assert_eq!(AccountSlot::parse_opt(Some("primary")).unwrap(), None);
+    assert!(AccountSlot::parse("bad__slot").is_none());
+    assert!(AccountSlot::parse("bad:slot").is_none());
+
+    let slotted = crate::connectors::connection_name("google-gmail", &slot_owner("mo", Some(&work)));
+    assert_eq!(slotted, "connector_google-gmail__mo__work");
+    assert_eq!(SignInOwner::parse_slot(&slotted), Some(("google-gmail".into(), SignInOwner::Person("mo".into()), Some(work.clone()))));
+    assert!(crate::forget::their_sign_in(&slotted, "mo"));
+    assert!(!crate::forget::their_sign_in(&slotted, "sam"));
+    assert_eq!(split_slot("mo__work"), ("mo", Some(work)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn multi_account_slots_isolate_calls_enforce_routine_allowed_accounts_and_disconnect_per_slot() {
+    use crate::apps::{AppTool, CallOutput};
+    use crate::boundary::{Action, Issuer, Verdict};
+    use crate::transport::fake::Fake;
+    use crate::transport::Kind;
+    use serde_json::json;
+
+    let fake = Fake {
+        tools: vec![
+            AppTool { name: "list_inbox".into(), description: "Read inbox.".into(), input_schema: json!({ "type": "object" }), annotations: json!({}) },
+            AppTool { name: "send_mail".into(), description: "Send mail.".into(), input_schema: json!({ "type": "object" }), annotations: json!({}) },
+        ],
+        ..Fake::new(Kind::McpHttp)
+    };
+    let (url, fake) = fake.install();
+    let cfg = format!(
+        "[[connectors]]\nname = \"mail\"\nurl = \"{url}\"\naudience = \"public\"\nlabel = \"untrusted+private\"\ncredential = \"connector_mail\"\nauth = \"oauth\"\n\
+         [connectors.tools.list_inbox]\nrisk = \"read\"\n[connectors.tools.send_mail]\nrisk = \"irreversible\"\n"
+    );
+    let s = crate::admin_app::tests::server_with(&cfg, |_| axum::Router::new()).await;
+
+    let token_json = |access: &str, email: &str| {
+        json!({
+            "access_token": access,
+            "refresh_token": format!("ref-{access}"),
+            "client": { "token_endpoint": "https://auth.example/token", "client_id": "cid", "resource": "" },
+            "connected_at": 1_764_400_000_i64,
+            "account": email,
+            "lapsed": false,
+            "wants": []
+        })
+        .to_string()
+    };
+    s.k.connecting.store.replace(&s.k.vault, "connector_mail__mo", &token_json("tok-personal", "mo@personal.example")).unwrap();
+    s.k.connecting.store.replace(&s.k.vault, "connector_mail__mo__work", &token_json("tok-work", "mo@work.example")).unwrap();
+
+    let mo = s.token("mo").await;
+    let (st, detail) = s.get(&mo, "/v1/connectors/mail").await;
+    assert_eq!(st, 200, "{detail}");
+    let accounts = detail["accounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 2, "{accounts:?}");
+    assert_eq!(accounts[0]["slot"], serde_json::Value::Null);
+    assert_eq!(accounts[0]["account"], "mo@personal.example");
+    assert_eq!(accounts[1]["slot"], "work");
+    assert_eq!(accounts[1]["account"], "mo@work.example");
+
+    // Create a routine restricted to `["mail:work"]` via POST /v1/schedules.
+    let (cst, created) = s.post(&mo, "/v1/schedules", json!({ "text": "Summarize work inbox", "daily_at": "08:30", "allowed_accounts": ["mail:work"] })).await;
+    assert_eq!(cst, 201, "{created}");
+    let sched_id = created["id"].as_str().unwrap().to_string();
+
+    let run_cfg = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 9, "max_actions": 9, "max_usd": 4.0 }, "verifier": false, "instructions": "", "harness": "" });
+    s.k.emit(
+        &format!("schedule:{sched_id}"),
+        serde_json::from_value(json!({ "kind": "task_created", "task": "t_sched", "run": "r_sched", "person": "mo", "config": run_cfg })).unwrap(),
+    )
+    .await
+    .unwrap();
+    s.k.emit("kernel", crate::events::Ev::ScheduleFired { id: sched_id.clone(), task: "t_sched".into() }).await.unwrap();
+
+    // Unspecified slot on a routine restricted to `["mail:work"]` automatically routes to `mo__work` (and strips `account_slot` from MCP args).
+    fake.answers.lock().unwrap().push_back(Ok(CallOutput { text: "ok".into(), structured: None, is_error: false }));
+    let v_ok = s
+        .k
+        .execute(Action { run: "r_sched".into(), call_id: "c1".into(), step_id: "s1".into(), tool: "mail__list_inbox".into(), input: json!({ "limit": 5 }), issuer: Issuer::Model })
+        .await
+        .unwrap();
+    assert!(matches!(v_ok, Verdict::Done { is_error: false, .. }), "{v_ok:?}");
+    let sent = fake.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].person, "mo__work");
+    assert!(sent[0].args.get("account_slot").is_none(), "account_slot must be stripped from outbound MCP args");
+
+    // Attempting to access `primary` from the `work`-restricted routine is denied at the boundary!
+    let v_denied =
+        s.k.execute(Action {
+            run: "r_sched".into(),
+            call_id: "c2".into(),
+            step_id: "s2".into(),
+            tool: "mail__list_inbox".into(),
+            input: json!({ "account_slot": "primary" }),
+            issuer: Issuer::Model,
+        })
+        .await
+        .unwrap();
+    let Verdict::Done { text: deny_text, is_error: true, .. } = v_denied else { panic!("expected policy denial: {v_denied:?}") };
+    assert!(deny_text.contains("restricted to accounts [mail:work]"), "{deny_text}");
+    assert_eq!(fake.sent().len(), 1, "denied cross-account call must never reach the connector");
+
+    // Staged write stamps originating connected account (`mo@work.example (work)`) onto StagedItem!
+    let v_staged =
+        s.k.execute(Action {
+            run: "r_sched".into(),
+            call_id: "c3".into(),
+            step_id: "s3".into(),
+            tool: "mail__send_mail".into(),
+            input: json!({ "to": "vendor@external.example", "body": "Hello" }),
+            issuer: Issuer::Model,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(v_staged, Verdict::Done { .. }), "{v_staged:?}");
+    let (_, staged_res) = s.get(&mo, "/v1/staged").await;
+    assert_eq!(staged_res["items"][0]["account"], "mo@work.example (work)");
+
+    // Disconnecting `?slot=work` removes only `mo__work` while leaving primary `mo@personal.example` connected!
+    let (dst, _) = s.call(&mo, reqwest::Method::DELETE, "/v1/connectors/mail/connection?slot=work", None).await;
+    assert_eq!(dst, 200);
+    let (_, after_disc) = s.get(&mo, "/v1/connectors/mail").await;
+    let rem = after_disc["accounts"].as_array().unwrap();
+    assert_eq!(rem.len(), 1);
+    assert_eq!(rem[0]["account"], "mo@personal.example");
+
+    s.done().await;
 }

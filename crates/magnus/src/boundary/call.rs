@@ -108,7 +108,10 @@ impl Kernel {
         if let Some(c) = &f.connector {
             // A person turned off has no apps until they are back; a switch
             // pulled since the gate's last look holds the call too.
-            let person = self.read(|s| s.runs.get(&a.run).cloned()).map(|r| self.app_owner(&r, c)).unwrap_or_default();
+            let person = match self.read(|s| s.runs.get(&a.run).cloned()) {
+                Some(r) => self.action_app_owner(&r, c, Some(&a.input)).map_err(|why| CallFailure::NotDone(format!("{why}. Nothing was sent to {}.", f.app)))?,
+                None => String::new(),
+            };
             if let Some(h) = self.read(|s| s.runs.get(&a.run).and_then(|r| halts::may_proceed(s, &halts::Subject::of_run(r, Some(&a.tool)), halts::Phase::Call))) {
                 let why = match h {
                     halts::Hold::TurnedOff(_) => format!("{}, so their apps answer no calls for them until they are back", h.said()),
@@ -128,16 +131,21 @@ impl Kernel {
             // run is still running.
             let fence = || self.may_send(c, &person, stops, &f.app).and_then(|()| self.still_running(a, &f.app));
             let t = self.transport(c);
-            let out = t.call(&person, bearer, &f.remote, &a.input, &fence, k).await;
+            let mut outbound_args = a.input.clone();
+            if let Some(obj) = outbound_args.as_object_mut() {
+                obj.remove("account_slot");
+            }
+            let out = t.call(&person, bearer, &f.remote, &outbound_args, &fence, k).await;
             return match out {
                 Ok(o) => {
                     // A watched read answered: diff for new items that
                     // wake a review. Only watched tools pay for the
                     // answer's clone (#369). The app's own watches, the
                     // catalog's included.
+                    let base_person = crate::connectors::split_slot(&person).0;
                     if !o.is_error && c.watch.iter().any(|w| w.tool == f.remote) && !crate::shared::sign_in::is_workspace_owner(&person) {
                         let data = o.structured.clone().or_else(|| serde_json::from_str(&o.text).ok()).unwrap_or(Value::Null);
-                        self.note_watched(&person, &f.app, &f.remote, &c.watch, &data).await;
+                        self.note_watched(base_person, &f.app, &f.remote, &c.watch, &data).await;
                     }
                     Ok(self.with_app_view(a, &t, bearer, &f.remote, o).await)
                 }
