@@ -17,3 +17,10 @@ expect_used = "warn"
 opt-level = 3
 [profile.dev.package.poly1305]
 opt-level = 3
+# Every sign-in, password change and lockout test hashes with Argon2id; at
+# opt-level 0 one hash takes about a second, which made the lib tests miss
+# the fast tier's limit (decisions/2026-11-30-fast-tier-hashes-optimised.md).
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
