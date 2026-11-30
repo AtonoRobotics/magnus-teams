@@ -13,7 +13,7 @@ tint = "#1E7F5C"
 # Brokered over Google's Drive v3, Docs v1 and Sheets v4 (`brokered/drive`),
 # replacing the retired remote server (`drivemcp.googleapis.com`).
 kind = "brokered"
-endpoint = "sha256:382ffd3908a70d2c8d55a03d849832a3eb497bce9abf4520baa7c2d0908c25c2"
+endpoint = "sha256:62bdfdf8c0f8f2131166ba288cc4a4bfbc5ae941ac50c0be83995bcc42e44399"
 hosts = ["www.googleapis.com", "docs.googleapis.com", "sheets.googleapis.com"]
 issuer = "https://accounts.google.com"
 audience = "private"

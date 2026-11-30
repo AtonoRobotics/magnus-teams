@@ -21,7 +21,7 @@ tint = "#B3261E"
 # each person's runs in a microVM of its own that reaches only Gmail's API,
 # and people sign in at Google.
 kind = "brokered"
-endpoint = "sha256:b60c09f25e9b6e20f7993bc4c6c5205e74d88cd86cad1881b7556897cf2d27a3"
+endpoint = "sha256:1bca99d0acc229be2babddf6ef13c5b7a4191e6a1a3aecd7418423012fa80d27"
 hosts = ["gmail.googleapis.com", "people.googleapis.com"]
 issuer = "https://accounts.google.com"
 # A draft it sends reaches anyone the person writes to. What comes back is
