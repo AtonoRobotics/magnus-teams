@@ -3,10 +3,15 @@
 "use strict";
 
 // A file wherever it is listed: its name opens it, Download saves it, and text files can open in Split Co-Edit.
-function fileChip(f) {
+// A row that has its own size and download (the Files list) asks for the name
+// and Split edit only, so the row offers one Download, not two of one name.
+/** @param {any} f @param {{ row?: boolean }} [o] */
+function fileChip(f, o = {}) {
   const editable = /\.(md|txt|json|csv|ya?ml|toml|js|ts|py|rs|html?|css)$/i.test(f.name || "") || /^text\//i.test(f.media_type || "");
   const split = editable ? ` <button type="button" class="link small" data-file-coedit="${esc(f.id)}" data-name="${esc(f.name)}" aria-label="Edit ${esc(f.name)} in Split Co-Edit">Split edit</button>` : "";
-  return `<span class="fchip"><a href="#/file/${enc(f.id)}" data-open="file:${esc(f.id)}">${esc(f.name)}</a> <span class="small faint">${esc(kb(f.size))}</span>${split} <button class="link small" data-file-download="${esc(f.id)}" data-name="${esc(f.name)}" aria-label="Download ${esc(f.name)}">Download</button></span>`;
+  const name = `<a href="#/file/${enc(f.id)}" data-open="file:${esc(f.id)}">${esc(f.name)}</a>`;
+  if (o.row) return `<span class="fchip">${name}${split}</span>`;
+  return `<span class="fchip">${name} <span class="small faint">${esc(kb(f.size))}</span>${split} <button class="link small" data-file-download="${esc(f.id)}" data-name="${esc(f.name)}" aria-label="Download ${esc(f.name)}">Download</button></span>`;
 }
 
 // One tap records the person's verdict on an outcome; a note is optional.
