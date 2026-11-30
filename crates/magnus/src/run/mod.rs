@@ -456,16 +456,21 @@ impl Kernel {
         specs
     }
 
-    /// The tools found by this run's `find_tools` calls.
+    /// The tools found by this run's `find_tools` calls, and for a
+    /// sub-agent, the tools its parent named when it started it: the
+    /// parent found them already, and a sub-agent limited to them is not
+    /// given `find_tools` to find them again.
     pub fn found_tools(&self, run: &Run) -> std::collections::BTreeSet<String> {
         self.read(|s| {
             let Some(r) = s.runs.get(&run.id) else { return Default::default() };
+            let named = s.sub_agents.get(&run.id).map(|sa| sa.tools.clone()).unwrap_or_default();
             r.intents
                 .values()
                 .filter(|i| i.tool == "find_tools")
                 .filter_map(|i| i.result.as_ref().filter(|res| !res.is_error).and_then(|res| res.data.as_ref()).and_then(|d| d["found"].as_array().cloned()))
                 .flatten()
                 .filter_map(|n| n.as_str().map(String::from))
+                .chain(named)
                 .collect()
         })
     }
