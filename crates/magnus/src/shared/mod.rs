@@ -103,7 +103,7 @@ use knowledge::{Entry, Project, Weight};
 use routines::Routine;
 use whisper::Whisper;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Serialize, Clone, Debug, Default)]
