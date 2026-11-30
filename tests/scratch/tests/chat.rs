@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const CHAT: &str = "talking with the person you work for in a chat";
+/// How the turn returning a task's outcome opens (outcomes.rs).
+const OUTCOME_TURN: &str = "This turn is not a message from the person";
 
 fn is_chat(c: &Conversation) -> bool {
     c.body["system"].to_string().contains(CHAT)
@@ -560,11 +562,18 @@ async fn a_person_chooses_the_model_for_a_task_and_a_chat_message() {
     let tid = task["task_id"].as_str().unwrap();
     carol.wait_settled(tid).await;
     assert_eq!(carol.task(tid).await["model"]["name"], "claude-other", "the task did not keep the turn's model");
-    eventually("the outcome's answer", PATIENCE, || async { (entries(&carol, &thread).await.iter().filter(|e| e["kind"] == "answer").count() == 2).then_some(()) }).await;
+    // The turn returning the outcome runs on the turn's model; its reply is
+    // not shown (decisions/2026-11-16-work-makes-no-thread.md).
+    let outcome_turn = eventually("the outcome's turn", PATIENCE, || {
+        let m = m.clone();
+        async move { m.requests().into_iter().filter(|c| is_chat(c) && said(c).starts_with(OUTCOME_TURN)).map(|c| c.body["model"].as_str().unwrap_or_default().to_string()).next() }
+    })
+    .await;
+    assert_eq!(outcome_turn, "claude-other", "the outcome's turn did not keep the turn's model");
     let (_, v) = carol.post("/v1/chat", json!({ "text": "Thanks.", "thread": thread })).await;
     carol.wait_settled(v["task_id"].as_str().unwrap()).await;
     let answers: Vec<Value> = entries(&carol, &thread).await.into_iter().filter(|e| e["kind"] == "answer").map(|e| e["model"]["model"].clone()).collect();
-    assert_eq!(answers, [json!("claude-other"), json!("claude-other"), json!("claude-test")], "each answer names the model it ran on");
+    assert_eq!(answers, [json!("claude-other"), json!("claude-test")], "each answer names the model it ran on");
 
     // A model no adapter offers, or an unknown adapter, is refused.
     for bad in [json!({ "adapter": "anthropic", "model": "nope" }), json!({ "adapter": "ghost", "model": "x" }), json!({ "adapter": "anthropic" })] {
