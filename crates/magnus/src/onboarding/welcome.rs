@@ -212,6 +212,7 @@ impl Kernel {
         };
         Ok(Some(match self.respond(&p, &item.id, &body).await? {
             Answer::Ok => Ok(json!({ "item": item.id })),
+            Answer::Started(task) => Ok(json!({ "item": item.id, "task": task })),
             Answer::NotFound => Err(CardRefusal::NotFound),
             Answer::Conflict(_) => Err(CardRefusal::Decided),
             Answer::Forbidden(m) => Err(CardRefusal::Invalid(m.into())),

@@ -137,7 +137,7 @@ pub(crate) const FONTS: &[(&str, &[u8])] = &[
     ("ibm-plex-mono-latin-400-normal.woff2", include_bytes!("../../../../desktop/ui/fonts/ibm-plex-mono-latin-400-normal.woff2")),
     ("ibm-plex-mono-latin-500-normal.woff2", include_bytes!("../../../../desktop/ui/fonts/ibm-plex-mono-latin-500-normal.woff2")),
 ];
-const UI_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; font-src 'self'; connect-src 'self'; frame-src 'self' about:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const UI_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; font-src 'self'; connect-src 'self'; frame-src 'self' about: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 const NO_STORE_CACHE: &str = "private, no-store, no-cache, must-revalidate, max-age=0";
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";

@@ -203,13 +203,18 @@ async function respond(btn, root) {
     return;
   }
   btn.disabled = true;
+  // An idea is started outside any conversation: once started, the person is
+  // taken to its task, or told where its schedule is.
+  const idea = typeof App !== "undefined" && App.inbox?.find(x => x.id === id)?.kind === "suggestion";
   try {
-    await Server.inbox.answer(id, body);
+    const res = await Server.inbox.answer(id, body);
     // Said as given only now the server took it (nova-alerts.js, nova-stage.js).
     document.dispatchEvent(new CustomEvent("magnus:answered", { detail: { item: id, decision, button: btn } }));
     delete drafts[`ans-${id}`]; delete drafts[`rev-${id}`]; delete drafts[`cc-${id}`];
     if (decision === "approve" && scope === "always") toast("Allowed from now on. You can review or remove this anytime in Rules.", 5000);
-    else if (decision === "reject" && App.inbox.find(x => x.id === id)?.kind === "suggestion") toast("Magnus won't suggest this again.");
+    else if (decision === "reject" && idea) toast("Magnus won't suggest this again.");
+    else if (decision === "accept" && idea && res?.task) toast("Started. Here it is.");
+    else if (decision === "accept" && idea) toast("Scheduled.", 6000, { label: "Open Schedules", onClick: () => { location.hash = "#/schedules"; } });
     else toast({ endorse: "It is now a company fact.", approve: "Allowed.", reject: "Done.", accept: "Accepted.", answer: "Sent.", dismiss: "Dismissed.", resume: "Continuing.", extend: "Budget doubled.", keep: "Kept.", disconnect: "Disconnected." }[decision] || "Done.");
     if (decision === "approve" && scope !== "always" && typeof Server !== "undefined" && Server.rules?.suggestions) {
       Server.rules.suggestions().then(r => {
@@ -228,6 +233,7 @@ async function respond(btn, root) {
       }).catch(() => {});
     }
     await refresh();
+    if (decision === "accept" && idea && res?.task) location.hash = `#/task/${enc(res.task)}`;
   } catch (e) { toast(e.message); btn.disabled = false; }
 }
 

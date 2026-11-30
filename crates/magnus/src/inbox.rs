@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 pub enum Answer {
     Ok,
+    /// Decided, and the decision started this task: an idea the person
+    /// started, so the app can open it (it has no conversation).
+    Started(String),
     Forbidden(&'static str),
     NotFound,
     Conflict(&'static str),
@@ -175,8 +178,9 @@ impl Kernel {
         let mut evs: Vec<(&str, Ev)> = Vec::new();
         // The run ends with this decision: its resources go once it is written.
         let mut ended = false;
-        // A task an approval started is driven from now.
+        // A task an approval started is driven from now: its run, and the task.
         let mut started: Option<String> = None;
+        let mut started_task: Option<String> = None;
         // An app its card disconnects is removed once the decision is written.
         let mut removed: Option<String> = None;
 
@@ -419,13 +423,14 @@ impl Kernel {
                 let escalate_to = self.escalation_for(&item.person, escalate_to).await;
                 let m = &self.cfg.model;
                 let fresh = new_id("run");
+                let task_id = new_id("task");
                 evs.push((&actor, resolve(None)));
                 let pb_ver = self.read(|s| s.library.playbook_version());
                 let start_label = self.clean_starting_label(&item.person, pb_ver, from.map(|f| f.2));
                 evs.push((
                     &actor,
                     Ev::TaskCreated {
-                        task: new_id("task"),
+                        task: task_id.clone(),
                         run: fresh.clone(),
                         person: item.person.clone(),
                         text: item.details["text"].as_str().unwrap_or_default().into(),
@@ -459,6 +464,7 @@ impl Kernel {
                     },
                 ));
                 started = Some(fresh);
+                started_task = Some(task_id);
             }
             // An entry becomes a company fact; its source stays attached, and
             // who endorsed it, from which card, is in the log.
@@ -591,7 +597,7 @@ impl Kernel {
                 tracing::warn!("disconnect {app} from its card: {why}");
             }
         }
-        Ok(Answer::Ok)
+        Ok(started_task.map_or(Answer::Ok, Answer::Started))
     }
 
     /// A card's answer lets its run go on only while the run waits on that
