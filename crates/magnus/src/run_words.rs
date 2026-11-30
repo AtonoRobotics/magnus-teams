@@ -63,8 +63,8 @@ pub struct RunWords(Vec<Said>);
 
 impl RunWords {
     /// The parts of the request itself these sources wrote: the task's text
-    /// and the conversation a chat task carries, not a turn's earlier thread
-    /// (write authority resets each turn, 2026-11-20).
+    /// and the conversation a chat task carries, not a turn's earlier thread.
+    /// A write envelope reads that thread too (`said_lately`, 2026-11-30).
     pub fn request_by<'a>(&'a self, trust: &'a [Source]) -> impl Iterator<Item = &'a Said> + 'a {
         self.0.iter().filter(move |w| w.part != Part::Earlier && trust.contains(&w.source))
     }
@@ -89,10 +89,30 @@ impl RunWords {
         self.0.iter().find(|w| w.part == Part::Text && trust.contains(&w.source)).map(|w| w.text.as_str())
     }
 
-    /// The addresses the person wrote themselves in the request: never a
-    /// tool's result, the model's words or a schedule's text.
-    pub fn named_by_person(&self) -> BTreeSet<String> {
-        self.asked(&[Source::Person]).into_iter().flat_map(crate::tools::addresses_in).collect()
+    /// What these sources said for the run, a turn's earlier thread too,
+    /// but of that thread only its last `earlier_max` parts: the words a
+    /// write envelope compiles from (2026-11-30, the envelope resolves names
+    /// the person wrote: "send her an email" names whom an earlier message
+    /// of theirs named).
+    pub fn said_lately(&self, trust: &[Source], earlier_max: usize) -> Vec<&str> {
+        let earlier = self.0.iter().filter(|w| w.part == Part::Earlier && trust.contains(&w.source)).count();
+        let skipped = earlier.saturating_sub(earlier_max);
+        let mut seen = 0;
+        let kept = |w: &&Said| {
+            if w.part != Part::Earlier {
+                return true;
+            }
+            seen += 1;
+            seen > skipped
+        };
+        self.0.iter().filter(|w| trust.contains(&w.source)).filter(kept).map(|w| w.text.as_str()).collect()
+    }
+
+    /// The addresses the person wrote themselves, in the request or in the
+    /// last `earlier_max` parts of a turn's earlier thread: never a tool's
+    /// result, the model's words or a schedule's text.
+    pub fn named_by_person(&self, earlier_max: usize) -> BTreeSet<String> {
+        self.said_lately(&[Source::Person], earlier_max).into_iter().flat_map(crate::tools::addresses_in).collect()
     }
 }
 

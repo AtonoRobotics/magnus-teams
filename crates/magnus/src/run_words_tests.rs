@@ -74,6 +74,31 @@ pub(crate) fn words(shape: &str) -> RunWords {
 
 const PERSON: &[Source] = &[Source::Person];
 
+/// A chat turn's words: its thread before it (`(role, text)`, as a
+/// conversation stores them: "person", "you", "task result") and the
+/// person's message.
+pub(crate) fn turn_words(earlier: &[(&str, &str)], message: &str) -> RunWords {
+    let source = |role: &str| match role {
+        "person" => Some(Source::Person),
+        "you" => Some(Source::Model),
+        _ => None,
+    };
+    let mut w: Vec<Said> = earlier.iter().filter_map(|(role, text)| Some(Said { source: source(role)?, part: Part::Earlier, text: text.to_string() })).collect();
+    w.push(Said { source: Source::Person, part: Part::Text, text: message.into() });
+    RunWords(w)
+}
+
+/// A chat task's words: the conversation it carries and the goal the model wrote.
+pub(crate) fn chat_task_words(carried: &[(&str, &str)], goal: &str) -> RunWords {
+    let mut w = turn_words(carried, "").0;
+    w.pop();
+    for s in &mut w {
+        s.part = Part::Carried;
+    }
+    w.push(Said { source: Source::Model, part: Part::Text, text: goal.into() });
+    RunWords(w)
+}
+
 /// For each shape: the person's words in the request, and who wrote the task's text.
 #[test]
 fn each_shape_of_task_says_who_wrote_its_words() {
@@ -101,13 +126,15 @@ fn each_shape_of_task_says_who_wrote_its_words() {
     }
 }
 
-/// The addresses the person named: only ones they wrote in this request.
+/// The addresses the person named: only ones they wrote themselves, in
+/// this request or earlier in the same conversation (2026-11-30).
 #[test]
 fn only_the_persons_own_addresses_are_named_by_them() {
-    let named = |shape| words(shape).named_by_person().into_iter().collect::<Vec<_>>();
+    let named = |shape| words(shape).named_by_person(9).into_iter().collect::<Vec<_>>();
     assert_eq!(named("plain"), ["bob@corp.example"]);
     assert_eq!(named("sub"), ["bob@corp.example"], "a sub-agent's goal named an address");
-    assert_eq!(named("turn"), ["dan@corp.example"], "a turn's earlier thread named an address for this turn");
+    assert_eq!(named("turn"), ["ann@corp.example", "dan@corp.example"], "the person's earlier message in the thread was lost");
+    assert_eq!(words("turn").named_by_person(0).into_iter().collect::<Vec<_>>(), ["dan@corp.example"], "the earlier thread reached past its limit");
     assert_eq!(named("chat"), ["bob@corp.example"], "the model's goal or a task result named an address");
     for shape in ["schedule", "run_schedule", "for_them", "opener", "outcome", "review"] {
         assert!(named(shape).is_empty(), "{shape} named an address for the person");

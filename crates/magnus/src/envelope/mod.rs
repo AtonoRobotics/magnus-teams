@@ -3,10 +3,12 @@
 //! Write authority is derived strictly from trusted user actions (the user's
 //! own prompt text and explicit grants) and never widened by untrusted content.
 //! Contacts and the organisation directory only resolve names the user
-//! actually wrote; they never silently pre-authorize unmentioned recipients.
+//! actually wrote; they never silently pre-authorize unmentioned recipients
+//! (`names`: a name resolves only to the one address it names there).
 //!
 //! Payments are deliberately excluded from envelopes: every payment still
 //! requires explicit human approval.
+pub mod names;
 pub mod resolve;
 
 use crate::state::Run;
@@ -175,6 +177,15 @@ pub enum Change {
         destination: Destination,
         grant_id: String,
     },
+    /// A name the person wrote resolved, in their own data at `app`, to
+    /// exactly one address: that address is in the scope's envelope
+    /// (2026-11-30, the envelope resolves names the person wrote).
+    Resolved {
+        scope_id: String,
+        name: String,
+        destination: Destination,
+        app: String,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -209,6 +220,11 @@ impl Ledger {
                 env.allowed_destinations.insert(destination.clone());
                 if !env.grant_ids.contains(grant_id) {
                     env.grant_ids.push(grant_id.clone());
+                }
+            }
+            Change::Resolved { scope_id, destination, .. } => {
+                if let Some(env) = self.by_scope.get_mut(scope_id) {
+                    env.allowed_destinations.insert(destination.clone());
                 }
             }
         }

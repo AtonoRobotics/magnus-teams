@@ -642,7 +642,8 @@ impl Kernel {
         if transmits && untrusted && private {
             let env = self.ensure_envelope(run).await?;
             let typed: Vec<crate::envelope::Destination> = dests.iter().filter_map(|d| crate::envelope::Destination::parse_for_app(&f.app, d)).collect();
-            let in_envelope = !typed.is_empty() && env.allows_all(&typed);
+            // A name the person wrote counts when it names exactly this address in their own data (`envelope::names`).
+            let in_envelope = !typed.is_empty() && (env.allows_all(&typed) || self.named_cover(a, f, run, person, &env, &typed).await?);
             let cross_thread_reply = in_envelope && crate::envelope::is_cross_thread_untrusted_reply(run, &f.app);
             if !in_envelope || cross_thread_reply {
                 let why = if cross_thread_reply {
