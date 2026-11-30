@@ -25,7 +25,7 @@ const EXTRACT_TIMEOUT_SECS: Duration = Duration::from_secs(15);
 const TRUSTS: &[Source] = &[Source::Person, Source::Schedule];
 /// The most of a turn's earlier thread an envelope reads, in the person's
 /// own messages, the latest kept (2026-11-30).
-const EARLIER_MESSAGES_MAX: usize = 40;
+pub(crate) const EARLIER_MESSAGES_MAX: usize = 40;
 const EXTRACT_SYSTEM: &str = "You extract explicit write destinations (email addresses, person names, Slack channel IDs, GitHub owner/repo pairs, or hostnames) and apps mentioned in the user's request. The user's own messages follow, oldest first; the last is the current request. Only include destinations the user explicitly asked to send to or write to. When the request refers back to a person the user named in an earlier message (\"email her\"), give that person's name exactly as the user wrote it. Call the extract_targets tool.";
 
 fn extract_tool() -> ToolSpec {

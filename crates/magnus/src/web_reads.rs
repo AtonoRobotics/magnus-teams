@@ -6,8 +6,10 @@
 //! address's origin decides, not an ask per page:
 //! - a search query can transmit private data and keeps the boundary check;
 //! - reading the page already open (snapshot, screenshot, back) sends nothing;
-//! - opening an address that appears, exactly, in what the person wrote or
-//!   in what a search or a page returned carries nothing the model added.
+//! - opening an address that appears, exactly, in what the person wrote, in
+//!   what a search or a page returned, or in what the person's apps returned
+//!   (a link in a mail) carries nothing the model added, unless Magnus wrote
+//!   that address itself somewhere it could read it back (2026-11-30).
 //!
 //! An address the model made up itself is not opened from such a run: it
 //! is sent to `research_web`, an `OpenWeb` worker that holds nothing
@@ -88,11 +90,45 @@ fn done(i: &crate::state::Intent) -> Option<&crate::state::ResultRec> {
     i.result.as_ref().filter(|res| !res.is_error)
 }
 
+/// What each call of this run and the runs above it returned: its tool and
+/// text, for the reads through the person's apps to be picked out.
+fn tool_texts(s: &State, run: &str) -> Vec<(String, String)> {
+    let tasks = s.lineage(run);
+    let runs = tasks.iter().filter_map(|t| s.tasks.get(t)).filter_map(|t| s.runs.get(&t.run_id));
+    runs.flat_map(|r| r.intents.values()).filter_map(|i| done(i).map(|res| (i.tool.clone(), res.text.clone()))).collect()
+}
+
+/// What Magnus sent in every call of this person's work: an address in any
+/// of it may be one the model wrote, and reading it back from an app does
+/// not make it someone else's.
+fn person_inputs(s: &State, person: &str) -> Vec<(String, String)> {
+    s.runs.values().filter(|r| r.person == person).flat_map(|r| r.intents.values()).map(|i| (i.tool.clone(), i.input.to_string())).collect()
+}
+
+/// Where an address may come from without carrying anything the model added.
+pub(crate) struct Sources {
+    /// The person's words and what the web returned.
+    given: Vec<String>,
+    /// What the person's apps returned: mail and documents others wrote.
+    apps: Vec<String>,
+    /// What Magnus wrote in the person's work, through any tool that changes state.
+    written: Vec<String>,
+}
+
+impl Sources {
+    /// Whether `url` came, exactly, from a source: the person's words or
+    /// the web, or an app's text when Magnus never wrote it anywhere.
+    pub(crate) fn give(&self, url: &str) -> bool {
+        let bare = url.strip_suffix('/').unwrap_or(url);
+        appears_in(url, &self.given) || (appears_in(url, &self.apps) && !self.written.iter().any(|w| w.contains(bare)))
+    }
+}
+
 impl Kernel {
     /// Whether this web read's address came from the person or the web.
     pub(crate) async fn plain_web_read(&self, a: &Action, f: &Facts, run: &Run) -> Result<bool> {
         let sources = self.web_sources(run).await?;
-        Ok(sends_nothing_new(a, f, |u| appears_in(u, &sources)))
+        Ok(sends_nothing_new(a, f, |u| sources.give(u)))
     }
 
     /// Where an action goes: the one reading that cards, approvals, the
@@ -111,12 +147,18 @@ impl Kernel {
     }
 
     /// Where an address may come from without carrying anything the model
-    /// added: the person's own words and what the web returned to the work.
-    pub(crate) async fn web_sources(&self, run: &Run) -> Result<Vec<String>> {
+    /// added: the person's own words, what the web returned to the work, and
+    /// what the person's apps returned to it, less what Magnus wrote
+    /// (decisions/2026-11-30-taint-gates-what-is-sent.md).
+    pub(crate) async fn web_sources(&self, run: &Run) -> Result<Sources> {
         let words = self.run_words(run).await?;
-        let mut texts: Vec<String> = words.asked(WEB_SOURCES_TRUST).into_iter().map(String::from).collect();
-        texts.extend(self.read(|s| returned(s, &run.id)));
-        Ok(texts)
+        let mut given: Vec<String> = words.asked(WEB_SOURCES_TRUST).into_iter().map(String::from).collect();
+        let (web, texts, inputs) = self.read(|s| (returned(s, &run.id), tool_texts(s, &run.id), person_inputs(s, &run.person)));
+        given.extend(web);
+        let facts = |tool: &str| crate::boundary::facts(self, tool);
+        let apps = texts.into_iter().filter(|(t, _)| facts(t).is_some_and(|f| f.connector.is_some() && f.risk == Risk::Read)).map(|(_, text)| text).collect();
+        let written = inputs.into_iter().filter(|(t, _)| facts(t).is_none_or(|f| f.risk.changes_state())).map(|(_, input)| input).collect();
+        Ok(Sources { given, apps, written })
     }
 }
 

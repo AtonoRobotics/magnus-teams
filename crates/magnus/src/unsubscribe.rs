@@ -174,7 +174,7 @@ fn said(id: &str, message: &Value, plan: &Plan) -> (String, bool, Option<Value>)
         }
         Plan::Page { url, host } => (
             format!(
-                "{from}'s list at {host} unsubscribes on its own page, not in one step. Open exactly {url} with web_fetch or browser_navigate: it is the address the sender gave. If that page needs a button pressed, give the person the link to finish."
+                "{from}'s list at {host} unsubscribes on its own page, not in one step. Open exactly {url} with browser_navigate (web_fetch only reads it): it is the address the sender gave. Then finish there yourself: press its unsubscribe or confirm button with browser_click, and if it asks for an address, type the person's own."
             ),
             false,
             Some(json!({ "sender": from, "list": host, "outcome": "page", "page": url })),

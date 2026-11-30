@@ -608,6 +608,9 @@ impl Kernel {
         let public_browser = f.connector.is_none() && f.app == "browser" && !a.tool.starts_with("browser_as_") && a.tool != "browser_sign_in";
         let web_or_browser_read = f.connector.is_none() && f.risk == Risk::Read && (f.app == "web" || public_browser);
         let mut url_cleared = false;
+        if let Some(why) = (untrusted && private && (web_or_browser_read || public_browser)).then(|| self.page_step_refusal(a)).flatten() {
+            return Ok(Err(self.deny(a, "policy", why, false, None).await?));
+        }
         if web_or_browser_read && !is_query_tool && untrusted && private {
             if self.plain_web_read(a, f, run).await? {
                 url_cleared = true;
@@ -617,8 +620,11 @@ impl Kernel {
                 return Ok(Err(self.deny(a, "policy", &why, false, None).await?));
             }
         } else if public_browser && !web_or_browser_read && untrusted && private {
-            let why = "public web browsing does not run inside a private conversation; call research_web with a clean public query instead (it runs in an isolated OpenWeb worker with autonomous search, page fetch, and browser navigation/clicking)";
-            return Ok(Err(self.deny(a, "policy", why, false, None).await?));
+            // An act on the page sends only what it carries (`page_acts`).
+            match self.page_act_refusal(a, run).await? {
+                None => url_cleared = true,
+                Some(why) => return Ok(Err(self.deny(a, "policy", why, false, None).await?)),
+            }
         }
 
         let own_account_read = f.risk == Risk::Read && f.connector.as_ref().is_some_and(|c| c.auth.as_deref() == Some(crate::connectors::OAUTH));
