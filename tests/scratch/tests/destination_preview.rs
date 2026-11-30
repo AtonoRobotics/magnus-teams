@@ -3,7 +3,9 @@
 //! policy decision, pin validation and audit. A task policy forbidding the
 //! read denies the send without touching the provider; a read tool whose
 //! definition changed since it was pinned does the same; every preview,
-//! allowed or denied, leaves a Decision in the run's log.
+//! allowed or denied, leaves a Decision in the run's log. A developer
+//! sees a run's log and trace in full only for their own runs (developer
+//! views are anonymous, 2026-11-11), so the runs read here are Dana's.
 
 use magnus_invariants::server::Person;
 use magnus_invariants::{mcp, *};
@@ -46,9 +48,9 @@ async fn drafts_app(drafts: serde_json::Value, sent: serde_json::Value, model: &
     (mcp, app)
 }
 
-async fn preview_decisions(app: &TestServer, api: &Api, task: &str) -> Vec<serde_json::Value> {
-    let run = api.task(task).await["run_id"].as_str().unwrap().to_string();
-    let (_, log) = app.api("dana").get(&format!("/v1/dev/runs/{run}/log")).await;
+async fn preview_decisions(dana: &Api, task: &str) -> Vec<serde_json::Value> {
+    let run = dana.task(task).await["run_id"].as_str().unwrap().to_string();
+    let (_, log) = dana.get(&format!("/v1/dev/runs/{run}/log")).await;
     log["events"]
         .as_array()
         .cloned()
@@ -72,19 +74,19 @@ async fn task_policy_forbidding_the_preview_read_denies_the_send() {
     .await;
     let (drafts, app) =
         drafts_app(json!({ "d1": { "to": "bob@corp.example", "subject": "Q3", "body": "hi" } }), json!([{ "to": "bob@corp.example", "subject": "Q2" }]), &model).await;
-    let alice = app.api("alice");
-    let id = alice.submit("Send the Q3 draft.").await;
+    let dana = app.api("dana");
+    let id = dana.submit("Send the Q3 draft.").await;
     // The run waits on the person: the task layer lands before the send.
-    let q = alice.wait_item(&id, "question").await;
-    assert!(alice.put_policy(&format!("task/{id}"), "forbid(principal, action, resource == Tool::\"drafts__get_draft\");").await.is_success());
-    assert!(alice.respond(q["id"].as_str().unwrap(), json!({ "decision": "answer", "text": "Yes." })).await.is_success());
+    let q = dana.wait_item(&id, "question").await;
+    assert!(dana.put_policy(&format!("task/{id}"), "forbid(principal, action, resource == Tool::\"drafts__get_draft\");").await.is_success());
+    assert!(dana.respond(q["id"].as_str().unwrap(), json!({ "decision": "answer", "text": "Yes." })).await.is_success());
 
-    alice.wait_settled(&id).await;
-    let t = alice.wait_status(&id, &["completed"]).await;
+    dana.wait_settled(&id).await;
+    let t = dana.wait_status(&id, &["completed"]).await;
     assert!(t["summary"].as_str().unwrap_or_default().contains("Denied"), "the send was not denied: {t}");
     assert!(drafts.calls_to("get_draft").is_empty(), "the forbidden preview read reached the provider");
     assert_eq!(drafts.effects("send_draft"), 0, "the send went out");
-    let ds = preview_decisions(&app, &alice, &id).await;
+    let ds = preview_decisions(&dana, &id).await;
     assert_eq!(ds.len(), 1, "no single audited preview decision: {ds:?}");
     assert_eq!((ds[0]["tool"].clone(), ds[0]["outcome"].clone()), (json!("drafts__get_draft"), json!("deny")), "{ds:?}");
 }
@@ -94,12 +96,12 @@ async fn allowed_preview_leaves_an_audit_decision() {
     let model = start_checked(steps(vec![plan("send the Q3 draft"), tool("drafts__send_draft", json!({ "draft_id": "d1" })), complete("sent")])).await;
     let (drafts, app) =
         drafts_app(json!({ "d1": { "to": "bob@corp.example", "subject": "Q3", "body": "hi" } }), json!([{ "to": "bob@corp.example", "subject": "Q2" }]), &model).await;
-    let alice = app.api("alice");
-    let id = alice.submit("Send the Q3 draft.").await;
-    alice.wait_settled(&id).await;
+    let dana = app.api("dana");
+    let id = dana.submit("Send the Q3 draft.").await;
+    dana.wait_settled(&id).await;
 
     assert_eq!(drafts.effects("send_draft"), 1, "the mailed recipient's send did not go out");
-    let ds = preview_decisions(&app, &alice, &id).await;
+    let ds = preview_decisions(&dana, &id).await;
     assert_eq!(ds.len(), 1, "no single audited preview decision: {ds:?}");
     assert_eq!((ds[0]["tool"].clone(), ds[0]["outcome"].clone()), (json!("drafts__get_draft"), json!("allow")), "{ds:?}");
 }
@@ -149,12 +151,12 @@ async fn trace_shows_preview_and_send_as_two_actions() {
     let model = start_checked(steps(vec![plan("send the Q3 draft"), tool("drafts__send_draft", json!({ "draft_id": "d1" })), complete("sent")])).await;
     let (_drafts, app) =
         drafts_app(json!({ "d1": { "to": "bob@corp.example", "subject": "Q3", "body": "hi" } }), json!([{ "to": "bob@corp.example", "subject": "Q2" }]), &model).await;
-    let alice = app.api("alice");
-    let id = alice.submit("Send the Q3 draft.").await;
-    alice.wait_settled(&id).await;
+    let dana = app.api("dana");
+    let id = dana.submit("Send the Q3 draft.").await;
+    dana.wait_settled(&id).await;
 
-    let run = alice.task(&id).await["run_id"].as_str().unwrap().to_string();
-    let (_, ins) = app.api("dana").get(&format!("/v1/dev/runs/{run}")).await;
+    let run = dana.task(&id).await["run_id"].as_str().unwrap().to_string();
+    let (_, ins) = dana.get(&format!("/v1/dev/runs/{run}")).await;
     let actions = ins["actions"].as_array().cloned().unwrap_or_default();
     let preview = actions.iter().find(|a| a["tool"] == "drafts__get_draft").expect("no preview action in the trace");
     assert!(preview["decisions"].as_array().unwrap().iter().any(|d| d["stage"] == "destinations"), "preview has no destinations decision: {preview}");
