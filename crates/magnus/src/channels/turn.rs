@@ -77,7 +77,7 @@ pub async fn decide(k: &Arc<Kernel>, channel: &str, b: &Binding, item: &str, dec
     let Some(p) = k.person(&b.person) else { return Ok("This account is not linked to Magnus.".into()) };
     let answer = k.respond(&p, item, &json!({ "decision": decision, "scope": "once" })).await;
     Ok(match answer {
-        Ok(crate::inbox::Answer::Ok) => {
+        Ok(crate::inbox::Answer::Ok | crate::inbox::Answer::Started(_)) => {
             let answered = Change::Answered { person: p.id.clone(), channel: channel.into(), item: item.into(), decision: decision.into() };
             k.emit(&format!("person:{}", p.id), Ev::Channel(answered)).await?;
             if decision == "approve" { "Approved." } else { "Rejected." }.into()

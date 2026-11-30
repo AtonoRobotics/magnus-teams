@@ -233,7 +233,10 @@ const NovaStage = (() => {
     const feed = App.feed;
     if (feed && !App.feedDismissed) {
       const said = [[feed.ended?.length, "finished"], [feed.arrived?.length, "new for you"], [feed.decided?.length, "decided"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
-      if (said.length) list.push({ key: "away", label: "Since you were away", icon: "clock", tone: "idle", open: "activity", href: "#/activity", title: said.join(" · "), desc: "See what happened", updatedAt: 0 });
+      // One thing that finished, and nothing else: the box opens that task.
+      const only = feed.ended?.length === 1 && !feed.arrived?.length && !feed.decided?.length ? feed.ended[0] : null;
+      if (only) list.push({ key: "away", label: "Since you were away", icon: "clock", tone: "idle", open: `task:${only.task_id}`, href: `#/task/${enc(only.task_id)}`, title: only.title || said.join(" · "), desc: `${only.status === "failed" ? "Stopped" : "Finished"} · Open it`, updatedAt: 0 });
+      else if (said.length) list.push({ key: "away", label: "Since you were away", icon: "clock", tone: "idle", open: "activity", href: "#/activity", title: said.join(" · "), desc: "See what happened", updatedAt: 0 });
     }
     const elsewhere = latest(tasks.filter(t => t.thread !== App.thread && ended(t) && age(t.ended_at || t.created_at) < RECENT_MS));
     if (elsewhere) list.push({ key: "recent", label: "Recent Work", icon: "clock", tone: elsewhere.status === "completed" ? "done" : "idle", open: `task:${elsewhere.task_id}`, href: "#/tasks", title: named(elsewhere), desc: firstLine(elsewhere.summary) || `${elsewhere.status === "completed" ? "Done" : "Stopped"} · ${when(elsewhere.ended_at || elsewhere.created_at)}`, steps: elsewhere.recent_steps, proof: proofOf(elsewhere), verified: !!(elsewhere.verified || elsewhere.receipts_count > 0), updatedAt: tsOf(elsewhere.ended_at || elsewhere.created_at) });

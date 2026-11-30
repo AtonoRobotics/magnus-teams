@@ -108,3 +108,25 @@ async function loadGlimpses(root) {
   }));
   await Promise.all([App.redraw?.(), drawPanel()]);
 }
+
+// A delivered PDF opens, not only downloads: its bytes, typed as a PDF
+// whatever they hold, in a frame from memory (frame-src blob:), and in a
+// browser an Open that hands it to the device's own viewer, which on a
+// phone shows every page. One PDF is held at a time.
+const PDF_TYPE = "application/pdf";
+const isPdf = (/** @type {string} */ name, /** @type {string} */ mediaType) => mediaType === PDF_TYPE || /\.pdf$/i.test(name || "");
+let pdfUrl = "";
+/** @param {string} name @param {string} dataUrl the file as `Magnus.dataUrl` reads it */
+function pdfView(name, dataUrl) {
+  if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+  const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), c => c.charCodeAt(0));
+  pdfUrl = URL.createObjectURL(new Blob([bytes], { type: PDF_TYPE }));
+  const box = document.createElement("div");
+  box.className = "pdf-view";
+  if (Magnus.kind === "web") {
+    const open = Object.assign(document.createElement("a"), { href: pdfUrl, target: "_blank", rel: "noopener", className: "button", textContent: `Open ${name}` });
+    box.append(open);
+  }
+  box.append(Object.assign(document.createElement("iframe"), { src: pdfUrl, title: name }));
+  return box;
+}

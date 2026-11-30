@@ -44,3 +44,20 @@ async fn an_accepted_suggestion_stops_at_the_persons_month_limit() {
     assert_eq!(s.k.read(|st| st.tasks.len()), tasks, "accepting started a task past the month limit");
     s.done().await;
 }
+
+/// An idea started from Explore has no conversation, so the answer names
+/// the task it started: the app opens it there and then.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_accepted_suggestion_names_the_task_it_started() {
+    let s = server_with("", |_| Router::new()).await;
+    let run = charged_run(&s, 0.0).await;
+    let r = s.k.read(|st| st.runs[&run].clone());
+    let item = s.k.item(&r, "suggestion", "Magnus suggests: digest".into(), json!({ "suggestion": true, "title": "Digest", "text": "Summarise the week." })).await.unwrap();
+    let mo = Person { id: "mo".into(), name: "Mo".into(), token: None, groups: vec![], roles: vec![] };
+    let answer = s.k.respond(&mo, &item, &json!({ "decision": "accept" })).await.unwrap();
+    let Answer::Started(task) = answer else { panic!("accepting an idea did not name the task it started") };
+    let t = s.k.read(|st| st.tasks.get(&task).cloned()).expect("the task it names does not exist");
+    assert_eq!(t.person, "mo", "the task it names is not mo's");
+    assert!(t.chat.is_none(), "an idea started from Explore opened a conversation");
+    s.done().await;
+}

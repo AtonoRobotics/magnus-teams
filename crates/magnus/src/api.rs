@@ -413,6 +413,7 @@ async fn inbox_batch(State(k): K, Caller(p): Caller, Body(b): Body<Value>) -> Ap
         let Some(id) = raw.as_str() else { continue };
         match k.respond(&p, id, &item_body).await {
             Ok(crate::inbox::Answer::Ok) => results.push(json!({ "id": id, "ok": true })),
+            Ok(crate::inbox::Answer::Started(task)) => results.push(json!({ "id": id, "ok": true, "task": task })),
             Ok(crate::inbox::Answer::Forbidden(m)) | Ok(crate::inbox::Answer::Conflict(m)) => results.push(json!({ "id": id, "ok": false, "error": m })),
             Ok(crate::inbox::Answer::NotFound) => results.push(json!({ "id": id, "ok": false, "error": "not found" })),
             Ok(crate::inbox::Answer::Invalid(m)) => results.push(json!({ "id": id, "ok": false, "error": m })),

@@ -632,6 +632,7 @@ pub(super) async fn inbox_list(State(k): K, Caller(p): Caller, h: HeaderMap) -> 
 pub(super) async fn respond(State(k): K, Caller(p): Caller, Path(id): Path<String>, Body(b): Body<Value>) -> ApiResult {
     Ok(match k.respond(&p, &id, &b).await {
         Ok(Answer::Ok) => Json(json!({ "ok": true })).into_response(),
+        Ok(Answer::Started(task)) => Json(json!({ "ok": true, "task": task })).into_response(),
         Ok(Answer::Forbidden(m)) => err(StatusCode::FORBIDDEN, m),
         Ok(Answer::NotFound) => err(StatusCode::NOT_FOUND, "no such item"),
         Ok(Answer::Conflict(m)) => err(StatusCode::CONFLICT, m),
