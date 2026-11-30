@@ -1,5 +1,5 @@
 id = "google-gmail"
-version = "1.6.0"
+version = "1.7.0"
 name = "Gmail"
 summary = "Magnus can search and read your email, write drafts and send one when your request needs it, and file, label or trash messages."
 # The Library's card and page (connectors spec, Catalog and connector

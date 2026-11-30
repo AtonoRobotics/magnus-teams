@@ -7,13 +7,16 @@
 //! those a person uses in Gmail: find and read mail, write drafts (new,
 //! replies and forwards), send a draft they approved, and label, file,
 //! trash or report it; and who the person is and who they work with, from
-//! their Google profile, contacts and directory (`profile`). Every tool is
-//! classified in the catalog manifest
+//! their Google profile, contacts and directory (`profile`). A message read
+//! says how to unsubscribe from its sender, from its own headers
+//! (`magnus_brokered_kit::unsubscribe`). Every tool is classified in the
+//! catalog manifest
 //! (`catalog/google-gmail.toml`); sending a draft and deleting one for good
 //! ask the person first.
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine;
+use magnus_brokered_kit::unsubscribe::unsubscribe;
 use magnus_brokered_kit::{exchange, https, serve, Failure, Response, Tool};
 use serde_json::{json, Value};
 
@@ -184,7 +187,8 @@ fn attachments(part: &Value, out: &mut Vec<Value>) {
     }
 }
 
-/// A message as a person reads it.
+/// A message as a person reads it: how to unsubscribe (null when it does
+/// not say) before its text, which is cut where the model reads a long one.
 fn message(m: &Value) -> Value {
     let p = &m["payload"];
     let mut files = vec![];
@@ -195,7 +199,7 @@ fn message(m: &Value) -> Value {
         // A draft's every recipient, shown before the person approves
         // sending it (a message received has none).
         "bcc": header(m, "Bcc"), "subject": header(m, "Subject"), "date": header(m, "Date"),
-        "snippet": m["snippet"].as_str().unwrap_or_default(),
+        "snippet": m["snippet"].as_str().unwrap_or_default(), "unsubscribe": unsubscribe(&p["headers"]),
         "body": text_of(p, "text/plain").or_else(|| text_of(p, "text/html")).unwrap_or_default(),
         "attachments": files,
     })
@@ -538,14 +542,14 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "get_thread",
-            "Read a whole thread: each message's sender, recipients, subject, date, text and the names of its attachments (their contents are not fetched).",
+            "Read a whole thread: each message's sender, recipients, subject, date, how to unsubscribe from it (https links, mailto addresses, and one_click when one POST to the https link unsubscribes), text and the names of its attachments (their contents are not fetched).",
             one("thread_id"),
             obj(json!({ "thread_id": st, "messages": { "type": "array", "items": msg } }), &["thread_id", "messages"]),
             get_thread,
         ),
         tool(
             "get_message",
-            "Read one message: its sender, recipients, subject, date, text and the names of its attachments (their contents are not fetched).",
+            "Read one message: its sender, recipients, subject, date, how to unsubscribe from it (https links, mailto addresses, and one_click when one POST to the https link unsubscribes), text and the names of its attachments (their contents are not fetched).",
             one("message_id"),
             msg.clone(),
             get_message,
@@ -648,6 +652,14 @@ mod tests {
         let v = message(&m);
         assert_eq!((v["from"].as_str(), v["subject"].as_str(), v["body"].as_str()), (Some("Bo <bo@example.com>"), Some("Plans"), Some("Hello there")));
         assert_eq!(v["attachments"][0]["filename"], "plan.pdf");
+        // How to unsubscribe, from its own headers, comes before its text.
+        assert_eq!(v["unsubscribe"], Value::Null);
+        let mut sale = m.clone();
+        sale["payload"]["headers"] =
+            json!([{ "name": "List-Unsubscribe", "value": "<https://news.example.com/u/42>" }, { "name": "List-Unsubscribe-Post", "value": "List-Unsubscribe=One-Click" }]);
+        let text = message(&sale).to_string();
+        assert!(text.contains(r#""unsubscribe":{"https":["https://news.example.com/u/42"],"mailto":[],"one_click":true}"#), "{text}");
+        assert!(text.find("\"unsubscribe\"").unwrap() < text.find("\"body\"").unwrap(), "{text}");
         // Its bytes are found by its name; an inline part's need no fetch.
         let photo = json!({ "mimeType": "multipart/mixed", "parts": [{ "mimeType": "text/plain", "body": { "data": URL_SAFE.encode("hi") } }, { "mimeType": "multipart/related", "parts": [{ "mimeType": "image/jpeg", "filename": "image0.jpeg", "body": { "data": URL_SAFE.encode([0xFF, 0xD8, 0xFF]) } }] }] });
         let part = part_named(&photo, "image0.jpeg").unwrap();
