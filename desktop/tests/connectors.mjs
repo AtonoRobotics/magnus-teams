@@ -71,6 +71,8 @@ await step("sign in", async () => {
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
+  // A newcomer is shown the onboarding once; close it as they would.
+  await page.locator("#onboarding[open] [data-onb-close]").click({ timeout: 10000 }).catch(() => {});
 });
 
 // A server without a provider's client secret yet (a new one, 2026-11-09):
@@ -168,10 +170,12 @@ await step("a connector opens to what Magnus can do with it and what it asks for
 // The organisation's connectors are administration: Admin › Connectors.
 // Who may connect each is set there; nothing asks for an app's setup.
 await step("the owner's Connectors in Admin are the catalog's apps, and ask for no setup", async () => {
-  await page.evaluate(() => { location.hash = "#/admin"; }); // Admin is in Settings; the navigation has no entry
-  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Connectors" }).click();
-  await page.locator('tr[data-connector="google-gmail"]').getByText("catalog").waitFor({ timeout: T });
-  const said = await page.locator("main").innerText();
+  // Admin is a group of Settings' tabs (#/admin opens it; the navigation has no entry).
+  await page.evaluate(() => { location.hash = "#/admin"; });
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await settings.locator('tr[data-connector="google-gmail"]').getByText("catalog").waitFor({ timeout: T });
+  const said = await settings.locator("#setting").innerText();
   if (/client (id|secret)|registration|its address/i.test(said)) throw new Error(`Admin › Connectors asks for setup: ${said}`);
 });
 
