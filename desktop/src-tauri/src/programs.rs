@@ -1,6 +1,5 @@
-//! The programs the bridge supports, and where each is found on Linux and
-//! Windows (docs/connectors.md, Programs). Detection data only: each
-//! program's MCP server, and so its loopback port, comes in its own phase.
+//! The programs the bridge supports across Linux, Windows, and macOS
+//! (`docs/connectors.md`, Programs).
 
 // Each system's detector is built and tested everywhere; only its own runs,
 // so outside the tests the other system's fields are unread.
@@ -22,6 +21,8 @@ pub struct Program {
     pub windows_names: &'static [&'static str],
     /// As `linux_paths`; `%LOCALAPPDATA%` and `%PROGRAMFILES%` stand for those folders.
     pub windows_paths: &'static [&'static str],
+    /// macOS bundle executable paths; `%HOME%` stands for the user's home folder.
+    pub macos_paths: &'static [&'static str],
     /// The loopback port its MCP server answers on, once its phase sets it.
     pub mcp_port: Option<u16>,
 }
@@ -36,6 +37,7 @@ pub const PROGRAMS: &[Program] = &[
         linux_paths: &["/opt/blender/blender", "/opt/blender*/blender", "/usr/local/blender/blender"],
         windows_names: &["Blender"],
         windows_paths: &["%PROGRAMFILES%\\Blender Foundation\\Blender*\\blender.exe"],
+        macos_paths: &["/Applications/Blender.app/Contents/MacOS/Blender", "%HOME%/Applications/Blender.app/Contents/MacOS/Blender"],
         mcp_port: None,
     },
     Program {
@@ -47,6 +49,7 @@ pub const PROGRAMS: &[Program] = &[
         linux_paths: &["/opt/freecad/bin/FreeCAD", "/opt/FreeCAD*/bin/FreeCAD"],
         windows_names: &["FreeCAD"],
         windows_paths: &["%PROGRAMFILES%\\FreeCAD*\\bin\\FreeCAD.exe"],
+        macos_paths: &["/Applications/FreeCAD.app/Contents/MacOS/FreeCAD", "%HOME%/Applications/FreeCAD.app/Contents/MacOS/FreeCAD"],
         mcp_port: None,
     },
     Program {
@@ -58,6 +61,10 @@ pub const PROGRAMS: &[Program] = &[
         linux_paths: &[],
         windows_names: &["Autodesk Fusion"],
         windows_paths: &["%LOCALAPPDATA%\\Autodesk\\webdeploy\\production\\*\\Fusion360.exe"],
+        macos_paths: &[
+            "/Applications/Autodesk Fusion.app/Contents/MacOS/Autodesk Fusion",
+            "%HOME%/Library/Application Support/Autodesk/webdeploy/production/*/Autodesk Fusion 360.app/Contents/MacOS/Autodesk Fusion 360",
+        ],
         mcp_port: None,
     },
     Program {
@@ -69,6 +76,43 @@ pub const PROGRAMS: &[Program] = &[
         linux_paths: &[],
         windows_names: &["SOLIDWORKS"],
         windows_paths: &["%PROGRAMFILES%\\SOLIDWORKS Corp\\SOLIDWORKS\\SLDWORKS.exe"],
+        macos_paths: &[],
+        mcp_port: None,
+    },
+    Program {
+        id: "apple_contacts",
+        linux_binaries: &[],
+        linux_packages: &[],
+        flatpak: None,
+        snap: None,
+        linux_paths: &[],
+        windows_names: &[],
+        windows_paths: &[],
+        macos_paths: &["/System/Applications/Contacts.app/Contents/MacOS/Contacts"],
+        mcp_port: None,
+    },
+    Program {
+        id: "apple_reminders",
+        linux_binaries: &[],
+        linux_packages: &[],
+        flatpak: None,
+        snap: None,
+        linux_paths: &[],
+        windows_names: &[],
+        windows_paths: &[],
+        macos_paths: &["/System/Applications/Reminders.app/Contents/MacOS/Reminders"],
+        mcp_port: None,
+    },
+    Program {
+        id: "apple_messages",
+        linux_binaries: &[],
+        linux_packages: &[],
+        flatpak: None,
+        snap: None,
+        linux_paths: &[],
+        windows_names: &[],
+        windows_paths: &[],
+        macos_paths: &["/System/Applications/Messages.app/Contents/MacOS/Messages"],
         mcp_port: None,
     },
 ];

@@ -142,3 +142,26 @@ fn package_listings_are_read() {
     assert_eq!(flatpak_versions("org.x.Y\n\n"), vec![("org.x.Y".to_string(), None)]);
     assert!(snap_versions("Name Version\n").is_empty());
 }
+
+#[test]
+fn macos_finds_app_bundles_and_plist_versions() {
+    assert!(MacDetector { machine: Fake::default() }.detect().is_empty());
+    let mut m = Fake::with(&[
+        "/Applications/Blender.app/Contents/MacOS/Blender",
+        "/System/Applications/Contacts.app/Contents/MacOS/Contacts",
+        "/Users/mo/Applications/FreeCAD.app/Contents/MacOS/FreeCAD",
+    ]);
+    m.folders.insert("HOME".into(), "/Users/mo".into());
+    m.reads.insert(
+        "/Applications/Blender.app/Contents/Info.plist".into(),
+        "<plist><dict><key>CFBundleName</key><string>Blender</string><key>CFBundleShortVersionString</key><string>4.3.2</string></dict></plist>".into(),
+    );
+    let all = MacDetector { machine: m }.detect();
+    assert_eq!(found(&all, "blender"), Some(Found { program: "blender", version: Some("4.3.2".into()), path: Some("/Applications/Blender.app/Contents/MacOS/Blender".into()) }));
+    assert_eq!(found(&all, "freecad"), Some(Found { program: "freecad", version: None, path: Some("/Users/mo/Applications/FreeCAD.app/Contents/MacOS/FreeCAD".into()) }));
+    assert_eq!(
+        found(&all, "apple_contacts"),
+        Some(Found { program: "apple_contacts", version: None, path: Some("/System/Applications/Contacts.app/Contents/MacOS/Contacts".into()) })
+    );
+    assert_eq!(found(&all, "solidworks"), None);
+}

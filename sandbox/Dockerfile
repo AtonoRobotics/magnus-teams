@@ -21,20 +21,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf thunar xfce4-terminal dbus \
       fonts-inter fonts-jetbrains-mono papirus-icon-theme librsvg2-bin librsvg2-common libnss3-tools \
       ca-certificates curl chromium nodejs \
+      git jq sqlite3 poppler-utils ripgrep \
     && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir python-xlib==0.33
+RUN pip install --no-cache-dir python-xlib==0.33 python-docx openpyxl pypdf
 
-# The per-task sandbox: everything above, and the document toolchain.
+# The per-task sandbox: everything above, and the heavy document/OCR/data-science toolchain.
 FROM common AS rootfs
 RUN apt-get update && apt-get install -y --no-install-recommends \
       gawk file less zip bzip2 \
       ffmpeg p7zip-full \
-      poppler-utils qpdf ghostscript tesseract-ocr \
+      qpdf ghostscript tesseract-ocr \
       libreoffice-writer libreoffice-calc libreoffice-impress fonts-noto-core \
-      sqlite3 git jq iproute2 \
+      iproute2 \
     && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir \
-      python-docx openpyxl xlsxwriter python-pptx reportlab pypdf pdfplumber pymupdf \
+      xlsxwriter python-pptx reportlab pdfplumber pymupdf \
       pandas numpy matplotlib pillow markdown beautifulsoup4 lxml tabulate jinja2 \
       scipy scikit-learn pytest
 RUN mkdir -p /workspace /sbin

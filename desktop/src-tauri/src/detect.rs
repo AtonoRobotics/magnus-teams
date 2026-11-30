@@ -235,8 +235,53 @@ impl Machine for System {
         match name {
             "LOCALAPPDATA" => dirs::data_local_dir().map(|d| d.display().to_string()),
             "PROGRAMFILES" => std::env::var("ProgramFiles").ok(),
+            "HOME" => dirs::home_dir().map(|d| d.display().to_string()),
             _ => None,
         }
+    }
+}
+
+/// Extracts `CFBundleShortVersionString` from a macOS XML `Info.plist`.
+pub fn plist_version(xml: &str) -> Option<String> {
+    let key_idx = xml.find("<key>CFBundleShortVersionString</key>")?;
+    let after = &xml[key_idx + "<key>CFBundleShortVersionString</key>".len()..];
+    let open = after.find("<string>")?;
+    let rest = &after[open + "<string>".len()..];
+    let close = rest.find("</string>")?;
+    let v = rest[..close].trim();
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+pub struct MacDetector<M: Machine> {
+    pub machine: M,
+}
+
+impl<M: Machine> MacDetector<M> {
+    fn expand(&self, pattern: &str) -> Option<String> {
+        if pattern.contains("%HOME%") {
+            Some(pattern.replace("%HOME%", self.machine.folder("HOME")?.trim_end_matches('/')))
+        } else {
+            Some(pattern.to_string())
+        }
+    }
+
+    fn version_near(&self, exec_path: &str) -> Option<String> {
+        let contents = exec_path.rsplit_once("/Contents/MacOS/")?.0;
+        let plist = format!("{contents}/Contents/Info.plist");
+        self.machine.read(&plist).and_then(|xml| plist_version(&xml))
+    }
+}
+
+impl<M: Machine> LocalPrograms for MacDetector<M> {
+    fn detect(&self) -> Vec<Found> {
+        PROGRAMS
+            .iter()
+            .filter_map(|p| {
+                let path = p.macos_paths.iter().filter_map(|pat| self.expand(pat)).find_map(|pat| resolve(&self.machine, &pat, '/'))?;
+                let version = self.version_near(&path);
+                Some(Found { program: p.id, version, path: Some(path) })
+            })
+            .collect()
     }
 }
 
@@ -274,7 +319,9 @@ impl Registry for RegQuery {
 pub fn system() -> Box<dyn LocalPrograms> {
     #[cfg(windows)]
     return Box::new(WindowsDetector { machine: System, registry: RegQuery });
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return Box::new(MacDetector { machine: System });
+    #[cfg(not(any(windows, target_os = "macos")))]
     return Box::new(LinuxDetector { machine: System });
 }
 

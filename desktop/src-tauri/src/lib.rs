@@ -16,6 +16,7 @@ mod live;
 mod local;
 mod look;
 mod loopback;
+mod macos_bridge;
 mod methods;
 mod pin;
 mod programs;

@@ -23,7 +23,7 @@ SANDBOX_APT = set(
     xvfb xdotool x11-utils x11-xserver-utils x11vnc wmctrl
     xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf thunar xfce4-terminal dbus
     fonts-inter fonts-jetbrains-mono papirus-icon-theme librsvg2-bin librsvg2-common libnss3-tools
-    sqlite3 git jq ca-certificates curl iproute2 chromium nodejs
+    sqlite3 git jq ripgrep ca-certificates curl iproute2 chromium nodejs
     ffmpeg p7zip-full""".split()
 )
 SANDBOX_PIP = set(
@@ -32,15 +32,19 @@ SANDBOX_PIP = set(
     scipy scikit-learn pytest python-xlib==0.33""".split()
 )
 
-# Left out of the computer: the document toolchain, OCR, the office suite,
-# the data-science stack and the sandbox's extra tools. The agent installs
-# what it needs with computer_install_app.
+# Pre-warmed in `common` (decisions/2026-11-30-phase6-computer-prewarm-and-local-os-parity.md)
+# so persistent computers handle git, JSON, SQLite, PDF text, ripgrep and office docs immediately.
+PREWARMED_APT = {"git", "jq", "sqlite3", "poppler-utils", "ripgrep"}
+PREWARMED_PIP = {"python-docx", "openpyxl", "pypdf"}
+
+# Left out of the computer: the heavy office suite, OCR, Ghostscript, ffmpeg,
+# and the data-science stack. The agent installs those only when needed.
 DROPPED_APT = set(
-    """poppler-utils qpdf ghostscript tesseract-ocr libreoffice-writer libreoffice-calc
-    libreoffice-impress fonts-noto-core sqlite3 git jq iproute2 gawk file less zip bzip2
+    """qpdf ghostscript tesseract-ocr libreoffice-writer libreoffice-calc
+    libreoffice-impress fonts-noto-core iproute2 gawk file less zip bzip2
     ffmpeg p7zip-full""".split()
 )
-DROPPED_PIP = SANDBOX_PIP - {"python-xlib==0.33"}
+DROPPED_PIP = SANDBOX_PIP - ({"python-xlib==0.33"} | PREWARMED_PIP)
 
 # What rebuilds a file from outside clean (crates/magnus/src/attachment_rebuild.py),
 # run in the per-task sandbox's image, and the package it comes from.
@@ -187,6 +191,11 @@ class Images(unittest.TestCase):
 
     def test_the_images_share_their_common_layers(self):
         self.assertEqual(self.st["computer"]["from"], self.st["rootfs"]["from"])
+        self.assertFalse(self.st["common"]["apt"] & self.st["rootfs"]["apt"], "duplicate apt packages across common and rootfs")
+        self.assertFalse(self.st["common"]["pip"] & self.st["rootfs"]["pip"], "duplicate pip packages across common and rootfs")
+        apt, pip, _ = built(self.st, "computer")
+        self.assertTrue(PREWARMED_APT.issubset(apt), f"computer missing prewarmed apt: {PREWARMED_APT - apt}")
+        self.assertTrue(PREWARMED_PIP.issubset(pip), f"computer missing prewarmed pip: {PREWARMED_PIP - pip}")
 
 
 if __name__ == "__main__":

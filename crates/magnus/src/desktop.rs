@@ -59,6 +59,13 @@ pub const PROGRAMS: &[Program] = &[
     Program { id: "freecad", title: "FreeCAD", classified: &[] },
     Program { id: "fusion", title: "Autodesk Fusion", classified: &[] },
     Program { id: "solidworks", title: "SolidWorks", classified: &[] },
+    Program { id: "apple_contacts", title: "Apple Contacts", classified: &[("search_contacts", Risk::Read), ("get_contact", Risk::Read)] },
+    Program {
+        id: "apple_reminders",
+        title: "Apple Reminders",
+        classified: &[("list_reminders", Risk::Read), ("create_reminder", Risk::ReversibleWrite), ("complete_reminder", Risk::ReversibleWrite)],
+    },
+    Program { id: "apple_messages", title: "Apple Messages", classified: &[("send_message", Risk::Irreversible)] },
 ];
 
 pub fn program(id: &str) -> Option<&'static Program> {

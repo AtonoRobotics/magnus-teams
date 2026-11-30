@@ -157,11 +157,14 @@ pub fn answer_of(text: &str, sse: bool, id: &Value) -> Res<Value> {
 /// Carry out one call from the server, or refuse it.
 pub async fn carry_out(job: &Value, ports: &Ports, enabled: &BTreeSet<String>, mcp: &Mcp) -> (bool, String) {
     let (Some(program), Some(tool)) = (job["program"].as_str(), job["tool"].as_str()) else { return (false, "the call named no program or tool".into()) };
+    let arguments = if job["arguments"].is_object() { job["arguments"].clone() } else { json!({}) };
+    if crate::macos_bridge::supports(program) {
+        return crate::macos_bridge::call(program, tool, &arguments, enabled).await;
+    }
     let addr = match ports.target(program, enabled) {
         Ok(a) => a,
         Err(why) => return (false, why),
     };
-    let arguments = if job["arguments"].is_object() { job["arguments"].clone() } else { json!({}) };
     match mcp.call(addr, tool, &arguments).await {
         Ok(r) => r,
         Err(why) => (false, format!("{program}: {why}")),
@@ -169,13 +172,18 @@ pub async fn carry_out(job: &Value, ports: &Ports, enabled: &BTreeSet<String>, m
 }
 
 /// What this computer reports: each program found, and for an enabled one
-/// with a registered port, whether its server answers and its tools.
+/// with a registered port (or built-in macOS Continuity bridge), whether its
+/// server answers and its tools.
 pub async fn report(found: &[Found], enabled: &BTreeSet<String>, ports: &Ports, mcp: &Mcp) -> Vec<Value> {
     let mut out = vec![];
     for f in found {
-        let tools = match ports.target(f.program, enabled) {
-            Ok(addr) => mcp.tools(addr).await.ok(),
-            Err(_) => None,
+        let tools = if crate::macos_bridge::supports(f.program) {
+            crate::macos_bridge::tools_for(f.program, enabled)
+        } else {
+            match ports.target(f.program, enabled) {
+                Ok(addr) => mcp.tools(addr).await.ok(),
+                Err(_) => None,
+            }
         };
         out.push(json!({ "program": f.program, "version": f.version, "path": f.path, "running": tools.is_some(), "tools": tools.unwrap_or_default() }));
     }

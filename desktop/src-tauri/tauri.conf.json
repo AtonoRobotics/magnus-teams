@@ -27,7 +27,8 @@
     "targets": [
       "deb",
       "appimage",
-      "nsis"
+      "nsis",
+      "dmg"
     ],
     "category": "Productivity",
     "shortDescription": "Your Magnus server: tasks, inbox and evidence.",
@@ -36,7 +37,8 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.png",
-      "icons/icon.ico"
+      "icons/icon.ico",
+      "icons/icon.icns"
     ],
     "linux": {
       "deb": {

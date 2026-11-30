@@ -18,6 +18,7 @@ const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
 const EXEC_LIMIT_SECS: Duration = Duration::from_secs(120);
 /// Where macOS keeps its confinement tool, by absolute path so nothing can stand in.
+#[cfg(target_os = "macos")]
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const RETRY_DELAY_SECS: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT_SECS: Duration = Duration::from_secs(60);
@@ -155,35 +156,49 @@ fn delete(path: &Path) -> Result<String> {
     Ok(format!("deleted {}", path.display()))
 }
 
-/// The bubblewrap arguments for a command that sees the system read-only,
-/// the granted folders, and nothing else: no home directory, no keychain and
-/// no network.
+/// Runs a command inside OS-enforced confinement: Linux `bwrap` namespaces,
+/// macOS `sandbox-exec` Seatbelt `(deny default)`, or Windows Job Object +
+/// privilege-stripped isolated sandbox home.
+#[cfg_attr(target_os = "windows", allow(unused_variables))]
 async fn exec(command: &str, cwd: &Path, folders: &Folders, bwrap: &Path, network: bool) -> Result<String> {
-    let mut cmd = if cfg!(target_os = "linux") {
-        let mut c = tokio::process::Command::new(bwrap);
-        c.args(confine::bubblewrap_args(cwd, folders, command, network));
-        c
-    } else if cfg!(target_os = "macos") {
-        let mut c = tokio::process::Command::new(SANDBOX_EXEC);
-        c.args(["-p", &confine::seatbelt_profile(folders, network), "/bin/sh", "-c", command]).current_dir(cwd);
-        c
-    } else {
+    #[cfg(target_os = "windows")]
+    {
+        return confine::windows::exec_confined(command, cwd, folders, network, EXEC_LIMIT_SECS, MAX_OUTPUT_BYTES).await;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        #[cfg(target_os = "linux")]
+        let mut cmd = {
+            let mut c = tokio::process::Command::new(bwrap);
+            c.args(confine::bubblewrap_args(cwd, folders, command, network));
+            c
+        };
+        #[cfg(target_os = "macos")]
+        let mut cmd = {
+            let mut c = tokio::process::Command::new(SANDBOX_EXEC);
+            c.args(["-p", &confine::seatbelt_profile(folders, network), "/bin/sh", "-c", command]).current_dir(cwd);
+            c
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         bail!("commands cannot be confined on this operating system yet, so they do not run");
-    };
-    cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", cwd).stdin(Stdio::null()).kill_on_drop(true);
-    let out = tokio::time::timeout(EXEC_LIMIT_SECS, cmd.output())
-        .await
-        .map_err(|_| anyhow!("the command ran past {EXEC_LIMIT_SECS:?} and was stopped"))?
-        .context("the confinement did not start")?;
-    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    if text.len() > MAX_OUTPUT_BYTES {
-        text = text.chars().take(MAX_OUTPUT_BYTES).collect();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", cwd).stdin(Stdio::null()).kill_on_drop(true);
+            let out = tokio::time::timeout(EXEC_LIMIT_SECS, cmd.output())
+                .await
+                .map_err(|_| anyhow!("the command ran past {EXEC_LIMIT_SECS:?} and was stopped"))?
+                .context("the confinement did not start")?;
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+            if text.len() > MAX_OUTPUT_BYTES {
+                text = text.chars().take(MAX_OUTPUT_BYTES).collect();
+            }
+            if !out.status.success() {
+                bail!("exit {}: {text}", out.status.code().unwrap_or(-1));
+            }
+            Ok(text)
+        }
     }
-    if !out.status.success() {
-        bail!("exit {}: {text}", out.status.code().unwrap_or(-1));
-    }
-    Ok(text)
 }
 
 /// Connects and works through jobs one at a time until the process ends.
