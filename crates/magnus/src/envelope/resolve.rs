@@ -4,7 +4,8 @@
 //! reading ONLY the user's own trusted prompt text (zero tool outputs, zero
 //! assistant messages, zero untrusted content). Candidate names/addresses are
 //! then deterministically validated by the kernel into typed `Destination`s;
-//! anything that does not match is dropped.
+//! a person's name they wrote is kept to be resolved at the gate (`names`);
+//! anything else is dropped.
 use super::{Change, Destination, Envelope};
 use crate::events::Ev;
 use crate::kernel::Kernel;
@@ -22,7 +23,10 @@ const EXTRACT_TIMEOUT_SECS: Duration = Duration::from_secs(15);
 /// the model's (a chat task's goal) nor anyone else's (2026-11-20: "only the
 /// user's own messages, never tool results or assistant turns").
 const TRUSTS: &[Source] = &[Source::Person, Source::Schedule];
-const EXTRACT_SYSTEM: &str = "You extract explicit write destinations (email addresses, person names, Slack channel IDs, GitHub owner/repo pairs, or hostnames) and apps mentioned in the user's request. Only include destinations the user explicitly asked to send to or write to. Call the extract_targets tool.";
+/// The most of a turn's earlier thread an envelope reads, in the person's
+/// own messages, the latest kept (2026-11-30).
+const EARLIER_MESSAGES_MAX: usize = 40;
+const EXTRACT_SYSTEM: &str = "You extract explicit write destinations (email addresses, person names, Slack channel IDs, GitHub owner/repo pairs, or hostnames) and apps mentioned in the user's request. The user's own messages follow, oldest first; the last is the current request. Only include destinations the user explicitly asked to send to or write to. When the request refers back to a person the user named in an earlier message (\"email her\"), give that person's name exactly as the user wrote it. Call the extract_targets tool.";
 
 fn extract_tool() -> ToolSpec {
     ToolSpec {
@@ -130,11 +134,13 @@ fn parsed_from_model(blocks: &[Block]) -> Option<(Vec<String>, Vec<String>)> {
 }
 
 /// The prompt an envelope compiles from, and the destinations written in
-/// it: only the words of the sources it trusts, never a chat task's goal.
-fn literal_from(words: &RunWords) -> (String, Vec<String>, BTreeSet<Destination>) {
-    let prompt = words.asked_text(TRUSTS);
+/// it: only the words of the sources it trusts, never a chat task's goal,
+/// the person's earlier messages in the same conversation included
+/// (2026-11-30: "send her an email" after a message naming her).
+pub(crate) fn literal_from(words: &RunWords) -> (String, Vec<String>, BTreeSet<Destination>) {
+    let prompt = words.said_lately(TRUSTS, EARLIER_MESSAGES_MAX).join("\n\n");
     let (mut user_named, mut allowed) = extract_literal_destinations(&prompt);
-    for addr in words.named_by_person() {
+    for addr in words.named_by_person(EARLIER_MESSAGES_MAX) {
         if let Some(d) = Destination::parse_email(&addr) {
             user_named.push(addr);
             allowed.insert(d);
@@ -176,6 +182,11 @@ impl Kernel {
                         if let Some(d) = validate_model_candidate(&prompt, &c) {
                             user_named.push(c);
                             allowed_destinations.insert(d);
+                        } else if let Some(name) = super::names::written_name(&prompt, &c) {
+                            // A name allows nothing yet: the gate resolves it
+                            // in the person's own data when a write goes to
+                            // an address outside the envelope (`names`).
+                            user_named.push(name);
                         }
                     }
                     for app in apps {
