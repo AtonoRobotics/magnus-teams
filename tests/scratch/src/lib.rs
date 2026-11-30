@@ -65,6 +65,11 @@ const SAY: &str = "say";
 /// refresh, so a view sees the text streaming before anything else.
 pub const SAID_PAUSE: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// Past the kernel's memory of an app's last tool listing
+/// (`LIVE_TOOLS_FRESH`, 30 seconds since Wave C): a change an app makes to
+/// its tools is seen by the first run after this.
+pub const PAST_APP_TOOLS_MEMORY: std::time::Duration = std::time::Duration::from_secs(31);
+
 /// A model response with each `say` call turned into the text it carries,
 /// as one JSON message or as its stream of events, each marked if it comes
 /// after a pause.
