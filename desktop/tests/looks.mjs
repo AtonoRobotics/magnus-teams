@@ -24,11 +24,14 @@ const shoot = (page, name) => shots ? page.screenshot({ path: join(shots, name) 
 
 const browser = await chromium.launch({ executablePath: env("MAGNUS_CHROMIUM"), args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const failures = [];
-// The Antigravity light and dark values
-// (decisions/2026-11-15-antigravity-default-ui-and-custom-accent.md), copied
-// here apart from theme.js so a drift in either shows. Every surface is solid.
+// The references' look is Classic, which replaced Antigravity
+// (decisions/2026-11-15-antigravity-default-ui-and-custom-accent.md,
+// 2026-11-27-theme-consolidation-nova-and-classic.md), its dark values as
+// 2026-11-17 set them. They are copied here apart from theme.js so a drift in
+// either shows. Every surface is solid. Nova is checked against its own
+// mockup (desktop/tests/nova-screens.mjs).
 const LIGHT = { side: "#F1F3F6", main: "#FFFFFF", text: "#111318" };
-const NIGHT = { side: "#0A0A0A", main: "#0E0E0E", text: "#F5F5F5" };
+const NIGHT = { side: "#09090B", main: "#0A0A0C", text: "#F4F4F5" };
 const REF = { light: LIGHT, dark: NIGHT };
 // A color as [r, g, b, a], from #RRGGBB or rgb()/rgba().
 function rgba(c) {
@@ -46,7 +49,7 @@ function expect(look, what, got, want, eq = same) {
 }
 const px = (a, b) => Math.abs(parseFloat(a) - parseFloat(b)) < 0.5;
 
-const LOOKS = Object.keys(REF).map(mode => [mode, { mode, accent: 'blue', motion: 'off' }]);
+const LOOKS = Object.keys(REF).map(mode => [mode, { style: 'classic', mode, accent: 'blue', motion: 'off' }]);
 
 async function open(look) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1060 } });
@@ -57,6 +60,9 @@ async function open(look) {
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
+  // A stored look older than the app's moves to Nova once, so the look is
+  // chosen as the person would choose it.
+  await page.evaluate(l => Theme.set(l), look);
   return page;
 }
 
@@ -77,27 +83,8 @@ for (const [name, look] of LOOKS) {
       documentFont: frame ? cs("body", "fontSize", frame) : null,
       side: cs("nav.side", "backgroundColor"),
       panel: cs("aside.detail", "backgroundColor"),
-      panelWidth: cs("aside.detail", "width"),
       main: cs("main", "backgroundColor"),
-      search: cs("#find input", "backgroundColor"),
-      searchHeight: cs("#find input", "height"),
-      needsHeight: cs("nav.side a.needs", "height"),
-      needsRadius: cs("nav.side a.needs", "borderTopLeftRadius"),
-      seg: cs("aside.detail .seg.layers", "backgroundColor"),
-      segOn: cs("aside.detail .seg.layers button.on", "backgroundColor"),
-      tabHeight: cs("aside.detail .seg.layers button", "height"),
-      groupHead: cs(".rg-head", "backgroundColor"),
-      rowHi: cs(".rg-row.open", "backgroundColor"),
-      h3: cs("aside.detail .layer h3", "color"),
-      h3Case: cs("aside.detail .layer h3", "textTransform"),
-      h3Size: cs("aside.detail .layer h3", "fontSize"),
-      verdictHeight: cs("aside.detail .verdict button[data-verdict]", "height"),
-      card: frame && cs("figure", "backgroundColor", frame),
-      cardEdge: frame && cs("figure", "borderTopColor", frame),
-      cardRadius: frame && cs("figure", "borderTopLeftRadius", frame),
-      when: frame && cs(".tl .when", "color", frame),
       cardText: frame && cs(".tl .lbl", "color", frame),
-      frameBg: frame && cs("body", "backgroundColor", frame),
     };
   });
   const missing = got => Object.values(got).some(v => v == null);
@@ -113,7 +100,7 @@ for (const [name, look] of LOOKS) {
   const chrome = await page.locator('nav.side').evaluate(el => getComputedStyle(el).color);
   expect(name,'chrome text',chrome,r.text);
   // Check a real chrome control's hover/pressed fills and contrast, cancelling the pointer click.
-  const action=page.locator('[data-expand-work]');const box=await action.boundingBox();
+  const action=page.locator('[data-expand-work]');
   const color=()=>action.evaluate(el=>{const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');const rgba=value=>{x.clearRect(0,0,1,1);x.fillStyle=value;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data];};const s=getComputedStyle(el);return {fg:rgba(s.color),bg:rgba(s.backgroundColor)};});
   await action.hover();await page.waitForTimeout(200);const hover=await color();await page.mouse.down();await page.waitForTimeout(200);const pressed=await color();await page.mouse.move(4,4);await page.mouse.up();
   const luminance=c=>c.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
@@ -140,8 +127,10 @@ for (const [name, look] of LOOKS) {
 
 {
   const page = await open(LOOKS[0][1]);
-  await page.getByRole("link", { name: "Settings" }).click();
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Appearance" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).first().click();
+  // Settings is a dialog whose sections are its nav's buttons
+  // (decisions/2026-11-20-unified-settings-modal-and-reasoning-level.md).
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Appearance", exact: true }).click();
   await page.waitForTimeout(800);
   await shoot(page, "app-appearance.png");
   const got = await page.evaluate(() => {

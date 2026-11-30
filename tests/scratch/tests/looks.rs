@@ -17,9 +17,13 @@ const ASK: &str = "Plan a 3-day San Diego trip for two under $1,000. Find carbon
 const TRIP: &str = "Plan the San Diego trip: three days, two people, under one thousand dollars.";
 const SUPPLIERS: &str = "Search SoCal carbon fiber tube suppliers against the spec sheet.";
 
-fn said(c: &Conversation) -> String {
-    let first = c.messages().first().cloned().unwrap_or_default();
-    first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string()
+/// Whether this chat turn answers the person's request: their words are a
+/// block of its prompt. The turn the server starts when a task ends carries
+/// them only inside the conversation so far
+/// (decisions/2026-11-09-outcomes-return-to-the-agent.md), and starts
+/// nothing again.
+fn asked(c: &Conversation) -> bool {
+    c.messages().first().and_then(|m| m["content"].as_array().cloned()).unwrap_or_default().iter().any(|b| b["text"] == ASK)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -28,7 +32,7 @@ async fn each_look_draws_the_workspace_as_the_references_do() {
     let mut m = FakeModel::start(script(|c| async move {
         let system = c.body["system"].to_string();
         if system.contains(CHAT) {
-            return if said(&c).contains("carbon fiber tube suppliers") || c.body["messages"].to_string().contains("carbon fiber tube suppliers") {
+            return if asked(&c) {
                 match c.turn() {
                     0 => tool("create_task", json!({ "title": "San Diego trip for two", "goal": TRIP })),
                     1 => tool("create_task", json!({ "title": "Carbon fiber tube suppliers", "goal": SUPPLIERS })),
