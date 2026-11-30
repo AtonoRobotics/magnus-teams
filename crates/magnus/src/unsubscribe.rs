@@ -4,7 +4,8 @@
 //! The model names a message, never a link. The kernel reads that message
 //! through the person's own sign-in (`authorised_read`) and takes the
 //! List-Unsubscribe data its connector returns as `unsubscribe`:
-//! `{"https": [urls], "mailto": [addresses], "one_click": bool}`. Every
+//! `{"https": [urls], "mailto": [mailto URIs], "one_click": bool}`, or
+//! `null` when the message has none. Every
 //! address in it is the sender's, so it carries nothing the model added:
 //! - one-click (RFC 8058): a POST of the fixed body to the sender's address;
 //! - a page only: that exact address becomes a source for the provenance
@@ -41,8 +42,9 @@ pub(crate) enum Plan {
     OneClick { url: String, host: String },
     /// A page the sender gave, to be opened.
     Page { url: String, host: String },
-    /// A mail to `to` unsubscribes; `mailto` is the header's own form.
-    Mail { to: String, mailto: String },
+    /// A mail to `to`, with the `subject` the list asks for, unsubscribes;
+    /// `mailto` is the header's own URI.
+    Mail { to: String, subject: Option<String>, mailto: String },
     /// The message carries no usable unsubscribe header.
     Nothing,
     /// The person's own draft or sent mail: no sender's header to act on.
@@ -80,17 +82,21 @@ fn web_address(raw: &str) -> Option<(String, String)> {
     Some((raw.to_string(), u.host_str().filter(|h| !h.is_empty())?.to_lowercase()))
 }
 
-/// A mail address of the header's, `mailto:` or bare: the address, and the
-/// header's form of it (a `subject` it asks for stays in it).
-fn mail_address(raw: &str) -> Option<(String, String)> {
+/// A mail address of the header's, a whole `mailto:` URI (RFC 6068) or a
+/// bare address: the address, the subject it asks for, both decoded, and
+/// the URI as given.
+fn mail_address(raw: &str) -> Option<(String, Option<String>, String)> {
     let raw = raw.trim().trim_start_matches('<').trim_end_matches('>');
-    let rest = if raw.len() > 7 && raw[..7].eq_ignore_ascii_case("mailto:") { &raw[7..] } else { raw };
-    let to = rest.split('?').next().unwrap_or_default().trim().to_lowercase();
+    let rest = if raw.len() > 7 && raw.is_char_boundary(7) && raw[..7].eq_ignore_ascii_case("mailto:") { &raw[7..] } else { raw };
+    let decode = |s: &str| percent_encoding::percent_decode_str(s).decode_utf8_lossy().trim().to_string();
+    let (to, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let to = decode(to).to_lowercase();
     let (local, domain) = to.split_once('@')?;
-    if local.is_empty() || !domain.contains('.') || to.contains(char::is_whitespace) {
+    if local.is_empty() || !domain.contains('.') || to.contains(char::is_whitespace) || to.contains(',') {
         return None;
     }
-    Some((to, format!("mailto:{rest}")))
+    let subject = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| k.eq_ignore_ascii_case("subject")).map(|(_, v)| decode(v)).filter(|v| !v.is_empty());
+    Some((to, subject, format!("mailto:{rest}")))
 }
 
 /// Whether the message is the person's own: a draft or mail they sent
@@ -112,7 +118,7 @@ pub(crate) fn plan(message: &Value) -> Plan {
         return if u["one_click"] == true { Plan::OneClick { url, host } } else { Plan::Page { url, host } };
     }
     match u["mailto"].as_array().into_iter().flatten().filter_map(Value::as_str).find_map(mail_address) {
-        Some((to, mailto)) => Plan::Mail { to, mailto },
+        Some((to, subject, mailto)) => Plan::Mail { to, subject, mailto },
         None => Plan::Nothing,
     }
 }
@@ -158,11 +164,14 @@ fn said(id: &str, message: &Value, plan: &Plan) -> (String, bool, Option<Value>)
             false,
             Some(json!({ "sender": from, "outcome": "no_header" })),
         ),
-        Plan::Mail { to, mailto } => (
-            format!("{from}'s list unsubscribes by mail: a message to {to} ({mailto}) unsubscribes. Send it with the person's mail tools if they want it; it goes through the usual checks."),
-            false,
-            Some(json!({ "sender": from, "list": to, "outcome": "mail", "mailto": mailto })),
-        ),
+        Plan::Mail { to, subject, mailto } => {
+            let with = subject.as_ref().map_or_else(|| " (any subject)".to_string(), |s| format!(" with the subject {s:?}"));
+            (
+                format!("{from}'s list unsubscribes by mail: a message to {to}{with} unsubscribes. Send it with the person's mail tools if they want it; it goes through the usual checks."),
+                false,
+                Some(json!({ "sender": from, "list": to, "outcome": "mail", "to": to, "subject": subject, "mailto": mailto })),
+            )
+        }
         Plan::Page { url, host } => (
             format!(
                 "{from}'s list at {host} unsubscribes on its own page, not in one step. Open exactly {url} with web_fetch or browser_navigate: it is the address the sender gave. If that page needs a button pressed, give the person the link to finish."

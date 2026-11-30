@@ -109,7 +109,8 @@ impl Kernel {
                 Ok((text, false, Some(json!({ "content_type": ctype }))))
             }
             Op::WebSearch => Ok((self.web.search(&s("query")).await?, false, None)),
-            Op::Unsubscribe => self.unsubscribe_tool(a).await,
+            // Boxed: its message read is deep, and every op shares this future.
+            Op::Unsubscribe => Box::pin(self.unsubscribe_tool(a)).await,
             Op::CreateTask => self.chat_task(a, key).await,
             Op::CreateSchedule => self.chat_schedule(a, key).await,
             Op::Suggest => self.suggest(a, key).await,

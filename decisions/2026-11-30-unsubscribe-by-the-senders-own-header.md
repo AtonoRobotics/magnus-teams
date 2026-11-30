@@ -30,7 +30,11 @@ The kernel reads that message itself, through the person's own sign-in
 server-side read is, and only where the run may make the read itself
 (`run::admission`). The kernel then takes the List-Unsubscribe data the
 connector returns as `unsubscribe`: `{"https": [urls], "mailto":
-[addresses], "one_click": bool}`. The field may be absent.
+[mailto URIs], "one_click": bool}`. The connector branch
+(`fix/outlook-move-unsubscribe`) sends at most 4 https addresses of up to
+2048 characters each, and whole `mailto:` URIs with any `?subject=`. The
+field is `null` when the message has no header, and the tool takes `null`
+as no header.
 
 - **One-click (RFC 8058).** The kernel POSTs `List-Unsubscribe=One-Click`
   (`application/x-www-form-urlencoded`) to the header's web address,
@@ -42,8 +46,9 @@ connector returns as `unsubscribe`: `{"https": [urls], "mailto":
   opened, and its `page` becomes a source for the provenance rule
   (`web_reads::returned`). A following `web_fetch` or `browser_navigate`
   of exactly that address passes. Any other address still does not.
-- **A mail address only.** The result gives the address. Sending to it is
-  an ordinary send, through the ordinary gates. The tool does not send it.
+- **A mail address only.** The result gives the address and the subject the
+  list asks for, both parsed from the `mailto:` URI. Sending to it is an
+  ordinary send, through the ordinary gates. The tool does not send it.
 - **No header.** The result says so.
 
 The person's own drafts and sent mail are never read for a header (Gmail's

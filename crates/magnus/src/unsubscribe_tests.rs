@@ -35,16 +35,32 @@ fn a_page_without_one_click_is_opened_not_posted() {
 
 #[test]
 fn a_mail_address_alone_is_said_not_sent() {
-    let m = message(json!({ "https": [], "mailto": ["mailto:Leave@Shop.example?subject=unsubscribe"], "one_click": false }));
-    assert_eq!(plan(&m), Plan::Mail { to: "leave@shop.example".into(), mailto: "mailto:Leave@Shop.example?subject=unsubscribe".into() });
+    let m = message(json!({ "https": [], "mailto": ["mailto:Leave@Shop.example?subject=Unsubscribe%20me%20now"], "one_click": false }));
+    let want =
+        Plan::Mail { to: "leave@shop.example".into(), subject: Some("Unsubscribe me now".into()), mailto: "mailto:Leave@Shop.example?subject=Unsubscribe%20me%20now".into() };
+    assert_eq!(plan(&m), want);
     let (text, is_error, data) = said("m1", &m, &plan(&m));
-    assert!(!is_error && text.contains("leave@shop.example") && text.contains("usual checks"), "{text}");
-    assert_eq!(data.unwrap()["outcome"], "mail");
+    assert!(!is_error && text.contains("leave@shop.example") && text.contains("\"Unsubscribe me now\"") && text.contains("usual checks"), "{text}");
+    let data = data.unwrap();
+    assert_eq!((data["outcome"].clone(), data["to"].clone(), data["subject"].clone()), (json!("mail"), json!("leave@shop.example"), json!("Unsubscribe me now")));
+    // A URI asking no subject, a bare address, and the subject's key in any case.
+    let bare = message(json!({ "mailto": ["mailto:leave@list.example"] }));
+    assert!(matches!(plan(&bare), Plan::Mail { subject: None, .. }), "{:?}", plan(&bare));
+    let body_first = message(json!({ "mailto": ["mailto:leave@list.example?body=x&SUBJECT=stop"] }));
+    assert!(matches!(plan(&body_first), Plan::Mail { subject: Some(ref s), .. } if s == "stop"), "{:?}", plan(&body_first));
+    // Several recipients in one URI is not one list's address.
+    assert_eq!(plan(&message(json!({ "mailto": ["mailto:a@x.example,b@y.example"] }))), Plan::Nothing);
 }
 
 #[test]
 fn no_header_is_nothing_to_act_on() {
-    for m in [json!({ "id": "m1", "from": "a@b.example" }), message(Value::Null), message(json!({ "https": [], "mailto": [] }))] {
+    // The connector gives `null` when the message has no header.
+    for m in [
+        json!({ "id": "m1", "from": "a@b.example" }),
+        message(Value::Null),
+        message(json!({ "https": null, "mailto": null, "one_click": null })),
+        message(json!({ "https": [], "mailto": [] })),
+    ] {
         assert_eq!(plan(&m), Plan::Nothing, "{m}");
     }
     // Neither does an address that is no web address, or carries credentials.
@@ -280,7 +296,7 @@ fn a_mail_address_or_no_header_sends_nothing() {
         approved(&s, &r).await;
         let v = s.k.execute(unsubscribe(&r, 1)).await.unwrap();
         let Verdict::Done { text, is_error: false, .. } = v else { panic!("{:?}", decisions(&s, &r, "c1")) };
-        assert!(text.contains("leave@shop.example") && text.contains("Send it"), "{text}");
+        assert!(text.contains("leave@shop.example") && text.contains("\"stop\"") && text.contains("Send it"), "{text}");
         assert!(fake.sent().iter().all(|c| c.tool == "get_message"), "something other than the read went to the app");
         s.done().await;
         let (s, _) = gmail(message(Value::Null)).await;

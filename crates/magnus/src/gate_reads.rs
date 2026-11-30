@@ -115,7 +115,7 @@ impl Kernel {
     /// went and never the addresses the model wrote.
     pub(crate) async fn destinations(&self, a: &Action, f: &Facts, run: &Run, person: &Person) -> std::result::Result<Option<Shown>, String> {
         let shown = if f.connector.is_none() && crate::tool_registry::sender_header(&a.tool) {
-            self.unsubscribe_destinations(a, run, person).await?
+            Box::pin(self.unsubscribe_destinations(a, run, person)).await?
         } else {
             self.read_destinations(a, f, run, person).await?
         };
