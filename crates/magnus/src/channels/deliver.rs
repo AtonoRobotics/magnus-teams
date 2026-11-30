@@ -49,6 +49,9 @@ pub async fn sweep(k: &Arc<Kernel>, out: &dyn Outbound, seen: &mut Seen, now: Da
         if let Err(e) = settle(k, out, &b).await {
             tracing::warn!("{}: a decided ask for {} was not shown: {e:#}", out.id(), b.person);
         }
+        if let Err(e) = crate::morning_brief::maybe_deliver(k, out, &b, now).await {
+            tracing::warn!("{}: morning brief for {} was not sent: {e:#}", out.id(), b.person);
+        }
     }
 }
 

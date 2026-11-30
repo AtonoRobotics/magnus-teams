@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), "../ui");
 
 export const APP_MODULES = [
+  "briefing-card.js",
   "app.js",
   "command-bar.js",
   "app-shell.js",

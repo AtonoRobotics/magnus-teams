@@ -1,0 +1,328 @@
+//! Draft-first staging for out-of-envelope stageable writes (v2 security architecture).
+//!
+//! Instead of blocking a run with a modal approval card when a stageable write
+//! targets a destination outside the user's envelope (or is a cross-thread
+//! reply to an untrusted sender), the kernel stages it as a draft/staged card:
+//! - Rendered strictly from service read-back (`Shown`) and server-written
+//!   sentences (`asks::sentence`), never a model-written summary (inv6).
+//! - Carries destination provenance (where each recipient came from).
+//! - Offers fixed kernel-defined scope grants on Send (`once` -> `recipient` -> `domain`).
+//! - Tracks full lifecycle via `Ev::Staged(Change::Created | Change::Resolved)`,
+//!   including external Gmail/Outlook draft send/delete reconciliation.
+
+use crate::boundary::{Action, Facts, Shown};
+use crate::envelope::Destination;
+use crate::events::Ev;
+use crate::kernel::{new_id, Kernel};
+use crate::state::Run;
+use crate::tools::Risk;
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub use plan::{plan_words, Plan};
+pub use routes::{list_route, resolve_route, ResolveBody};
+
+mod plan;
+mod routes;
+mod send;
+#[cfg(test)]
+mod send_tests;
+#[cfg(test)]
+mod staging_tests;
+
+/// What kind of message a staged item is. Every kind is held by Magnus:
+/// nothing is created in the app until the person sends it, and then the
+/// action itself runs through the gate
+/// (decisions/2026-11-23-staged-sends-are-performed.md).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StageKind {
+    /// A mail send (Gmail, Outlook), with the draft it sends when it names one.
+    NativeDraft {
+        #[serde(default)]
+        draft_id: Option<String>,
+    },
+    /// A calendar event or invite.
+    CalendarSilentEvent,
+    /// A chat send or post (Slack, Google Chat).
+    MagnusHeld,
+}
+
+/// Fixed scope steps offered by the kernel when a person sends a staged item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrantScope {
+    Once,
+    Recipient,
+    Domain,
+}
+
+/// How a staged item closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    Sent,
+    Discarded,
+    #[serde(alias = "send_edited")]
+    Edited,
+    SentExternally,
+    DeletedExternally,
+    /// A reply came first, so an approved plan did not go.
+    Replied,
+}
+
+/// Where a staged action's destination came from, shown on the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinationProvenance {
+    pub destination: String,
+    pub source: String,
+}
+
+/// A staged action awaiting asynchronous human review.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StagedItem {
+    pub id: String,
+    pub run: String,
+    pub task: String,
+    pub person: String,
+    pub tool: String,
+    pub app: String,
+    #[serde(default)]
+    pub app_title: Option<String>,
+    /// Written as `stage_kind`: carried in `Ev::Staged`, whose own tag is
+    /// `kind`, a field of that name replaced the event's tag, and the event
+    /// did not read back (`current_staged` reads those).
+    #[serde(rename = "stage_kind")]
+    pub kind: StageKind,
+    /// Server-written sentence from structured fields; never model-written.
+    /// Content, as the input is (`events::CONTENT`): gone once deleted.
+    #[serde(default)]
+    pub sentence: String,
+    #[serde(default)]
+    pub input: Value,
+    /// Service read-back details (`Shown::details`), when available.
+    #[serde(default)]
+    pub shown: Option<Value>,
+    #[serde(default)]
+    pub provenance: Vec<DestinationProvenance>,
+    pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub resolution: Option<Resolution>,
+    #[serde(default)]
+    pub grant_id: Option<String>,
+    /// The approval hash of exactly what was staged (`boundary::shown_hash`):
+    /// sending holds only for this, so a draft changed since (one added
+    /// Bcc) is not sent. Absent on items staged before it was kept.
+    #[serde(default)]
+    pub hash: Option<String>,
+    /// When it goes, for a send Magnus planned for later (`plan.rs`).
+    #[serde(default)]
+    pub plan: Option<Plan>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum Change {
+    Created(Box<StagedItem>),
+    Resolved {
+        id: String,
+        outcome: Resolution,
+        by: String,
+        #[serde(default)]
+        grant_id: Option<String>,
+    },
+    /// The person approved a plan to go at its time, as it stands: with
+    /// what they edited, when they did.
+    Approved {
+        id: String,
+        by: String,
+        #[serde(default)]
+        input: Option<Value>,
+        #[serde(default)]
+        hash: Option<String>,
+    },
+    /// A plan that could not go at its time: back to the person as a plain staged send.
+    Unplanned {
+        id: String,
+    },
+}
+
+/// A created staged item as written before 2026-11-24: its `kind` field had
+/// replaced the event's own tag, so the stored body's `kind` is the stage
+/// kind's object. Read as the current form, under `stage_kind`.
+pub fn current_staged(body: &Value) -> Option<Value> {
+    if !body.get("kind")?.is_object() || body.get("change")?.as_str()? != "created" {
+        return None;
+    }
+    let mut current = body.clone();
+    current["stage_kind"] = body["kind"].clone();
+    current["kind"] = Value::from("staged");
+    Some(current)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Ledger {
+    pub(super) items: BTreeMap<String, StagedItem>,
+}
+
+impl crate::forget::Forget for Ledger {
+    fn forget(&mut self, who: &crate::forget::Erased) {
+        self.items.retain(|_, item| item.person != who.person && !who.runs.contains(&item.run));
+    }
+}
+
+impl Ledger {
+    pub fn apply(&mut self, c: &Change) {
+        match c {
+            Change::Created(item) => {
+                self.items.insert(item.id.clone(), (**item).clone());
+            }
+            Change::Resolved { id, outcome, grant_id, .. } => {
+                if let Some(item) = self.items.get_mut(id) {
+                    item.resolution = Some(*outcome);
+                    if grant_id.is_some() {
+                        item.grant_id = grant_id.clone();
+                    }
+                }
+            }
+            Change::Approved { id, by, input, hash } => {
+                if let Some(item) = self.items.get_mut(id) {
+                    if let Some(plan) = item.plan.as_mut() {
+                        plan.approved_by = Some(by.clone());
+                        if let Some(input) = input {
+                            item.input = input.clone();
+                        }
+                        if hash.is_some() {
+                            item.hash = hash.clone();
+                        }
+                    }
+                }
+            }
+            Change::Unplanned { id } => {
+                if let Some(item) = self.items.get_mut(id) {
+                    item.plan = None;
+                }
+            }
+        }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&StagedItem> {
+        self.items.get(id)
+    }
+
+    pub fn open_for(&self, person: &str) -> Vec<&StagedItem> {
+        self.items.values().filter(|i| i.person == person && i.resolution.is_none()).collect()
+    }
+}
+
+/// Unstageable tool name substrings: permanent deletes, permission/visibility
+/// changes, webhook/OAuth app creation, and VM destination additions always
+/// require a modal approval card instead of staging.
+const UNSTAGEABLE_SUBSTRINGS: [&str; 9] = ["delete", "remove", "destroy", "purge", "permission", "make_public", "add_member", "webhook", "add_computer_destination"];
+
+/// App-name parts that make an app a calendar, checked before mail so an
+/// Outlook calendar is a calendar.
+const CALENDAR_APP_PARTS: [&str; 1] = ["calendar"];
+/// App-name parts that make an app a mail app.
+const MAIL_APP_PARTS: [&str; 3] = ["gmail", "outlook", "mail"];
+/// App-name parts that make an app a chat app.
+const CHAT_APP_PARTS: [&str; 3] = ["slack", "chat", "discord"];
+/// Tool-name parts that make a mail or chat tool a send or a post.
+const MESSAGE_SEND_PARTS: [&str; 4] = ["send", "post", "reply", "forward"];
+/// Tool-name parts that make a calendar tool an event or invite others see.
+const CALENDAR_SEND_PARTS: [&str; 2] = ["event", "invite"];
+
+/// Classify whether `(app, tool, risk)` can be staged asynchronously, or
+/// `None` if it cannot. Only a message is stageable: a mail, calendar or
+/// chat send or post. Anything else (a sign-in, a secure form, a local
+/// command given the network, a payment, a delete, an ACL change) keeps
+/// case 3's ask: a held item no one can carry out is no answer to it.
+pub fn classify_stageable(app: &str, tool: &str, risk: Risk, input: &Value) -> Option<StageKind> {
+    // A task for an outside agent asks: no draft of it can be held there.
+    if risk == Risk::Financial || !risk.changes_state() || app == crate::a2a::APP {
+        return None;
+    }
+    let lower = tool.to_ascii_lowercase();
+    if UNSTAGEABLE_SUBSTRINGS.iter().any(|p| lower.contains(p)) {
+        return None;
+    }
+    let app = app.to_ascii_lowercase();
+    let remote = lower.split_once("__").map_or(lower.as_str(), |(_, r)| r);
+    let has = |parts: &[&str], s: &str| parts.iter().any(|p| s.contains(p));
+    if has(&CALENDAR_APP_PARTS, &app) {
+        return has(&CALENDAR_SEND_PARTS, remote).then_some(StageKind::CalendarSilentEvent);
+    }
+    if !has(&MESSAGE_SEND_PARTS, remote) {
+        return None;
+    }
+    if has(&MAIL_APP_PARTS, &app) {
+        let draft_id = input["draft_id"].as_str().map(String::from);
+        return Some(StageKind::NativeDraft { draft_id });
+    }
+    has(&CHAT_APP_PARTS, &app).then_some(StageKind::MagnusHeld)
+}
+
+/// Scope options the kernel offers when a user sends a staged item.
+pub fn offered_scopes(dests: &[Destination]) -> Vec<GrantScope> {
+    let mut scopes = vec![GrantScope::Once];
+    if !dests.is_empty() {
+        scopes.push(GrantScope::Recipient);
+        if dests.iter().all(|d| matches!(d, Destination::Email { .. })) {
+            scopes.push(GrantScope::Domain);
+        }
+    }
+    scopes
+}
+
+pub(crate) struct StageMeta<'a> {
+    pub kind: StageKind,
+    pub dests: &'a [String],
+    pub reason: &'a str,
+    pub plan: Option<Plan>,
+}
+
+impl Kernel {
+    /// Stage an out-of-envelope write as a draft/staged card so the run can
+    /// continue without blocking on a modal approval.
+    pub(crate) async fn stage_action(&self, a: &Action, run: &Run, f: &Facts, shown: Option<&Shown>, meta: StageMeta<'_>) -> Result<String> {
+        let reason = meta.reason;
+        let id = self.stage_item(a, run, f, shown, meta).await?;
+        // Nothing exists in the app yet: the model is told it is held, never
+        // that a draft was saved (decisions/2026-11-23-staged-sends-are-performed.md).
+        Ok(format!(
+            "Action {id} was not done: it is held for the person to review and send, because its destination is outside the current request's envelope ({reason}). Nothing went out. Carry on with the rest of your work."
+        ))
+    }
+
+    /// Record a staged item; its id.
+    pub(crate) async fn stage_item(&self, a: &Action, run: &Run, f: &Facts, shown: Option<&Shown>, meta: StageMeta<'_>) -> Result<String> {
+        let id = new_id("staged");
+        let title = f.connector.as_ref().and_then(|c| c.title.clone());
+        let sentence = crate::asks::sentence(&a.tool, &f.app, title.as_deref(), f.risk.as_str(), meta.dests);
+        let provenance = meta.dests.iter().map(|d| DestinationProvenance { destination: d.clone(), source: meta.reason.to_string() }).collect();
+        let item = StagedItem {
+            id: id.clone(),
+            run: a.run.clone(),
+            task: run.task.clone(),
+            person: run.person.clone(),
+            tool: a.tool.clone(),
+            app: f.app.clone(),
+            app_title: title,
+            kind: meta.kind.clone(),
+            sentence,
+            input: a.input.clone(),
+            shown: shown.map(Shown::details),
+            provenance,
+            created_at: Utc::now(),
+            resolution: None,
+            grant_id: None,
+            hash: Some(crate::boundary::shown_hash(a, shown)),
+            plan: meta.plan,
+        };
+        self.emit("kernel", Ev::Staged(Change::Created(Box::new(item)))).await?;
+        Ok(id)
+    }
+}

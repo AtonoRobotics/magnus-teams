@@ -123,6 +123,7 @@ const UI: &[(&str, &str, &[u8])] = &[
     ("nova-ux.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/nova-ux.js")),
     ("nova-frame.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/nova-frame.js")),
     ("release-notes.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/release-notes.js")),
+    ("briefing-card.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/briefing-card.js")),
     ("nova-pages.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/nova-pages.js")),
     ("explore-ideas.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/explore-ideas.js")),
     ("routine-catalogue.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/routine-catalogue.js")),

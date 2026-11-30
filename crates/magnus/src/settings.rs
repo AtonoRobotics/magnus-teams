@@ -22,7 +22,7 @@ type K = State<Arc<Kernel>>;
 /// wait; problem reports leave the server only with consent.
 /// Without a zone of their own, theirs is the server's (`cadence::zone_of`).
 pub fn preferences(k: &Kernel, person: &str) -> Value {
-    let mut p = json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": k.cfg.server_zone, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": k.cfg.proactive.review_every_minutes, "interruptions_per_day": k.cfg.proactive.interruptions_per_day, "scheduling": null });
+    let mut p = json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": k.cfg.server_zone, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": k.cfg.proactive.review_every_minutes, "interruptions_per_day": k.cfg.proactive.interruptions_per_day, "morning_brief_channel": "none", "scheduling": null });
     if let Some(set) = k.read(|s| s.identity.preferences_of(person).cloned()) {
         for (key, v) in set.as_object().into_iter().flatten() {
             p[key] = v.clone();
@@ -38,6 +38,7 @@ fn proactive_ok(key: &str, v: &Value) -> bool {
         "timezone" => v.as_str().is_some_and(|z| z.parse::<chrono_tz::Tz>().is_ok()),
         "working_hours" | "quiet_hours" => ["start", "end"].iter().all(|k| v.get(k).and_then(Value::as_str).is_some_and(hhmm)),
         "review_every_minutes" | "interruptions_per_day" => v.as_u64().is_some_and(|n| n > 0),
+        "morning_brief_channel" => v.as_str().is_some_and(|c| crate::morning_brief::CHOICES.contains(&c)),
         _ => false,
     }
 }

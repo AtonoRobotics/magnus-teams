@@ -489,20 +489,23 @@ function activityParts(composed) {
   return { active, done, pending, scheds, curTask, needsBanner, activeCard, recentHtml, schedCard, updates };
 }
 function briefingCard() {
+  if (typeof BriefingCard !== "undefined") return BriefingCard.compactHtml(App.briefing);
   const b = App.briefing;
   if (!b) return "";
-  const total = (b.needs_count || 0) + (b.staged_count || 0) + (b.active_count || 0) + (b.completed_24h || 0) + (b.overdue_count || 0);
+  const st = b.stats && typeof b.stats === "object" ? b.stats : b;
+  const total = (st.needs_count || 0) + (st.staged_count || 0) + (st.active_count || 0) + (st.completed_24h || 0) + (st.overdue_count || 0);
   if (!total) return "";
   const stat = (n, lbl, attrs) => n ? `<a class="briefing-stat" ${attrs}><strong>${n}</strong><span>${esc(lbl)}</span></a>` : "";
   const stats = [
-    stat(b.needs_count, "waiting", 'href="#/inbox" data-open="needs"'),
-    stat(b.staged_count, "drafts", 'href="#/inbox" data-open="needs"'),
-    stat(b.active_count, "running", 'href="#/tasks" data-open="tasks"'),
-    stat(b.completed_24h, "done 24h", 'href="#/tasks" data-open="tasks"'),
-    stat(b.overdue_count, "overdue", 'href="#/settings/memory"'),
+    stat(st.needs_count, "waiting", 'href="#/inbox" data-open="needs"'),
+    stat(st.staged_count, "drafts", 'href="#/inbox" data-open="needs"'),
+    stat(st.active_count, "running", 'href="#/tasks" data-open="tasks"'),
+    stat(st.completed_24h, "done 24h", 'href="#/tasks" data-open="tasks"'),
+    stat(st.overdue_count, "overdue", 'href="#/settings/memory"'),
   ].filter(Boolean).join("");
-  const overdue = Array.isArray(b.overdue) && b.overdue.length
-    ? `<ul class="small muted" style="margin:8px 0 0;padding-left:16px">${b.overdue.slice(0, 3).map(o => `<li><strong>${esc(o.what || "Promise")}</strong>${o.to ? ` · ${esc(o.to)}` : ""}${o.by ? ` <span class="faint">(due ${esc(when(o.by))})</span>` : ""}</li>`).join("")}</ul>`
+  const list = Array.isArray(b.overdue_commitments) ? b.overdue_commitments.filter(o => o.overdue !== false) : Array.isArray(b.overdue) ? b.overdue : [];
+  const overdue = list.length
+    ? `<ul class="small muted" style="margin:8px 0 0;padding-left:16px">${list.slice(0, 3).map(o => `<li><strong>${esc(o.what || "Promise")}</strong>${o.to ? ` · ${esc(o.to)}` : ""}${o.by ? ` <span class="faint">(due ${esc(when(o.by))})</span>` : ""}</li>`).join("")}</ul>`
     : "";
   return `<section class="card flat briefing-card" data-briefing><div class="spread"><strong class="small">Briefing</strong><span class="small faint">Last 24h</span></div><div class="briefing-stats">${stats}</div>${overdue}</section>`;
 }
@@ -521,7 +524,9 @@ function activityView(composed) {
 
 function stagedDraftCard(st) {
   const inp = st.input && typeof st.input === "object" ? st.input : {};
-  const editable = Object.entries(inp).filter(([k, v]) => /^(to|cc|subject|title|body|message|text|content|channel)$/i.test(k) && typeof v === "string");
+  const editable = typeof BriefingCard !== "undefined"
+    ? BriefingCard.editableFields(st)
+    : Object.entries(inp).filter(([k, v]) => /^(to|cc|bcc|subject|title|body|message|text|content|channel)$/i.test(k) && typeof v === "string");
   const fieldsHtml = editable.map(([k, v]) => {
     const label = esc(k.replace(/_/g, " "));
     const multi = /^(body|message|text|content)$/i.test(k) || v.length > 80 || v.includes("\n");

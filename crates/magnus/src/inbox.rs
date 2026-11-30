@@ -207,7 +207,8 @@ impl Kernel {
                     let Some(patch_obj) = patch.as_object() else {
                         return Ok(Answer::Invalid("edited_input must be a JSON object".into()));
                     };
-                    let mut merged = item.details.get("input").cloned().unwrap_or_else(|| json!({}));
+                    let before = item.details.get("input").cloned().unwrap_or_else(|| json!({}));
+                    let mut merged = before.clone();
                     let keys: Vec<String> = patch_obj.keys().cloned().collect();
                     if let Some(base) = merged.as_object_mut() {
                         for (k, v) in patch_obj {
@@ -222,6 +223,9 @@ impl Kernel {
                         if !new_dests.contains(&a) {
                             new_dests.push(a);
                         }
+                    }
+                    if p.id == item.person {
+                        self.observe_edit(&item.person, &run, &item.id, &item.summary, &before, &merged).await;
                     }
                     self.record_approved_edit(&run, &call_id, merged);
                     (Some(new_hash), new_dests, keys)

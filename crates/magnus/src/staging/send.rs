@@ -6,13 +6,16 @@
 //! action, and the action runs through `Kernel::execute`: its idempotency
 //! key, intent, receipt and read-back are the boundary's own. A changed
 //! draft (one added Bcc) is not sent: it is staged again, showing where it
-//! would go now. The key comes from the staged item's id, so the action is
-//! performed once however often Send is pressed.
-use super::{StageMeta, StagedItem};
-use crate::boundary::{idempotency_key, shown_hash, Action, Issuer};
+//! would go now. When the person edits a provider-held `NativeDraft` in
+//! Magnus before sending, `update_staged_draft` rewrites the draft through
+//! the gate first and binds `item.hash` to the freshly read-back draft.
+
+use super::{DestinationProvenance, StageMeta, StagedItem};
+use crate::boundary::{idempotency_key, shown_hash, Action, Issuer, Shown};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use anyhow::{anyhow, Result};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
@@ -50,6 +53,65 @@ impl Drop for Claim {
 }
 
 impl Kernel {
+    /// Rewrite a provider-held draft (`{app}__update_draft`) with the person's
+    /// in-app edits through the gate, then re-read its destinations and update
+    /// `item.shown`, `item.hash`, and `item.provenance`.
+    pub(crate) async fn update_staged_draft(self: &Arc<Self>, item: &mut StagedItem, update_args: &Value, by: &str) -> Result<std::result::Result<(), String>> {
+        if by != format!("person:{}", item.person) {
+            return Err(anyhow!("only the person a staged item is for edits it"));
+        }
+        let run = self.read(|s| s.runs.get(&item.run).cloned()).ok_or_else(|| anyhow!("unknown run {}", item.run))?;
+        let person = self.person(&run.person).ok_or_else(|| anyhow!("unknown person {}", run.person))?;
+        let update_tool = format!("{}__update_draft", item.app);
+        let Some(uf) = crate::boundary::facts(self, &update_tool) else {
+            return Ok(Err(format!("{update_tool} is not a tool this server can use now")));
+        };
+        let step_id = new_id("stedit");
+        let ua = Action { run: item.run.clone(), call_id: item.id.clone(), step_id: step_id.clone(), tool: update_tool.clone(), input: update_args.clone(), issuer: Issuer::Model };
+        let uhash = shown_hash(&ua, None);
+        let approval = Ev::Approval(crate::events::ApprovalPayload {
+            id: new_id("appr"),
+            item: item.id.clone(),
+            person: item.person.clone(),
+            task: item.task.clone(),
+            tool: update_tool.clone(),
+            input_hash: Some(uhash),
+            scope: "once".into(),
+            until: None,
+            reason: Some("edited_staged_draft".into()),
+            risk: Some(uf.risk.as_str().into()),
+            destinations: None,
+        });
+        self.emit(by, approval).await?;
+        let ukey = idempotency_key(&ua.run, &ua.step_id, &ua.tool);
+        let uverdict = Box::pin(self.execute(ua)).await?;
+        let ures = self.read(|s| s.runs.get(&item.run).and_then(|r| r.intents.get(&ukey)).and_then(|i| i.result.clone()));
+        match (ures, uverdict) {
+            (Some(r), _) if !r.is_error && r.status == "done" => {}
+            (Some(r), _) => return Ok(Err(r.text)),
+            (None, crate::boundary::Verdict::Done { text, .. }) => return Ok(Err(text)),
+            (None, crate::boundary::Verdict::Suspended) => return Ok(Err("updating the draft waited before it could run".into())),
+        }
+
+        let Some(sf) = crate::boundary::facts(self, &item.tool) else {
+            return Ok(Err(format!("{} is not a tool this server can use now", item.tool)));
+        };
+        let sa = Action { run: item.run.clone(), call_id: item.id.clone(), step_id: item.id.clone(), tool: item.tool.clone(), input: item.input.clone(), issuer: Issuer::Model };
+        let shown = match self.read_destinations(&sa, &sf, &run, &person).await {
+            Ok(s) => s,
+            Err(why) => return Ok(Err(why)),
+        };
+        let dests = self.destinations_of(&sa, &sf, shown.as_ref());
+        for d in dests {
+            if !item.provenance.iter().any(|p| p.destination.eq_ignore_ascii_case(&d)) {
+                item.provenance.push(DestinationProvenance { destination: d, source: "Edited by you before sending".into() });
+            }
+        }
+        item.hash = Some(shown_hash(&sa, shown.as_ref()));
+        item.shown = shown.as_ref().map(Shown::details);
+        Ok(Ok(()))
+    }
+
     /// Perform `item` for its person, who sent it (`by`).
     pub(crate) async fn send_staged(self: &Arc<Self>, item: &StagedItem, by: &str) -> Result<Sent> {
         if by != format!("person:{}", item.person) {

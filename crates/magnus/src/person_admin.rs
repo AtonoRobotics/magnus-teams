@@ -261,6 +261,7 @@ impl Kernel {
         let built: Vec<String> = self.read(|s| s.apps.connectors().values().filter(|c| c.owner.as_deref() == Some(person)).filter_map(|c| c.credential.clone()).collect());
         // Every backup made before now loses them too (`person_stores`).
         self.note_erased(person, &built);
+        self.edits_teach.forget(person);
         self.connecting.store.end(&self.vault, &format!("payments/link/{person}")).map_err(failed)?;
         for name in std::iter::once(format!("payments/card/{person}")).chain(built) {
             self.vault.remove(&name).map_err(failed)?;

@@ -25,6 +25,7 @@ const Discover = (() => {
   }
 
   function heroHtml() {
+    const today = typeof BriefingCard !== "undefined" ? BriefingCard.todayHeroHtml() : "";
     return `<div class="hello-hero">
       <div class="hello-head">
         ${bannerHtml()}
@@ -36,6 +37,7 @@ const Discover = (() => {
           <a class="hello-cap" href="#/start">${icon("shield")}<span>Set up Magnus</span></a>
         </div>
       </div>
+      ${today}
       <div class="hello-pillars">
         <div class="hello-pillar"><strong>1. Give a goal</strong><span class="small muted">Magnus plans multi-step work across your apps &amp; Cloud Computer.</span></div>
         <div class="hello-pillar"><strong>2. Runs on schedule</strong><span class="small muted">Turn any workflow into a daily check or multi-day follow-up.</span></div>

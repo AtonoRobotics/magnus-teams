@@ -27,11 +27,12 @@ fn tool(name: &str) -> AppTool {
 /// A mail app whose drafts are read at the gate, as Gmail's are, and whose
 /// sends are read back. What it reads is untrusted and private.
 async fn mail() -> (Server, Arc<Fake>) {
-    let fake = Fake { tools: ["read", "get_draft", "get_sent", "send_draft"].map(tool).to_vec(), ..Fake::new(Kind::Brokered) };
+    let fake = Fake { tools: ["read", "get_draft", "get_sent", "update_draft", "send_draft"].map(tool).to_vec(), ..Fake::new(Kind::Brokered) };
     let (url, fake) = fake.install();
     let app = format!(
         "[[connectors]]\nname = \"mail\"\nurl = \"{url}\"\naudience = \"private\"\nlabel = \"untrusted+private\"\nidempotency = \"header\"\n\
          [connectors.tools.read]\nrisk = \"read\"\n[connectors.tools.get_draft]\nrisk = \"read\"\n[connectors.tools.get_sent]\nrisk = \"read\"\n\
+         [connectors.tools.update_draft]\nrisk = \"reversible_write\"\n[connectors.reach]\nupdate_draft = \"self\"\n\
          [connectors.tools.send_draft]\nrisk = \"irreversible\"\n[connectors.read_back.send_draft]\nread = \"get_sent\"\n\
          [connectors.destinations.send_draft]\nread = \"get_draft\"\nid = \"draft_id\"\nrecipients = [\"/message/to\", \"/message/bcc\"]\ncontent = [\"/message/body\"]\n"
     );
@@ -218,6 +219,32 @@ fn a_once_allow_covers_one_send_and_the_next_one_asks() {
         let second = s.k.execute(action(&r, 3, "mail__send_draft", json!({ "draft_id": "d1" }))).await.unwrap();
         assert_eq!(sends(&fake), 1, "a once Allow covered a second send: {}", said(&second));
         assert_eq!(s.k.read(|st| st.staged.open_for("sam").len()), 1, "the second send did not go back to the person: {}", said(&second));
+        s.done().await;
+    });
+}
+
+#[test]
+fn editing_a_staged_native_draft_rewrites_it_and_sends_through_the_gate() {
+    on_big_stacks(async {
+        let (s, fake) = mail().await;
+        let (_r, id) = staged_send(&s, &fake, "completed").await;
+        let edited_body = "Hey Bob,\n\nUpdated revenue summary.\n\nCheers,\nMo";
+        let updated = || {
+            let d = json!({ "draft_id": "d1", "message": { "to": "bob@corp.example", "bcc": "", "body": edited_body } });
+            CallOutput { text: d.to_string(), structured: Some(d), is_error: false }
+        };
+        // 1: update_draft answer; 2: update_staged_draft get_draft; 3: send_staged get_draft; 4: execute destinations get_draft; 5: send_draft; 6: get_sent read_back.
+        answers(&fake, [updated(), updated(), updated(), updated(), updated(), updated()]);
+        let res = s.k.resolve_staged_with_edit(&id, Resolution::Edited, "person:mo", Some(GrantScope::Once), Some(json!({ "body": edited_body }))).await.unwrap();
+        assert_eq!(res["sent"], true, "{res}");
+        assert_eq!(res["outcome"], "edited", "{res}");
+        let updates: Vec<_> = fake.sent().into_iter().filter(|c| c.tool == "update_draft").collect();
+        assert_eq!(updates.len(), 1, "expected one update_draft call before send");
+        assert_eq!(updates[0].args["draft_id"], "d1");
+        assert_eq!(updates[0].args["to"], json!(["bob@corp.example"]));
+        assert_eq!(updates[0].args["body"], edited_body);
+        assert_eq!(sends(&fake), 1, "expected send_draft to run once after update_draft");
+        assert_eq!(s.k.read(|st| st.staged.get(&id).and_then(|i| i.resolution)), Some(Resolution::Edited));
         s.done().await;
     });
 }

@@ -32,6 +32,7 @@
 
 mod about;
 mod company;
+pub mod edits_teach;
 mod noticed;
 mod readings;
 mod routes;

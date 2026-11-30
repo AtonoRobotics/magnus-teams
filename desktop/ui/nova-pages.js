@@ -8,6 +8,7 @@ const NovaPages = (() => {
   // finished in the last day, what is staged, commitments overdue and the
   // next routine. Nothing to say gives no summary.
   function briefSummary(brief) {
+    if (typeof BriefingCard !== "undefined") return BriefingCard.summary(brief, App.schedules);
     const st = brief?.stats;
     if (!st) return "";
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
@@ -16,7 +17,6 @@ const NovaPages = (() => {
     if (st.active_count) parts.push(`${n(st.active_count, "task is", "tasks are")} working now`);
     if (st.staged_count) parts.push(`${n(st.staged_count, "draft waits", "drafts wait")} to be sent`);
     if (st.overdue_count) parts.push(`${n(st.overdue_count, "commitment is", "commitments are")} overdue`);
-    // The upcoming list carries ids only; a routine's title is in App.schedules.
     const next = (brief.upcoming_schedules || []).map(u => ({ ...u, sc: (App.schedules || []).find(s => s.id === u.id) })).find(u => u.sc && !u.sc.system);
     if (next) parts.push(`next up: ${next.sc.title || "a routine"}${next.next && typeof until === "function" ? ` ${until(next.next)}` : ""}`);
     if (!parts.length) return "";
@@ -31,6 +31,7 @@ const NovaPages = (() => {
 
     const draw = async () => {
       const pending = typeof needsMe === "function" ? needsMe() : [];
+      const staged = Array.isArray(App.staged) ? App.staged : [];
       // The person's own routines that still run: a system schedule (the
       // retired heartbeat) or an ended one is not a routine to run.
       const scheds = (App.schedules || []).filter(s => !s.deleted && !s.ended && !s.system);
@@ -59,7 +60,9 @@ const NovaPages = (() => {
 
       const headline = pending.length
         ? `${pending.length} ${pending.length === 1 ? "decision waits" : "decisions wait"} on you`
-        : "All quiet — nothing needs your attention";
+        : staged.length
+          ? `${staged.length} ${staged.length === 1 ? "staged draft waits" : "staged drafts wait"} to be sent`
+          : "All quiet — nothing needs your attention";
 
       const batchIds = typeof batchableApprovals === "function" ? batchableApprovals(pending) : [];
       const approvalsHtml = pending.length && typeof askCard === "function"
@@ -67,6 +70,13 @@ const NovaPages = (() => {
             <div class="spread"><h2>Needs your decision now</h2>${batchIds.length >= 2 ? `<button type="button" class="primary small" data-brief-batch>Allow all ${batchIds.length}</button>` : ""}</div>
             <div class="stack">${pending.slice(0, 3).map(i => `<div class="card flat">${askCard(i, i.can_respond !== false)}</div>`).join("")}</div>
             ${pending.length > 3 ? `<p class="small"><a href="#/inbox">View all ${pending.length} waiting in Inbox →</a></p>` : ""}
+          </section>`
+        : "";
+
+      const stagedHtml = staged.length && typeof stagedDraftCard === "function"
+        ? `<section class="nova-brief-sec" data-brief-staged>
+            <h2>Staged drafts ready to send</h2>
+            <div class="stack">${staged.slice(0, 5).map(st => stagedDraftCard(st)).join("")}</div>
           </section>`
         : "";
 
@@ -133,6 +143,7 @@ const NovaPages = (() => {
       const summaryHtml = summary
         ? `<p class="nova-brief-summary">${esc(summary)}</p>`
         : "";
+      const mbChan = App.prefs?.morning_brief_channel || "none";
 
       paint(main, `<div class="nova-briefing-page">
         <header class="nova-brief-head">
@@ -141,7 +152,14 @@ const NovaPages = (() => {
             <h1>${esc(headline)}</h1>
             ${summaryHtml}
           </div>
-          <div class="row">
+          <div class="row" style="flex-wrap:wrap">
+            <label class="small muted">Morning brief
+              <select data-brief-channel aria-label="Morning brief delivery">
+                <option value="none"${mbChan === "none" ? " selected" : ""}>In-app only</option>
+                <option value="slack"${mbChan === "slack" ? " selected" : ""}>Slack</option>
+                <option value="telegram"${mbChan === "telegram" ? " selected" : ""}>Telegram</option>
+              </select>
+            </label>
             <button type="button" class="small" data-brief-dnd aria-pressed="${dnd ? "true" : "false"}">${dnd ? "Turn notifications back on" : "Snooze notifications 2h"}</button>
             ${pending.length ? `<a class="button primary small" href="#/inbox">Review ${pending.length} waiting</a>` : ""}
           </div>
@@ -152,6 +170,7 @@ const NovaPages = (() => {
           ${spendCard}
         </div>
         ${approvalsHtml}
+        ${stagedHtml}
         ${trustHtml}
         ${completedHtml}
         ${onItHtml}
@@ -162,8 +181,21 @@ const NovaPages = (() => {
         </section>
       </div>`);
 
+      main.onchange = async e => {
+        const sel = /** @type {?HTMLSelectElement} */ (e.target?.closest?.("[data-brief-channel]") || null);
+        if (sel && Server.preferences?.set) {
+          try {
+            App.prefs = await Server.preferences.set({ morning_brief_channel: sel.value });
+            toast(sel.value === "none" ? "Morning brief stays in-app." : `Morning brief will send on ${sel.value === "slack" ? "Slack" : "Telegram"}.`);
+          } catch (err) { toast(err.message); }
+        }
+      };
+
       main.onclick = async e => {
         const t = /** @type {HTMLElement} */ (e.target);
+        if (typeof BriefingCard !== "undefined" && await BriefingCard.resolveStagedClick(e, main, draw)) {
+          return;
+        }
         if (t.closest?.("[data-brief-dnd]") && typeof Notices !== "undefined") {
           const on = Notices.isDnd();
           Notices.snooze(on ? 0 : BRIEF_SNOOZE_MINUTES);

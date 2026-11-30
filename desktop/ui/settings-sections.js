@@ -106,6 +106,7 @@ async function notificationsSection(el) {
     const wh = App.prefs.working_hours || { start: "09:00", end: "17:00" };
     const qh = App.prefs.quiet_hours || { start: "22:00", end: "07:00" };
     const budget = App.prefs.interruptions_per_day ?? 5;
+    const mbChan = App.prefs.morning_brief_channel || "none";
     paint(el, `<h2>Notifications</h2><p class="muted">Magnus tells this computer when…</p>
       <div class="card">${NOTIFY.map(([k, label, hint]) => `<label class="row toggle"><input type="checkbox" data-pref="${k}" ${App.prefs[k] ? "checked" : ""}>
         <span><span>${esc(label)}</span><span class="small muted" style="display:block">${esc(hint)}</span></span></label>`).join("")}</div>
@@ -116,6 +117,13 @@ async function notificationsSection(el) {
           <label class="small">Working hours <input type="time" data-hours="working_hours" data-edge="start" value="${esc(wh.start || "09:00")}"> to <input type="time" data-hours="working_hours" data-edge="end" value="${esc(wh.end || "17:00")}"></label>
           <label class="small">Quiet hours <input type="time" data-hours="quiet_hours" data-edge="start" value="${esc(qh.start || "22:00")}"> to <input type="time" data-hours="quiet_hours" data-edge="end" value="${esc(qh.end || "07:00")}"></label>
           <label class="small">Daily interruption limit <input type="number" min="1" max="50" data-pref-num="interruptions_per_day" value="${esc(String(budget))}" style="width:5em"></label>
+          <label class="small">Morning brief delivery
+            <select data-pref-str="morning_brief_channel" aria-label="Morning brief delivery">
+              <option value="none"${mbChan === "none" ? " selected" : ""}>In-app only</option>
+              <option value="slack"${mbChan === "slack" ? " selected" : ""}>Slack</option>
+              <option value="telegram"${mbChan === "telegram" ? " selected" : ""}>Telegram</option>
+            </select>
+          </label>
         </div>
       </div>
       ${systemNotificationsCard()}
@@ -143,6 +151,11 @@ async function notificationsSection(el) {
     if (e.target.closest("input[data-system-notifications]")) {
       if (e.target.checked && Magnus.notifyPermission?.() !== "granted") await Notices.turnOn(); else Notices.setSystem(e.target.checked);
       return draw();
+    }
+    const str = e.target.closest("select[data-pref-str]");
+    if (str) {
+      try { App.prefs = await Server.preferences.set({ [str.dataset.prefStr]: str.value }); toast("Saved."); } catch (err) { toast(err.message); }
+      return;
     }
     const h = e.target.closest("input[data-hours]");
     if (h) {

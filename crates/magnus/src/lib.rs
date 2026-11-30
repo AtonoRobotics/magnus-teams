@@ -105,6 +105,7 @@ pub mod memory_forget;
 pub mod memory_fresh_start;
 pub mod memory_index;
 pub mod message_file;
+pub mod morning_brief;
 pub(crate) mod net_guard;
 pub mod news_backlog;
 pub mod oauth;

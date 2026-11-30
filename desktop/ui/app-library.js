@@ -517,6 +517,7 @@ function wirePanel() {
       } catch (err) { toast(err.message); batchBtn.disabled = false; }
       return;
     }
+    if (typeof BriefingCard !== "undefined" && await BriefingCard.resolveStagedClick(e, el)) return;
     const stagedBtn = e.target.closest("button[data-staged-act]");
     if (stagedBtn) {
       const stId = stagedBtn.dataset.id;
