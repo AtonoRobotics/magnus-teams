@@ -24,12 +24,30 @@ function connectorRow(c) {
   </tr>`;
 }
 
-/** @param {AdminConnector[]} list */
-function connectorsHtml(list) {
+/**
+ * @typedef {{name: string, title: string, description: string, base_url: string, tools: number, needs_credential: boolean}} OwnGeneratedConnector
+ */
+
+/** @param {AdminConnector[]} list @param {OwnGeneratedConnector[]} [own] */
+function connectorsHtml(list, own) {
+  const custom = (own || []).length
+    ? `<section data-own-generated>
+        <h3>Your custom connectors</h3>
+        <p class="small muted">Built with Magnus for your account. Publishing creates a clean organisation copy without copying your personal credential.</p>
+        <table class="t"><thead><tr><th>Connector</th><th>Address</th><th>Tools</th><th></th></tr></thead>
+          <tbody>${(own || []).map(g => `<tr data-connector="${esc(g.name)}">
+            <td><strong>${esc(g.title)}</strong><div class="small muted">${esc(g.description)}</div></td>
+            <td class="small mono">${esc(g.base_url)}</td>
+            <td class="small">${g.tools}</td>
+            <td class="small"><button type="button" data-connector-publish>Publish to org</button></td>
+          </tr>`).join("")}</tbody></table>
+      </section>`
+    : "";
   return `<h2>Connectors</h2>
     <p class="small muted">To cut a connector off from every agent at once, use the kill switch above and choose the connector: running work that needs it stops.</p>
     <table class="t" data-connectors><thead><tr><th>Connector</th><th>Who may connect it</th><th>Open in shared projects</th><th>Connected by</th><th></th></tr></thead>
       <tbody>${list.map(connectorRow).join("")}</tbody></table>
+    ${custom}
     <div data-slack-admin></div>`;
 }
 
@@ -52,9 +70,9 @@ function connectorKeySheet(name) {
 }
 
 registerAdminSection("connectors", async el => {
-  /** @type {{connectors: AdminConnector[]}} */
+  /** @type {{connectors: AdminConnector[], own_generated?: OwnGeneratedConnector[]}} */
   const v = await Server.admin.connectors();
-  paint(el, connectorsHtml(v.connectors || []));
+  paint(el, connectorsHtml(v.connectors || [], v.own_generated || []));
   const slack = /** @type {?HTMLElement} */ (el.querySelector("[data-slack-admin]"));
   if (slack) await Channels.slackAdmin(slack);
   const again = () => AdminState.sections.get("connectors")?.(el);
@@ -75,6 +93,16 @@ registerAdminSection("connectors", async el => {
   };
   el.onclick = async e => {
     const t = /** @type {HTMLElement} */ (e.target);
+    if (t.matches("[data-connector-publish]")) {
+      const name = nameOf(t);
+      if (!name) return;
+      try {
+        const res = await Server.admin.publishConnector(name);
+        toast(res?.needs_credential ? `Published ${res.name}. Set its org key above.` : `Published ${res?.name || name}.`);
+      } catch (err) { failed(err); }
+      await again();
+      return;
+    }
     if (!t.matches("[data-connector-key]")) return;
     const name = nameOf(t), value = await connectorKeySheet(name);
     if (!value) return;

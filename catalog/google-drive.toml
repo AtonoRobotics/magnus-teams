@@ -1,47 +1,48 @@
 id = "google-drive"
-version = "1.0.0"
+version = "2.0.0"
 name = "Google Drive"
-summary = "Magnus can find and read your files, and create or copy files for you."
-# The Library's card and page (connectors spec, Catalog and connector
-# manifests; Library): who makes it, its category chip, what Magnus can do
-# with it, each scope in plain words (in the order of `scopes`), and what it
-# can and cannot do here, from its tools. `letters` and `tint` draw its tile
-# until the provider's own mark is in its listing.
+summary = "Magnus can find and read your Drive files, Google Docs and Sheets, and create or update files it made."
 publisher = "Google"
 category = "files"
-abilities = ["Find a file when you describe it", "Read documents, sheets and other files", "Create new files, or copies of yours"]
-asks = ["See and download your files", "Create files, and change the ones it made"]
-can = "Find, read and download your files, and create new files or copies"
-cannot = "Change or delete files it did not make, or share them"
+abilities = ["Find a file or folder when you describe it", "Read Google Docs, Sheets and other files", "Create new files or folders, and append to Docs or Sheets it made"]
+asks = ["See and download your files", "Create files and folders, and change the ones it made"]
+can = "Find, list and read your Google Drive files, Docs and Sheets, create new files or folders, and update Docs or Sheets it made"
+cannot = "Change, share or delete files it did not make"
 letters = "Dr"
 tint = "#1E7F5C"
-kind = "remote"
-endpoint = "https://drivemcp.googleapis.com/mcp/v1"
-# Its tools create and copy files in the person's own Drive (it cannot share).
+# Brokered over Google's Drive v3, Docs v1 and Sheets v4 (`brokered/drive`),
+# replacing the retired remote server (`drivemcp.googleapis.com`).
+kind = "brokered"
+endpoint = "sha256:382ffd3908a70d2c8d55a03d849832a3eb497bce9abf4520baa7c2d0908c25c2"
+hosts = ["www.googleapis.com", "docs.googleapis.com", "sheets.googleapis.com"]
+issuer = "https://accounts.google.com"
 audience = "private"
 label = "private+untrusted"
 registration = "preregistered"
 provider = "google"
-# Where a person removes Magnus at Google when Disconnect could not revoke it.
 remove_access = "https://myaccount.google.com/connections"
 scopes = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"]
 
-# Exactly the tools the live server lists (checked by tests/scratch/tests/google.rs).
 [tools]
 search_files = "read"
 list_recent_files = "read"
 get_file_metadata = "read"
-get_file_permissions = "read"
 read_file_content = "read"
-download_file_content = "read"
 create_file = "reversible_write"
-copy_file = "reversible_write"
+create_folder = "reversible_write"
+read_document = "read"
+append_document_text = "reversible_write"
+read_sheet_values = "read"
+append_sheet_rows = "reversible_write"
+update_sheet_values = "reversible_write"
 
-# What tells Magnus of something new here without anyone reading it
-# (decisions/2026-11-10-catalog-watched-reads.md): the files changed most
-# lately, by anyone, every fifteen minutes: one changed or shared that was
-# not among them before wakes. Google's server; its answer's shape is
-# checked against the first poll (a mismatch is logged).
+[reach]
+create_file = "self"
+create_folder = "self"
+append_document_text = "self"
+append_sheet_rows = "self"
+update_sheet_values = "self"
+
 [[watch]]
 tool = "list_recent_files"
 items = "/files"

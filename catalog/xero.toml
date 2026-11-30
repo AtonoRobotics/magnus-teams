@@ -1,0 +1,33 @@
+id = "xero"
+version = "1.0.0"
+name = "Xero"
+summary = "Magnus can read your Xero invoices, contacts and Profit and Loss reports, and save unsent draft invoices."
+publisher = "Xero"
+category = "work"
+abilities = ["Look up open, overdue and paid invoices", "Read Profit and Loss reports and customer or supplier contacts", "Save unsent draft invoices in Xero"]
+asks = ["Read your invoices, and save draft invoices", "See your customer and supplier contacts", "Read your financial reports", "Stay connected so you do not sign in again each hour"]
+can = "Read your connected Xero organisations, invoices, contacts and Profit and Loss reports, and save draft invoices"
+cannot = "Approve or email an invoice, move money, or delete accounting records"
+letters = "Xe"
+tint = "#13B5EA"
+kind = "brokered"
+endpoint = "sha256:a109149b34efbde968d4955fbba64ea1d89b84c7746c4102a06c95fb5bfbf258"
+hosts = ["api.xero.com"]
+issuer = "https://login.xero.com/identity"
+audience = "private"
+label = "private+untrusted"
+registration = "preregistered"
+provider = "xero"
+remove_access = "https://go.xero.com/Settings/ConnectedApps"
+scopes = ["accounting.transactions", "accounting.contacts.read", "accounting.reports.read", "offline_access"]
+
+[tools]
+list_organisations = "read"
+list_invoices = "read"
+get_invoice = "read"
+list_contacts = "read"
+get_profit_and_loss = "read"
+create_draft_invoice = "reversible_write"
+
+[reach]
+create_draft_invoice = "self"

@@ -298,6 +298,7 @@ const table = [
   ["admin.connectors", [], "GET", "/v1/admin/connectors", undefined],
   ["admin.updateConnector", ["git hub", { enabled: true }], "PATCH", "/v1/admin/connectors/git%20hub", { enabled: true }],
   ["admin.setConnectorCredential", ["gh", "k"], "PUT", "/v1/admin/connectors/gh/credential", { value: "k" }],
+  ["admin.publishConnector", ["erp 1", ["finance"]], "POST", "/v1/admin/connectors/erp%201/publish", { access_groups: ["finance"] }],
   ["admin.updates", [], "GET", "/v1/admin/updates", undefined],
   ["admin.install", [], "POST", "/v1/admin/updates/install", {}],
   ["admin.rollback", [], "POST", "/v1/admin/updates/rollback", {}],

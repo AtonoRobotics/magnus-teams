@@ -12,6 +12,7 @@
 
 mod analytics;
 mod catalogue;
+mod drafts;
 mod orders;
 mod store;
 
@@ -54,13 +55,27 @@ fn orders_summary(a: &Value, t: &str) -> Result<Value, Failure> {
 fn analytics(a: &Value, t: &str) -> Result<Value, Failure> {
     analytics::run(a, &store::live(t))
 }
+fn list_draft_orders(a: &Value, t: &str) -> Result<Value, Failure> {
+    drafts::list_draft_orders(a, &store::live(t))
+}
+fn create_draft_order(a: &Value, t: &str) -> Result<Value, Failure> {
+    drafts::create_draft_order(a, &store::live(t))
+}
+fn update_order_note(a: &Value, t: &str) -> Result<Value, Failure> {
+    drafts::update_order_note(a, &store::live(t))
+}
+fn add_order_tags(a: &Value, t: &str) -> Result<Value, Failure> {
+    drafts::add_order_tags(a, &store::live(t))
+}
 
 fn tools() -> Vec<Tool> {
     let st = json!({ "type": "string" });
     let n = json!({ "type": "integer" });
     let list = json!({ "type": "array", "items": { "type": "object" } });
+    let str_list = json!({ "type": "array", "items": st });
     let maybe = json!({ "type": ["string", "null"] });
     let search = obj(json!({ "query": st, "max_results": n, "cursor": st }), &[]);
+    let draft_line = obj(json!({ "variant_id": st, "quantity": n }), &["variant_id", "quantity"]);
     let tool = |name, description, input, output, run| Tool { name, description, input, output, run };
     vec![
         tool(
@@ -101,7 +116,7 @@ fn tools() -> Vec<Tool> {
         tool(
             "list-orders",
             "The newest orders, or those matching Shopify's order search (financial_status:paid, fulfillment_status:unfulfilled, created_at:>2026-11-01): number, date, total, items and statuses. Never who placed them. The last 60 days.",
-            search,
+            search.clone(),
             has(json!({ "orders": list, "next_cursor": maybe }), &["orders"]),
             list_orders,
         ),
@@ -125,6 +140,34 @@ fn tools() -> Vec<Tool> {
             obj(json!({ "query": st }), &["query"]),
             has(json!({ "columns": list, "rows": { "type": "array" }, "complete": { "type": "boolean" } }), &["columns", "rows", "complete"]),
             analytics,
+        ),
+        tool(
+            "list-draft-orders",
+            "List draft orders in the store admin (without customer details).",
+            search,
+            has(json!({ "draft_orders": list, "next_cursor": maybe }), &["draft_orders"]),
+            list_draft_orders,
+        ),
+        tool(
+            "create-draft-order",
+            "Create an unsent draft order in the store admin from product variant IDs and quantities, with an optional internal note or tags. Never emails an invoice or charges a card.",
+            obj(json!({ "lines": { "type": "array", "items": draft_line }, "note": st, "tags": str_list }), &["lines"]),
+            has(json!({ "id": st, "status": st }), &["id", "status"]),
+            create_draft_order,
+        ),
+        tool(
+            "update-order-note",
+            "Set or update the internal merchant note on an order.",
+            obj(json!({ "id": st, "note": st }), &["id", "note"]),
+            has(json!({ "id": st, "note": maybe }), &["id"]),
+            update_order_note,
+        ),
+        tool(
+            "add-order-tags",
+            "Add internal merchant tags to an order.",
+            obj(json!({ "id": st, "tags": str_list }), &["id", "tags"]),
+            has(json!({ "id": st, "added_tags": str_list }), &["id", "added_tags"]),
+            add_order_tags,
         ),
     ]
 }

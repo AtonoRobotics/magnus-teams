@@ -147,7 +147,7 @@ const Onboarding = (() => {
   function suiteRows() {
     const all = [...accounts(), ...workApps()];
     return SUITES.map(s => {
-      const eligible = all.filter(a => s.apps.includes(a.c.name) && (a.c.suite_eligible ?? a.c.name !== "google-drive"));
+      const eligible = all.filter(a => s.apps.includes(a.c.name) && a.c.suite_eligible !== false);
       const pending = eligible.filter(a => stateOf(a.c) !== "connected");
       if (pending.length < 2) return "";
       const names = pending.map(a => a.c.name).join(",");

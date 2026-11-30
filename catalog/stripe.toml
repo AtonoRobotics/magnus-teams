@@ -1,0 +1,34 @@
+id = "stripe"
+version = "1.0.0"
+name = "Stripe"
+summary = "Magnus can read your Stripe balances, customers, invoices, charges and subscriptions, and prepare unsent draft invoices."
+publisher = "Stripe"
+category = "work"
+abilities = ["Check available and pending balances", "Look up customers, invoices, charges and subscriptions", "Prepare unsent draft invoices for review in Stripe"]
+asks = ["Read your balances, customers, invoices, charges and subscriptions, and save draft invoices"]
+can = "Read your Stripe balances, customers, invoices, charges and subscriptions, and create unfinalized draft invoices"
+cannot = "Charge a card, move funds, issue payouts or refunds, or finalize and email an invoice"
+letters = "St"
+tint = "#635BFF"
+kind = "brokered"
+endpoint = "sha256:48a56a080a2c76a57a0a529ea77313ec3848f9ab4a8790fe4fffce671456655a"
+hosts = ["api.stripe.com"]
+issuer = "https://connect.stripe.com"
+audience = "private"
+label = "private+untrusted"
+registration = "preregistered"
+provider = "stripe"
+remove_access = "https://dashboard.stripe.com/settings/applications"
+scopes = ["read_write"]
+
+[tools]
+get_balance = "read"
+list_customers = "read"
+list_invoices = "read"
+get_invoice = "read"
+list_charges = "read"
+list_subscriptions = "read"
+create_draft_invoice = "reversible_write"
+
+[reach]
+create_draft_invoice = "self"

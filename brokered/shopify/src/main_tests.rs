@@ -238,15 +238,54 @@ fn a_request_is_one_post_to_the_stores_admin_api_with_its_token_header() {
 }
 
 #[test]
-fn every_tool_is_classed_in_the_manifest_and_reads() {
+fn draft_orders_notes_and_tags_stay_inside_the_store_without_customer_pii() {
+    let f = Fake::new(vec![json!({
+        "draftOrderCreate": {
+            "draftOrder": {
+                "id": "gid://shopify/DraftOrder/55",
+                "name": "#D55",
+                "status": "OPEN",
+                "createdAt": "2026-11-30T08:00:00Z",
+                "updatedAt": "2026-11-30T08:00:00Z",
+                "note2": "Wholesale restock",
+                "tags": ["b2b"],
+                "totalPriceSet": { "shopMoney": { "amount": "96.00", "currencyCode": "EUR" } }
+            },
+            "userErrors": []
+        }
+    })]);
+    let created = drafts::create_draft_order(&json!({ "lines": [{ "variant_id": "9", "quantity": 4 }], "note": "Wholesale restock", "tags": ["b2b"] }), &f.gql()).unwrap();
+    assert_eq!((created["id"].as_str(), created["status"].as_str(), created["total"].as_str()), (Some("gid://shopify/DraftOrder/55"), Some("OPEN"), Some("96.00 EUR")));
+    fits("create-draft-order", &created);
+
+    let note_fake = Fake::new(vec![json!({ "orderUpdate": { "order": { "id": "gid://shopify/Order/1001", "name": "#1001", "note": "Pack fragile" }, "userErrors": [] } })]);
+    let updated = drafts::update_order_note(&json!({ "id": "1001", "note": "Pack fragile" }), &note_fake.gql()).unwrap();
+    assert_eq!(updated["note"].as_str(), Some("Pack fragile"));
+    fits("update-order-note", &updated);
+
+    let tag_fake = Fake::new(vec![json!({ "tagsAdd": { "node": { "id": "gid://shopify/Order/1001" }, "userErrors": [] } })]);
+    let tagged = drafts::add_order_tags(&json!({ "id": "1001", "tags": ["priority"] }), &tag_fake.gql()).unwrap();
+    assert_eq!(tagged["added_tags"], json!(["priority"]));
+    fits("add-order-tags", &tagged);
+}
+
+#[test]
+fn every_tool_is_classed_in_the_manifest_with_self_scoped_writes() {
     let m: toml::Table = include_str!("../../../catalog/shopify.toml").parse().unwrap();
     let classed = m["tools"].as_table().unwrap();
+    let reach = m["reach"].as_table().unwrap();
     let mut names: Vec<&str> = classed.keys().map(String::as_str).collect();
     let mut listed: Vec<&str> = tools().iter().map(|t| t.name).collect();
     names.sort();
     listed.sort();
     assert_eq!(names, listed);
-    assert!(classed.values().all(|c| c.as_str() == Some("read")));
+    for (name, c) in classed {
+        let risk = c.as_str().unwrap();
+        assert!(["read", "reversible_write"].contains(&risk), "{name}: {risk}");
+        if risk == "reversible_write" {
+            assert_eq!(reach.get(name).and_then(|v| v.as_str()), Some("self"), "{name}");
+        }
+    }
     for t in tools() {
         assert_eq!((t.input["type"].as_str(), t.output["type"].as_str()), (Some("object"), Some("object")), "{}", t.name);
     }

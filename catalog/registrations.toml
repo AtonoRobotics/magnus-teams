@@ -100,3 +100,22 @@ returns = ["https://teams.pyrallon.ai/connected"]
 # signed answer is checked and handed on.
 kind = "confidential"
 name = "Magnus (Shopify app)"
+
+[stripe]
+kind = "confidential"
+name = "Magnus (Stripe Connect app)"
+web = "stripe"
+returns = ["https://teams.pyrallon.ai/connected"]
+
+[xero]
+kind = "confidential"
+name = "Magnus (Xero app)"
+web = "xero"
+returns = ["https://teams.pyrallon.ai/connected"]
+
+[quickbooks]
+kind = "confidential"
+name = "Magnus (QuickBooks Online app)"
+web = "quickbooks"
+returns = ["https://teams.pyrallon.ai/connected"]
+

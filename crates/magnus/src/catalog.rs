@@ -34,6 +34,9 @@ const SOURCES: &[&str] = &[
     include_str!("../../../catalog/linear.toml"),
     include_str!("../../../catalog/notion.toml"),
     include_str!("../../../catalog/shopify.toml"),
+    include_str!("../../../catalog/stripe.toml"),
+    include_str!("../../../catalog/xero.toml"),
+    include_str!("../../../catalog/quickbooks.toml"),
 ];
 
 #[derive(Deserialize, Clone, Debug)]
@@ -296,24 +299,35 @@ mod tests {
     }
 
     /// Shopify is brokered over each store's own Admin API: the store is
-    /// named at sign-in, its microVM reaches that one store, and it asks by
-    /// default for the reads its store context needs and nothing that
-    /// writes. The tools discovery calls keep their names.
+    /// named at sign-in, its microVM reaches that one store, and every write
+    /// (`create-draft-order`, `update-order-note`, `add-order-tags`) is
+    /// `reversible_write` with `reach = "self"`.
     #[test]
-    fn shopify_reads_each_connected_store_and_writes_nothing() {
+    fn shopify_and_systems_of_record_enforce_brokered_hosts_and_self_scoped_drafts() {
         let m = super::manifest("shopify").unwrap();
         let c = super::connector(m);
         assert_eq!((m.kind.as_str(), c.store_domain.as_deref(), c.registration.as_deref(), c.issuer.as_deref()), ("brokered", Some("myshopify.com"), Some("shopify"), None));
         assert!(c.hosts.is_empty(), "a store's host comes from its sign-in alone");
-        assert_eq!(m.scopes, ["read_products", "read_orders", "read_reports", "read_inventory"]);
-        assert!(m.scopes.iter().all(|s| s.starts_with("read_")));
-        for tool in ["get-shop-info", "search_products", "search_collections", "run-analytics-query"] {
+        assert_eq!(m.scopes, ["read_products", "read_orders", "read_reports", "read_inventory", "write_draft_orders", "write_orders"]);
+        for tool in ["get-shop-info", "search_products", "search_collections", "run-analytics-query", "list-draft-orders"] {
             assert_eq!(m.tools.get(tool).map(String::as_str), Some("read"), "{tool}");
         }
-        assert!(m.tools.values().all(|r| r == "read"), "every tool reads");
+        for tool in ["create-draft-order", "update-order-note", "add-order-tags"] {
+            assert_eq!(m.tools.get(tool).map(String::as_str), Some("reversible_write"), "{tool}");
+            assert_eq!(m.reach.get(tool).map(String::as_str), Some("self"), "{tool}");
+        }
         assert_eq!(m.label, "private+untrusted");
         let client = super::client("shopify").unwrap();
         assert_eq!((client.client_id.as_deref(), client.needs_secret()), (None, true));
+
+        let drive = super::manifest("google-drive").unwrap();
+        assert_eq!(drive.kind, "brokered");
+        assert_eq!(drive.hosts, ["www.googleapis.com", "docs.googleapis.com", "sheets.googleapis.com"]);
+        for fin in ["stripe", "xero", "quickbooks"] {
+            let fm = super::manifest(fin).unwrap();
+            assert_eq!(fm.kind, "brokered", "{fin}");
+            assert_eq!(fm.reach.get("create_draft_invoice").map(String::as_str), Some("self"), "{fin}");
+        }
     }
 
     /// Asana's V2 server takes only a registered client, and matches its

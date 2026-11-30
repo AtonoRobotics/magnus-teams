@@ -1,0 +1,33 @@
+id = "quickbooks"
+version = "1.0.0"
+name = "QuickBooks"
+summary = "Magnus can read your QuickBooks Online company details, customers, invoices and Profit and Loss reports, and save un-emailed draft invoices."
+publisher = "Intuit"
+category = "work"
+abilities = ["Look up invoices and customer balances", "Read Profit and Loss reports across date ranges", "Save un-emailed draft invoices in QuickBooks"]
+asks = ["Read your QuickBooks accounting records, reports and customers, and save draft invoices"]
+can = "Read your QuickBooks company details, customers, invoices and Profit and Loss reports, and save un-emailed draft invoices"
+cannot = "Email an invoice to a customer, move funds, or delete accounting transactions"
+letters = "Qb"
+tint = "#2CA01C"
+kind = "brokered"
+endpoint = "sha256:6946a29beaeace4f232a18f12facca3a64e61792fb5847cfac79b97c1e8b6dd9"
+hosts = ["quickbooks.api.intuit.com"]
+issuer = "https://appcenter.intuit.com/connect/oauth2"
+audience = "private"
+label = "private+untrusted"
+registration = "preregistered"
+provider = "quickbooks"
+remove_access = "https://accounts.intuit.com/app/account-manager/security"
+scopes = ["com.intuit.quickbooks.accounting"]
+
+[tools]
+get_company_info = "read"
+list_invoices = "read"
+get_invoice = "read"
+list_customers = "read"
+get_profit_and_loss = "read"
+create_draft_invoice = "reversible_write"
+
+[reach]
+create_draft_invoice = "self"

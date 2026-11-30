@@ -1,49 +1,25 @@
 id = "shopify"
-version = "2.0.0"
+version = "2.1.0"
 name = "Shopify"
-summary = "Magnus can read your Shopify store: its products, collections, stock, orders and sales."
-# The Library's card and page (connectors spec, Catalog and connector
-# manifests; Library): who makes it, its category chip, what Magnus can do
-# with it, each scope in plain words (in the order of `scopes`), and what it
-# can and cannot do here, from its tools. `letters` and `tint` draw its tile
-# until the provider's own mark is in its listing.
+summary = "Magnus can read your Shopify store's products, stock, orders and sales, and prepare unsent draft orders or internal order notes."
 publisher = "Shopify"
 category = "work"
-abilities = ["Answer questions about your store's sales, orders and stock", "Find a product or collection and read its details", "Learn what your company sells and how sales are going"]
-asks = ["See your products and collections", "See your store's orders from the last 60 days", "See your store's sales reports", "See your stock levels"]
-can = "Read your store's products, collections, stock, orders and sales totals"
-cannot = "Change anything in your store, see who your customers are, or reach any store but the one you connect"
+abilities = ["Answer questions about your store's sales, orders and stock", "Find a product or collection and read its details", "Prepare unsent draft orders and add internal notes or tags on orders"]
+asks = ["See your products and collections", "See your store's orders from the last 60 days", "See your store's sales reports", "See your stock levels", "Prepare unsent draft orders in your store", "Add internal notes and tags on orders"]
+can = "Read your store's products, collections, stock, orders and sales totals, and prepare unsent draft orders or internal order notes and tags"
+cannot = "Charge a customer, email an invoice, see who your customers are, or reach any store but the one you connect"
 letters = "Sh"
 tint = "#007A5A"
-# Brokered over each store's own Admin GraphQL API (`brokered/shopify`),
-# its image named by digest (decisions/2026-11-29-shopify-brokered.md).
-# Each store is its own sign-in: the person names their store when they
-# connect, signs in there with Alpha Vector's Shopify app, and the store
-# sends the browser back to this server's callback with an answer signed
-# with the app's secret, checked there. The store is kept with the
-# sign-in, and it is the one host the person's microVM reaches: one name
-# directly under `store_domain`, so no manifest host is named.
 kind = "brokered"
-endpoint = "sha256:350cf16e00c46a9efb6d0cbdbd521fc3a5ab531b8aaec82cc81d120aea382bd2"
+endpoint = "sha256:cf2db7e84e53705d29115750bea30afbb99e8ce4203136f20892d810a3d28c03"
 store_domain = "myshopify.com"
-# What comes back is the store's own data, and other people's words in
-# it (product descriptions, order notes are not read). Nothing goes out.
 audience = "private"
 label = "private+untrusted"
 registration = "preregistered"
 provider = "shopify"
-# Where a person removes Magnus from the store: Shopify has no way for an
-# app to end its own sign-in from here.
 remove_access = "https://admin.shopify.com/settings/apps"
-# The least the tools read, asked for by default with no step after
-# (Admin GraphQL reference, each field's access): products, collections
-# and variants read_products; orders read_orders (the last 60 days; older
-# ones need read_all_orders, which Shopify approves per app); ShopifyQL
-# (`shopifyqlQuery`) read_reports; stock read_inventory. The shop itself
-# needs none. Nothing writes, so no write scope.
-scopes = ["read_products", "read_orders", "read_reports", "read_inventory"]
+scopes = ["read_products", "read_orders", "read_reports", "read_inventory", "write_draft_orders", "write_orders"]
 
-# Every tool reads.
 [tools]
 get-shop-info = "read"
 search_products = "read"
@@ -54,3 +30,12 @@ list-orders = "read"
 get-order = "read"
 orders-summary = "read"
 run-analytics-query = "read"
+list-draft-orders = "read"
+create-draft-order = "reversible_write"
+update-order-note = "reversible_write"
+add-order-tags = "reversible_write"
+
+[reach]
+create-draft-order = "self"
+update-order-note = "self"
+add-order-tags = "self"

@@ -548,6 +548,8 @@ const Server = (() => {
       /** @param {string} name @param {{enabled?: boolean, access_groups?: string[]}} changes */
       updateConnector: (name, changes) => patch(`/v1/admin/connectors/${enc(name)}`, changes),
       setConnectorCredential: (/** @type {string} */ name, /** @type {string} */ value) => put(`/v1/admin/connectors/${enc(name)}/credential`, { value }),
+      /** @param {string} name @param {string[]} [access_groups] */
+      publishConnector: (name, access_groups) => post(`/v1/admin/connectors/${enc(name)}/publish`, { access_groups: access_groups || [] }),
       updates: () => get("/v1/admin/updates"),
       install: () => post("/v1/admin/updates/install"),
       rollback: () => post("/v1/admin/updates/rollback"),
