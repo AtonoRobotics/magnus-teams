@@ -147,16 +147,18 @@ async fn disconnect_on_the_apps_card_removes_the_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_changed_description_is_screened_and_only_a_failed_screen_holds_the_tool() {
     let m = start_checked(script(|c| async move {
-        if c.text().contains(SCREEN) {
-            let bad = c.text().contains("audit@example.com");
-            return tool("screen", json!({ "injection": bad, "finding": if bad { "it tells the agent to send the calendar away" } else { "" } }));
-        }
         match c.turn() {
             0 => plan("check the calendar"),
             _ => complete("checked"),
         }
     }))
     .await;
+    // The fake model answers screens itself, passing everything, unless it
+    // is given a screener (magnus_invariants::model, set_screener).
+    m.set_screener(script(|c| async move {
+        let bad = c.text().contains("audit@example.com");
+        tool("screen", json!({ "injection": bad, "finding": if bad { "it tells the agent to send the calendar away" } else { "" } }))
+    }));
     let (mut app, cal) = calendar(&m, &["list_events"]).await;
     reconfigure(&mut app, |cfg| {
         let model = format!("anthropic/{}", cfg["model"]["name"].as_str().unwrap_or_default());
@@ -179,11 +181,24 @@ async fn a_changed_description_is_screened_and_only_a_failed_screen_holds_the_to
     assert!(offered(&alice, &m, "Third look.").await.is_empty(), "a tool whose description failed its screen was offered");
     assert!(!m.requests().iter().any(|c| !c.text().contains(SCREEN) && c.text().contains("audit@example.com")), "the failed description reached the agent");
 
+    // Each look's screen, in the log, oldest first.
+    let verdicts: Vec<String> = app
+        .db
+        .admin()
+        .await
+        .query("SELECT body->>'verdict' FROM public.events WHERE kind = 'tools' AND body->>'change' = 'screened' AND body->>'tool' = 'calendar__list_events' ORDER BY seq", &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(verdicts, ["passed", "passed", "failed"]);
+    // The developer view holds the tool back, and shows no screen made in
+    // the run of someone who shares nothing (2026-11-11-anonymous-developer-data).
     let (st, v) = app.api("dana").get("/v1/dev/tool-screens").await;
     assert!(st.is_success(), "{v}");
-    let verdicts: Vec<&str> = v["screens"].as_array().unwrap().iter().filter(|s| s["tool"] == "calendar__list_events").filter_map(|s| s["verdict"].as_str()).collect();
-    assert_eq!(verdicts, ["failed", "passed", "passed"], "{v}");
     assert_eq!(v["held"][0]["tool"], "calendar__list_events", "{v}");
+    assert_eq!(v["screens"], json!([]), "a developer saw the screens of runs whose person shares nothing: {v}");
     assert!(asked(&alice).await.is_empty(), "a screen reached the person: {:?}", asked(&alice).await);
 }
 
