@@ -2,7 +2,7 @@
 // everything that needs the person is on the first screen of Tasks without
 // scrolling, sections come in order, a request's tasks show as one group
 // with its progress, a chat message's tasks as one card with their results
-// folded into one-liners, and a schedule shows its next run.
+// shown open, and a schedule shows its next run.
 //
 // MAGNUS_URL, MAGNUS_PERSON, MAGNUS_PASSWORD  where and who
 // MAGNUS_NEEDS     how many tasks wait on the person
@@ -49,10 +49,18 @@ await step("sign in", async () => {
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
 });
 
+// The work beside the conversation is the panel's: Approvals, at the foot of
+// the navigation, opens it, and its tabs (Activity, Tasks, Routines,
+// Approvals, Files, Apps) move between its pages
+// (decisions/2026-11-28-chat-first-navigation.md).
+const panelTab = async name => {
+  await page.locator("#side").getByRole("link", { name: /^Approvals/ }).click();
+  await page.locator("#detail").getByRole("navigation", { name: "Inspector" }).getByRole("link", { name }).click();
+};
+
 await step("actionable tasks lead and stay reachable without page scrolling", async () => {
   // Tasks opens beside the conversation.
-  await page.getByRole("link", { name: "Activity", exact: true }).click();
-  await page.getByRole("navigation", { name: "Activity views" }).getByRole("link", { name: "Tasks", exact: true }).click();
+  await panelTab(/^Tasks/);
   const rows = page.locator('#detail [data-section="needs"] .trow[data-state="needs"]');
   await until(`${needs} tasks needing you`, async () => await rows.count() === Number(needs));
   const order = await page.locator("section.tsec").evaluateAll(els => els.map(e => e.dataset.section));
@@ -67,7 +75,8 @@ await step("actionable tasks lead and stay reachable without page scrolling", as
     if(box.y<clip.y-1 || box.y+box.height>Math.min(win.height,clip.y+clip.height)+1)throw new Error('an actionable task cannot be reached inside its reading region');
     if(await page.evaluate(()=>window.scrollY)!==0)throw new Error('task navigation scrolled the application shell');
   }
-  const heading=await page.locator('#detail .detail-head').boundingBox();if(heading.y<0 || heading.y+heading.height>win.height)throw new Error('task header is clipped');
+  // The panel's head: Classic's .detail-head, the top of Nova's canvas.
+  const heading=await page.locator('#detail :is(.detail-head, .artifact-top)').first().boundingBox();if(heading.y<0 || heading.y+heading.height>win.height)throw new Error('task header is clipped');
   const send=await page.locator('#send').boundingBox();if(send.y<0 || send.y+send.height>win.height)throw new Error('task reading hides the composer');
   const group = page.locator(".tgroup", { hasText: "Plan the company offsite." });
   const progress = await group.locator(".ghead").innerText();
@@ -85,22 +94,23 @@ await step("the other tasks unfold on request", async () => {
   if (!(await group.locator("details[open]").count())) throw new Error("the group folded itself again");
 });
 
-await step("a chat message's tasks are one card, results one-liners", async () => {
+await step("a chat message's tasks are one card, results shown open", async () => {
   await page.goto(`${base}/#/chat/${thread}`);
   const card = page.locator("[data-chat-tasks]");
   await card.waitFor({ timeout: T });
   if (await card.count() !== 1) throw new Error(`${await card.count()} task cards for one message`);
   if (await card.locator("[data-chat-task]").count() !== 5) throw new Error("the card does not list the message's five tasks");
   await card.getByText("Write the invitation").waitFor({ timeout: T });
+  // A finished result is open in the conversation, its findings in view
+  // (decisions/2026-11-23-rich-agent-ux-bento-and-concurrency.md).
   const results = page.locator(".result > details");
-  await until("three folded results", async () => await results.count() === 3);
-  if (await page.locator(".result > details[open]").count()) throw new Error("a result is not folded");
-  await results.first().locator(":scope > summary").click();
+  await until("three results", async () => await results.count() === 3);
+  if (await page.locator(".result > details[open]").count() !== 3) throw new Error("a result is folded away");
   await results.first().getByText("The details are in the task.").waitFor({ timeout: T });
 });
 
 await step("a schedule shows its next run", async () => {
-  await page.getByRole("link", { name: /^Schedules/ }).click();
+  await panelTab(/^Routines/);
   const sched = page.locator("#detail [data-schedule]");
   await sched.first().waitFor({ timeout: T });
   await sched.first().getByText("Weekly invoice summary").waitFor({ timeout: T });
