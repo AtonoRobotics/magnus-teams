@@ -164,6 +164,9 @@ impl Kernel {
         if matches!(item.kind.as_str(), crate::a2a::REQUEST_ITEM | crate::a2a::REPLY_ITEM) {
             return self.outside_respond(p, &item, &decision).await;
         }
+        if item.kind == crate::shared::ask_peer::PEER_ASK_ITEM {
+            return self.peer_ask_respond(p, &item, &decision).await;
+        }
         // Masked as it arrives: an answer, a reason or a note may hold a
         // secret the person typed (spec, Typed secrets).
         let typed = body["text"].as_str().map(crate::typed_secrets::Typed::new);

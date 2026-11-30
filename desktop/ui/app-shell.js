@@ -7,7 +7,7 @@
 // it in a panel, and the sidebar. Everything it shows is read together
 // (refresh), so a task, a schedule or a decision is one object wherever it
 // appears, and acting on it anywhere redraws every place it is shown.
-const DECISION_KINDS=new Set(["monitor","secure_form","takeover_request","payment","approval","question","app_tools","deletion_request","endorsement","reshare_request"]);
+const DECISION_KINDS=new Set(["monitor","secure_form","takeover_request","payment","approval","question","app_tools","deletion_request","endorsement","reshare_request","peer_ask"]);
 // Magnus's own ideas (suggestions) are no decision waiting: they are in
 // Explore's For you (explore-ideas.js).
 // Whether an item asks the person to decide: an approval, a question, a

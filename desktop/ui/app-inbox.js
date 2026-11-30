@@ -6,7 +6,7 @@
 const KIND = {
   approval: "Approval", question: "Question", review: "Review", notice: "Stopped", message: "Note from the agent", observation: "Observation", interrupt: "Interruption",
   policy_proposal: "Policy proposal", suggestion: "Suggestion", app_tools: "App changed",
-  monitor: "Safety monitor", secure_form: "Secure sign-in", takeover_request: "Take over", payment: "Purchase", contract_change: "Contract change", deletion_request: "Deletion request", shared: "Shared with you", endorsement: "Company fact?", reshare_request: "Share request",
+  monitor: "Safety monitor", secure_form: "Secure sign-in", takeover_request: "Take over", payment: "Purchase", contract_change: "Contract change", deletion_request: "Deletion request", shared: "Shared with you", endorsement: "Company fact?", reshare_request: "Share request", peer_ask: "Collaborator request",
   outside_request: "Request from an outside agent", outside_reply: "Reply to an outside agent",
 };
 const TIER = { read: "reads", sandbox: "workspace only", reversible_write: "can be undone", irreversible: "cannot be undone", financial: "money", prohibited: "prohibited" };
@@ -111,6 +111,13 @@ function card(i, composed) {
       body = `<div class="what"><div class="field"><span>Chat</span><span>${esc(d.chat)}</span></div>
         <div class="field"><span>Asked by</span><span>${esc(d.by_name)}</span></div><div class="field"><span>To add</span><span>${esc(d.person_name)}</span></div></div>
         ${buttons(i, [["approve", `Add ${d.person_name || "them"}`, "primary"], ["decline", "Decline"]])}`;
+      break;
+    case "peer_ask":
+      body = `<div class="what"><div class="field"><span>From</span><span>${esc(d.asked_by_name || d.asked_by || "Collaborator")}</span></div>
+        <div class="field"><span>Where</span><span>${esc(d.workspace_name || d.workspace || "Shared project")}${d.channel_name ? ` · #${esc(d.channel_name)}` : ""}</span></div>
+        <div class="field"><span>Question</span><span class="pre">${esc(d.text || "")}</span></div></div>
+        <p class="small muted">Your Magnus will answer using your context and pass the outbound safety check before posting to the shared thread.</p>
+        ${buttons(i, [["answer", "Let my Magnus answer", "primary"], ["decline", "Decline"]])}`;
       break;
     // An entry to make a company fact: what it says, where it came from, and
     // what the server found when it checked its citations.
@@ -379,6 +386,7 @@ function needsInlineCard(i) {
     review: ["accept", "dismiss", "Accept", "Dismiss"],
     endorsement: ["endorse", "decline", "Endorse", "Decline"],
     reshare_request: ["approve", "decline", "Add", "Decline"],
+    peer_ask: ["answer", "decline", "Let my Magnus answer", "Decline"],
   };
   const quick = quickMap[i.kind];
   const fields = typeof askSummaryFields === "function" ? askSummaryFields(i) : { rows: [], body: "" };

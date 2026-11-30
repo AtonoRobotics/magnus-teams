@@ -77,12 +77,16 @@ fn whisper_label(others: bool) -> Label {
     Label { untrusted: others, private: true }
 }
 
-/// Only the owner's own whispers, whatever their role here.
+/// Only the owner's own whispers, whatever their role here. Public channel
+/// asks (`w.awaited`) already show live on their asking message unless held
+/// privately (`w.held.is_some()`).
 async fn mine(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, channel)): Path<(String, String)>) -> ApiResult {
     let view: Vec<Value> = k.read(|s| {
+        let asked_map = s.shared.workspace(&ws).map(|w| &w.chat.asked);
         s.shared
             .whispers_by(&ws, &channel, &p.id)
             .into_iter()
+            .filter(|w| !w.awaited || w.held.is_some() || !asked_map.is_some_and(|a| a.contains_key(&w.task)))
             .map(|w| {
                 let run = s.tasks.get(&w.task).and_then(|t| s.runs.get(&t.run_id));
                 json!({

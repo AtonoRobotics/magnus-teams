@@ -47,7 +47,10 @@ pub const ROUTINE_SENTENCE: &str = "When it is done, post the report to the comp
 
 /// A post others read, not taken back: an external action for the Rule of
 /// Two, read by the company's people in that channel.
-pub const BUILTINS: &[Builtin] = &[Builtin { name: TOOL, app: APP, risk: Risk::Irreversible, label: Label::PRINCIPAL, audience: Audience::Internal }];
+pub const BUILTINS: &[Builtin] = &[
+    Builtin { name: TOOL, app: APP, risk: Risk::Irreversible, label: Label::PRINCIPAL, audience: Audience::Internal },
+    Builtin { name: crate::shared::report::TOOL, app: APP, risk: Risk::Irreversible, label: Label::PRINCIPAL, audience: Audience::Internal },
+];
 
 type K = State<Arc<Kernel>>;
 
@@ -151,18 +154,24 @@ pub fn spec(name: &str) -> ToolSpec {
 
 /// Every spec the family can offer.
 pub fn specs() -> Vec<ToolSpec> {
-    vec![spec("report")]
+    vec![spec("report"), crate::shared::report::default_spec()]
 }
 
 impl Kernel {
-    /// The tool, for a person whose workspace has a report channel.
+    /// The report tools offered to `person`: Slack's report channel and any
+    /// shared project channels they collaborate in.
     pub(crate) fn report_specs(&self, person: &str) -> Vec<ToolSpec> {
-        report_of(self, person).map(|(_, r)| spec(&r.name)).into_iter().collect()
+        let mut out: Vec<ToolSpec> = report_of(self, person).map(|(_, r)| spec(&r.name)).into_iter().collect();
+        out.extend(self.shared_report_specs(person));
+        out
     }
 
-    /// Post the report, past the boundary: to the channel, with the
-    /// workspace's bot token, in as many messages as Slack takes.
+    /// Post the report, past the boundary: either to a shared project channel
+    /// (`shared_report`) or to the workspace's Slack report channel (`slack_report`).
     pub(crate) async fn report_tool(&self, a: &Action) -> Result<(String, bool, Option<Value>)> {
+        if a.tool == crate::shared::report::TOOL {
+            return self.shared_report_tool(a).await;
+        }
         let person = self.read(|s| s.runs.get(&a.run).map(|r| r.person.clone())).ok_or_else(|| anyhow!("unknown run {}", a.run))?;
         let (workspace, r) =
             report_of(self, &person).ok_or_else(|| anyhow!("there is no Slack report channel for this person: an admin picks one in Admin, and they link Slack in Settings"))?;

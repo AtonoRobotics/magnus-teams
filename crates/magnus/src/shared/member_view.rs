@@ -273,29 +273,39 @@ impl<'a, R: Runs> MemberView<'a, R> {
             return vec![];
         }
         let texts: BTreeMap<&str, &str> = self.w.channels.get(channel).map(|c| c.messages.iter().map(|m| (m.id.as_str(), m.text.as_str())).collect()).unwrap_or_default();
+        let mut seen = std::collections::BTreeSet::new();
         let mut out = vec![];
-        for r in self.ledger.runs_in(&self.w.id, channel) {
-            let Some(o) = self.runs.outcome(&r.task) else { continue };
-            let asked = self.w.chat.asked.get(&r.task).cloned();
+        let mut push_task = |task: &str, requester: &str, asked_thread: Option<&str>| {
+            if !seen.insert(task.to_string()) {
+                return;
+            }
+            let Some(o) = self.runs.outcome(task) else { return };
+            let asked = self.w.chat.asked.get(task).cloned();
             if asked.is_none() && !self.kept(channel, o.started) {
-                continue;
+                return;
             }
             let long = is_long(o.started, o.ended.unwrap_or(now), o.steps);
             let title = asked.as_deref().and_then(|m| texts.get(m)).map_or("Following up", |t| t).chars().take(MAX_TITLE_CHARS).collect();
             out.push(Work {
-                task: r.task.clone(),
-                requester: r.requester.clone(),
+                task: task.to_string(),
+                requester: requester.to_string(),
                 status: o.status,
                 steps: o.steps,
                 doing: o.doing.clone(),
                 title,
                 long,
-                thread: placement(r.thread.as_deref(), asked.as_deref(), long),
-                asked_in: r.thread.clone(),
+                thread: placement(asked_thread, asked.as_deref(), long),
+                asked_in: asked_thread.map(str::to_string),
                 started: o.started,
                 reason: o.reason.clone(),
                 asked,
             });
+        };
+        for r in self.ledger.runs_in(&self.w.id, channel) {
+            push_task(&r.task, &r.requester, r.thread.as_deref());
+        }
+        for w in self.ledger.awaited_in(&self.w.id, channel) {
+            push_task(&w.task, &w.owner, w.thread.as_deref());
         }
         out
     }

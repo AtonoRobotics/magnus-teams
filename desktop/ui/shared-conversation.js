@@ -67,12 +67,14 @@ function sharedComposer(s, thread) {
       if (!r?.agent && record) record.pendingRun = false;
       return async () => {
         if (r.agent) toast("Your Magnus is on it.");
+        else if (Array.isArray(r?.peer_asked) && r.peer_asked.length) toast("Asked their Magnus — queued in their Inbox for approval.");
         if (r.limited) toast(r.limited, 8000);
         await SharedChat.refresh();
       };
     },
     refresh: () => SharedChat.refresh(),
     mentions: partial => mentionChoices(Shared.home, partial),
+    peerAgents: partial => typeof peerAgentChoices === "function" ? peerAgentChoices(Shared.home, partial) : [],
     typed: () => { if (Date.now() - s.typedAt > SHARED_TYPING_PING_MS) { s.typedAt = Date.now(); Server.channels.typing(s.ws, s.channel).catch(() => {}); } },
   };
 }
@@ -100,14 +102,18 @@ function sharedLead(e, inThread, caps = { reactions: true, threads: true }) {
 }
 
 /**
- * Under a message: its reactions, and the replies that hang from it.
+ * Under a message: its reactions, live thread-move status chip for long work,
+ * and the replies that hang from it.
  * @param {ChatEntry} e @param {SharedReader} r @param {number} [count] in a thread, how many replies its first message has
  */
 function sharedExtras(e, r, count) {
   const reactions = Object.entries(e.reactions || {}).map(([x, people]) => `<button class="reaction${people.includes(r.me) ? " on" : ""}" data-react="${esc(x)}" aria-pressed="${people.includes(r.me)}" title="${esc(people.map(r.name).join(", "))}">${esc(x)} ${people.length}</button>`).join("");
+  const threadMove = !r.inThread && e.work?.long && e.work?.href
+    ? `<a class="replies small chip${e.work.status === "running" || e.work.status === "suspended" ? " run" : ""}" href="${esc(e.work.href)}" data-thread-work="${esc(e.work.status)}" data-open-thread="${esc(e.id)}">${e.work.status === "running" ? "Moved to thread · working…" : e.work.status === "suspended" ? "Moved to thread · waiting" : "Moved to thread · answered"}</a>`
+    : "";
   const replies = !r.inThread && e.replies ? `<a class="replies small" href="${sharedHref(r.ws, { kind: "channel", id: r.channel, thread: e.id })}" data-open-thread="${esc(e.id)}">${e.replies} ${e.replies === 1 ? "reply" : "replies"}${e.last_reply ? ` · last ${esc(when(e.last_reply))}` : ""}</a>` : "";
   const counted = count === undefined ? "" : `<div class="small faint thread-count">${count} ${count === 1 ? "reply" : "replies"}</div>`;
-  return `${reactions ? `<div class="reactions">${reactions}</div>` : ""}${replies}${counted}`;
+  return `${reactions ? `<div class="reactions">${reactions}</div>` : ""}${threadMove}${replies}${counted}`;
 }
 
 /**

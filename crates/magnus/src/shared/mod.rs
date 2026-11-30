@@ -17,6 +17,7 @@ mod admission_tests;
 mod agent;
 #[cfg(test)]
 mod ask_knowledge_tests;
+pub(crate) mod ask_peer;
 mod caller;
 mod change;
 pub mod chat;
@@ -60,6 +61,8 @@ mod own_view_tests;
 pub mod owner;
 #[cfg(test)]
 mod owner_tests;
+#[cfg(test)]
+mod phase4_tests;
 pub(crate) mod post_check;
 #[cfg(test)]
 pub(crate) mod post_check_tests;
@@ -74,6 +77,7 @@ mod project_share_tests;
 #[cfg(test)]
 mod recorded_run;
 pub(crate) mod reply;
+pub(crate) mod report;
 mod role;
 mod routes;
 mod routine_sweep;
@@ -464,6 +468,12 @@ impl Ledger {
     /// The answers that post themselves and have neither posted nor been held.
     pub fn awaiting_answers(&self) -> Vec<&Whisper> {
         self.whispers.values().filter(|w| w.awaited && !w.shared && w.held.is_none()).collect()
+    }
+
+    /// Personal-agent channel asks in `(workspace, channel)` that post to the
+    /// channel (`w.awaited`) and were not held privately (`w.held.is_none()`).
+    pub fn awaited_in(&self, workspace: &str, channel: &str) -> Vec<&Whisper> {
+        self.whispers.values().filter(|w| w.workspace == workspace && w.channel == channel && w.awaited && w.held.is_none()).collect()
     }
 
     pub fn whisper_of(&self, task: &str) -> Option<&Whisper> {

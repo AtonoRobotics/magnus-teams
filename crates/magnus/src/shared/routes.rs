@@ -320,8 +320,18 @@ pub(super) async fn post_and_ask(
     if no_agent {
         return Json(json!({ "id": id })).into_response();
     }
-    let why = if asked { Some(Why::Asked) } else { k.read(|s| s.shared.workspace(ws).and_then(|w| w.agent_answers(channel, role, &text))) };
-    let Some(why) = why else { return Json(json!({ "id": id })).into_response() };
+    let peer_asked = match super::ask_peer::queue_peer_asks(k, p, ws, channel, &id, thread.as_deref(), &text).await {
+        Ok(targets) => targets,
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
+    };
+    let why = if asked {
+        Some(Why::Asked)
+    } else {
+        k.read(|s| s.shared.workspace(ws).and_then(|w| w.agent_answers(channel, role, &text)).filter(|why| peer_asked.is_empty() || !matches!(why, Why::Helpful)))
+    };
+    let Some(why) = why else {
+        return if peer_asked.is_empty() { Json(json!({ "id": id })).into_response() } else { Json(json!({ "id": id, "peer_asked": peer_asked })).into_response() };
+    };
     let objective: String = text.trim().chars().take(super::reply::MAX_REPLY_OBJECTIVE_CHARS).collect();
     if let Some(reason) = crate::compartment::query_gate::scrub_check(&objective) {
         return Json(json!({ "id": id, "limited": reason })).into_response();
@@ -335,7 +345,11 @@ pub(super) async fn post_and_ask(
             ok_or_return!(
                 send(k, p, Change::Chat { workspace: ws.to_string(), chat: Chat::Asked { channel: channel.to_string(), message: id.clone(), task: task.clone() } }).await
             );
-            Json(json!({ "id": id, "task_id": task, "run_id": run, "agent": why })).into_response()
+            if peer_asked.is_empty() {
+                Json(json!({ "id": id, "task_id": task, "run_id": run, "agent": why })).into_response()
+            } else {
+                Json(json!({ "id": id, "task_id": task, "run_id": run, "agent": why, "peer_asked": peer_asked })).into_response()
+            }
         }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     }

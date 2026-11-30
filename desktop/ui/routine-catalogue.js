@@ -36,8 +36,12 @@ const RoutineCatalogue = (() => {
     times: {},
     /** The person's Slack report channel ("#name"), when they have one. */
     report: "",
+    /** Shared projects the person collaborates in (`{ id, name }[]`). @type {Array<{id: string, name: string}>} */
+    sharedProjects: [],
     /** Whether each entry posts its report there, by id. @type {Record<string, boolean>} */
     post: {},
+    /** Selected shared project id for `shared_report`, by entry id. @type {Record<string, string>} */
+    sharedTarget: {},
   };
 
   /** @returns {Promise<RoutineEntry[]>} */
@@ -54,6 +58,14 @@ const RoutineCatalogue = (() => {
       const r = await Server.reach.list();
       return String((r?.channels || []).find((/** @type {any} */ c) => c.id === "slack" && c.report)?.report || "");
     } catch { return ""; }
+  }
+
+  /** Shared projects the signed-in collaborator can report into (`role !== "guest"`). */
+  async function reportWorkspaces() {
+    try {
+      const list = await Server.workspaces?.list?.();
+      return Array.isArray(list) ? list.filter((/** @type {any} */ w) => w && w.id && w.role !== "guest").map((/** @type {any} */ w) => ({ id: String(w.id), name: String(w.name || w.id) })) : [];
+    } catch { return []; }
   }
 
   /** A schedule's words split into what comes before its time, and the time. @param {string} when */
@@ -75,7 +87,12 @@ const RoutineCatalogue = (() => {
       const i = e.inputs.find(x => x.key === key);
       return i ? (valueOf(e, i).trim() || i.placeholder) : all;
     });
-    return state.report && state.post[e.id] ? `${text.trim()} ${REPORT_SENTENCE}` : text;
+    const out = [text.trim()];
+    if (state.report && state.post[e.id]) out.push(REPORT_SENTENCE);
+    const wsId = state.sharedTarget[e.id] || "";
+    const ws = wsId ? state.sharedProjects.find(w => w.id === wsId) : null;
+    if (ws) out.push(`When it is done, post the report to the "${ws.name}" shared project with shared_report (workspace "${ws.id}").`);
+    return out.length > 1 ? out.join(" ") : text;
   }
 
   /** The schedule words with the chosen time. @param {RoutineEntry} e */
@@ -105,8 +122,12 @@ const RoutineCatalogue = (() => {
     const at = demand ? "" : `<label class="routine-field"><span>${esc(whenLabel(e.when).replace(/ at \d{1,2}:\d{2}$/, ""))} at</span><input type="time" data-routine-time="${esc(e.id)}" value="${esc(state.times[e.id] || time)}"></label>`;
     const accounts = e.per_account ? e.requires.filter(a => a.connected) : [];
     const post = state.report ? `<label class="routine-check"><input type="checkbox" data-routine-report="${esc(e.id)}"${state.post[e.id] ? " checked" : ""}> Post the report to ${esc(state.report)}</label>` : "";
+    const chosenWs = state.sharedTarget[e.id] || "";
+    const sharedPost = state.sharedProjects.length
+      ? `<label class="routine-field"><span>Post report to shared project</span><select data-routine-shared="${esc(e.id)}"><option value="">Keep private (don't post)</option>${state.sharedProjects.map(w => `<option value="${esc(w.id)}"${chosenWs === w.id ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`
+      : "";
     return `<div class="routine-install" data-install-for="${esc(e.id)}">
-      ${fields}${at}${post}
+      ${fields}${at}${post}${sharedPost}
       ${accounts.length > 1 ? `<p class="routine-note">It runs once for each of your accounts: ${esc(accounts.map(a => a.name).join(" and "))}.</p>` : ""}
       <details class="routine-what"><summary>What Magnus will do</summary><p>${esc(filled(e))}</p></details>
       ${state.error ? `<p class="routine-error" role="alert">${esc(state.error)}</p>` : ""}
@@ -176,7 +197,7 @@ const RoutineCatalogue = (() => {
   async function show(main, focus) {
     const seq = typeof App !== "undefined" ? App.seq : 0;
     let list;
-    try { [list, state.report] = await Promise.all([load(), reportChannel()]); } catch (err) { paint(main, `<div class="routines-page"><h1>Routines</h1><p class="routine-error">${esc(/** @type {Error} */ (err).message || "The routines could not be read.")}</p></div>`); return; }
+    try { [list, state.report, state.sharedProjects] = await Promise.all([load(), reportChannel(), reportWorkspaces()]); } catch (err) { paint(main, `<div class="routines-page"><h1>Routines</h1><p class="routine-error">${esc(/** @type {Error} */ (err).message || "The routines could not be read.")}</p></div>`); return; }
     if (typeof App !== "undefined" && seq !== App.seq) return;
     if (focus && list.some(e => e.id === focus && e.available)) { state.open = focus; state.error = ""; }
     const draw = () => paint(main, pageHtml(list));
@@ -208,12 +229,16 @@ const RoutineCatalogue = (() => {
       if (t.dataset?.routineInput) state.values[t.dataset.routineInput] = t.value;
       else if (t.dataset?.routineTime) state.times[t.dataset.routineTime] = t.value;
     };
-    // Ticking the box changes what Magnus will do: shown again at once.
+    // Ticking the box or picking a shared project changes what Magnus will do: shown again at once.
     main.onchange = ev => {
-      const t = /** @type {HTMLInputElement} */ (ev.target);
-      if (!t.dataset?.routineReport) return;
-      state.post[t.dataset.routineReport] = !!t.checked;
-      draw();
+      const t = /** @type {HTMLInputElement|HTMLSelectElement} */ (ev.target);
+      if (t.dataset?.routineReport) {
+        state.post[t.dataset.routineReport] = !!/** @type {HTMLInputElement} */ (t).checked;
+        draw();
+      } else if (t.dataset?.routineShared) {
+        state.sharedTarget[t.dataset.routineShared] = t.value;
+        draw();
+      }
     };
   }
 

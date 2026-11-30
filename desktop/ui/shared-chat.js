@@ -54,7 +54,7 @@ function sharedWork(w, r) {
   const icon = needs ? "need" : { running: "working", suspended: "working", completed: "done" }[status] || "stopped";
   const sub = status === "running" ? statusLineSlot({ task_id: w.task_id, status_line: line }, "sub why") : `<span class="sub why">${esc(line)}</span>`;
   const thread = w.thread && !r.inThread ? sharedHref(r.ws, { kind: "channel", id: r.channel, thread: w.thread }) : undefined;
-  return { id: w.task_id, status, icon, pill: needs ? `<span class="chip warn">Needs you</span>` : chip(status), title: workTitle(w.title), tip: thread ? "Open its thread" : workTitle(w.title), sub, by: who, requester: w.requester, href: thread };
+  return { id: w.task_id, status, icon, pill: needs ? `<span class="chip warn">Needs you</span>` : chip(status), title: workTitle(w.title), tip: thread ? "Open its thread" : workTitle(w.title), sub, by: who, requester: w.requester, href: thread, long: !!w.long };
 }
 
 /**
@@ -71,10 +71,22 @@ function sharedEntry(m, r) {
   return { ...m, kind: m.kind === "tasks" ? "work" : m.kind, files: m.files || [], work: work ? sharedWork(work, r) : undefined };
 }
 
-/** Who a partial @mention could be: your own Magnus first, then people. */
+/** Collaborators' personal Magnus agents (`@Dana's Magnus`) for peer asks. */
+function peerAgentChoices(home, partial) {
+  if (!home || !Array.isArray(home.members)) return [];
+  const q = String(partial || "").replace(/[\u2018\u2019]/g, "'").toLowerCase();
+  return home.members
+    .filter(m => m.id !== home.me && m.role !== "guest")
+    .map(m => ({ id: `agent:${m.id}`, name: `${m.name}'s ${home.agent.mention}`, agent: true, peer: true, memberName: m.name, memberId: m.id }))
+    .filter(p => !q || p.name.toLowerCase().startsWith(q) || p.memberName.toLowerCase().startsWith(q) || p.memberId.toLowerCase().startsWith(q))
+    .slice(0, 6);
+}
+
+/** Who a partial @mention could be: your own Magnus first, then people (plus `@Name's Magnus` when typing `'`). */
 function mentionChoices(home, partial) {
-  const q = (partial || "").toLowerCase();
-  const all = [{ id: home.agent.id, name: home.agent.mention, agent: true }, ...home.members.filter(m => m.id !== home.me)];
+  const q = String(partial || "").replace(/[\u2018\u2019]/g, "'").toLowerCase();
+  const peers = q.includes("'") || q.startsWith("agent:") ? peerAgentChoices(home, q.replace(/^agent:/, "")) : [];
+  const all = [{ id: home.agent.id, name: home.agent.mention, agent: true }, ...home.members.filter(m => m.id !== home.me), ...peers];
   return all.filter(p => p.name.toLowerCase().startsWith(q) || p.id.toLowerCase().startsWith(q)).slice(0, 6);
 }
 

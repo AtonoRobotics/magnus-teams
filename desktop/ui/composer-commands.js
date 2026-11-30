@@ -41,7 +41,7 @@ const ComposerCommands = (() => {
   function triggerAt(text, caret) {
     const pos = Math.max(0, Math.min(Number(caret ?? text.length), text.length));
     const head = text.slice(0, pos);
-    const m = head.match(/(?:^|\s)([/@])([\w.:-]*)$/);
+    const m = head.match(/(?:^|\s)([/@])([\w.:'\u2019-]*)$/);
     if (!m) return null;
     const raw = m[0];
     const lead = raw.startsWith("/") || raw.startsWith("@") ? 0 : 1;
@@ -52,7 +52,7 @@ const ComposerCommands = (() => {
   /**
    * Collect live `@` context items from App state and optional conversation people.
    * @param {string} query
-   * @param {{ mentions?: (q: string) => Array<{ name: string, agent?: boolean }> }} [conv]
+   * @param {{ mentions?: (q: string) => Array<{ name: string, agent?: boolean }>, peerAgents?: (q: string) => Array<{ name: string, agent?: boolean }> }} [conv]
    * @returns {ComposerChoice[]}
    */
   function contextChoices(query, conv) {
@@ -71,6 +71,20 @@ const ComposerCommands = (() => {
           inline: true,
           agent: !!p.agent,
         });
+      }
+    }
+    if (typeof conv?.peerAgents === "function") {
+      for (const p of conv.peerAgents(query) || []) {
+        if (!out.some(existing => existing.label === p.name)) {
+          out.push({
+            token: `@${p.name}`,
+            label: p.name,
+            hint: "Ask collaborator's Magnus",
+            kind: "person",
+            inline: true,
+            agent: true,
+          });
+        }
       }
     }
 
