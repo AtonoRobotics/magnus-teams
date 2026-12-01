@@ -27,7 +27,7 @@ pub(crate) const MAX_DEPTH: usize = 3;
 /// The most sub-agents one run may start, so a tree is bounded in breadth
 /// as in depth (decisions/2026-11-23-a-sub-agent-tree-shares-its-limits.md).
 pub(crate) const MAX_CHILDREN_PER_RUN: usize = 8;
-const MAX_CHILD_SHARE: f64 = 0.60;
+const MAX_CHILD_SHARE: f64 = 0.50;
 const DEFAULT_CHILD_SHARE: f64 = 0.40;
 const CHILD_WAIT_SECS: Duration = Duration::from_secs(30 * 60);
 const CHILD_POLL_MS: Duration = Duration::from_millis(250);
