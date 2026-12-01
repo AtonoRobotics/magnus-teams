@@ -162,21 +162,21 @@ fn said(id: &str, message: &Value, plan: &Plan) -> (String, bool, Option<Value>)
     match plan {
         Plan::Own => (format!("Message {id} is the person's own (a draft or mail they sent): it has no sender's unsubscribe header. Nothing was done."), true, None),
         Plan::Nothing => (
-            format!("Message {id} from {from} carries no unsubscribe header, so Magnus cannot unsubscribe from it. Tell the person; they can use the link in the message themselves."),
+            format!("Message {id} from {from} carries no unsubscribe header, so Magnus cannot unsubscribe from it. The person can still use the link in the message themselves."),
             false,
             Some(json!({ "sender": from, "outcome": "no_header" })),
         ),
         Plan::Mail { to, subject, mailto } => {
             let with = subject.as_ref().map_or_else(|| " (any subject)".to_string(), |s| format!(" with the subject {s:?}"));
             (
-                format!("{from}'s list unsubscribes by mail: a message to {to}{with} unsubscribes. Send it with the person's mail tools if they want it; it goes through the usual checks."),
+                format!("{from}'s list unsubscribes by mail: a message to {to}{with} unsubscribes. Sent with the person's mail tools, it goes through the usual checks."),
                 false,
                 Some(json!({ "sender": from, "list": to, "outcome": "mail", "to": to, "subject": subject, "mailto": mailto })),
             )
         }
         Plan::Page { url, host } => (
             format!(
-                "{from}'s list at {host} unsubscribes on its own page, not in one step. Open exactly {url} with browser_navigate (web_fetch only reads it): it is the address the sender gave. Then finish there yourself: press its unsubscribe or confirm button with browser_click, and if it asks for an address, type the person's own."
+                "{from}'s list at {host} unsubscribes on its own page, not in one step: {url}, exactly the address the sender gave. browser_navigate opens it (web_fetch only reads it), browser_click presses its unsubscribe or confirm button, and the person's own address may be typed where it asks for one."
             ),
             false,
             Some(json!({ "sender": from, "list": host, "outcome": "page", "page": url })),
@@ -258,7 +258,7 @@ impl Kernel {
 fn on_its_page(from: &str, url: &str, host: &str, what: &str, status: Option<u16>) -> (String, bool, Option<Value>) {
     (
         format!(
-            "{host} {what}, so it is not confirmed. The address is the sender's own: open exactly {url} with browser_navigate and finish there, pressing its unsubscribe or confirm button with browser_click. If the page will not load either, tell the person; they can use the link in the message themselves."
+            "{host} {what}, so it is not confirmed. The sender's own unsubscribe page is exactly {url}: browser_navigate opens it and browser_click presses its unsubscribe or confirm button. The person can also use the link in the message themselves."
         ),
         false,
         Some(json!({ "sender": from, "list": host, "outcome": "page", "page": url, "one_click_status": status })),

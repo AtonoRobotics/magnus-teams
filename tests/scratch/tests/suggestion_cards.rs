@@ -264,7 +264,7 @@ async fn a_decline_needs_a_reason_which_later_runs_read_in_the_ledger_also_after
         let line = |card: &str| ledger.lines().find(|l| l.contains(&format!("{card}: "))).unwrap_or_else(|| panic!("{card} is not in the ledger: {ledger}"));
         assert!(line(&id).contains(TITLE) && line(&id).contains("declined") && line(&id).contains("why-dec-42"), "{ledger}");
         assert!(line(&other).contains("not now"), "{ledger}");
-        assert!(ledger.contains("Never suggest any of it again"), "the ledger does not say a suggestion is made once: {ledger}");
+        assert!(ledger.contains("The server refuses a repeat"), "the ledger does not say a suggestion is made once: {ledger}");
     }
     // Bob's runs read none of it.
     chat(&app.api("bob"), "How is the week?").await;

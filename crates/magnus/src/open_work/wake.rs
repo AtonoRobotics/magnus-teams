@@ -103,8 +103,8 @@ impl Kernel {
         let Some(i) = self.read(|s| s.open_work.get(id).cloned()) else { return String::new() };
         let words = self.open_work_words(person, std::slice::from_ref(&i)).await.unwrap_or_default();
         let happened = match why {
-            Why::Replied => "A new message arrived on what it waits on: read it",
-            Why::Due => "Its time came with no reply: do what it says you will do then",
+            Why::Replied => "A new message arrived on what it waits on",
+            Why::Due => "Its time came with no reply",
         };
         let stopped: Vec<String> = match why {
             Why::Replied => self.read(|s| s.staged.stopped_plans_of(id).into_iter().map(|p| p.id.clone()).collect()),
@@ -117,10 +117,7 @@ impl Kernel {
             (None, Some(t)) => format!(" It came from task {t}."),
             _ => String::new(),
         };
-        format!(
-            "The open work that woke this {into}:\n{}{happened}, carry the work on, and record where it stands now with work_status and id {id}.{stopped}{from}\n\n",
-            super::tool::line(&i, words.get(&i.id))
-        )
+        format!("The open work that woke this {into}:\n{}{happened}. Its id for work_status is {id}.{stopped}{from}\n\n", super::tool::line(&i, words.get(&i.id)))
     }
 }
 

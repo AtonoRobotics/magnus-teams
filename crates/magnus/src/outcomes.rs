@@ -288,12 +288,12 @@ pub fn turn_text(task: &str, status: Status, attempt: u32, max: u32) -> String {
     // work (owner, 2026-11-16): the result is already there, and this
     // turn's reply shows only when it starts nothing after a failure.
     let next = match status {
-        Status::Completed => "The person already sees the result; this reply is not shown to them, so do not restate it. If the result shows the goal is not met yet, you may start a task with create_task to finish it: it runs with the authority and budget this task had, with no new approval. Otherwise reply with one word: Done.".to_string(),
+        Status::Completed => "The person already sees the result, and this reply is not shown to them. If the goal is not met yet, create_task can start a task toward it: it runs with the authority and budget this task had, with no new approval.".to_string(),
         _ if attempt >= max => format!(
-            "It has been retried {attempt} times, the limit set for this server, so start no new task. Tell the person what was tried, why it failed, and the one decision or permission it needs to go on."
+            "It has been retried {attempt} times, the limit set for this server, so no further retry of it can start. This reply is shown to the person."
         ),
         _ => format!(
-            "Work out why it failed. If a different approach can reach the goal, start it with create_task, changing what went wrong rather than repeating the same steps: it runs with the grants, rules and budget this task had, never more, and needs no new approval. That would be retry {} of {max}; the person is not shown this reply or the retry until it finishes, so say nothing more than what you are trying. If it cannot succeed without something from them, start nothing and tell them what failed and the one decision or permission it needs.",
+            "create_task can start another attempt at the goal: it runs with the grants, rules and budget this task had, never more, and needs no new approval. The same steps repeated meet the same failure. That would be retry {} of {max}. If a task starts, this reply and the retry are not shown to the person until it finishes; if nothing starts, this reply is shown to them.",
             attempt + 1
         ),
     };
@@ -423,7 +423,7 @@ impl Kernel {
             return Err(format!("task {of}, whose outcome this turn returns, is gone"));
         };
         if n >= max {
-            return Err(format!("task {of} has been retried {n} times, the limit set for this server; tell the person what happened and the one decision or permission it needs"));
+            return Err(format!("task {of} has been retried {n} times, the limit set for this server, so no further retry of it can start"));
         }
         if named.is_some() && named != t.grant.as_deref() {
             let had = t.grant.as_deref().map(|g| format!("grant {g}")).unwrap_or_else(|| "no grant".into());
@@ -652,9 +652,12 @@ mod tests {
         let left = turn_text("t1", Status::Failed, 0, 2);
         assert!(left.contains("retry 1 of 2") && left.contains("create_task") && left.contains("not a message from the person"), "{left}");
         let spent = turn_text("t3", Status::Failed, 2, 2);
-        assert!(spent.contains("start no new task") && spent.contains("one decision or permission"), "{spent}");
+        assert!(spent.contains("no further retry of it can start") && spent.contains("shown to the person"), "{spent}");
         let done = turn_text("t3", Status::Completed, 2, 2);
         assert!(done.contains("finished") && done.contains("not shown to them"), "{done}");
+        for t in [&left, &spent, &done] {
+            assert!(!t.contains("one decision or permission it needs") && !t.contains("Work out") && !t.contains("reply with"), "the turn scripts the model: {t}");
+        }
     }
 
     /// A retry is grouped under the person's own message, never under the

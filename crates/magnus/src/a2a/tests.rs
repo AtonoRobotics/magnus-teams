@@ -374,7 +374,7 @@ fn an_outside_agents_report_is_not_evidence_and_what_it_changed_is_read_back() {
         a.input["read_back"] = json!({ "tool": "crm__get_record", "input": { "id": "42" }, "expect": { "/status": "closed" } });
         let v = s.k.execute(a).await.unwrap();
         let Verdict::Done { text, is_error: false, .. } = v else { panic!("the send did not go") };
-        assert!(text.contains("does not match") && text.contains("Do not report this as done"), "the agent's report was taken as done: {text}");
+        assert!(text.contains("does not match") && text.contains("not confirmed done"), "the agent's report was taken as done: {text}");
         assert_eq!(crm.sent().len(), 1, "what it changed was not read back");
         let found = s.k.read(|st| st.evidence.read_backs(&r).to_vec());
         assert_eq!(found.iter().map(|b| b.matches).collect::<Vec<_>>(), vec![Some(false)], "{found:?}");

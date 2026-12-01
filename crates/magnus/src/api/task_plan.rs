@@ -29,7 +29,7 @@ fn told(plan: &Value, version: u32) -> String {
         })
         .collect();
     format!(
-        "The person edited this task's plan (now version {version}). Follow it from your next step: do the units not done, in order, and drop nothing they kept. Keep it current with task_plan as you work.\n{}",
+        "The person edited this task's plan (now version {version}). It holds from your next step: the units not done, in order, with every unit they kept. task_plan keeps it current.\n{}",
         units.join("\n")
     )
 }

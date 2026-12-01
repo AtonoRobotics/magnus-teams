@@ -129,7 +129,7 @@ fn a_rule_never_answers_a_payment_or_an_ask_first() {
 #[test]
 fn dont_allow_tells_the_agent_to_carry_on_without_it() {
     let said = declined(Some("not this week"));
-    assert!(said.contains("did not allow") && said.contains("not this week") && said.contains("Carry on"), "{said}");
+    assert!(said.contains("did not allow") && said.contains("not this week") && said.contains("nothing else waits on it") && !said.contains("do not try"), "{said}");
 }
 
 /// Exactly four asks exist. Every rule the kernel raises maps to one of

@@ -128,7 +128,7 @@ impl Kernel {
                 .collect()
         });
         if theirs.is_empty() {
-            format!("{id:?} is not one of the person's signed-in browsers, and they have none: they add one themselves. Use the app's own tools, or tell the person.")
+            format!("{id:?} is not one of the person's signed-in browsers, and they have none: only they can add one.")
         } else {
             format!("{id:?} is not one of the person's signed-in browsers. Theirs, by id: {}. Give one of those ids.", theirs.join(", "))
         }

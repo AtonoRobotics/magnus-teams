@@ -34,11 +34,11 @@ static TELLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// What the discovery run is named in the run inspector.
 const DISCOVERY_TITLE: &str = "Getting to know you";
 
-/// How the welcome's message ends, with an app to read and without one.
+/// What the welcome is told of reading their apps, with an app to read and without one.
 fn closing(reads: bool) -> String {
     match reads {
-        true => format!("End with this sentence, exactly: \"{STILL_READING}\""),
-        false => "They have not connected any of their work apps yet: end by saying that once they connect one (their mail, calendar, Asana, Slack or the like), you will read it to learn how they work.".into(),
+        true => format!("Their apps are being read now, and the server ends your welcome with: \"{STILL_READING}\""),
+        false => "They have not connected any of their work apps yet. One they connect (their mail, calendar, Asana, Slack or the like) is read to learn how they work.".into(),
     }
 }
 

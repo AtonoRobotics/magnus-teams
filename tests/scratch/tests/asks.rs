@@ -56,7 +56,7 @@ async fn the_person_sees_one_sentence_and_the_agent_never_sees_it() {
     assert_ne!(done["waiting_on"], "approval", "the agent did not carry on: {done}");
     assert_eq!(mail.effects("send"), 0, "a send nobody allowed went out");
     let seen: String = m.requests().iter().map(|c| c.text()).collect();
-    assert!(seen.contains("did not allow this action") && seen.contains("Carry on with what does not depend on it"), "the agent was not told to carry on");
+    assert!(seen.contains("did not allow this action") && seen.contains("nothing else waits on it"), "the agent was not told nothing waits on it");
     assert!(!seen.contains(&sentence), "the agent saw the card");
 }
 

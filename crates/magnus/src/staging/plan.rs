@@ -139,7 +139,7 @@ impl Kernel {
         let words = plan_words(&plan);
         let id = self.stage_item(&send, &run, &f, shown.as_ref(), StageMeta { kind, dests: &dests, reason: PLANNED, plan: Some(plan) }).await?;
         Ok((
-            format!("Planned {id}: it is held for the person to approve, and once they have it goes {words}. Nothing went out yet. Carry on with the rest of your work."),
+            format!("Planned {id}: it is held for the person to approve, and once they have it goes {words}. Nothing went out yet, and nothing else waits on it."),
             false,
             Some(json!({ "id": id, "at": at })),
         ))

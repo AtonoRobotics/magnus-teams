@@ -92,7 +92,7 @@ impl Kernel {
             // the person's ask first stops the action, and the model is told why.
             if self.read(|s| s.compartments.of(&run.id).is_open_web()) {
                 let why = format!(
-                    "{} is stopped: {}{} says to ask the person first, and a web research worker asks no one. Leave it out, or say in your answer that the person's rule stopped it",
+                    "{} is stopped: {}{} needs the person's approval first, and a web research worker asks no one",
                     a.tool,
                     whose(&r, "the person's own rule"),
                     quoted_words(&r)

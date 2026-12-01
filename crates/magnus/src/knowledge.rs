@@ -316,7 +316,7 @@ impl Kernel {
         // it again).
         let mut said = format!("Filed {id} as {integrity}, readable by {}.", readers_text(&readers));
         if let Some(why) = self.knowledge.behind_on(&id) {
-            said.push_str(&format!(" It cannot be searched yet ({why}); it is indexed as soon as the index takes it. Do not file it again."));
+            said.push_str(&format!(" It cannot be searched yet ({why}); it is indexed as soon as the index takes it. Filing it again would file a second copy."));
         }
         if let Some(spec) = spec {
             said.push_str(&match self.extract_value(&run, &id, &spec).await {

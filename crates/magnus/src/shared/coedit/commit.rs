@@ -97,10 +97,7 @@ impl Kernel {
             return Ok(Landed::Refused(why));
         }
         if self.read(|s| s.shared.workspace(c.ws).is_some_and(|w| w.files.contains_key(c.name))) {
-            return Ok(Landed::Refused(format!(
-                "{} is already in the project: read it with team_read_file and propose a change with team_propose_edit, or pick another name",
-                c.name
-            )));
+            return Ok(Landed::Refused(format!("{} is already in the project: team_read_file reads it and team_propose_edit proposes a change to it", c.name)));
         }
         let earlier: Vec<String> =
             self.read(|s| s.shared.workspace(c.ws).map(|w| w.coedit.of_ask(ask).into_iter().filter(|o| o.name == c.name).map(|o| o.id.clone()).collect()).unwrap_or_default());

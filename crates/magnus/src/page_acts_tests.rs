@@ -214,7 +214,7 @@ fn the_gate_lets_the_confirm_click_through_and_holds_typed_data() {
         let typed = decisions(&s, &r, "c4");
         assert!(typed.iter().any(|(stage, outcome)| stage == "policy" && outcome == "deny"), "typed data went through: {typed:?}");
         let crate::boundary::Verdict::Done { text, is_error: true, .. } = v else { panic!("typed data was not refused") };
-        assert!(text.contains("Ask the person for it in the chat"), "{text}");
+        assert!(text.contains("What the person writes in the chat can be typed") && !text.contains("Ask the person"), "{text}");
         s.done().await;
     });
 }

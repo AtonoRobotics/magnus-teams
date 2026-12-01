@@ -12,7 +12,7 @@ use std::time::Duration;
 const CHAT: &str = "talking with the person you work for in a chat";
 const PASS: &str = "You keep the person's long-term memory";
 const REVIEW: &str = "reviewing one person's state";
-const ASK: &str = "say where the work stands with work_status";
+const ASK: &str = "has not recorded where its work stands with work_status";
 const WOKE: &str = "The open work that woke this turn";
 const TURN: &str = "open work you recorded in this conversation woke";
 const CARRIED: &str = "Dana sent the figures (carried-9).";
@@ -26,10 +26,10 @@ fn said(c: &Conversation) -> String {
     first["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")
 }
 
-/// The item a woken turn names: "... with work_status and id work_x."
+/// The item a woken turn names: "... Its id for work_status is work_x."
 fn woken_id(text: &str) -> String {
     let text = &text[text.find(WOKE).unwrap_or(0)..];
-    let at = text.find("and id ").map(|i| i + "and id ".len()).unwrap_or(text.len());
+    let at = text.find("work_status is ").map(|i| i + "work_status is ".len()).unwrap_or(text.len());
     text[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()
 }
 

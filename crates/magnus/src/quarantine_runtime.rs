@@ -416,9 +416,7 @@ impl Kernel {
         });
         if is_error {
             told["failed"] = json!(true);
-            told["note"] = json!(
-                "The call failed. What was said about it may be untrusted, so it is stored behind opaque_body_handle and not shown; carry on without it, or try another way."
-            );
+            told["note"] = json!("The call failed. What was said about it may be untrusted, so it is stored behind opaque_body_handle and not shown.");
         }
         let (data, picture) = crossing(data);
         if picture {

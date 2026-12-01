@@ -116,7 +116,7 @@ async fn shown_components_are_checked_and_prose_is_refused() {
     let (_, a) = ask(&app.api("alice"), "Where are our offices?", None).await;
     assert_eq!((a["text"].clone(), a["view"].clone()), (json!("Two offices, London and Paris."), offices()), "{a}");
     let results: Vec<String> = chat_calls(&m, "Where are our offices?").iter().skip(1).flat_map(|c| c.last_results()).map(|r| format!("{}: {}", r.is_error, r.text)).collect();
-    assert!(results[0].starts_with("true: ") && results[0].contains("say that in your answer"), "{results:?}");
+    assert!(results[0].starts_with("true: ") && results[0].contains("a chat answer does not show"), "{results:?}");
     assert!(results[1].starts_with("true: ") && results[1].contains("lat must be a number from -90 to 90"), "{results:?}");
     assert!(results[2].starts_with("false: "), "{results:?}");
 }

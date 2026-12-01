@@ -163,7 +163,7 @@ impl Kernel {
                 if off.is_empty() {
                     (format!("Read back with {}: it matches what was done.", rb.read), found, Some(true))
                 } else {
-                    (format!("Read back with {}: it does not match what was done ({} differs). Do not report this as done.", rb.read, off.join(", ")), found, Some(false))
+                    (format!("Read back with {}: it does not match what was done ({} differs), so it is not confirmed done.", rb.read, off.join(", ")), found, Some(false))
                 }
             }
             Verdict::Done { text, .. } => (format!("Not read back: {} could not be read ({}).", rb.read, first_line(&text)), Value::Null, None),

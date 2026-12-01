@@ -101,7 +101,7 @@ impl Files {
     pub fn deletion_section(&self, person: &str, at: DateTime<Utc>) -> String {
         let oldest = at - Duration::days(TELL_DAYS);
         let gone = self.deleted.get(person).into_iter().flatten().filter(|(_, t)| *t < at && *t >= oldest).map(|(p, _)| p.as_str());
-        crate::deleted_files::section("These files you made on the person's own computer were deleted by them. They are gone: do not rely on them or recreate them.", gone)
+        crate::deleted_files::section("These files you made on the person's own computer were deleted by them. They are gone.", gone)
     }
 }
 

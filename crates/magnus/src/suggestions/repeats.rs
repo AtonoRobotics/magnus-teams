@@ -220,7 +220,7 @@ pub(crate) fn repeated<'a>(earlier: &'a [Earlier], title: &str, goal: &str, now:
 /// of it, never its words (they may come from a run that read mail).
 pub(crate) fn refusal(e: &Earlier) -> String {
     format!(
-        "this repeats {}, which {} on {}. Do not suggest it again in any words: what the person declined stays declined, and one still waiting needs no second card. A retry will not help.",
+        "this repeats {}, which {} on {}. What the person declined stays declined, in any words, and one still waiting already has its card. A retry will not help.",
         e.id,
         e.became.words(),
         e.at.format("%Y-%m-%d")

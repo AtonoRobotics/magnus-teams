@@ -332,12 +332,9 @@ pub fn reasoning(details: &Value) -> Value {
 }
 
 /// What the waiting call is told when the person does not allow it: that
-/// action stops, and the agent carries on with what does not depend on it.
+/// action stops, and nothing else waits on it.
 pub fn declined(text: Option<&str>) -> String {
-    format!(
-        "The person did not allow this action{}. It was not done; do not try it again. Carry on with what does not depend on it.",
-        text.map(|t| format!(": {t}")).unwrap_or_default()
-    )
+    format!("The person did not allow this action{}. It was not done, and nothing else waits on it.", text.map(|t| format!(": {t}")).unwrap_or_default())
 }
 
 /// The card as the client draws it for `viewer`: one sentence, the exact
@@ -585,7 +582,7 @@ pub(crate) async fn outcome_unknown(k: &Kernel, a: &Action, f: &Facts) -> Result
         k.emit("kernel", ev).await?;
     }
     Ok(format!(
-        "{} may have reached {app}, and {app} cannot tell a repeat from a new request, so it was not sent again. Its outcome is unknown: check in {app} before doing it again.",
+        "{} may have reached {app}, and {app} cannot tell a repeat from a new request, so it was not sent again. Its outcome is unknown; {app} itself shows whether it happened.",
         a.tool
     ))
 }

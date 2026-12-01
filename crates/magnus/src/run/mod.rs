@@ -38,8 +38,7 @@ const MAX_IMAGES_IN_CONTEXT: usize = 2;
 /// A contract change once work has started: the criteria stand (spec rev 140: checking is internal, never asked).
 /// What a call of the retired task_contract, or an answer to a contract
 /// change asked before rev 147, tells the agent.
-pub(crate) const CONTRACT_RETIRED: &str =
-    "Task contracts are retired: nothing needs recording before you act. Do the work, check it the way the work allows, and report it with task_complete.";
+pub(crate) const CONTRACT_RETIRED: &str = "Task contracts are retired: nothing needs recording before acting. task_complete records the finished work.";
 
 /// What a chat turn runs under: answer, start a task, propose a schedule,
 /// or ask.
@@ -120,18 +119,18 @@ fn harness_text(who: &str, search: bool, sandbox: bool, browser: bool, watched: 
         s.push_str("\nNone of their connected apps is watched, so nothing new in them wakes you; you see their contents only when you read them.\n");
     } else {
         let list = watched.iter().map(|(app, m)| format!("{app} (checked every {m} minutes)")).collect::<Vec<_>>().join(", ");
-        s.push_str(&format!("\nYou also wake on your own when something new arrives in their connected apps: {list}, and at once where the service pushes a notification. Each arrival starts a review in which you read it and decide whether to tell them, suggest work, act within a grant, or stay quiet. So you do get notified of their new email and other items in these apps.\n"));
+        s.push_str(&format!("\nYou also wake on your own when something new arrives in their connected apps: {list}, and at once where the service pushes a notification. Each arrival starts a review run of its own. So you do get notified of their new email and other items in these apps.\n"));
     }
     if search {
-        s.push_str("\nFor quick public fact lookups when not holding private data, call web_search directly (and web_fetch if needed) to answer fast in minimal model calls. For multi-page research, interactive browsing, or any web lookup while holding private data, use research_web (it runs in an isolated OpenWeb worker with no private data).\n");
+        s.push_str("\nYou can search the web with web_search, and web_fetch reads a page, in this run itself. research_web runs multi-page research and interactive browsing in an isolated OpenWeb worker with no private data, so it reaches the open web even while this run holds private data.\n");
     } else {
-        s.push_str("\nYou cannot search the web; you can still fetch a page when given its address or delegate public browsing to research_web.\n");
+        s.push_str("\nYou cannot search the web; web_fetch still reads a page at a given address, and research_web browses the public web in an isolated worker.\n");
     }
     if sandbox {
-        s.push_str("\nYou have a sandbox, a fresh VM from the sandbox image with /workspace: check your work there the way it allows, by running your tests or a demo, before you report it.\n");
+        s.push_str("\nYou have a sandbox, a fresh VM from the sandbox image with /workspace, where tests and demos run.\n");
     }
     if browser {
-        s.push_str("\nYou can drive a web browser with the browser tools (for public browsing while holding private data, use research_web).\n");
+        s.push_str("\nYou can drive a web browser with the browser tools; research_web browses the public web without this run's private data.\n");
     }
     s
 }
@@ -416,7 +415,7 @@ impl Kernel {
         let utc_now = run.created_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let mut text = harness_text(&who, self.web.can_search(), self.sandboxes.available(), self.browser.available(), &watched);
         text.push_str(&format!(
-            "\nCurrent local time for {who} when this run started: {} ({zone_name}; UTC: {utc_now}). Use this to resolve relative dates and times such as \"today\" or \"tomorrow at 9:00 AM\".\n",
+            "\nCurrent local time for {who} when this run started: {} ({zone_name}; UTC: {utc_now}). Relative dates and times resolve against it, such as \"today\" or \"tomorrow at 9:00 AM\".\n",
             local_now.format("%A, %Y-%m-%d %H:%M")
         ));
         // How they work, beside their zone, once they set it: what a calendar
@@ -675,7 +674,7 @@ mod tests {
         let full = harness_text("bob", true, true, true, &[("Gmail".into(), 5)]);
         assert!(full.contains("Gmail (checked every 5 minutes)"), "the harness does not say their email wakes it: {full}");
         assert!(full.contains("you do get notified of their new email"), "{full}");
-        assert!(full.contains("call web_search directly"), "{full}");
+        assert!(full.contains("You can search the web with web_search"), "{full}");
         assert!(full.contains("fresh VM"), "{full}");
         assert!(full.contains("browser tools"), "{full}");
         assert!(!full.contains("You cannot search the web"), "{full}");
@@ -689,8 +688,8 @@ mod tests {
     fn identity_states_the_spec_traits() {
         for prompt in [INSTRUCTIONS, CHAT_INSTRUCTIONS] {
             assert!(!prompt.contains("You say how sure you are"), "{prompt:.120}");
-            assert!(prompt.contains("would decide differently"), "{prompt:.120}");
-            assert!(prompt.contains("A qualifier on a routine answer is a failure"), "{prompt:.120}");
+            // What Magnus says is never scripted (decisions/2026-12-01-the-model-is-never-told-what-to-say.md).
+            assert!(!prompt.contains("would decide differently") && !prompt.contains("A qualifier on a routine answer"), "{prompt:.120}");
             assert!(prompt.contains("never turn a routine request into an open-ended investigation"), "{prompt:.120}");
             assert!(prompt.contains("never treat usefulness as permission to act"), "{prompt:.120}");
         }

@@ -296,9 +296,9 @@ impl Kernel {
             ("takeover_request", "done" | "decline") => {
                 let steps = self.read(|st| st.runs.get(&run).map_or(0, |r| r.replies.len() as u32));
                 let said = if decision == "done" {
-                    "The person says they did that step themselves. Take a fresh screenshot before going on."
+                    "The person says they did that step themselves. The screen may have changed since your last screenshot."
                 } else {
-                    "The person chose not to take over, so that step will not be done for this task. Decide what to do instead."
+                    "The person chose not to take over, so that step will not be done for this task."
                 };
                 evs.push((&actor, resolve(None)));
                 evs.push(("kernel", Ev::Notice { run: run.clone(), step: steps, text: said.to_string() }));

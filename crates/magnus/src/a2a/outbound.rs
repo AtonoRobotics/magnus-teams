@@ -168,7 +168,7 @@ impl Kernel {
                     } else if off.is_empty() {
                         (Some(tool.clone()), found, Some(true), format!("Read back with {tool}: it matches what the outside agent reported."))
                     } else {
-                        (Some(tool.clone()), found, Some(false), format!("Read back with {tool}: it does not match ({} differs). Do not report this as done.", off.join(", ")))
+                        (Some(tool.clone()), found, Some(false), format!("Read back with {tool}: it does not match ({} differs), so it is not confirmed done.", off.join(", ")))
                     }
                 }
                 Ok(Verdict::Done { .. }) | Err(_) => (Some(tool.clone()), Value::Null, None, format!("Not read back: {tool} could not be read.")),
@@ -190,10 +190,7 @@ impl Kernel {
             Ok(result) => {
                 let (_, state, said) = read_task(&result, &task);
                 let _ = self.emit("kernel", Ev::OutsideAgent(Change::TaskMoved { key: key.into(), state: state.clone() })).await;
-                let text = format!(
-                    "{} (read after a restart; the task was not sent again.) Its report is not evidence: check what it changed before you report it done.",
-                    answer(&agent, &task, &state, &said)
-                );
+                let text = format!("{} (read after a restart; the task was not sent again.) Its report is not evidence of what it changed.", answer(&agent, &task, &state, &said));
                 tracing::info!("{}: resumed outside task {task} with GetTask", a.tool);
                 Resumed::Answer { text, data: Some(json!({ "agent": agent.id, "task": task, "state": state })) }
             }

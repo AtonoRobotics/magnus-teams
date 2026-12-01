@@ -497,7 +497,7 @@ impl crate::kernel::Kernel {
             section("Approvals waiting", approvals),
             section("Open disagreements", disagreements),
             section("Open commitments", commitments),
-            section("Already told them (do not tell again what these say)", told)
+            section("Already told them", told)
         )
         .chars()
         .take(6000)

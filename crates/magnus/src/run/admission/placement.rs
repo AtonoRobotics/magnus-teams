@@ -33,7 +33,7 @@ fn record_placement(kind: &RunKind, tool: &str) -> Option<String> {
     if tool == "show" {
         return (!kind.is_chat_turn()).then(|| "show is for chat. A task's outcome is the deliverable of task_complete.".to_string());
     }
-    kind.is_chat_turn().then(|| format!("{tool} is not available in chat. When the work is done, reply with your answer as text."))
+    kind.is_chat_turn().then(|| format!("{tool} is not available in chat; a chat turn's answer is its text reply."))
 }
 
 /// The run records every run has: the rich-answer tools.

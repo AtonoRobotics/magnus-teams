@@ -160,9 +160,9 @@ impl crate::kernel::Kernel {
             format!("Their calls still happened: {}.", done.iter().map(|(n, k)| format!("{n} ×{k}")).collect::<Vec<_>>().join(", "))
         };
         let closing = if final_try {
-            "Do not repeat that approach: switch to a different tool or strategy, or call task_fail if the task truly cannot be done."
+            "The same approach gets the same result. If the run goes in circles again, it stops for the person; task_fail ends a task that cannot be done."
         } else {
-            "Do not repeat that approach: diagnose why it failed and switch to a different tool, path, or strategy to reach the goal."
+            "The same approach gets the same result."
         };
         let note = format!("You were going in circles: {signal}. Your {} latest replies were taken out of this conversation. {did} {closing}", to - from);
         self.emit("kernel", crate::events::Ev::ContextReset(crate::events::ContextResetPayload { run: run.id.clone(), from, to, signal: signal.into(), note })).await?;

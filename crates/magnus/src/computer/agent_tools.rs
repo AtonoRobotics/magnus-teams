@@ -85,7 +85,7 @@ impl Kernel {
             Err(e) => return Ok(Some((format!("Your computer could not be made ready: {e}"), true, None))),
         };
         if self.read(|s| s.computers.get(&id).is_some_and(|c| c.controller.is_some())) {
-            return Ok(Some(("A person has control of this computer, so this was refused. Wait until they hand it back.".to_string(), true, None)));
+            return Ok(Some(("A person has control of this computer, so this was refused. Its tools work again once they give control back.".to_string(), true, None)));
         }
         let room = Duration::from_secs(super::wake::ROOM_WAIT_MINUTES * SECONDS_PER_MINUTE);
         if let Err(e) = self.wake_in_turn(&id, actor, room).await {

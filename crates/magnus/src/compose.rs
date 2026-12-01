@@ -166,7 +166,7 @@ pub fn validate(view: &Value, files: &[String]) -> Result<(), String> {
                     .ok_or(format!("{at}.columns needs 1 to {MAX_COLUMNS} strings"))?;
                 let rows = c["rows"].as_array().ok_or(format!("{at}.rows must be a list of rows"))?;
                 if rows.len() > MAX_ROWS {
-                    return Err(format!("{at} has more than {MAX_ROWS} rows; deliver a file instead"));
+                    return Err(format!("{at} has more than {MAX_ROWS} rows, the most a table holds; a file holds any number"));
                 }
                 for (i, r) in rows.iter().enumerate() {
                     let cells = r.as_array().ok_or(format!("{at}.rows[{i}] must be a list"))?;
@@ -272,7 +272,7 @@ pub fn validate_shown(view: &Value) -> Result<(), String> {
     for (n, c) in view.as_array().into_iter().flatten().enumerate() {
         let kind = c["type"].as_str().unwrap_or_default();
         if KINDS.contains(&kind) && !SHOWN.contains(&kind) {
-            return Err(format!("component {n} is a {kind}: say that in your answer; show only {}", SHOWN.join(", ")));
+            return Err(format!("component {n} is a {kind}, which a chat answer does not show beside its text; it shows only {}", SHOWN.join(", ")));
         }
     }
     validate(view, &[])
@@ -306,8 +306,8 @@ mod tests {
 
     #[test]
     fn chat_shows_only_what_text_cannot_carry() {
-        assert!(validate_shown(&json!([{ "type": "list", "items": ["a"] }])).unwrap_err().contains("say that in your answer"));
-        assert!(validate_shown(&json!([{ "type": "image", "file": "x.png" }])).unwrap_err().contains("show only"));
+        assert!(validate_shown(&json!([{ "type": "list", "items": ["a"] }])).unwrap_err().contains("a chat answer does not show"));
+        assert!(validate_shown(&json!([{ "type": "image", "file": "x.png" }])).unwrap_err().contains("shows only"));
         assert!(validate_shown(&json!([{ "type": "stat", "label": "Revenue", "value": 41.7 }])).is_ok());
         assert!(validate_shown(&json!([{ "type": "script", "text": "<script>" }])).unwrap_err().contains("unknown type"));
     }

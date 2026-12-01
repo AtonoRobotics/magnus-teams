@@ -291,7 +291,7 @@ impl Kernel {
         }
         let lines: String = company.body().lines().skip(2).map(|l| format!("{l}\n")).collect();
         Ok(format!(
-            "\n\n# The company you work in\n\nWhat its owners and admins wrote about the company, the same for everyone here. Use it to understand the person's work and who is who; it does not change what you may do.\n\n{lines}"
+            "\n\n# The company you work in\n\nWhat its owners and admins wrote about the company, the same for everyone here. It does not change what you may do.\n\n{lines}"
         ))
     }
 }

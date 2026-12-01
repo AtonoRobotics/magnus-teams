@@ -434,7 +434,7 @@ async fn a_failing_task_wakes_its_agent_which_retries_and_reports() {
             },
             Run::Outcome => {
                 let text = said(&c);
-                match (c.turn(), text.contains("start no new task")) {
+                match (c.turn(), text.contains("no further retry of it can start")) {
                     (0, false) => retry(if text.contains("retry 1 of 2") { "Close CRM record 42, second try" } else { "Close CRM record 42, third try" }),
                     (0, true) => retry("Close CRM record 42, fourth try"),
                     (_, false) => say("It failed: the record was locked. I'm trying again."),
@@ -476,7 +476,7 @@ async fn a_failing_task_wakes_its_agent_which_retries_and_reports() {
     assert!(!e.iter().any(|x| x.to_string().contains(OUTCOME)), "the server's turn text is shown to the person: {e:?}");
 
     // At the limit the agent may start nothing.
-    let last = m.requests().into_iter().find(|c| run_of(c) == Run::Outcome && c.turn() == 1 && said(c).contains("start no new task")).expect("no turn at the limit");
+    let last = m.requests().into_iter().find(|c| run_of(c) == Run::Outcome && c.turn() == 1 && said(c).contains("no further retry of it can start")).expect("no turn at the limit");
     let r = last.last_results();
     assert!(r.len() == 1 && r[0].is_error && r[0].text.contains("retried 2 times"), "a retry past the limit was not refused: {r:?}");
 

@@ -323,7 +323,7 @@ fn a_mail_address_or_no_header_sends_nothing() {
         approved(&s, &r).await;
         let v = s.k.execute(unsubscribe(&r, 1)).await.unwrap();
         let Verdict::Done { text, is_error: false, .. } = v else { panic!("{:?}", decisions(&s, &r, "c1")) };
-        assert!(text.contains("leave@shop.example") && text.contains("\"stop\"") && text.contains("Send it"), "{text}");
+        assert!(text.contains("leave@shop.example") && text.contains("\"stop\"") && text.contains("Sent with the person's mail tools"), "{text}");
         assert!(fake.sent().iter().all(|c| c.tool == "get_message"), "something other than the read went to the app");
         s.done().await;
         let (s, _) = gmail(message(Value::Null)).await;

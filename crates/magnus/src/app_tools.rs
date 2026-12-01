@@ -52,9 +52,10 @@ impl Kernel {
         let mut t = "The person's apps (their Library), as of now. A connected app's tools are offered to you. For one they have not connected, offer_app puts its card in front of them, saying what it is for; only they sign in. find_apps and app_details tell you more.\n".to_string();
         for (c, state) in &apps {
             let l = line(c, *state);
-            let refused = (*state == State::Connected).then(|| self.refused(c, person)).flatten().map(|r| {
-                format!("Connected, but the app refused Magnus when asked for its tools ({r}), so none of them can be used now. Tell the person plainly that the app is refusing Magnus; do not try another way, such as the browser.")
-            });
+            let refused = (*state == State::Connected)
+                .then(|| self.refused(c, person))
+                .flatten()
+                .map(|r| format!("Connected, but the app refused Magnus when asked for its tools ({r}), so none of them can be used now."));
             let says = match state {
                 State::Connected if refused.is_some() => refused.as_deref().unwrap_or_default(),
                 State::Connected => "Connected.",
@@ -84,7 +85,7 @@ impl Kernel {
         found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
         let apps: Vec<Value> = found.into_iter().map(|(_, l)| l).collect();
         if apps.is_empty() {
-            return json!({ "apps": [], "note": "No app in the person's Library does that. Say so plainly; do not suggest one that is not there." });
+            return json!({ "apps": [], "note": "No app in the person's Library does that." });
         }
         json!({ "apps": apps })
     }
@@ -143,7 +144,7 @@ impl Kernel {
             return (format!("offer_app needs why: what the app is for here, in a short sentence (at most {MAX_WHY} characters)."), true, None);
         }
         let Some((c, state)) = self.apps_of(person).into_iter().find(|(c, _)| c.name == name) else {
-            return (format!("{name} is not in the person's Library, so it cannot be offered. find_apps lists what is; if nothing fits, say so."), true, None);
+            return (format!("{name} is not in the person's Library, so it cannot be offered. find_apps lists what is."), true, None);
         };
         let t = line(&c, state);
         if state == State::Connected {

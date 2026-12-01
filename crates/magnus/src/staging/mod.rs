@@ -311,7 +311,7 @@ impl Kernel {
         // Nothing exists in the app yet: the model is told it is held, never
         // that a draft was saved (decisions/2026-11-23-staged-sends-are-performed.md).
         Ok(format!(
-            "Action {id} was not done: it is held for the person to review and send, because its destination is outside the current request's envelope ({reason}). Nothing went out. Carry on with the rest of your work."
+            "Action {id} was not done: it is held for the person to review and send, because its destination is outside the current request's envelope ({reason}). Nothing went out, and nothing else waits on it."
         ))
     }
 

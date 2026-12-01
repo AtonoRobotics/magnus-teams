@@ -207,10 +207,10 @@ fn contains_opaque_secret_token(s: &str) -> bool {
 pub(crate) fn check_budget_before_classify(run_key: &str, query_bytes: usize) -> std::result::Result<(), String> {
     with_budget(run_key, |b| {
         if b.denials >= MAX_QUERY_DENIALS_PER_RUN {
-            return Err(format!("web query limit reached after {MAX_QUERY_DENIALS_PER_RUN} denied queries in this run; carry on without further web queries"));
+            return Err(format!("web query limit reached after {MAX_QUERY_DENIALS_PER_RUN} denied queries in this run; no further web query runs in this run"));
         }
         if b.bytes_used.saturating_add(query_bytes) > MAX_TAINTED_QUERY_BYTES_PER_RUN {
-            return Err(format!("web query byte budget ({MAX_TAINTED_QUERY_BYTES_PER_RUN} bytes per run) exceeded; use shorter queries or finish with what you have"));
+            return Err(format!("web query byte budget ({MAX_TAINTED_QUERY_BYTES_PER_RUN} bytes per run) exceeded; a shorter query may still fit"));
         }
         Ok(())
     })
@@ -264,10 +264,10 @@ impl Kernel {
         let qbytes = query.len();
         let persisted = self.read(|s| s.security.query_budget(scope_key));
         if persisted.denials >= MAX_QUERY_DENIALS_PER_RUN {
-            return Ok(Some(format!("web query limit reached after {MAX_QUERY_DENIALS_PER_RUN} denied queries in this turn; carry on without further web queries")));
+            return Ok(Some(format!("web query limit reached after {MAX_QUERY_DENIALS_PER_RUN} denied queries in this turn; no further web query runs in this turn")));
         }
         if persisted.bytes_used.saturating_add(qbytes) > MAX_TAINTED_QUERY_BYTES_PER_RUN {
-            return Ok(Some(format!("web query byte budget ({MAX_TAINTED_QUERY_BYTES_PER_RUN} bytes per turn) exceeded; use shorter queries or finish with what you have")));
+            return Ok(Some(format!("web query byte budget ({MAX_TAINTED_QUERY_BYTES_PER_RUN} bytes per turn) exceeded; a shorter query may still fit")));
         }
         if let Err(reason) = check_budget_before_classify(scope_key, qbytes) {
             return Ok(Some(reason));
@@ -316,7 +316,7 @@ pub(crate) fn constructed_url_refusal(raw_url: &str) -> String {
     if let Some(reason) = scrub_check(trimmed) {
         return format!("web URL denied: {reason}. Remove credentials or sensitive identifiers");
     }
-    "cannot open a constructed URL directly from a private conversation with untrusted content; call research_web with a clean public query instead (it runs in an isolated OpenWeb worker with autonomous search, page fetch, and browser navigation/clicking)".into()
+    "cannot open a constructed URL directly from a private conversation with untrusted content; research_web runs a clean public query in an isolated OpenWeb worker with autonomous search, page fetch, and browser navigation/clicking".into()
 }
 
 #[cfg(test)]

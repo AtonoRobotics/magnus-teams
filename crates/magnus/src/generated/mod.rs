@@ -69,7 +69,7 @@ impl Kernel {
         let (name, needs_cred) = (c.name.clone(), d.needs_credential());
         self.emit(&format!("kernel:connector:{person}"), Ev::ConnectorAdded { connector: c }).await?;
         self.sync_definitions(&person).await;
-        let next = if needs_cred { "It needs a credential, which the person adds under Connectors. Do not ask them for it in chat." } else { "It is ready." };
+        let next = if needs_cred { "It needs a credential, which only the person can add, under Connectors." } else { "It is ready." };
         Ok((format!("Built the connector {name}. {next}"), false, Some(json!({ "connector": name }))))
     }
 

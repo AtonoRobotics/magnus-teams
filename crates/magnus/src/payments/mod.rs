@@ -375,8 +375,8 @@ impl Kernel {
             }
         }
         Ok(match outcome {
-            Status::Ready => (format!("The person approved it. purchase_id: {id}. Open the seller's checkout page and call purchase_fill."), false, None),
-            _ => (format!("The person did not approve this purchase in Link ({}). Do not buy it another way.", spend.status), true, None),
+            Status::Ready => (format!("The person approved it. purchase_id: {id}. purchase_fill fills it in on the seller's checkout page."), false, None),
+            _ => (format!("The person did not approve this purchase in Link ({}). What they declined stays declined, whichever way it is bought.", spend.status), true, None),
         })
     }
 

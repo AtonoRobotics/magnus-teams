@@ -81,7 +81,7 @@ impl Kernel {
                 evs.extend(crate::inbox::reply(
                     &run,
                     &call_id,
-                    "No one answered in time, so this was not sent. It is kept as a draft for the person. Do not retry it; carry on with what does not depend on it.",
+                    "No one answered in time, so this was not sent. It is kept as a draft for the person, and nothing else waits on it.",
                     true,
                     Label::PRINCIPAL,
                 ));
@@ -90,7 +90,7 @@ impl Kernel {
                 evs.extend(crate::inbox::reply(
                     &run,
                     &call_id,
-                    "This waits for the person's answer and was not done. Carry on with everything that does not depend on it; you will be told if they allow it.",
+                    "This waits for the person's answer and was not done; nothing else waits on it. You are told if they allow it.",
                     true,
                     Label::PRINCIPAL,
                 ));

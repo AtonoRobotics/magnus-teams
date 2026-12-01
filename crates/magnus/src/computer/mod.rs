@@ -260,7 +260,7 @@ impl Ledger {
             .flat_map(|c| &c.deleted_files)
             .filter(|f| f.at < at && f.at >= oldest)
             .map(|f| f.path.as_str());
-        crate::deleted_files::section("These files were deleted from the person's computer. They are gone: do not rely on them or recreate them.", gone)
+        crate::deleted_files::section("These files were deleted from the person's computer. They are gone.", gone)
     }
 
     fn add(&mut self, id: &str, owner: &Owner, role: Role) {
