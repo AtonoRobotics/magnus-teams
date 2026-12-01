@@ -43,13 +43,16 @@ pub fn ambient_staging_allowed(is_magnus_held: bool) -> bool {
     is_magnus_held
 }
 
+const TRIAGE_PREVIEW_CHARS: usize = 8_000;
+const ACTIONABLE_HINTS: [&str; 10] = ["review requested", "assigned", "mention", "comment", "reply", "question", "request", "approve", "action required", "pull request"];
+
 /// Fast, deterministic pre-triage for watched connector diffs so empty or
 /// automated-noise polls do not burn an LLM review wake.
 pub fn triage_watched_diff(app: &str, remote: &str, fresh_count: usize, data: &serde_json::Value) -> TriageDecision {
     if fresh_count == 0 {
         return TriageDecision { actionable: false, urgency: Urgency::Ignore, category: SignalCategory::Other };
     }
-    let hay = format!("{app} {remote} {}", data.to_string().chars().take(1200).collect::<String>()).to_ascii_lowercase();
+    let hay = format!("{app} {remote} {}", data.to_string().chars().take(TRIAGE_PREVIEW_CHARS).collect::<String>()).to_ascii_lowercase();
     if hay.contains("ci") && (hay.contains("fail") || hay.contains("error") || hay.contains("broken")) {
         return TriageDecision { actionable: true, urgency: Urgency::High, category: SignalCategory::CiFailure };
     }
@@ -62,9 +65,10 @@ pub fn triage_watched_diff(app: &str, remote: &str, fresh_count: usize, data: &s
     if hay.contains("deadline") || hay.contains("overdue") || hay.contains("due ") {
         return TriageDecision { actionable: true, urgency: Urgency::Medium, category: SignalCategory::Deadline };
     }
-    // Suppress automated newsletter / no-reply / unsubscribe-only noise when it is the sole signal.
-    let noise = ["noreply@", "no-reply@", "newsletter", "unsubscribe", "marketing@", "notifications@github.com"];
-    if fresh_count == 1 && noise.iter().any(|n| hay.contains(n)) && !hay.contains("review requested") && !hay.contains("assigned") {
+    // Suppress automated newsletter / marketing / unsubscribe-only noise when it is the sole signal
+    // and contains no actionable cues (mentions, replies, reviews, assignments, requests).
+    let noise = ["noreply@", "no-reply@", "newsletter", "unsubscribe", "marketing@"];
+    if fresh_count == 1 && noise.iter().any(|n| hay.contains(n)) && !ACTIONABLE_HINTS.iter().any(|h| hay.contains(h)) {
         return TriageDecision { actionable: false, urgency: Urgency::Ignore, category: SignalCategory::Other };
     }
     TriageDecision { actionable: true, urgency: Urgency::Medium, category: SignalCategory::FollowUp }
@@ -89,5 +93,10 @@ mod tests {
         assert!(ci.actionable && ci.urgency == Urgency::High && ci.category == SignalCategory::CiFailure);
         let cal = triage_watched_diff("google-calendar", "list_events", 1, &json!({ "summary": "Board meeting" }));
         assert!(cal.actionable && cal.category == SignalCategory::MeetingPrep);
+        let gh = triage_watched_diff("google-gmail", "list_messages", 1, &json!({ "from": "notifications@github.com", "body": "New comment on PR #42" }));
+        assert!(gh.actionable, "GitHub notifications should not be silently dropped");
+        let long_body = format!("{} please approve this request", "x".repeat(2000));
+        let long = triage_watched_diff("google-gmail", "list_messages", 1, &json!({ "from": "noreply@system.example", "body": long_body }));
+        assert!(long.actionable, "actionable cues past 1200 chars should not be dropped");
     }
 }
