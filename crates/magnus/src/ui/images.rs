@@ -156,9 +156,9 @@ async fn make(maker: Maker, model: String, prompt: String, source: Option<String
 }
 
 /// A picture's paid call: charged to the run that asked for it, by dollars
-/// alone, cut off after [`IMAGE_TIMEOUT_SECS`].
-fn bill<'a>(run: &'a crate::state::Run, provider: &'a str, model: &'a str, servers_model: bool) -> Bill<'a> {
-    Bill { payer: Payer::Run(run, Spender::Made), purpose: PURPOSE, adapter: provider, model, servers_model, timeout: Some(IMAGE_TIMEOUT_SECS) }
+/// alone, cut off after [`IMAGE_TIMEOUT_SECS`]. Its model is the server's.
+fn bill<'a>(run: &'a crate::state::Run, provider: &'a str, model: &'a str) -> Bill<'a> {
+    Bill { payer: Payer::Run(run, Spender::Made), purpose: PURPOSE, adapter: provider, model, servers_model: true, timeout: Some(IMAGE_TIMEOUT_SECS) }
 }
 
 impl Kernel {
@@ -183,8 +183,9 @@ impl Kernel {
             }
             None => return Ok(("Name the image to edit.".to_string(), true, None)),
         };
-        // Which provider makes it: an adapter, whose model the person must
-        // be allowed, or the server's own images endpoint.
+        // Which provider makes it: an adapter or the server's own images
+        // endpoint. Either way `[images]` names the model, so it is the
+        // server's choice, not one of the person's chat models.
         let (maker, provider) = match (cfg.url, cfg.key, cfg.adapter) {
             (_, _, Some(id)) => (Maker::Adapter(self.clone(), id.clone()), id),
             (Some(url), Some(key), None) => {
@@ -198,9 +199,8 @@ impl Kernel {
         // A picture is priced whole: what it costs is its "input".
         let quote = usd.map(|input_usd| Quote { input_tokens: 0, input_usd, output_usd: 0.0 });
         let Some(run) = self.read(|s| s.runs.get(&a.run).cloned()) else { return Ok(("The run is gone.".to_string(), true, None)) };
-        let servers_model = provider == ENDPOINT;
         // Refused at once, when it could not be made with nothing else in flight.
-        if let Err(why) = self.may_pay(&bill(&run, &provider, &model, servers_model), quote).await {
+        if let Err(why) = self.may_pay(&bill(&run, &provider, &model), quote).await {
             return Ok((format!("The image was not made: {why}."), true, None));
         }
         let id = format!("{}{JOIN}{}", a.run, new_id("img"));
@@ -215,7 +215,7 @@ impl Kernel {
                     Err(e) => Err(Failure { message: format!("{e:#}"), usage: None }),
                 }
             };
-            let paid = k.pay(bill(&run, &provider, &model, servers_model), quote, made, |_, _| None).await;
+            let paid = k.pay(bill(&run, &provider, &model), quote, made, |_, _| None).await;
             if let Err(e) = finish(state, &task_id, paid.map(|(png, _)| png).map_err(|e| anyhow!("{e}"))).await {
                 tracing::warn!("image for {}: {e:#}", run.id);
             }

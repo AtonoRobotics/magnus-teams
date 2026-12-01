@@ -282,6 +282,36 @@ async fn an_adapters_unpriced_picture_is_made_under_a_limit() {
     s.done().await;
 }
 
+/// The picture model is the server's, set in `[images]`, so a person
+/// limited to one chat model still gets a picture, within their spend limit.
+/// Production limited two people to one chat model, and every logo they
+/// asked for was refused with "You may not use codex/gpt-image-2".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_limited_to_one_chat_model_still_gets_a_picture() {
+    let s = server_with("[[adapters]]\nid = \"fake\"\ncommand = [\"unused\"]\n[images]\nadapter = \"fake\"\nfast_model = \"img\"\npremium_model = \"img-hq\"\n", |_| Router::new())
+        .await;
+    let f = Fake::new(0.1, 0.05);
+    serve(&s, "fake", &f).await;
+    s.k.emit("person:sam", crate::events::Ev::Spend(Change::ModelsAllowed { role: None, person: Some("mo".into()), models: Some(vec!["fake/m".into()]) })).await.unwrap();
+    run(&s, "r1", "mo").await;
+    let a = crate::boundary::Action {
+        run: "r1".into(),
+        call_id: "c1".into(),
+        step_id: "s1.c1".into(),
+        tool: crate::ui::images::GENERATE_TOOL.into(),
+        input: json!({ "prompt": "a logo" }),
+        issuer: crate::boundary::Issuer::Model,
+    };
+    let (text, is_error, _) = s.k.image_tool(&a).await.unwrap();
+    assert!(!is_error, "a picture was refused for the chat-model rule: {text}");
+    let deadline = tokio::time::Instant::now() + PICTURE_WAIT;
+    while f.calls() == 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(f.calls(), 1, "the picture was not made");
+    s.done().await;
+}
+
 /// An embedding goes through the one paid call: charged at the server's
 /// price per million tokens it counted, to the person who searched or, for
 /// indexing, to the server. Before, it was posted with no record.
