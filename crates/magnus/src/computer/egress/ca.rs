@@ -5,6 +5,7 @@ use crate::vault::Vault;
 use anyhow::{anyhow, Context, Result};
 use rcgen::{BasicConstraints, Certificate, CertificateParams, DnType, IsCa, KeyPair};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Serialize, Deserialize)]
@@ -43,8 +44,35 @@ pub fn certificate_pem(vault: &Vault, computer: &str) -> Result<String> {
     Ok(stored(vault, computer)?.cert_pem)
 }
 
+/// Most leaves kept at once; past it the cache starts over.
+const MAX_CACHED_LEAVES: usize = 4096;
+
+/// One leaf per computer and host, made once and kept. A browser that
+/// ignores certificate errors (Playwright's `ignoreHTTPSErrors`) allows the
+/// certificate it was shown and connects again. A new leaf on that next
+/// connection is a new error, and Chromium gave up with
+/// `ERR_TOO_MANY_RETRIES`: every https page in a throwaway browser failed
+/// that way from 2026-11-10 to 2026-11-30.
+#[derive(Default)]
+pub(super) struct Leaves(std::sync::Mutex<HashMap<(String, String), Arc<rustls::ServerConfig>>>);
+
+impl Leaves {
+    pub(super) fn server_config(&self, vault: &Vault, computer: &str, host: &str) -> Result<Arc<rustls::ServerConfig>> {
+        let key = (computer.to_string(), host.to_ascii_lowercase());
+        if let Some(c) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return Ok(c.clone());
+        }
+        let made = server_config(vault, computer, host)?;
+        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.len() >= MAX_CACHED_LEAVES {
+            kept.clear();
+        }
+        Ok(kept.entry(key).or_insert(made).clone())
+    }
+}
+
 /// A TLS server identity for `host`, under this computer's CA.
-pub fn server_config(vault: &Vault, computer: &str, host: &str) -> Result<Arc<rustls::ServerConfig>> {
+fn server_config(vault: &Vault, computer: &str, host: &str) -> Result<Arc<rustls::ServerConfig>> {
     let ca = stored(vault, computer)?;
     let ca_key = KeyPair::from_pem(&ca.key_pem)?;
     // The same name and key as the certificate the guest holds, which is all
@@ -60,6 +88,10 @@ pub fn server_config(vault: &Vault, computer: &str, host: &str) -> Result<Arc<ru
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Arc::new(config))
 }
+
+#[cfg(test)]
+#[path = "ca_chromium_tests.rs"]
+mod chromium_tests;
 
 #[cfg(test)]
 mod tests {

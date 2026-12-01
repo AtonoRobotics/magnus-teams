@@ -3,7 +3,7 @@
 //! then sent, on a new upstream connection pinned to the address checked.
 
 use super::audit::Row;
-use super::{ca, download, policy, surrogate, Proxy};
+use super::{download, policy, surrogate, Proxy};
 use anyhow::{bail, Context, Result};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -77,7 +77,7 @@ pub(super) async fn serve_connection(proxy: Arc<Proxy>, computer: String, conn: 
         stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await?;
         stream.flush().await?;
         // The CA is unavailable while the vault is sealed: nothing leaves then.
-        let tls = ca::server_config(&proxy.kernel.vault, &computer, &host)?;
+        let tls = proxy.leaves.server_config(&proxy.kernel.vault, &computer, &host)?;
         let accepted = tokio::time::timeout(HEAD_WAIT_SECS, tokio_rustls::TlsAcceptor::from(tls).accept(stream)).await.context("a TLS handshake took too long")??;
         let mut inner = BufReader::new(accepted);
         let Some(head) = read_head(&mut inner).await? else { return Ok(()) };

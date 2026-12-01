@@ -39,6 +39,7 @@ struct Proxy {
     /// Answers already given for a scripted name, to walk its list.
     asked: Mutex<HashMap<String, usize>>,
     client_tls: Arc<rustls::ClientConfig>,
+    leaves: ca::Leaves,
 }
 
 /// Starts when computerd answers, so either can come up first.
@@ -77,6 +78,7 @@ async fn listen(kernel: Arc<Kernel>, computerd: &Path, path: &Path) -> Result<()
         page_assets: Mutex::new(HashMap::new()),
         asked: Mutex::new(HashMap::new()),
         client_tls: Arc::new(client_tls),
+        leaves: ca::Leaves::default(),
     });
     let limit = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     loop {
