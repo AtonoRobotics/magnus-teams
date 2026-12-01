@@ -173,6 +173,61 @@ fn create_draft_invoice(a: &Value, t: &str) -> Result<Value, Failure> {
     Ok(invoice_row(&v["Invoice"]))
 }
 
+fn list_accounts(a: &Value, t: &str) -> Result<Value, Failure> {
+    let realm = checked_digits(a, "realm_id")?;
+    let max = a["max_results"].as_u64().unwrap_or(50).clamp(1, 200);
+    let q = enc(&format!("SELECT * FROM Account MAXRESULTS {max}"));
+    let v = qbo_call("GET", &realm, &format!("/query?query={q}"), t, None)?;
+    let accounts: Vec<Value> = v["QueryResponse"]["Account"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|ac| json!({ "id": ac["Id"], "name": ac["Name"], "account_type": ac["AccountType"], "current_balance": ac["CurrentBalance"], "active": ac["Active"] }))
+        .collect();
+    Ok(json!({ "accounts": accounts }))
+}
+
+fn list_bills(a: &Value, t: &str) -> Result<Value, Failure> {
+    let realm = checked_digits(a, "realm_id")?;
+    let max = a["max_results"].as_u64().unwrap_or(25).clamp(1, 100);
+    let q = enc(&format!("SELECT * FROM Bill ORDERBY TxnDate DESC MAXRESULTS {max}"));
+    let v = qbo_call("GET", &realm, &format!("/query?query={q}"), t, None)?;
+    let bills: Vec<Value> = v["QueryResponse"]["Bill"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|b| json!({ "id": b["Id"], "vendor": b["VendorRef"]["name"], "txn_date": b["TxnDate"], "due_date": b["DueDate"], "total": b["TotalAmt"], "balance": b["Balance"] }))
+        .collect();
+    Ok(json!({ "bills": bills }))
+}
+
+fn list_payments(a: &Value, t: &str) -> Result<Value, Failure> {
+    let realm = checked_digits(a, "realm_id")?;
+    let max = a["max_results"].as_u64().unwrap_or(25).clamp(1, 100);
+    let q = enc(&format!("SELECT * FROM Payment ORDERBY TxnDate DESC MAXRESULTS {max}"));
+    let v = qbo_call("GET", &realm, &format!("/query?query={q}"), t, None)?;
+    let payments: Vec<Value> = v["QueryResponse"]["Payment"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| json!({ "id": p["Id"], "customer": p["CustomerRef"]["name"], "txn_date": p["TxnDate"], "total": p["TotalAmt"], "unapplied": p["UnappliedAmt"] }))
+        .collect();
+    Ok(json!({ "payments": payments }))
+}
+
+fn get_balance_sheet(a: &Value, t: &str) -> Result<Value, Failure> {
+    let realm = checked_digits(a, "realm_id")?;
+    let mut qs = Vec::new();
+    for k in ["start_date", "end_date"] {
+        if let Some(d) = a[k].as_str().map(str::trim).filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '-')) {
+            qs.push(format!("{k}={d}"));
+        }
+    }
+    let suffix = if qs.is_empty() { String::new() } else { format!("?{}", qs.join("&")) };
+    let v = qbo_call("GET", &realm, &format!("/reports/BalanceSheet{suffix}"), t, None)?;
+    Ok(json!({ "header": v["Header"], "columns": v["Columns"], "rows": v["Rows"] }))
+}
+
 fn tools() -> Vec<Tool> {
     let st = json!({ "type": "string" });
     let n = json!({ "type": "integer" });
@@ -189,11 +244,32 @@ fn tools() -> Vec<Tool> {
             get_company_info,
         ),
         tool(
+            "list_accounts",
+            "List QuickBooks Online chart of accounts for `realm_id`.",
+            obj(json!({ "realm_id": st, "max_results": n }), &["realm_id"]),
+            has(json!({ "accounts": list }), &["accounts"]),
+            list_accounts,
+        ),
+        tool(
             "list_invoices",
             "List recent QuickBooks Online invoices for `realm_id`.",
             obj(json!({ "realm_id": st, "max_results": n }), &["realm_id"]),
             has(json!({ "invoices": list }), &["invoices"]),
             list_invoices,
+        ),
+        tool(
+            "list_bills",
+            "List recent QuickBooks Online vendor bills (accounts payable) for `realm_id`.",
+            obj(json!({ "realm_id": st, "max_results": n }), &["realm_id"]),
+            has(json!({ "bills": list }), &["bills"]),
+            list_bills,
+        ),
+        tool(
+            "list_payments",
+            "List recent QuickBooks Online customer payments for `realm_id`.",
+            obj(json!({ "realm_id": st, "max_results": n }), &["realm_id"]),
+            has(json!({ "payments": list }), &["payments"]),
+            list_payments,
         ),
         tool(
             "get_invoice",
@@ -215,6 +291,13 @@ fn tools() -> Vec<Tool> {
             obj(json!({ "realm_id": st, "start_date": st, "end_date": st }), &["realm_id"]),
             has(json!({ "header": { "type": "object" } }), &["header"]),
             get_profit_and_loss,
+        ),
+        tool(
+            "get_balance_sheet",
+            "Read QuickBooks Online Balance Sheet report for `realm_id` (`start_date`, `end_date` as `YYYY-MM-DD`).",
+            obj(json!({ "realm_id": st, "start_date": st, "end_date": st }), &["realm_id"]),
+            has(json!({ "header": { "type": "object" } }), &["header"]),
+            get_balance_sheet,
         ),
         tool(
             "create_draft_invoice",

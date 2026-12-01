@@ -125,7 +125,7 @@ fn doing_words_come_from_the_declaration() {
     assert_eq!(doing_words("team_read_knowledge"), "Reading the knowledge base");
     assert_eq!(doing_words("memory_write"), "Memory write");
     assert_eq!(doing_words("gmail__send_message"), "Send message in Gmail");
-    assert_eq!(doing_words("microsoft-outlook__move_message"), "Move message in Microsoft Outlook");
+    assert_eq!(doing_words("microsoft__move_message"), "Move message in Microsoft Outlook");
 }
 
 /// The web reads' facts, as the provenance rule reads them.

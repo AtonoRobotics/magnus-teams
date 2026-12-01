@@ -61,12 +61,15 @@ pub fn step(want: bool, have: Option<&Sub>, failed: Option<DateTime<Utc>>, base:
     }
 }
 
-/// The subscription kind of an app Magnus subscribes to by itself: a
+/// The subscription channels of an app Magnus subscribes to by itself: a
 /// catalog app as the catalog has it (an app of the same name pointing
 /// elsewhere holds some other token), with something watched.
-pub fn kind_of(c: &Connector) -> Option<Kind> {
+pub fn kinds_of(c: &Connector) -> Vec<(Option<&'static str>, Kind)> {
     let from_catalog = crate::catalog::manifests().iter().any(|m| m.id == c.name && m.endpoint == c.url);
-    provider::kind(&c.name).filter(|_| from_catalog && !c.watch.is_empty())
+    if !from_catalog || c.watch.is_empty() {
+        return vec![];
+    }
+    provider::kinds(&c.name)
 }
 
 fn http() -> anyhow::Result<reqwest::Client> {
@@ -76,7 +79,7 @@ fn http() -> anyhow::Result<reqwest::Client> {
 impl Kernel {
     /// Whether Magnus subscribes to the app's notifications by itself here.
     pub fn push_automatic(&self, c: &Connector) -> bool {
-        self.cfg.server.public_url.is_some() && kind_of(c).is_some()
+        self.cfg.server.public_url.is_some() && !kinds_of(c).is_empty()
     }
 
     /// How an app's instant updates come, for its page: `automatic`
@@ -120,25 +123,27 @@ impl Kernel {
     /// Everyone's subscriptions, one step each.
     pub async fn reconcile_push_subs(&self, ep: &Endpoints, now: DateTime<Utc>) {
         let base = self.cfg.server.public_url.as_ref().map(|u| u.as_str().to_string());
-        let apps: Vec<(Connector, Kind)> = self.connectors().into_iter().filter_map(|c| kind_of(&c).map(|k| (c, k))).collect();
+        let apps: Vec<(Connector, Option<&'static str>, Kind)> =
+            self.connectors().into_iter().flat_map(|c| kinds_of(&c).into_iter().map(move |(ch, k)| (c.clone(), ch, k))).collect();
         let people = self.people().ids();
-        for (c, kind) in &apps {
+        for (c, ch, kind) in &apps {
             for person in &people {
                 let want = !self.read(|s| s.identity.is_turned_off(person)) && self.connected(c, person) && !self.lapsed(c, person);
-                let (have, failed) = self.read(|s| (s.push.sub(person, &c.name), s.push.failed(person, &c.name)));
+                let (have, failed) = self.read(|s| (s.push.sub(person, &c.name, *ch), s.push.failed(person, &c.name, *ch)));
                 let st = step(want, have.as_ref(), failed, base.as_deref(), now);
                 if st != Step::Keep {
-                    self.push_sub_step(ep, c, kind, person, st, have, base.as_deref().unwrap_or_default(), now).await;
+                    self.push_sub_step(ep, c, *ch, kind, person, st, have, base.as_deref().unwrap_or_default(), now).await;
                 }
             }
         }
-        // Subscriptions for apps no longer subscribed to (turned off,
+        // Subscriptions for apps or channels no longer subscribed to (turned off,
         // removed): ended, with the token where there still is one.
-        for (person, app, sub) in self.read(|s| s.push.subs()) {
-            if apps.iter().all(|(c, _)| c.name != app) {
+        for (person, app, ch, sub) in self.read(|s| s.push.subs()) {
+            if apps.iter().all(|(c, a_ch, _)| c.name != app || a_ch.map(str::to_string) != ch) {
                 let gone = Change::Unsubscribed {
                     person: person.clone(),
                     app: app.clone(),
+                    channel: ch,
                     why: format!("the app is no longer subscribed to here; it ends at the provider by {}", sub.expires),
                     at: now,
                 };
@@ -147,10 +152,11 @@ impl Kernel {
         }
     }
 
-    /// Take one step for one person and app, and record what happened.
+    /// Take one step for one person, app and channel, and record what happened.
     #[allow(clippy::too_many_arguments)]
-    async fn push_sub_step(&self, ep: &Endpoints, c: &Connector, kind: &Kind, person: &str, st: Step, have: Option<Sub>, base: &str, now: DateTime<Utc>) {
+    async fn push_sub_step(&self, ep: &Endpoints, c: &Connector, ch: Option<&str>, kind: &Kind, person: &str, st: Step, have: Option<Sub>, base: &str, now: DateTime<Utc>) {
         let app = &c.name;
+        let channel = ch.map(String::from);
         let bearer = match self.connector_secret(c, person).await {
             Ok(Some(s)) => Some(s),
             Ok(None) | Err(_) => None,
@@ -165,11 +171,11 @@ impl Kernel {
                     },
                     None => format!("no sign-in to delete it with; it ends at the provider by {}", sub.expires),
                 };
-                Change::Unsubscribed { person: person.into(), app: app.clone(), why, at: now }
+                Change::Unsubscribed { person: person.into(), app: app.clone(), channel, why, at: now }
             }
             (Step::Remove, ..) | (Step::Keep, ..) => return,
-            (_, None, _, _) => Change::SubscribeFailed { person: person.into(), app: app.clone(), why: "no current sign-in to subscribe with".into(), at: now },
-            (_, _, Err(e), _) => Change::SubscribeFailed { person: person.into(), app: app.clone(), why: format!("no push address: {e:#}"), at: now },
+            (_, None, _, _) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: "no current sign-in to subscribe with".into(), at: now },
+            (_, _, Err(e), _) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: format!("no push address: {e:#}"), at: now },
             (st, Some(b), Ok(address), have) => {
                 let h = http_or_default();
                 let made = match (st, have) {
@@ -183,9 +189,9 @@ impl Kernel {
                     _ => provider::create(&h, ep, kind, b.expose(), &address, base, now).await.map(|s| (s, false)),
                 };
                 match made {
-                    Ok((sub, true)) => Change::Renewed { person: person.into(), app: app.clone(), sub, at: now },
-                    Ok((sub, false)) => Change::Subscribed { person: person.into(), app: app.clone(), sub, at: now },
-                    Err(e) => Change::SubscribeFailed { person: person.into(), app: app.clone(), why: format!("{e:#}"), at: now },
+                    Ok((sub, true)) => Change::Renewed { person: person.into(), app: app.clone(), channel, sub, at: now },
+                    Ok((sub, false)) => Change::Subscribed { person: person.into(), app: app.clone(), channel, sub, at: now },
+                    Err(e) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: format!("{e:#}"), at: now },
                 }
             }
         };
@@ -201,13 +207,15 @@ impl Kernel {
         }
     }
 
-    /// End the person's subscription to an app as they disconnect it,
+    /// End the person's subscriptions to an app as they disconnect it,
     /// while their sign-in still works to do it with.
     pub(crate) async fn unsubscribe_push(&self, app: &str, person: &str) {
         let Some(c) = self.connector(app) else { return };
-        let (Some(kind), Some(_)) = (kind_of(&c), self.read(|s| s.push.sub(person, app))) else { return };
-        let have = self.read(|s| s.push.sub(person, app));
-        self.push_sub_step(&Endpoints::default(), &c, &kind, person, Step::Remove, have, "", chrono::Utc::now()).await;
+        for (ch, kind) in kinds_of(&c) {
+            if let Some(have) = self.read(|s| s.push.sub(person, app, ch)) {
+                self.push_sub_step(&Endpoints::default(), &c, ch, &kind, person, Step::Remove, Some(have), "", chrono::Utc::now()).await;
+            }
+        }
     }
 }
 
@@ -270,21 +278,21 @@ mod tests {
         let mut l = crate::push::Ledger::default();
         let s = sub(B, t(100));
         for c in [
-            Change::Subscribed { person: "sam".into(), app: "microsoft-outlook".into(), sub: s.clone(), at: t(0) },
-            Change::SubscribeFailed { person: "sam".into(), app: "microsoft-outlook".into(), why: "x".into(), at: t(1) },
+            Change::Subscribed { person: "sam".into(), app: "microsoft".into(), channel: Some("mail".into()), sub: s.clone(), at: t(0) },
+            Change::SubscribeFailed { person: "sam".into(), app: "microsoft".into(), channel: Some("mail".into()), why: "x".into(), at: t(1) },
         ] {
             let v = serde_json::to_value(Ev::Push(c)).unwrap();
             assert_eq!(v["kind"], "push");
             let Ev::Push(back) = serde_json::from_value(v).unwrap() else { panic!("read back as another kind") };
             l.apply(&back);
         }
-        assert_eq!(l.sub("sam", "microsoft-outlook"), Some(s.clone()));
-        assert_eq!(l.failed("sam", "microsoft-outlook"), Some(t(1)));
-        l.apply(&Change::Renewed { person: "sam".into(), app: "microsoft-outlook".into(), sub: sub(B, t(200)), at: t(2) });
-        assert_eq!((l.sub("sam", "microsoft-outlook").map(|s| s.expires), l.failed("sam", "microsoft-outlook")), (Some(t(200)), None));
-        l.apply(&Change::Unsubscribed { person: "sam".into(), app: "microsoft-outlook".into(), why: "deleted".into(), at: t(3) });
-        assert_eq!(l.sub("sam", "microsoft-outlook"), None);
-        l.apply(&Change::Subscribed { person: "sam".into(), app: "google-drive".into(), sub: s, at: t(4) });
+        assert_eq!(l.sub("sam", "microsoft", Some("mail")), Some(s.clone()));
+        assert_eq!(l.failed("sam", "microsoft", Some("mail")), Some(t(1)));
+        l.apply(&Change::Renewed { person: "sam".into(), app: "microsoft".into(), channel: Some("mail".into()), sub: sub(B, t(200)), at: t(2) });
+        assert_eq!((l.sub("sam", "microsoft", Some("mail")).map(|s| s.expires), l.failed("sam", "microsoft", Some("mail"))), (Some(t(200)), None));
+        l.apply(&Change::Unsubscribed { person: "sam".into(), app: "microsoft".into(), channel: Some("mail".into()), why: "deleted".into(), at: t(3) });
+        assert_eq!(l.sub("sam", "microsoft", Some("mail")), None);
+        l.apply(&Change::Subscribed { person: "sam".into(), app: "google".into(), channel: Some("drive".into()), sub: s, at: t(4) });
         crate::forget::Forget::forget(&mut l, &crate::forget::Erased { person: "sam".into(), ..Default::default() });
         assert!(l.subs().is_empty(), "an erased person's subscriptions were kept");
     }

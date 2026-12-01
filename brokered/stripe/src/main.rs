@@ -171,6 +171,49 @@ fn create_draft_invoice(a: &Value, t: &str) -> Result<Value, Failure> {
     Ok(invoice_row(&v))
 }
 
+fn get_customer(a: &Value, t: &str) -> Result<Value, Failure> {
+    let id = checked_id(a, "customer_id", "cus_")?;
+    let c = stripe_get(&format!("/v1/customers/{id}"), t)?;
+    Ok(json!({ "id": c["id"], "name": c["name"], "email": c["email"], "balance": c["balance"], "currency": c["currency"], "created": c["created"] }))
+}
+
+fn list_disputes(a: &Value, t: &str) -> Result<Value, Failure> {
+    let qs = list_query(a, &[]);
+    let v = stripe_get(&format!("/v1/disputes{qs}"), t)?;
+    let disputes: Vec<Value> = v["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|d| json!({ "id": d["id"], "charge": d["charge"], "amount": d["amount"], "currency": d["currency"], "reason": d["reason"], "status": d["status"], "created": d["created"] }))
+        .collect();
+    Ok(json!({ "disputes": disputes, "has_more": v["has_more"] == true }))
+}
+
+fn list_refunds(a: &Value, t: &str) -> Result<Value, Failure> {
+    let qs = list_query(a, &[]);
+    let v = stripe_get(&format!("/v1/refunds{qs}"), t)?;
+    let refunds: Vec<Value> = v["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| json!({ "id": r["id"], "charge": r["charge"], "amount": r["amount"], "currency": r["currency"], "reason": r["reason"], "status": r["status"], "created": r["created"] }))
+        .collect();
+    Ok(json!({ "refunds": refunds, "has_more": v["has_more"] == true }))
+}
+
+fn list_payouts(a: &Value, t: &str) -> Result<Value, Failure> {
+    let status = a["status"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let qs = list_query(a, &[("status", status)]);
+    let v = stripe_get(&format!("/v1/payouts{qs}"), t)?;
+    let payouts: Vec<Value> = v["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| json!({ "id": p["id"], "amount": p["amount"], "currency": p["currency"], "status": p["status"], "arrival_date": p["arrival_date"], "created": p["created"] }))
+        .collect();
+    Ok(json!({ "payouts": payouts, "has_more": v["has_more"] == true }))
+}
+
 fn tools() -> Vec<Tool> {
     let st = json!({ "type": "string" });
     let n = json!({ "type": "integer" });
@@ -191,6 +234,13 @@ fn tools() -> Vec<Tool> {
             obj(json!({ "email": st, "limit": n, "starting_after": st }), &[]),
             has(json!({ "customers": list, "has_more": b }), &["customers", "has_more"]),
             list_customers,
+        ),
+        tool(
+            "get_customer",
+            "Read one Stripe customer by `customer_id` (`cus_...`).",
+            obj(json!({ "customer_id": st }), &["customer_id"]),
+            has(json!({ "id": st }), &["id"]),
+            get_customer,
         ),
         tool(
             "list_invoices",
@@ -219,6 +269,27 @@ fn tools() -> Vec<Tool> {
             obj(json!({ "status": st, "customer": st, "limit": n, "starting_after": st }), &[]),
             has(json!({ "subscriptions": list, "has_more": b }), &["subscriptions", "has_more"]),
             list_subscriptions,
+        ),
+        tool(
+            "list_disputes",
+            "List Stripe charge disputes.",
+            obj(json!({ "limit": n, "starting_after": st }), &[]),
+            has(json!({ "disputes": list, "has_more": b }), &["disputes", "has_more"]),
+            list_disputes,
+        ),
+        tool(
+            "list_refunds",
+            "List Stripe refunds.",
+            obj(json!({ "limit": n, "starting_after": st }), &[]),
+            has(json!({ "refunds": list, "has_more": b }), &["refunds", "has_more"]),
+            list_refunds,
+        ),
+        tool(
+            "list_payouts",
+            "List Stripe bank payouts, optionally filtered by `status`.",
+            obj(json!({ "status": st, "limit": n, "starting_after": st }), &[]),
+            has(json!({ "payouts": list, "has_more": b }), &["payouts", "has_more"]),
+            list_payouts,
         ),
         tool(
             "create_draft_invoice",

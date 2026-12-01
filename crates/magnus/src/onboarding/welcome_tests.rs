@@ -88,7 +88,7 @@ fn tasks(s: &Server) -> Vec<String> {
 
 /// mo's welcome turn, opened by a sign-in with Gmail connected, idle.
 async fn welcome(s: &Server) -> String {
-    app(s, "google-gmail").await;
+    app(s, "google").await;
     s.k.open_after_sign_in("mo");
     until(s, "mo's welcome opened", |st| st.onboarding.welcome("mo").is_some()).await;
     let run = s.k.read(|st| st.tasks[&st.onboarding.welcome("mo").unwrap().task].run_id.clone());
@@ -133,7 +133,7 @@ fn a_cold_start_with_nothing_connected_opens_no_welcome() {
 fn a_sign_in_with_mail_connected_opens_the_welcome_once() {
     on_big_stacks(async {
         let s = boot().await;
-        app(&s, "google-gmail").await;
+        app(&s, "google").await;
         s.k.create_run("person:ana", "ana", "take notes".into(), vec![], NewRun::default()).await.unwrap();
         s.k.open_after_sign_in("ana");
         s.k.open_after_sign_in("mo");
@@ -175,25 +175,25 @@ fn a_sign_in_with_mail_connected_opens_the_welcome_once() {
 fn the_first_mail_connection_opens_the_welcome_and_a_second_does_not() {
     on_big_stacks(async {
         let s = boot().await;
-        app(&s, "google-gmail").await;
-        app(&s, "microsoft-outlook").await;
-        connect(&s, "google-gmail").await;
+        app(&s, "google").await;
+        app(&s, "microsoft").await;
+        connect(&s, "google").await;
         until(&s, "mo's welcome opened", |st| st.onboarding.welcome("mo").is_some()).await;
         until(&s, "mo's discovery started at the connection", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
         let welcome_ended = s.k.read(|st| ended(st, &st.onboarding.welcome("mo").unwrap().task));
         assert!(!welcome_ended, "discovery waited for the welcome turn to end");
         a_moment().await;
-        assert!(!s.k.read(|st| st.tasks.contains_key(&derived("task", "opener:mo:app:google-gmail"))), "Gmail's ideas went to Explore too");
+        assert!(!s.k.read(|st| st.tasks.contains_key(&derived("task", "opener:mo:app:google"))), "Gmail's ideas went to Explore too");
         let w = s.k.read(|st| st.onboarding.welcome("mo").cloned().unwrap());
-        connect(&s, "microsoft-outlook").await;
-        let outlook = derived("task", "opener:mo:app:microsoft-outlook");
+        connect(&s, "microsoft").await;
+        let outlook = derived("task", "opener:mo:app:microsoft");
         until(&s, "Outlook's opener started", |st| st.tasks.contains_key(&outlook)).await;
         // Outlook is read on its own once discovery, which may still run, ends.
         end_discovery(&s).await;
-        let reading = super::readings::follow_up_ids("mo", "microsoft-outlook").0;
+        let reading = super::readings::follow_up_ids("mo", "microsoft").0;
         until(&s, "Outlook's own reading started", |st| st.tasks.contains_key(&reading)).await;
         // Gmail connected again is no first connection.
-        connect(&s, "google-gmail").await;
+        connect(&s, "google").await;
         a_moment().await;
         assert_eq!(s.k.read(|st| st.onboarding.welcome("mo").cloned().unwrap().task), w.task);
         assert_eq!(tasks(&s).len(), 4, "the welcome, discovery, Outlook's opener and its reading: {:?}", tasks(&s));
@@ -247,10 +247,10 @@ fn discovery_waits_for_an_app_it_can_read() {
         connect(&s, "poster").await;
         a_moment().await;
         assert!(!s.k.read(|st| st.tasks.contains_key(&discovery_ids("mo").0)));
-        app(&s, "google-calendar").await;
-        connect(&s, "google-calendar").await;
+        app(&s, "google").await;
+        connect(&s, "google").await;
         until(&s, "mo's discovery ended", |st| ended(st, &discovery_ids("mo").0)).await;
-        until(&s, "the calendar's opener started", |st| st.tasks.contains_key(&derived("task", "opener:mo:app:google-calendar"))).await;
+        until(&s, "the calendar's opener started", |st| st.tasks.contains_key(&derived("task", "opener:mo:app:google"))).await;
         assert_eq!(s.k.threads("mo").await.unwrap().len(), 1);
         s.done().await;
     });
@@ -262,8 +262,8 @@ fn discovery_waits_for_an_app_it_can_read() {
 fn the_first_outlook_calendar_connection_starts_discovery_at_once() {
     on_big_stacks(async {
         let s = boot().await;
-        app(&s, "microsoft-calendar").await;
-        connect(&s, "microsoft-calendar").await;
+        app(&s, "microsoft").await;
+        connect(&s, "microsoft").await;
         until(&s, "mo's discovery started at the connection", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
         until(&s, "mo's welcome opened", |st| st.onboarding.welcome("mo").is_some()).await;
         s.k.open_after_sign_in("mo");

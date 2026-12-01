@@ -149,6 +149,13 @@ fn tools() -> Vec<Tool> {
             list_draft_orders,
         ),
         tool(
+            "get-draft-order",
+            "Read one draft order in the store admin by its ID (without customer details).",
+            obj(json!({ "id": st }), &["id"]),
+            has(json!({ "id": st, "status": st }), &["id", "status"]),
+            |a, t| drafts::get_draft_order(a, &store::live(t)),
+        ),
+        tool(
             "create-draft-order",
             "Create an unsent draft order in the store admin from product variant IDs and quantities, with an optional internal note or tags. Never emails an invoice or charges a card.",
             obj(json!({ "lines": { "type": "array", "items": draft_line }, "note": st, "tags": str_list }), &["lines"]),

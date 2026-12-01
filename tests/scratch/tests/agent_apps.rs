@@ -95,12 +95,12 @@ async fn magnus_finds_an_unconnected_app_by_what_is_wanted_and_offers_its_card_w
     // The index was in the context, before her words.
     let opening = opening(&seen);
     assert!(
-        opening.contains("The person's apps") && opening.contains(&format!("({name})")) && opening.contains("(google-calendar)") && opening.contains("Not connected."),
+        opening.contains("The person's apps") && opening.contains(&format!("({name})")) && opening.contains("(google)") && opening.contains("Not connected."),
         "no app index in the context: {opening}"
     );
     // find_apps found the calendars by what was wanted.
     let back = said_back(&seen);
-    assert!(back.contains(&format!("\"name\":\"{name}\"")) && back.contains("google-calendar"), "find_apps did not find the calendars: {back}");
+    assert!(back.contains(&format!("\"name\":\"{name}\"")) && back.contains("google"), "find_apps did not find the calendars: {back}");
 
     // Its card is in the conversation with why, and offers Connect.
     let card = thread.iter().find(|e| e["kind"] == "connector_card").unwrap_or_else(|| panic!("no app card in the thread: {thread:?}"));
@@ -143,11 +143,8 @@ async fn magnus_cannot_offer_an_app_outside_the_persons_library() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let b = json!({ "actor": "admin:root", "blocked_groups": ["finance"] }).to_string();
         s.write_all(
-            format!(
-                "PATCH /v1/admin/connectors/google-gmail HTTP/1.1\r\nHost: kernel\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
-                b.len()
-            )
-            .as_bytes(),
+            format!("PATCH /v1/admin/connectors/google HTTP/1.1\r\nHost: kernel\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len())
+                .as_bytes(),
         )
         .await
         .unwrap();
@@ -160,14 +157,14 @@ async fn magnus_cannot_offer_an_app_outside_the_persons_library() {
         &bob,
         &plan,
         "Can you work with my Gmail?",
-        vec![("find_apps", json!({ "query": "gmail email inbox" })), ("offer_app", json!({ "name": "google-gmail", "why": "To read your email" }))],
+        vec![("find_apps", json!({ "query": "gmail email inbox" })), ("offer_app", json!({ "name": "google", "why": "To read your email" }))],
     )
     .await;
     let opening = opening(&seen);
-    assert!(!opening.contains("(google-gmail)"), "an app blocked for Bob is in his index: {opening}");
+    assert!(!opening.contains("(google)"), "an app blocked for Bob is in his index: {opening}");
     let back = said_back(&seen);
     assert!(back.contains("not in the person's Library"), "an app outside Bob's Library was offered: {back}");
-    assert!(!back.contains("\"name\":\"google-gmail\""), "find_apps listed an app outside Bob's Library: {back}");
+    assert!(!back.contains("\"name\":\"google\""), "find_apps listed an app outside Bob's Library: {back}");
 
     // Nothing fits: the person is told plainly. No app in the catalog sends a
     // fax (Slack, asked for here before, now is one).

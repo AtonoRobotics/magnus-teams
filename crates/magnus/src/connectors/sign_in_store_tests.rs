@@ -84,9 +84,9 @@ fn account_slots_parse_cleanly_and_forget_covers_all_slots_of_a_person() {
     assert!(AccountSlot::parse("bad__slot").is_none());
     assert!(AccountSlot::parse("bad:slot").is_none());
 
-    let slotted = crate::connectors::connection_name("google-gmail", &slot_owner("mo", Some(&work)));
-    assert_eq!(slotted, "connector_google-gmail__mo__work");
-    assert_eq!(SignInOwner::parse_slot(&slotted), Some(("google-gmail".into(), SignInOwner::Person("mo".into()), Some(work.clone()))));
+    let slotted = crate::connectors::connection_name("google", &slot_owner("mo", Some(&work)));
+    assert_eq!(slotted, "connector_google__mo__work");
+    assert_eq!(SignInOwner::parse_slot(&slotted), Some(("google".into(), SignInOwner::Person("mo".into()), Some(work.clone()))));
     assert!(crate::forget::their_sign_in(&slotted, "mo"));
     assert!(!crate::forget::their_sign_in(&slotted, "sam"));
     assert_eq!(split_slot("mo__work"), ("mo", Some(work)));

@@ -32,10 +32,16 @@ use serde_json::{json, Value};
 pub(crate) const TOOL: &str = "unsubscribe";
 
 /// The mail apps whose message read returns the sender's unsubscribe header.
-pub(crate) const MAIL_APPS: [&str; 2] = ["google-gmail", "microsoft-outlook"];
+pub(crate) const MAIL_APPS: [&str; 2] = ["google", "microsoft"];
 
-/// The read each of them answers with a whole message.
-const READ: &str = "get_message";
+/// The read tool each mail app answers with a whole message.
+fn mail_read(app: &str) -> Option<&'static str> {
+    match app {
+        "google" => Some("gmail_get_message"),
+        "microsoft" => Some("outlook_get_message"),
+        _ => None,
+    }
+}
 
 /// What a message's own unsubscribe header lets the kernel do.
 #[derive(Debug, PartialEq, Eq)]
@@ -134,15 +140,15 @@ fn sender(message: &Value) -> String {
 /// The tools whose result says this app's mail is read: the tool is
 /// offered only where one of them is.
 pub(crate) fn reads_mail(specs: &[magnus_adapter_proto::ToolSpec]) -> bool {
-    specs.iter().any(|t| MAIL_APPS.iter().any(|app| t.name == format!("{app}__{READ}")))
+    specs.iter().any(|t| MAIL_APPS.iter().filter_map(|app| mail_read(app).map(|r| format!("{app}__{r}"))).any(|name| t.name == name))
 }
 
 /// The plain words for a read that did not answer.
-fn refused(app: &str, id: &str, r: Refused) -> String {
+fn refused(app: &str, read: &str, id: &str, r: Refused) -> String {
     let none = "Nothing was unsubscribed.";
     match r {
         Refused::Unknown | Refused::NotConnected => format!("{app} is not connected for the person this task is for, so message {id} cannot be read. {none}"),
-        Refused::NotARead => format!("{app}'s {READ} is not classed as a read here, so message {id} cannot be read. {none}"),
+        Refused::NotARead => format!("{app}'s {read} is not classed as a read here, so message {id} cannot be read. {none}"),
         Refused::Held(h) => format!("{}. {none}", h.said()),
         Refused::NoRights => format!("the person does not have access to {app}. {none}"),
         Refused::Pin(why) => format!("{why}. {none}"),
@@ -191,7 +197,7 @@ impl Kernel {
     /// as the gate authorises any read and only where this run may read it.
     async fn unsubscribe_message(&self, a: &Action, run: &Run, person: &Person, stage: &str) -> std::result::Result<Value, String> {
         let app = a.input["app"].as_str().unwrap_or_default();
-        let Some(app) = MAIL_APPS.iter().find(|m| **m == app) else {
+        let Some((&app, read_tool)) = MAIL_APPS.iter().find(|m| **m == app).and_then(|m| mail_read(m).map(|r| (m, r))) else {
             return Err(format!("app is {} or {}, the app the message is in. Nothing was unsubscribed.", MAIL_APPS[0], MAIL_APPS[1]));
         };
         let Some(id) = a.input["message_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
@@ -199,14 +205,14 @@ impl Kernel {
         };
         // The read is the run's own: one it may not make itself, it may not
         // make through this tool either.
-        match self.admits(run, &format!("{app}__{READ}")) {
+        match self.admits(run, &format!("{app}__{read_tool}")) {
             Ok(()) => {}
             Err(Refusal::Halted { said, .. }) => return Err(said),
             Err(Refusal::Denied { why, .. }) => return Err(format!("{why}. Nothing was unsubscribed.")),
         }
         let within = Within { run, action: a, prefix: stage, stage, what: "message read" };
-        let read = SideRead { person, app, read: READ, args: json!({ "message_id": id }), within: Some(within) };
-        self.authorised_read(read).await.map_err(|r| refused(app, id, r))
+        let read = SideRead { person, app, read: read_tool, args: json!({ "message_id": id }), within: Some(within) };
+        self.authorised_read(read).await.map_err(|r| refused(app, read_tool, id, r))
     }
 
     /// Where an unsubscribe goes, read at the gate from the message's own

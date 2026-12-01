@@ -264,17 +264,20 @@ pub fn classify_stageable(app: &str, tool: &str, risk: Risk, input: &Value) -> O
     }
     let remote = lower.split_once("__").map_or(lower.as_str(), |(_, r)| r);
     let has = |parts: &[&str], s: &str| parts.iter().any(|p| s.contains(p));
-    if has(&CALENDAR_APP_PARTS, &app) {
+    let is_cal = has(&CALENDAR_APP_PARTS, &app) || remote.starts_with("calendar_");
+    if is_cal {
         return has(&CALENDAR_SEND_PARTS, remote).then_some(StageKind::CalendarSilentEvent);
     }
-    if has(&MAIL_APP_PARTS, &app) {
+    let is_mail = has(&MAIL_APP_PARTS, &app) || remote.starts_with("gmail_") || remote.starts_with("outlook_");
+    if is_mail {
         if !has(&MESSAGE_SEND_PARTS, remote) {
             return None;
         }
         let draft_id = input["draft_id"].as_str().map(String::from);
         return Some(StageKind::NativeDraft { draft_id });
     }
-    if has(&CHAT_APP_PARTS, &app) {
+    let is_chat = has(&CHAT_APP_PARTS, &app) || remote.starts_with("chat_");
+    if is_chat {
         return has(&MESSAGE_SEND_PARTS, remote).then_some(StageKind::MagnusHeld);
     }
     if has(&MESSAGE_SEND_PARTS, remote) {

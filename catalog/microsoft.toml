@@ -1,0 +1,150 @@
+id = "microsoft"
+version = "1.0.0"
+name = "Microsoft 365"
+summary = "Magnus can work across your Microsoft 365 account in one sign-in: Outlook email, Calendar, OneDrive files, Excel workbooks and Contacts."
+publisher = "Microsoft"
+category = "email"
+abilities = [
+  "Search, read, draft, send and organize your Outlook email, attachments and contacts",
+  "Check your Outlook Calendar, find open times, and schedule, cancel or answer events",
+  "Find, read, upload and organize your OneDrive files and folders",
+  "Read and update worksheets and tables in your OneDrive Excel workbooks",
+]
+asks = [
+  "Read your Outlook email, write drafts and organize folders",
+  "Send Outlook email as you",
+  "See and change your Outlook calendars and events",
+  "Read, upload and edit your OneDrive files and Excel workbooks",
+  "See your profile: your name, job title, department and company, and who your manager and direct reports are",
+  "See the names and email addresses of people in your organisation",
+  "See your mailbox settings: your time zone, working hours and language",
+  "See the people you work with most",
+  "See your contacts",
+  "Stay connected, so you do not sign in again each hour",
+]
+can = "Read, draft, send and organize Outlook email, manage Outlook Calendar, read and upload OneDrive files, read and edit Excel workbooks, and read your profile, working hours, colleagues and contacts (every external send or invite is checked against what you asked for)"
+cannot = "Permanently delete emails or OneDrive files, share calendars or files externally, or change your profile, mailbox settings or contacts"
+letters = "Ms"
+tint = "#0F6CBD"
+kind = "brokered"
+endpoint = "sha256:ed6b9128bd2fbdb75868e7d009f73002aba769516d2505555495c64ac3611ab0"
+hosts = ["graph.microsoft.com"]
+issuer = "https://login.microsoftonline.com/common/v2.0"
+audience = "public"
+label = "private+untrusted"
+registration = "preregistered"
+provider = "microsoft"
+remove_access = "https://myapps.microsoft.com"
+scopes = [
+  "https://graph.microsoft.com/Mail.ReadWrite",
+  "https://graph.microsoft.com/Mail.Send",
+  "https://graph.microsoft.com/Calendars.ReadWrite",
+  "https://graph.microsoft.com/Files.ReadWrite",
+  "https://graph.microsoft.com/User.Read",
+  "https://graph.microsoft.com/User.ReadBasic.All",
+  "https://graph.microsoft.com/MailboxSettings.Read",
+  "https://graph.microsoft.com/People.Read",
+  "https://graph.microsoft.com/Contacts.Read",
+  "offline_access",
+]
+
+[tools]
+# Outlook Mail & Profile
+outlook_list_messages = "read"
+outlook_search_messages = "read"
+outlook_get_message = "read"
+outlook_get_attachment = "read"
+outlook_list_drafts = "read"
+outlook_get_draft = "read"
+outlook_get_sent_message = "read"
+outlook_list_folders = "read"
+outlook_get_profile = "read"
+outlook_list_people = "read"
+outlook_list_contacts = "read"
+outlook_create_draft = "reversible_write"
+outlook_update_draft = "reversible_write"
+outlook_reply_draft = "reversible_write"
+outlook_forward_draft = "reversible_write"
+outlook_move_message = "reversible_write"
+outlook_create_folder = "reversible_write"
+outlook_mark_read = "reversible_write"
+outlook_delete_draft = "irreversible"
+outlook_send_draft = "irreversible"
+# Calendar
+calendar_list_calendars = "read"
+calendar_list_events = "read"
+calendar_search_events = "read"
+calendar_get_event = "read"
+calendar_suggest_time = "read"
+calendar_create_event = "irreversible"
+calendar_update_event = "irreversible"
+calendar_delete_event = "irreversible"
+calendar_respond_to_event = "irreversible"
+# OneDrive & Excel
+onedrive_list_files = "read"
+onedrive_search_files = "read"
+onedrive_get_file_metadata = "read"
+onedrive_read_file = "read"
+onedrive_upload_file = "reversible_write"
+onedrive_create_folder = "reversible_write"
+excel_list_worksheets = "read"
+excel_read_values = "read"
+excel_update_values = "reversible_write"
+excel_append_rows = "reversible_write"
+
+[reach]
+outlook_create_draft = "self"
+outlook_update_draft = "self"
+outlook_reply_draft = "self"
+outlook_forward_draft = "self"
+outlook_move_message = "self"
+outlook_create_folder = "self"
+outlook_mark_read = "self"
+outlook_delete_draft = "self"
+onedrive_upload_file = "self"
+onedrive_create_folder = "self"
+excel_update_values = "self"
+excel_append_rows = "self"
+
+[destinations.outlook_send_draft]
+read = "outlook_get_draft"
+id = "draft_id"
+recipients = ["/message/to", "/message/cc", "/message/bcc"]
+content = ["/message/subject", "/message/body", "/message/attachments"]
+bound = ["/message/digest"]
+
+[read_back.outlook_send_draft]
+read = "outlook_get_sent_message"
+input = { internet_message_id = "/result/internet_message_id" }
+expect = { "/shown/content/subject" = "/subject", "/shown/recipients/to" = "/to", "/shown/recipients/cc" = "/cc", "/shown/recipients/bcc" = "/bcc" }
+
+[read_back.calendar_create_event]
+read = "calendar_get_event"
+input = { event_id = "/result/event_id" }
+expect = { "/result/event_id" = "/event_id", "/input/subject" = "/subject" }
+
+[sent]
+read = "outlook_search_messages"
+input = "query"
+query = "to:{address}"
+found = "/messages"
+
+[[watch]]
+tool = "outlook_list_messages"
+items = "/messages"
+id = "message_id"
+poll_minutes = 5
+input = { folder = "inbox", max_results = 25 }
+
+[[watch]]
+tool = "calendar_list_events"
+items = "/events"
+id = "event_id+changed"
+poll_minutes = 15
+input = { changed_since = "{now-1d}" }
+
+[[watch]]
+tool = "onedrive_list_files"
+items = "/items"
+id = "item_id+modified"
+poll_minutes = 15

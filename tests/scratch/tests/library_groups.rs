@@ -34,7 +34,7 @@ async fn library(app: &TestServer, who: &str) -> Vec<Value> {
 }
 
 async fn has_gmail(app: &TestServer, who: &str) -> bool {
-    library(app, who).await.iter().any(|c| c["name"] == "google-gmail")
+    library(app, who).await.iter().any(|c| c["name"] == "google")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -54,8 +54,7 @@ async fn an_app_blocked_for_a_group_leaves_that_groups_library_and_cannot_be_sig
     }
 
     // Allowed for staff, blocked for finance.
-    let (st, v) =
-        control(&app, "PATCH", "/v1/admin/connectors/google-gmail", Some(json!({ "actor": "admin:root", "access_groups": ["staff"], "blocked_groups": ["finance"] }))).await;
+    let (st, v) = control(&app, "PATCH", "/v1/admin/connectors/google", Some(json!({ "actor": "admin:root", "access_groups": ["staff"], "blocked_groups": ["finance"] }))).await;
     assert_eq!(st, 200, "{v}");
     assert_eq!((v["access_groups"].clone(), v["blocked_groups"].clone()), (json!(["staff"]), json!(["finance"])), "{v}");
     assert!(has_gmail(&app, "carol").await, "Carol is staff, not finance: she should have Gmail");
@@ -64,27 +63,27 @@ async fn an_app_blocked_for_a_group_leaves_that_groups_library_and_cannot_be_sig
 
     // Neither Bob nor Dana opens its page or starts signing in.
     for who in ["bob", "dana"] {
-        let (st, _) = app.api(who).get("/v1/connectors/google-gmail").await;
+        let (st, _) = app.api(who).get("/v1/connectors/google").await;
         assert_eq!(st.as_u16(), 404, "{who} opened Gmail's page");
-        let (st, e) = app.api(who).post("/v1/connectors/google-gmail/sign-in", json!({ "redirect_uri": "http://127.0.0.1:9/callback" })).await;
+        let (st, e) = app.api(who).post("/v1/connectors/google/sign-in", json!({ "redirect_uri": "http://127.0.0.1:9/callback" })).await;
         assert_eq!(st.as_u16(), 403, "{who} started signing in to Gmail: {e}");
     }
 
     // The owner still manages it, marked as hers or not by her own groups.
     let mine = library(&app, "alice").await;
-    let g = mine.iter().find(|c| c["name"] == "google-gmail").expect("the owner no longer sees Gmail to manage it");
+    let g = mine.iter().find(|c| c["name"] == "google").expect("the owner no longer sees Gmail to manage it");
     assert_eq!(g["for_you"], true, "Alice is staff and not finance: {g}");
     assert_eq!(g["blocked_groups"], json!(["finance"]), "{g}");
 
     // Only the blocked groups change: who may use it stays.
-    let (st, v) = control(&app, "PATCH", "/v1/admin/connectors/google-gmail", Some(json!({ "actor": "admin:root", "blocked_groups": [] }))).await;
+    let (st, v) = control(&app, "PATCH", "/v1/admin/connectors/google", Some(json!({ "actor": "admin:root", "blocked_groups": [] }))).await;
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["access_groups"], json!(["staff"]), "clearing the block changed who may use it: {v}");
     assert!(has_gmail(&app, "bob").await, "Bob is staff and no longer blocked");
     assert!(!has_gmail(&app, "dana").await, "Dana is still not staff");
 
     // Everyone's again.
-    let (st, _) = control(&app, "PATCH", "/v1/admin/connectors/google-gmail", Some(json!({ "actor": "admin:root", "access_groups": [] }))).await;
+    let (st, _) = control(&app, "PATCH", "/v1/admin/connectors/google", Some(json!({ "actor": "admin:root", "access_groups": [] }))).await;
     assert_eq!(st, 200);
     assert!(has_gmail(&app, "dana").await, "Gmail is everyone's again");
 }

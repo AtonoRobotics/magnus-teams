@@ -245,7 +245,7 @@ pub(crate) fn doing_words(tool: &str) -> String {
     }
 }
 
-/// A connector's name as words: "microsoft-outlook" is "Microsoft Outlook".
+/// A connector's name as words: "microsoft" is "Microsoft Outlook".
 fn app_words(app: &str) -> String {
     app.split(['-', '_']).filter(|w| !w.is_empty()).map(capitalised).collect::<Vec<_>>().join(" ")
 }

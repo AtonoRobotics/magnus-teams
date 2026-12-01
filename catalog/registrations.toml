@@ -74,11 +74,6 @@ name = "Magnus (Veyra workspace)"
 web = "slack"
 returns = ["https://teams.pyrallon.ai/connected"]
 
-[sentry]
-client_id = "197a5cfaccce1a5380164b4262ebb5515220a718e95759a4297d47e9cf45ea3"
-kind = "confidential"
-name = "Magnus (Alpha Vector organisation, not yet published)"
-
 [asana]
 # Alpha Vector's MCP app with Asana (V2 server). Its client ID is the
 # repository's ASANA_CLIENT_ID, provisioned with its secret by the release,

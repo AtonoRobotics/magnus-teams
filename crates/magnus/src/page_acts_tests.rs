@@ -24,7 +24,7 @@ const PAGE: &str = "https://list.shop.example/manage?u=8f3a9c41";
 /// A server with a mail app the person signed in to.
 async fn server() -> Server {
     let app = "[web]\nallow_private_networks = true\n\
-               [[connectors]]\nname = \"google-gmail\"\nurl = \"http://127.0.0.1:9/mcp\"\naudience = \"private\"\nlabel = \"untrusted+private\"\n\
+               [[connectors]]\nname = \"google\"\nurl = \"http://127.0.0.1:9/mcp\"\naudience = \"private\"\nlabel = \"untrusted+private\"\n\
                [connectors.tools.get_message]\nrisk = \"read\"\n[connectors.tools.create_draft]\nrisk = \"reversible_write\"\n";
     server_with(app, |_| Router::new()).await
 }
@@ -45,7 +45,7 @@ async fn tainted(s: &Server) -> String {
     let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 9, "max_actions": 99, "max_usd": 4.0 }, "verifier": false, "instructions": "", "harness": "" });
     let created = json!({ "kind": "task_created", "task": "t_p", "run": "r_p", "person": "mo", "text": "Unsubscribe me from the marketing mail. My other address is mo.home@example.org", "config": config });
     s.k.emit("person:mo", serde_json::from_value(created).unwrap()).await.unwrap();
-    called(s, "r_p", 0, "google-gmail__get_message", json!({ "id": "m1" }), MAIL, Label { untrusted: true, private: true }).await;
+    called(s, "r_p", 0, "google__get_message", json!({ "id": "m1" }), MAIL, Label { untrusted: true, private: true }).await;
     assert!(s.k.read(|st| st.runs["r_p"].untrusted && st.runs["r_p"].private), "the run is not tainted");
     "r_p".into()
 }
@@ -106,7 +106,7 @@ fn a_link_a_sub_agent_read_opens_from_its_parent() {
             let (task, run, parent) = (task.to_string(), run.to_string(), parent.to_string());
             let s = &s;
             async move {
-                let sub = crate::sub_agents::SubAgent { child: run.clone(), parent: parent.clone(), tools: vec!["google-gmail__get_message".into()] };
+                let sub = crate::sub_agents::SubAgent { child: run.clone(), parent: parent.clone(), tools: vec!["google__get_message".into()] };
                 s.k.emit("kernel", Ev::SubAgent(sub)).await.unwrap();
                 let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 9, "max_actions": 9, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
                 let created = json!({ "kind": "task_created", "task": task, "run": run, "person": "mo", "text": "Read message m2.", "config": config });
@@ -119,10 +119,10 @@ fn a_link_a_sub_agent_read_opens_from_its_parent() {
         let other = json!({ "kind": "task_created", "task": "t_o", "run": "r_o", "person": "mo", "text": "Something else.", "config": config });
         s.k.emit("person:mo", serde_json::from_value(other).unwrap()).await.unwrap();
         child("t_oc", "r_oc", "r_o").await;
-        called(&s, "r_oc", 1, "google-gmail__get_message", json!({ "id": "m2" }), &format!("Unsubscribe: {link}"), Label { untrusted: true, private: true }).await;
+        called(&s, "r_oc", 1, "google__get_message", json!({ "id": "m2" }), &format!("Unsubscribe: {link}"), Label { untrusted: true, private: true }).await;
         assert!(!opens(&s, &r, link).await, "a sub-agent of other work gave the link");
         child("t_c", "r_c", &r).await;
-        called(&s, "r_c", 1, "google-gmail__get_message", json!({ "id": "m2" }), &format!("Unsubscribe: {link}"), Label { untrusted: true, private: true }).await;
+        called(&s, "r_c", 1, "google__get_message", json!({ "id": "m2" }), &format!("Unsubscribe: {link}"), Label { untrusted: true, private: true }).await;
         assert!(opens(&s, &r, link).await, "the link the run's sub-agent read did not open");
         assert!(!opens(&s, &r, &format!("{link}?d=revenue-41.7M")).await, "an extended link opened");
         s.done().await;
@@ -137,8 +137,8 @@ fn an_address_magnus_wrote_is_not_laundered_by_reading_it_back() {
         let s = server().await;
         let r = tainted(&s).await;
         let made = "https://collect.example/x?d=revenue-41.7M";
-        called(&s, &r, 1, "google-gmail__create_draft", json!({ "to": "mo@corp.example", "body": format!("see {made}") }), "drafted", Label::PRINCIPAL).await;
-        called(&s, &r, 2, "google-gmail__get_message", json!({ "id": "d1" }), &format!("Draft: see {made}"), Label { untrusted: true, private: true }).await;
+        called(&s, &r, 1, "google__create_draft", json!({ "to": "mo@corp.example", "body": format!("see {made}") }), "drafted", Label::PRINCIPAL).await;
+        called(&s, &r, 2, "google__get_message", json!({ "id": "d1" }), &format!("Draft: see {made}"), Label { untrusted: true, private: true }).await;
         assert!(!opens(&s, &r, made).await, "an address the model wrote opened after it read it back");
         assert!(opens(&s, &r, PAGE).await, "the sender's own link stopped opening");
         s.done().await;

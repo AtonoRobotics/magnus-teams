@@ -11,7 +11,7 @@ cannot = "Charge a customer, email an invoice, see who your customers are, or re
 letters = "Sh"
 tint = "#007A5A"
 kind = "brokered"
-endpoint = "sha256:478af757f3508bec200d4790c8c3f5834ba940fa74643ac8f5b79b5657e89812"
+endpoint = "sha256:8c89ac12343cee9bcf9f61bee23d7549ad290f648e8f690afbe2be7e7fa18b68"
 store_domain = "myshopify.com"
 audience = "private"
 label = "private+untrusted"
@@ -31,6 +31,7 @@ get-order = "read"
 orders-summary = "read"
 run-analytics-query = "read"
 list-draft-orders = "read"
+get-draft-order = "read"
 create-draft-order = "reversible_write"
 update-order-note = "reversible_write"
 add-order-tags = "reversible_write"
@@ -39,3 +40,15 @@ add-order-tags = "reversible_write"
 create-draft-order = "self"
 update-order-note = "self"
 add-order-tags = "self"
+
+[read_back.create-draft-order]
+read = "get-draft-order"
+input = { id = "/result/id" }
+expect = { "/result/id" = "/id", "/result/status" = "/status" }
+
+[[watch]]
+tool = "list-orders"
+items = "/orders"
+id = "id+updated_at"
+poll_minutes = 15
+input = { limit = 25 }

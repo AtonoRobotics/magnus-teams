@@ -232,8 +232,8 @@ mod tests {
         ledger.apply(&MissionEvent::AvatarSet { person: "bob".into(), avatar: ProfileAvatar::Preset { id: "emerald".into() } });
         assert_eq!(ledger.avatar_of("bob"), ProfileAvatar::Preset { id: "emerald".into() });
         assert_eq!(ledger.avatar_of("alice"), ProfileAvatar::Default);
-        ledger.apply(&MissionEvent::AppVisibilitySet { person: "bob".into(), app: "google-gmail".into(), hidden: true });
-        assert!(ledger.is_app_hidden("bob", "google-gmail"));
+        ledger.apply(&MissionEvent::AppVisibilitySet { person: "bob".into(), app: "google".into(), hidden: true });
+        assert!(ledger.is_app_hidden("bob", "google"));
         assert!(!ledger.is_app_hidden("bob", "github"));
     }
 }

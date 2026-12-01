@@ -88,9 +88,9 @@ fn the_persons_own_mail_has_no_senders_header() {
 #[test]
 fn reads_mail_needs_a_mail_apps_message_read() {
     let spec = |n: &str| magnus_adapter_proto::ToolSpec { name: n.into(), description: String::new(), input_schema: json!({}) };
-    assert!(reads_mail(&[spec("google-gmail__get_message")]));
-    assert!(reads_mail(&[spec("slack__post"), spec("microsoft-outlook__get_message")]));
-    assert!(!reads_mail(&[spec("google-gmail__list_messages"), spec("mail__get_message")]));
+    assert!(reads_mail(&[spec("google__gmail_get_message")]));
+    assert!(reads_mail(&[spec("slack__post"), spec("microsoft__outlook_get_message")]));
+    assert!(!reads_mail(&[spec("google__gmail_search_threads"), spec("mail__get_message")]));
 }
 
 // Through the real gate.
@@ -132,7 +132,7 @@ async fn list_server(status: u16) -> (String, Arc<Mutex<Vec<String>>>) {
 /// Gmail over a fake transport whose every message read answers `m`, on
 /// a server that may reach loopback (the test's list server).
 async fn gmail(m: Value) -> (Server, Arc<Fake>) {
-    let tool = AppTool { name: "get_message".into(), description: "Read a message.".into(), input_schema: json!({ "type": "object" }), annotations: json!({}) };
+    let tool = AppTool { name: "gmail_get_message".into(), description: "Read a message.".into(), input_schema: json!({ "type": "object" }), annotations: json!({}) };
     let fake = Fake { tools: vec![tool], ..Fake::new(Kind::Brokered) };
     for _ in 0..4 {
         fake.answers.lock().unwrap().push_back(Ok(CallOutput { text: m.to_string(), structured: None, is_error: false }));
@@ -140,8 +140,8 @@ async fn gmail(m: Value) -> (Server, Arc<Fake>) {
     let (url, fake) = fake.install();
     let app = format!(
         "[web]\nallow_private_networks = true\n\
-         [[connectors]]\nname = \"google-gmail\"\nurl = \"{url}\"\naudience = \"private\"\nlabel = \"untrusted+private\"\n\
-         [connectors.tools.get_message]\nrisk = \"read\"\n"
+         [[connectors]]\nname = \"google\"\nurl = \"{url}\"\naudience = \"private\"\nlabel = \"untrusted+private\"\n\
+         [connectors.tools.gmail_get_message]\nrisk = \"read\"\n"
     );
     (server_with(&app, |_| Router::new()).await, fake)
 }
@@ -180,7 +180,7 @@ fn act(run: &str, n: u32, tool: &str, input: Value) -> Action {
 }
 
 fn unsubscribe(run: &str, n: u32) -> Action {
-    act(run, n, TOOL, json!({ "app": "google-gmail", "message_id": "m1" }))
+    act(run, n, TOOL, json!({ "app": "google", "message_id": "m1" }))
 }
 
 /// The decisions the gate recorded for one call: (stage, outcome, rule).
@@ -343,9 +343,7 @@ fn an_unknown_app_or_no_message_is_refused() {
     on_big_stacks(async {
         let (s, fake) = gmail(message(Value::Null)).await;
         let r = tainted_run(&s).await;
-        for (n, input) in
-            [(1, json!({ "app": "slack", "message_id": "m1" })), (2, json!({ "app": "google-gmail" })), (3, json!({ "app": "google-gmail", "url": "https://x.example/u" }))]
-        {
+        for (n, input) in [(1, json!({ "app": "slack", "message_id": "m1" })), (2, json!({ "app": "google" })), (3, json!({ "app": "google", "url": "https://x.example/u" }))] {
             let v = s.k.execute(act(&r, n, TOOL, input)).await.unwrap();
             let Verdict::Done { is_error: true, .. } = v else { panic!("call {n} was not refused") };
         }

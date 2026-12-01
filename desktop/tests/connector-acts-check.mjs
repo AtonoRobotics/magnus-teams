@@ -16,7 +16,7 @@ const sandbox = {
   esc: s => String(s ?? ""), enc: encodeURIComponent,
   ask: async () => true,
   toast: m => toasts.push(m),
-  location: { hash: "#/library/microsoft-outlook" },
+  location: { hash: "#/library/microsoft" },
   App: { tasks: [] },
   refresh: async () => {},
   $: sel => (sel === "#detail" ? sandbox.detail : null),
@@ -46,14 +46,14 @@ sandbox.bindConnectorActs(list);
 // its data attributes and none of its listeners.
 const page = main({ ...list.dataset });
 sandbox.bindConnectorActs(page);
-await click(page, { act: "disconnect", app: "microsoft-outlook" });
-assert.deepEqual(disconnected, ["microsoft-outlook"], "Disconnect on the app's page reached no one");
+await click(page, { act: "disconnect", app: "microsoft" });
+assert.deepEqual(disconnected, ["microsoft"], "Disconnect on the app's page reached no one");
 
 // A root bound twice still answers once.
 sandbox.bindConnectorActs(page);
 disconnected.length = 0;
-await click(page, { act: "disconnect", app: "microsoft-outlook" });
-assert.deepEqual(disconnected, ["microsoft-outlook"], "one click disconnected twice");
+await click(page, { act: "disconnect", app: "microsoft" });
+assert.deepEqual(disconnected, ["microsoft"], "one click disconnected twice");
 assert.equal(toasts.length, 2, `the person was not told each time: ${JSON.stringify(toasts)}`);
 
 // The panel answers an app's buttons once, whichever view it shows: its own
@@ -63,8 +63,8 @@ sandbox.detail = main();
 sandbox.wirePanel();
 sandbox.bindConnectorActs(sandbox.detail);
 disconnected.length = 0;
-await click(sandbox.detail, { act: "disconnect", app: "microsoft-outlook" });
-assert.deepEqual(disconnected, ["microsoft-outlook"], "Disconnect in the panel was answered other than once");
+await click(sandbox.detail, { act: "disconnect", app: "microsoft" });
+assert.deepEqual(disconnected, ["microsoft"], "Disconnect in the panel was answered other than once");
 
 console.log("connector acts check passed");
 

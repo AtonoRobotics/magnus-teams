@@ -117,7 +117,7 @@ pub const MAIN_THREAD: &str = "Main thread";
 /// The apps (catalog ids) whose connection at the cold start opens the
 /// welcome: mail and calendar, where most of a person's work shows. Any
 /// app with a tool that reads starts discovery (`readings.rs`).
-pub const MAIL_AND_CALENDAR: [&str; 4] = ["google-gmail", "microsoft-outlook", "google-calendar", "microsoft-calendar"];
+pub const MAIL_AND_CALENDAR: [&str; 2] = ["google", "microsoft"];
 
 /// Whether `app` is a mail or calendar app, whose connection opens the welcome.
 pub fn is_mail_or_calendar(app: &str) -> bool {

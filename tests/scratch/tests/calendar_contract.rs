@@ -50,12 +50,12 @@ async fn calendar_s_tools_do_what_they_say_against_calendar() {
         "the owner's Google test account",
         ["MAGNUS_GOOGLE_TEST_REFRESH_TOKEN", "MAGNUS_GOOGLE_CLIENT_SECRET"],
     );
-    let mf: toml::Table = std::fs::read_to_string(root().join("catalog/google-calendar.toml")).unwrap().parse().unwrap();
+    let mf: toml::Table = std::fs::read_to_string(root().join("catalog/google.toml")).unwrap().parse().unwrap();
     let images = tempfile::tempdir().unwrap();
     let out = std::process::Command::new(root().join("brokered/build.sh")).arg("magnus-calendar").arg(images.path()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let digest = String::from_utf8(out.stdout).unwrap().trim().to_string();
-    assert_eq!(mf["endpoint"].as_str(), Some(digest.as_str()), "catalog/google-calendar.toml names another image than the one built from this commit");
+    assert_eq!(mf["endpoint"].as_str(), Some(digest.as_str()), "catalog/google.toml names another image than the one built from this commit");
 
     let guest = |var: &str, file: &str| std::env::var(var).map(PathBuf::from).unwrap_or_else(|_| root().join("sandbox/out").join(file));
     let sandbox = config::Sandbox {
@@ -71,7 +71,7 @@ async fn calendar_s_tools_do_what_they_say_against_calendar() {
     let cfg = config::Brokered { images: Some(images.path().into()), ..Default::default() };
     let b = Brokered::new(Some(sandbox), cfg, state.path());
     let mut c: config::Connector =
-        toml::from_str(&format!("name = \"google-calendar\"\ntransport = \"brokered\"\nurl = \"{digest}\"\naudience = \"public\"\nlabel = \"private+untrusted\"")).unwrap();
+        toml::from_str(&format!("name = \"google\"\ntransport = \"brokered\"\nurl = \"{digest}\"\naudience = \"public\"\nlabel = \"private+untrusted\"")).unwrap();
     c.hosts = mf["hosts"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect();
     c.scopes = mf["scopes"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect();
 

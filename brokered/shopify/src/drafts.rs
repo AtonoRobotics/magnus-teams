@@ -48,6 +48,17 @@ pub fn list_draft_orders(a: &Value, gql: Gql) -> Result<Value, Failure> {
     Ok(json!({ "draft_orders": rows, "next_cursor": next(&d["draftOrders"]["pageInfo"]) }))
 }
 
+pub fn get_draft_order(a: &Value, gql: Gql) -> Result<Value, Failure> {
+    let id = gid(a, "DraftOrder")?;
+    let q = format!("query($id: ID!) {{ draftOrder(id: $id) {{ {DRAFT_FIELDS} }} }}");
+    let d = gql(&q, json!({ "id": id }))?;
+    let draft = &d["draftOrder"];
+    if draft.is_null() {
+        return Err(Failure::NotDone(format!("No draft order found with id {id}.")));
+    }
+    Ok(draft_row(draft))
+}
+
 pub fn create_draft_order(a: &Value, gql: Gql) -> Result<Value, Failure> {
     let raw_lines = a["lines"].as_array().ok_or_else(|| Failure::NotDone("lines must be a non-empty array of { variant_id, quantity }.".into()))?;
     if raw_lines.is_empty() || raw_lines.len() > DRAFT_LINES_MAX {

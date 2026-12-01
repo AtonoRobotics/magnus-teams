@@ -79,3 +79,9 @@ add_commit = "irreversible"
 save_pipeline = "irreversible"
 start_duo_session = "financial"
 send_duo_session_input = "prohibited"
+
+[[watch]]
+tool = "list_todos"
+items = "/todos"
+id = "id+updated_at"
+poll_minutes = 15

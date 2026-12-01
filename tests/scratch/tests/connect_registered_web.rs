@@ -45,7 +45,7 @@ async fn registered_apps_connect_from_a_browser_through_the_clients_that_list_th
     // Before the release provisions Google's web client, Gmail is connected
     // from the desktop app; Vercel's public client is in the catalog.
     let (_, list) = carol.get("/v1/connectors").await;
-    assert_eq!(card(&list, "google-gmail")["web_sign_in"], false, "{}", card(&list, "google-gmail"));
+    assert_eq!(card(&list, "google")["web_sign_in"], false, "{}", card(&list, "google"));
     assert_eq!(card(&list, "vercel")["web_return"], BACK, "{}", card(&list, "vercel"));
 
     // The release's own script provisions the clients (stand-ins: these
@@ -73,15 +73,13 @@ async fn registered_apps_connect_from_a_browser_through_the_clients_that_list_th
 
     // Each card offers the browser's sign-in, back to this server.
     let (_, list) = carol.get("/v1/connectors").await;
-    for name in
-        ["google-gmail", "google-calendar", "google-drive", "google-chat", "microsoft-outlook", "microsoft-calendar", "microsoft-onedrive", "github", "slack", "asana", "vercel"]
-    {
+    for name in ["google", "google", "google", "google", "microsoft", "microsoft", "microsoft", "github", "slack", "asana", "vercel"] {
         let c = card(&list, name);
         assert_eq!((c["web_sign_in"].as_bool(), c["web_return"].as_str()), (Some(true), Some(BACK)), "{name}: {c}");
     }
 
     // The browser's sign-in goes through the client that lists the address.
-    for (name, id) in [("google-gmail", WEB_ID.to_string()), ("microsoft-outlook", catalog_id("microsoft")), ("asana", ASANA_ID.to_string()), ("vercel", catalog_id("vercel"))] {
+    for (name, id) in [("google", WEB_ID.to_string()), ("microsoft", catalog_id("microsoft")), ("asana", ASANA_ID.to_string()), ("vercel", catalog_id("vercel"))] {
         let (st, v) = carol.post(&format!("/v1/connectors/{name}/sign-in"), json!({ "redirect_uri": BACK })).await;
         assert!(st.is_success(), "{name}: {v}");
         let q = query(&v);
@@ -90,14 +88,14 @@ async fn registered_apps_connect_from_a_browser_through_the_clients_that_list_th
 
     // The desktop's sign-ins are unchanged: Google's desktop client at a
     // local address, Vercel's fixed one.
-    let (st, v) = carol.post("/v1/connectors/google-gmail/sign-in", json!({ "redirect_uri": "http://127.0.0.1:9/callback" })).await;
+    let (st, v) = carol.post("/v1/connectors/google/sign-in", json!({ "redirect_uri": "http://127.0.0.1:9/callback" })).await;
     assert!(st.is_success(), "{v}");
     assert_eq!(query(&v).get("client_id"), Some(&catalog_id("google")), "{v}");
     let (st, v) = carol.post("/v1/connectors/vercel/sign-in", json!({ "redirect_uri": "http://127.0.0.1:17321/callback" })).await;
     assert!(st.is_success(), "{v}");
 
     // An address the clients do not list is refused before any provider sees it.
-    for name in ["google-gmail", "vercel", "asana"] {
+    for name in ["google", "vercel", "asana"] {
         let (st, v) = carol.post(&format!("/v1/connectors/{name}/sign-in"), json!({ "redirect_uri": "https://other.example/connected" })).await;
         assert!(!st.is_success(), "{name} signed in to another server's address: {v}");
     }

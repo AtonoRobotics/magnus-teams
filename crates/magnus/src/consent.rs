@@ -281,7 +281,7 @@ mod tests {
     use super::*;
 
     fn app(catalog: bool, audience: &str, label: &str) -> Connector {
-        let mut c = crate::catalog::connector(crate::catalog::manifest("google-gmail").expect("gmail is in the catalog"));
+        let mut c = crate::catalog::connector(crate::catalog::manifest("google").expect("google is in the catalog"));
         c.name = "crm".into();
         c.title = None;
         c.catalog = catalog;

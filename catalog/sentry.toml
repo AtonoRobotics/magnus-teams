@@ -50,3 +50,10 @@ search_sentry_tools = "read"
 update_issue = "irreversible"
 analyze_issue_with_seer = "irreversible"
 execute_sentry_tool = "irreversible"
+
+[[watch]]
+tool = "search_issues"
+items = "/issues"
+id = "id+lastSeen"
+poll_minutes = 15
+input = { query = "is:unresolved" }

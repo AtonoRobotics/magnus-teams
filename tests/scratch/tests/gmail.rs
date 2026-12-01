@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 const HOST: &str = "gmail.googleapis.com";
 
 fn manifest() -> toml::Table {
-    std::fs::read_to_string(magnus_invariants::server::workspace_root().join("catalog/google-gmail.toml")).unwrap().parse().unwrap()
+    std::fs::read_to_string(magnus_invariants::server::workspace_root().join("catalog/google.toml")).unwrap().parse().unwrap()
 }
 
 /// The server with Gmail as its manifest has it, its image built from
@@ -34,7 +34,7 @@ async fn gmail_for_alice(m: &FakeModel, gmail: &StandInGmail) -> (TestServer, Fa
 async fn brokered_gmail(app: &mut TestServer, gmail: &StandInGmail) -> (FakeOAuthApp, Image) {
     let mf = manifest();
     let image = image("magnus-gmail");
-    assert_eq!(mf["endpoint"].as_str(), Some(image.digest.as_str()), "catalog/google-gmail.toml names another image than the one built from this commit");
+    assert_eq!(mf["endpoint"].as_str(), Some(image.digest.as_str()), "catalog/google.toml names another image than the one built from this commit");
     let hosts: Vec<String> = mf["hosts"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect();
     assert_eq!(hosts, [HOST, "people.googleapis.com"]);
     let classes: Vec<(String, String)> = mf["tools"].as_table().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();

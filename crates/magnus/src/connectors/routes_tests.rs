@@ -95,33 +95,31 @@ async fn suite_sign_in_unions_scopes_connects_companions_and_refuses_mismatches(
 
     let cfg = format!(
         "[web]\nallow_private_networks = true\n\
-         [[connectors]]\nname = \"google-gmail\"\ntransport = \"brokered\"\nurl = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"google\"\ncredential = \"connector_google-gmail\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.mail\", \"scope.shared\"]\n\
-         [[connectors]]\nname = \"google-calendar\"\ntransport = \"brokered\"\nurl = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"google\"\ncredential = \"connector_google-calendar\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.calendar\", \"scope.shared\"]\n\
-         [[connectors]]\nname = \"microsoft-outlook\"\ntransport = \"brokered\"\nurl = \"sha256:3333333333333333333333333333333333333333333333333333333333333333\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"microsoft\"\ncredential = \"connector_microsoft-outlook\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.ms\"]\n"
+         [[connectors]]\nname = \"suite-mail\"\ntransport = \"brokered\"\nurl = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"google\"\ncredential = \"connector_suite-mail\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.mail\", \"scope.shared\"]\n\
+         [[connectors]]\nname = \"suite-cal\"\ntransport = \"brokered\"\nurl = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"google\"\ncredential = \"connector_suite-cal\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.calendar\", \"scope.shared\"]\n\
+         [[connectors]]\nname = \"other-mail\"\ntransport = \"brokered\"\nurl = \"sha256:3333333333333333333333333333333333333333333333333333333333333333\"\nhosts = [\"api.example.com\"]\nissuer = \"{issuer}\"\nregistration = \"microsoft\"\ncredential = \"connector_other-mail\"\nauth = \"oauth\"\naudience = \"public\"\nlabel = \"private+untrusted\"\nscopes = [\"scope.ms\"]\n"
     );
     let s = server_with(&cfg, |_| Router::new()).await;
     s.k.set_registration("admin:root", "google", "test-secret").await.unwrap();
     let mo = s.token("mo").await;
 
     // Cross-provider `also` is refused with 400.
-    let (st, v) =
-        s.call(&mo, Method::POST, "/v1/connectors/google-gmail/sign-in", Some(json!({ "redirect_uri": "http://127.0.0.1:43123/callback", "also": ["microsoft-outlook"] }))).await;
+    let (st, v) = s.call(&mo, Method::POST, "/v1/connectors/suite-mail/sign-in", Some(json!({ "redirect_uri": "http://127.0.0.1:43123/callback", "also": ["other-mail"] }))).await;
     assert_eq!(st, 400, "{v}");
 
     // Same-provider brokered `also` unions scopes once and fans out tokens on completion.
-    let (st, v) =
-        s.call(&mo, Method::POST, "/v1/connectors/google-gmail/sign-in", Some(json!({ "redirect_uri": "http://127.0.0.1:43123/callback", "also": ["google-calendar"] }))).await;
+    let (st, v) = s.call(&mo, Method::POST, "/v1/connectors/suite-mail/sign-in", Some(json!({ "redirect_uri": "http://127.0.0.1:43123/callback", "also": ["suite-cal"] }))).await;
     assert_eq!(st, 200, "{v}");
     let auth_url = url::Url::parse(v["authorize_url"].as_str().unwrap()).unwrap();
     let scopes: Vec<String> = auth_url.query_pairs().find(|(k, _)| k == "scope").map(|(_, val)| val.split_whitespace().map(String::from).collect()).unwrap_or_default();
     assert_eq!(scopes, vec!["scope.mail", "scope.shared", "scope.calendar"]);
     let state = v["state"].as_str().unwrap().to_string();
 
-    let (st, v) = s.call(&mo, Method::POST, "/v1/connectors/google-gmail/sign-in/complete", Some(json!({ "state": state, "code": "ok-code" }))).await;
+    let (st, v) = s.call(&mo, Method::POST, "/v1/connectors/suite-mail/sign-in/complete", Some(json!({ "state": state, "code": "ok-code" }))).await;
     assert_eq!(st, 204, "{v}");
 
-    let gmail = s.k.connector("google-gmail").unwrap();
-    let cal = s.k.connector("google-calendar").unwrap();
+    let gmail = s.k.connector("suite-mail").unwrap();
+    let cal = s.k.connector("suite-cal").unwrap();
     assert!(s.k.connected(&gmail, "mo") && s.k.connected(&cal, "mo"), "companion app did not receive suite tokens");
     s.done().await;
 }

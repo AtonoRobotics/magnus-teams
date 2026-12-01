@@ -207,8 +207,8 @@ mod tests {
 
     #[test]
     fn gmail_checks_all_recipients_and_visible_content() {
-        let manifest: toml::Value = toml::from_str(include_str!("../../../catalog/google-gmail.toml")).unwrap();
-        let rb: ReadBack = manifest["read_back"]["send_draft"].clone().try_into().unwrap();
+        let manifest: toml::Value = toml::from_str(include_str!("../../../catalog/google.toml")).unwrap();
+        let rb: ReadBack = manifest["read_back"]["gmail_send_draft"].clone().try_into().unwrap();
         let had = json!({"bound": {"digest": "parts-hash"}, "shown": {"recipients": {"to": ["a@example.com"], "cc": ["c@example.com"], "bcc": ["b@example.com"]}, "content": {"subject": "Subject", "body": "Exact body", "attachments": [{"filename": "a.txt", "size": 12}]}}});
         let got = json!({"digest": "parts-hash", "to": "A <a@example.com>", "cc": "c@example.com", "bcc": "b@example.com", "subject": "Subject", "body": "Exact body", "attachments": [{"filename": "a.txt", "size": 12}]});
         assert!(differs(&rb, &had, &got).is_empty());
@@ -230,11 +230,11 @@ mod tests {
     /// found must carry the subject and reach exactly the draft's people.
     #[test]
     fn outlook_reads_its_send_back_by_the_id_it_returned() {
-        let manifest: toml::Value = toml::from_str(include_str!("../../../catalog/microsoft-outlook.toml")).unwrap();
-        let rb: ReadBack = manifest["read_back"]["send_draft"].clone().try_into().unwrap();
+        let manifest: toml::Value = toml::from_str(include_str!("../../../catalog/microsoft.toml")).unwrap();
+        let rb: ReadBack = manifest["read_back"]["outlook_send_draft"].clone().try_into().unwrap();
         let risk = |t: &str| manifest["tools"].get(t).and_then(|c| c.as_str()).map(String::from);
-        assert_eq!(rb.fault("send_draft", risk), None);
-        assert_eq!(rb.read, "get_sent_message");
+        assert_eq!(rb.fault("outlook_send_draft", risk), None);
+        assert_eq!(rb.read, "outlook_get_sent_message");
         let had = json!({"input": {"draft_id": "d1"}, "result": {"sent": true, "internet_message_id": "<m1@outlook.example>"},
             "shown": {"recipients": {"to": ["a@example.com"], "cc": [], "bcc": ["b@example.com"]}, "content": {"subject": "Subject", "body": "Hi", "attachments": []}}});
         assert_eq!(read_input(&rb, &had), json!({ "internet_message_id": "<m1@outlook.example>" }));
@@ -260,8 +260,8 @@ mod tests {
                 json!({ "channel": "C1", "ts": "1.2", "text": "Q3 & Q4 are in" }),
             ),
             (
-                include_str!("../../../catalog/google-chat.toml"),
-                "send_message",
+                include_str!("../../../catalog/google.toml"),
+                "chat_send_message",
                 json!({ "input": { "space_id": "spaces/A", "text": "Q3 is in" }, "result": { "message_id": "spaces/A/messages/m1", "text": "Q3 is in" } }),
                 json!({ "message_id": "spaces/A/messages/m1", "text": "Q3 is in" }),
             ),
@@ -270,8 +270,8 @@ mod tests {
             let tools: BTreeMap<String, String> = manifest["tools"].as_table().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
             let rb: ReadBack = manifest["read_back"][tool].clone().try_into().unwrap();
             assert_eq!(rb.fault(tool, |t| tools.get(t).cloned()), None, "{tool}");
-            let read: BTreeMap<String, ReadBack> = BTreeMap::from([(tool.to_string(), rb.clone())]);
-            assert_eq!(unread_send(&tools, &read), None, "{tool}");
+            let all_read: BTreeMap<String, ReadBack> = manifest["read_back"].as_table().unwrap().iter().map(|(k, v)| (k.clone(), v.clone().try_into().unwrap())).collect();
+            assert_eq!(unread_send(&tools, &all_read), None, "{tool}");
             assert!(unread_send(&tools, &BTreeMap::new()).is_some_and(|w| w.contains(tool)), "{tool} with no read-back passed");
             let input = read_input(&rb, &had);
             assert!(input.as_object().unwrap().values().all(|v| !v.is_null()), "{tool}: {input}");

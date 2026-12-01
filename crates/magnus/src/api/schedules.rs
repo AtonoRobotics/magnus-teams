@@ -57,7 +57,7 @@ pub(super) async fn schedules(State(k): K, Caller(p): Caller, h: HeaderMap) -> A
     Ok(with_etag(Json(json!({ "schedules": list })).into_response(), &etag))
 }
 
-/// Validate `allowed_accounts` (`["work"]`, `["primary"]`, `["google-gmail:work"]`, `["shopify:eu-store"]`).
+/// Validate `allowed_accounts` (`["work"]`, `["primary"]`, `["google:work"]`, `["shopify:eu-store"]`).
 pub(crate) fn parse_allowed_accounts(b: &Value) -> Result<Option<Vec<String>>, String> {
     let Some(raw) = b.get("allowed_accounts") else { return Ok(None) };
     if raw.is_null() {

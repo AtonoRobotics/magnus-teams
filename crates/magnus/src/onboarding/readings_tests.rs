@@ -191,8 +191,8 @@ fn apps_connected_while_discovery_runs_are_each_read_after_it() {
     on_big_stacks(async {
         let s = boot().await;
         let connected = |app: &str| Ev::AppConnected { app: app.into(), person: "mo".into(), account: None };
-        app(&s, "google-gmail", &["search"]).await;
-        s.k.emit("person:mo", connected("google-gmail")).await.unwrap();
+        app(&s, "google", &["search"]).await;
+        s.k.emit("person:mo", connected("google")).await.unwrap();
         app(&s, "asana", &["get_my_tasks"]).await;
         app(&s, "notion", &["search"]).await;
         let first = discovery_of(&s, "mo").await;
@@ -209,7 +209,7 @@ fn apps_connected_while_discovery_runs_are_each_read_after_it() {
         end(&s, &other).await;
         tokio::time::sleep(POLL_EVERY * 10).await;
         assert_eq!(readings(&s).len(), 3, "{:?}", readings(&s));
-        assert!(!s.k.read(|st| st.tasks.contains_key(&follow_up_ids("mo", "google-gmail").0)), "Gmail, connected before discovery, was read on its own");
+        assert!(!s.k.read(|st| st.tasks.contains_key(&follow_up_ids("mo", "google").0)), "Gmail, connected before discovery, was read on its own");
         s.done().await;
     });
 }

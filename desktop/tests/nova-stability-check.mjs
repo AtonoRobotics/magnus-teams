@@ -45,7 +45,7 @@ const read = (/** @type {string} */ rel) => readFileSync(join(here, "..", rel), 
     card: () => "",
     onLeave: () => {},
     pollInbox: async () => {},
-    Resources: { read: async () => [{ name: "google-gmail", title: "Gmail", state: "connected", for_you: true }] },
+    Resources: { read: async () => [{ name: "google", title: "Gmail", state: "connected", for_you: true }] },
     location: { hash: "#/explore" },
   };
   ctx.globalThis = ctx;

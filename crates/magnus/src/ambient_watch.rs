@@ -87,16 +87,16 @@ mod tests {
 
     #[test]
     fn triage_suppresses_noreply_noise_and_escalates_urgent_signals() {
-        let noisy = triage_watched_diff("google-gmail", "list_messages", 1, &json!({ "from": "newsletter@shop.example", "body": "Click to unsubscribe" }));
+        let noisy = triage_watched_diff("google", "list_messages", 1, &json!({ "from": "newsletter@shop.example", "body": "Click to unsubscribe" }));
         assert!(!noisy.actionable && noisy.urgency == Urgency::Ignore);
         let ci = triage_watched_diff("github", "list_runs", 1, &json!({ "name": "CI build", "conclusion": "failure" }));
         assert!(ci.actionable && ci.urgency == Urgency::High && ci.category == SignalCategory::CiFailure);
-        let cal = triage_watched_diff("google-calendar", "list_events", 1, &json!({ "summary": "Board meeting" }));
+        let cal = triage_watched_diff("google", "list_events", 1, &json!({ "summary": "Board meeting" }));
         assert!(cal.actionable && cal.category == SignalCategory::MeetingPrep);
-        let gh = triage_watched_diff("google-gmail", "list_messages", 1, &json!({ "from": "notifications@github.com", "body": "New comment on PR #42" }));
+        let gh = triage_watched_diff("google", "list_messages", 1, &json!({ "from": "notifications@github.com", "body": "New comment on PR #42" }));
         assert!(gh.actionable, "GitHub notifications should not be silently dropped");
         let long_body = format!("{} please approve this request", "x".repeat(2000));
-        let long = triage_watched_diff("google-gmail", "list_messages", 1, &json!({ "from": "noreply@system.example", "body": long_body }));
+        let long = triage_watched_diff("google", "list_messages", 1, &json!({ "from": "noreply@system.example", "body": long_body }));
         assert!(long.actionable, "actionable cues past 1200 chars should not be dropped");
     }
 }

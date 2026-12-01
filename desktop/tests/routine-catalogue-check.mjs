@@ -17,7 +17,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const chat = ui("app-chat.js");
 const ruleSrc = chat.slice(chat.indexOf("function rule(e) {"), chat.indexOf("\n}\n", chat.indexOf("function rule(e) {")) + 3);
 
-const mail = (gmail, outlook) => [{ id: "google-gmail", name: "Gmail", connected: gmail }, { id: "microsoft-outlook", name: "Outlook", connected: outlook }];
+const mail = (gmail, outlook) => [{ id: "google", name: "Gmail", connected: gmail }, { id: "microsoft", name: "Outlook", connected: outlook }];
 const CATALOGUE = [
   { id: "unanswered-sent-mail", title: "Follow up on unanswered mail", outcome: "Every email I sent gets a follow-up", category: "Inbox", requires: mail(true, true), available: true, when: "weekdays 10:00", inputs: [{ key: "days", label: "Working days without a reply", placeholder: "3", default: "3" }], per_account: true, instructions: "Mail with no reply for {days} working days. Every follow-up stays a draft for my approval; nothing is sent." },
   { id: "supplier-rfq", title: "Find suppliers and compare quotes", outcome: "A comparison of suppliers", category: "Purchasing", requires: [], available: true, when: "on-demand", inputs: [{ key: "product", label: "Product or part to source", placeholder: "50 hinges" }], per_account: false, instructions: "Supplier research for {product}. Every quote request stays a draft for my approval." },

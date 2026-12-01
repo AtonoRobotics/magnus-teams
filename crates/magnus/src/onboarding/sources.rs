@@ -30,8 +30,27 @@ use serde_json::Value;
 /// app's own figures and statuses (Asana's `get_status_overview`, as its
 /// projects' owners set them; Shopify's `run-analytics-query`, as its
 /// store counts them).
-pub const PROFILE_TOOLS: [&str; 9] =
-    ["get_profile", "list_directory", "list_people", "list_contacts", "get_me", "lookup_user", "get-shop-info", "get_status_overview", "run-analytics-query"];
+pub const PROFILE_TOOLS: [&str; 19] = [
+    "get_profile",
+    "list_directory",
+    "list_people",
+    "list_contacts",
+    "gmail_get_profile",
+    "gmail_list_directory",
+    "gmail_list_contacts",
+    "outlook_get_profile",
+    "outlook_list_people",
+    "outlook_list_contacts",
+    "get_me",
+    "lookup_user",
+    "get-shop-info",
+    "get_status_overview",
+    "run-analytics-query",
+    "get_balance",
+    "list_organisations",
+    "get_profit_and_loss",
+    "get_company_info",
+];
 
 /// Reads of which only some fields are stated, by app, read and field: the
 /// typed values an app keeps, never its free text. Linear's projects keep

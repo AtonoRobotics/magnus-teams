@@ -25,21 +25,20 @@ async function startChatWith(text) {
 const Onboarding = (() => {
   /** The work accounts the first screen connects, in its order. */
   const ACCOUNTS = [
-    { name: "google-gmail", label: "Work Gmail", sub: "Your Google mail" },
-    { name: "google-calendar", label: "Google Calendar", sub: "Your Google calendar" },
-    { name: "microsoft-outlook", label: "Work Outlook", sub: "Your Microsoft mail" },
-    { name: "microsoft-calendar", label: "Outlook Calendar", sub: "Your Microsoft calendar" },
+    { name: "google", label: "Google", sub: "Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Forms and Chat" },
+    { name: "microsoft", label: "Microsoft 365", sub: "Outlook mail, Calendar, OneDrive and Excel" },
   ];
   /** The work apps the first screen offers after them: Magnus reads each one connected to learn the work. */
   const WORK_APPS = [
     { name: "asana", label: "Asana", sub: "Your tasks and projects" },
     { name: "shopify", label: "Shopify", sub: "Your store, products and sales" },
+    { name: "stripe", label: "Stripe", sub: "Your billing, charges and invoices" },
+    { name: "xero", label: "Xero", sub: "Your accounting, invoices and bills" },
+    { name: "quickbooks", label: "QuickBooks", sub: "Your accounting, invoices and bills" },
     { name: "slack", label: "Slack", sub: "Your messages and channels" },
     { name: "github", label: "GitHub", sub: "Your code and issues" },
     { name: "linear", label: "Linear", sub: "Your issues and projects" },
     { name: "notion", label: "Notion", sub: "Your pages and notes" },
-    { name: "google-drive", label: "Google Drive", sub: "Your documents" },
-    { name: "microsoft-onedrive", label: "OneDrive", sub: "Your documents" },
   ];
   /** The screens: the headline on the left, and what it is for. */
   const STEPS = [
@@ -138,35 +137,12 @@ const Onboarding = (() => {
    */
   const keeps = d => (d?.group ? d.group === "keep_running" : !!(d?.every_minutes || d?.daily_at || d?.schedule));
 
-  /** One-consent suites offered when two or more of their brokered apps are available. */
-  const SUITES = [
-    { id: "google", label: "Google Workspace", apps: ["google-gmail", "google-calendar", "google-drive"] },
-    { id: "microsoft", label: "Microsoft 365", apps: ["microsoft-outlook", "microsoft-calendar", "microsoft-onedrive"] },
-  ];
-
-  function suiteRows() {
-    const all = [...accounts(), ...workApps()];
-    return SUITES.map(s => {
-      const eligible = all.filter(a => s.apps.includes(a.c.name) && a.c.suite_eligible !== false);
-      const pending = eligible.filter(a => stateOf(a.c) !== "connected");
-      if (pending.length < 2) return "";
-      const names = pending.map(a => a.c.name).join(",");
-      const labels = pending.map(a => a.label).join(", ");
-      const busy = pending.some(a => stateOf(a.c) === "connecting");
-      const btn = busy
-        ? `<button type="button" data-act="connect-page" data-url="${esc(Connecting[pending[0].c.name] || "")}">Finish sign-in</button>`
-        : `<button type="button" class="primary" data-act="connect-suite" data-suite="${esc(s.id)}" data-suite-title="${esc(s.label)}" data-apps="${esc(names)}">Connect suite</button>`;
-      return `<li class="onb-row" data-suite-row="${esc(s.id)}">${tile(pending[0].c)}<div class="onb-row-text"><strong>${esc(s.label)}</strong><span class="small muted">${esc(labels)} in one sign-in</span></div>${btn}</li>`;
-    }).filter(Boolean).join("");
-  }
-
   function accountsBody() {
-    const list = accounts(), apps = workApps(), suites = suiteRows();
-    const suiteList = suites ? `<ul class="onb-list">${suites}</ul>` : "";
+    const list = accounts(), apps = workApps();
     const privacy = `<p class="onb-privacy">${icon("shield")}<span>${esc(PRIVACY)}</span></p>`;
     const more = apps.length ? `<h2 class="onb-group">Your work apps</h2><ul class="onb-list">${accountRows(apps)}</ul>` : "";
-    if (!list.length) return `<p class="onb-wait">Mail and calendar are not set up on this server yet. Your organisation's owner adds them.</p>${suiteList}${more}${privacy}`;
-    return `${suiteList}<ul class="onb-list">${accountRows(list)}</ul>${more}${privacy}`;
+    if (!list.length) return `<p class="onb-wait">Mail and calendar are not set up on this server yet. Your organisation's owner adds them.</p>${more}${privacy}`;
+    return `<ul class="onb-list">${accountRows(list)}</ul>${more}${privacy}`;
   }
 
   /** One row per account: its tile, name and Connect, or Connected. @param {ReturnType<typeof accounts>} list */

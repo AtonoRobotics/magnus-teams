@@ -1,7 +1,7 @@
 use super::*;
 
 fn known() -> BTreeSet<String> {
-    ["google-gmail", "microsoft-outlook", "github"].iter().map(|s| s.to_string()).collect()
+    ["google", "microsoft", "github"].iter().map(|s| s.to_string()).collect()
 }
 
 const GOOD: &str = r#"
@@ -9,7 +9,7 @@ id = "overdue-invoices"
 title = "Overdue invoice sweep"
 outcome = "Every overdue invoice has a reminder drafted"
 category = "Receivables"
-requires = ["google-gmail", "microsoft-outlook"]
+requires = ["google", "microsoft"]
 when = "weekdays 09:00"
 principal = "person"
 instructions = """
@@ -81,7 +81,7 @@ fn a_bad_entry_is_refused_naming_its_file() {
 
 #[test]
 fn an_unknown_connector_is_refused() {
-    let e = err(&with("\"microsoft-outlook\"]", "\"xero\"]"));
+    let e = err(&with("\"microsoft\"]", "\"xero\"]"));
     assert!(e.contains("overdue-invoices.toml") && e.contains("\"xero\""), "{e}");
 }
 
@@ -98,7 +98,7 @@ fn each_field_is_checked() {
         ("{days} days", "{dayz} days", "input days is not used"),
         ("past due.", "past due {amount}.", "{amount}"),
         ("Invoices more", "First think about the invoices more", "reasoning script"),
-        ("requires = [\"google-gmail\", \"microsoft-outlook\"]", "requires = []\nper_account = true", "per_account"),
+        ("requires = [\"google\", \"microsoft\"]", "requires = []\nper_account = true", "per_account"),
     ] {
         let e = err(&with(from, to));
         assert!(e.contains(says), "{to}: {e}");
@@ -132,8 +132,8 @@ fn entry(id: &str, category: &str, title: &str, requires: &[&str]) -> Routine {
 
 #[test]
 fn available_is_one_of_requires_connected_or_none_needed() {
-    let all = [entry("a", "Office ops", "Needs nothing", &[]), entry("b", "Inbox", "Mail", &["google-gmail", "microsoft-outlook"]), entry("c", "Inbox", "Code", &["github"])];
-    let connected: BTreeSet<String> = ["microsoft-outlook".to_string()].into();
+    let all = [entry("a", "Office ops", "Needs nothing", &[]), entry("b", "Inbox", "Mail", &["google", "microsoft"]), entry("c", "Inbox", "Code", &["github"])];
+    let connected: BTreeSet<String> = ["microsoft".to_string()].into();
     let c = for_person(&all, &connected, |id| id.to_uppercase());
     let by = |id: &str| c.routines.iter().find(|e| e.id == id).unwrap();
     assert!(by("a").available, "needs no app");
@@ -141,10 +141,7 @@ fn available_is_one_of_requires_connected_or_none_needed() {
     assert!(!by("c").available, "its app is not connected");
     assert_eq!(
         by("b").requires,
-        vec![
-            App { id: "google-gmail".into(), name: "GOOGLE-GMAIL".into(), connected: false },
-            App { id: "microsoft-outlook".into(), name: "MICROSOFT-OUTLOOK".into(), connected: true }
-        ]
+        vec![App { id: "google".into(), name: "GOOGLE-GMAIL".into(), connected: false }, App { id: "microsoft".into(), name: "MICROSOFT-OUTLOOK".into(), connected: true }]
     );
 }
 
@@ -170,6 +167,6 @@ fn the_wire_shape_is_the_documented_one() {
     let mut keys: Vec<&str> = e.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort();
     assert_eq!(keys, ["available", "category", "id", "inputs", "instructions", "outcome", "per_account", "requires", "title", "when"]);
-    assert_eq!(e["requires"][0], serde_json::json!({ "id": "google-gmail", "name": "google-gmail", "connected": false }));
+    assert_eq!(e["requires"][0], serde_json::json!({ "id": "google", "name": "google", "connected": false }));
     assert_eq!(e["inputs"][0], serde_json::json!({ "key": "days", "label": "Days past due", "placeholder": "7", "default": "7" }));
 }

@@ -89,11 +89,11 @@ async fn an_identity_the_person_lacks_is_answered_with_theirs() {
         input: serde_json::json!({ "identity": identity, "url": "https://outlook.live.com/mail/" }),
         issuer: crate::boundary::Issuer::Model,
     };
-    let (none, is_error, _) = s.k.browser_tool(&act("microsoft-outlook")).await.unwrap();
+    let (none, is_error, _) = s.k.browser_tool(&act("microsoft")).await.unwrap();
     assert!(is_error && none.contains("they have none") && !none.contains("NotFound"), "{none}");
     let mine = s.k.create_identity(&s.k.person("mo").unwrap(), "outlook.live.com").await.unwrap()["id"].as_str().unwrap().to_string();
     let theirs = s.k.create_identity(&s.k.person("sam").unwrap(), "bank.example").await.unwrap()["id"].as_str().unwrap().to_string();
-    let (named, is_error, _) = s.k.browser_tool(&act("microsoft-outlook")).await.unwrap();
+    let (named, is_error, _) = s.k.browser_tool(&act("microsoft")).await.unwrap();
     assert!(is_error && named.contains(&mine) && named.contains("outlook.live.com"), "{named}");
     assert!(!named.contains(&theirs), "another person's browser was named: {named}");
     s.done().await;

@@ -11,7 +11,7 @@ cannot = "Email an invoice to a customer, move funds, or delete accounting trans
 letters = "Qb"
 tint = "#2CA01C"
 kind = "brokered"
-endpoint = "sha256:022c41d70727908cf6493141e293bbc70b310946589ff2ee8614d79aa7b8dfef"
+endpoint = "sha256:a62db97ea211754b1517da6a1671eb55e884ed41b44517f561c81d4601b4d66c"
 hosts = ["quickbooks.api.intuit.com"]
 issuer = "https://appcenter.intuit.com/connect/oauth2"
 audience = "private"
@@ -23,11 +23,20 @@ scopes = ["com.intuit.quickbooks.accounting"]
 
 [tools]
 get_company_info = "read"
+list_accounts = "read"
 list_invoices = "read"
+list_bills = "read"
+list_payments = "read"
 get_invoice = "read"
 list_customers = "read"
 get_profit_and_loss = "read"
+get_balance_sheet = "read"
 create_draft_invoice = "reversible_write"
 
 [reach]
 create_draft_invoice = "self"
+
+[read_back.create_draft_invoice]
+read = "get_invoice"
+input = { realm_id = "/input/realm_id", invoice_id = "/result/id" }
+expect = { "/result/id" = "/id" }

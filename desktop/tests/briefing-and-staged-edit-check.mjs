@@ -72,9 +72,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
   const html = ctx.stagedDraftCard({
     id: "st_native_1",
-    app: "google-gmail",
+    app: "google",
     app_title: "Gmail",
-    tool: "google-gmail__send_draft",
+    tool: "google__send_draft",
     sentence: "Magnus wants to send draft in Gmail, to bob@acme.com.",
     input: { draft_id: "d_99" },
     shown: {

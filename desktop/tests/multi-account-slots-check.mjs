@@ -45,10 +45,10 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
   vm.runInContext(`${read("briefing-card.js")}\n${planLineFn}\n${stagedFn}\nthis.stagedDraftCard = stagedDraftCard;`, ctx);
   const card = ctx.stagedDraftCard({
     id: "st_slot_1",
-    app: "google-gmail",
+    app: "google",
     app_title: "Gmail",
     account: "sam@work.example (work)",
-    tool: "google-gmail__send_draft",
+    tool: "google__send_draft",
     sentence: "Magnus wants to send draft in Gmail.",
     input: { draft_id: "d1" },
     shown: { recipients: { to: ["bob@acme.com"] }, content: { subject: "Hi", body: "Hello" } },

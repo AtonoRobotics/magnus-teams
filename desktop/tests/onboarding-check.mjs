@@ -25,7 +25,7 @@ const fakeEl = () => ({
 });
 const fields = {};
 const app = (name, title, state = "available", extra = {}) => ({ name, title, state, ready: true, for_you: true, ...extra });
-let connectors = [app("google-gmail", "Gmail"), app("google-calendar", "Google Calendar"), app("microsoft-outlook", "Outlook"), app("slack", "Slack")];
+let connectors = [app("google", "Google"), app("microsoft", "Microsoft 365"), app("slack", "Slack")];
 
 const call = async (method, path, body) => {
   calls.push([method, path, body]);
@@ -110,18 +110,18 @@ assert.ok(routes.some(([re]) => re.test("#/you")), "the You page has its route")
 // 2. Your accounts: the work accounts the server offers, the privacy line, Skip until one is connected.
 let html = dlg().innerHTML;
 assert.match(html, /Connect your work\./);
-assert.match(html, /data-act="connect" data-app="google-gmail"/);
-assert.match(html, /Work Outlook/);
+assert.match(html, /data-act="connect" data-app="google"/);
+assert.match(html, /Microsoft 365/);
 assert.doesNotMatch(html, /Outlook Calendar|data-app="asana"/, "a row for an account the server does not offer");
 assert.match(html, /Your work apps<\/h2><ul class="onb-list"><li class="onb-row" data-account="slack">/, "the work apps the server offers follow mail and calendar");
 assert.match(html, /Magnus reads your mail where it is kept\. It doesn&#39;t copy your mailbox, and nothing you connect trains a model\./);
 assert.match(html, /data-onb-next>Skip for now/);
 assert.doesNotMatch(html, /data-onb-back/, "the first screen has no way back");
-connectors = connectors.map(c => c.name === "google-gmail" ? { ...c, state: "connected", account: "ann@work.example" } : c);
+connectors = connectors.map(c => c.name === "google" ? { ...c, state: "connected", account: "ann@work.example" } : c);
 App.connectors = connectors;
 listeners["magnus-render"]();
 html = dlg().innerHTML;
-assert.match(html, /<strong>ann@work\.example<\/strong><span class="small muted">Work Gmail/, "a connected account is labelled with its address");
+assert.match(html, /<strong>ann@work\.example<\/strong><span class="small muted">Google/, "a connected account is labelled with its address");
 assert.match(html, /class="primary" data-onb-next>Continue/);
 assert.match(html, /Step 1 of 5/, "a member sees five screens: no Your company");
 
@@ -413,12 +413,12 @@ await main.onclick(target({ "data-noticed-act": "keep", "data-noticed": "c2" }))
 same(last("PUT", "/v1/onboarding/company"), ["PUT", "/v1/onboarding/company", { website: "acme.example", kept: ["c2"] }]);
 assert.equal(App.noticedCount, 0, "keeping all noticed items clears App.noticedCount");
 
-// 10. Suite grouping & post-onboarding Admin › Company editor reuse.
-connectors = [app("google-gmail", "Gmail"), app("google-calendar", "Google Calendar"), app("microsoft-outlook", "Outlook")];
+// 10. Unified Google & Microsoft rows and post-onboarding Admin › Company editor reuse.
+connectors = [app("google", "Google"), app("microsoft", "Microsoft 365")];
 App.connectors = connectors;
 await Onboarding.open();
-assert.match(dlg().innerHTML, /data-act="connect-suite"[^>]*data-suite="google"[^>]*data-apps="google-gmail,google-calendar"/, "two offered Google apps show 1-click Google Workspace suite connect");
-assert.doesNotMatch(dlg().innerHTML, /data-suite="microsoft"/, "one Microsoft app alone does not show a suite row");
+assert.match(dlg().innerHTML, /data-act="connect" data-app="google"/, "unified Google connector shows single connect button");
+assert.match(dlg().innerHTML, /data-act="connect" data-app="microsoft"/, "unified Microsoft 365 connector shows single connect button");
 dlg().close();
 
 for (const k of Object.keys(fields)) delete fields[k];

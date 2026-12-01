@@ -51,19 +51,20 @@ pub enum Kind {
     GoogleDrive,
 }
 
-/// The subscription kind for a catalog app, where Magnus subscribes by
-/// itself. None for every other app: it is polled, or its address is given
+/// The subscription channels for a catalog app, where Magnus subscribes by
+/// itself. Empty for every other app: it is polled, or its address is given
 /// to it by hand.
-pub fn kind(app: &str) -> Option<Kind> {
-    Some(match app {
-        "microsoft-outlook" => Kind::Graph { resource: "me/mailFolders('inbox')/messages", change_type: "created", life_minutes: GRAPH_OUTLOOK_LIFE_MINUTES },
-        "microsoft-calendar" => Kind::Graph { resource: "me/events", change_type: "created,updated,deleted", life_minutes: GRAPH_OUTLOOK_LIFE_MINUTES },
-        // A drive's root takes only `updated`, and it covers the whole drive.
-        "microsoft-onedrive" => Kind::Graph { resource: "me/drive/root", change_type: "updated", life_minutes: GRAPH_DRIVE_LIFE_MINUTES },
-        "google-calendar" => Kind::GoogleCalendar,
-        "google-drive" => Kind::GoogleDrive,
-        _ => return None,
-    })
+pub fn kinds(app: &str) -> Vec<(Option<&'static str>, Kind)> {
+    match app {
+        "microsoft" => vec![
+            (Some("mail"), Kind::Graph { resource: "me/mailFolders('inbox')/messages", change_type: "created", life_minutes: GRAPH_OUTLOOK_LIFE_MINUTES }),
+            (Some("calendar"), Kind::Graph { resource: "me/events", change_type: "created,updated,deleted", life_minutes: GRAPH_OUTLOOK_LIFE_MINUTES }),
+            // A drive's root takes only `updated`, and it covers the whole drive.
+            (Some("drive"), Kind::Graph { resource: "me/drive/root", change_type: "updated", life_minutes: GRAPH_DRIVE_LIFE_MINUTES }),
+        ],
+        "google" => vec![(Some("calendar"), Kind::GoogleCalendar), (Some("drive"), Kind::GoogleDrive)],
+        _ => vec![],
+    }
 }
 
 /// A subscription at a provider: its id there (Graph's subscription id, or
@@ -181,34 +182,35 @@ fn stamp(t: DateTime<Utc>) -> String {
 mod tests {
     use super::*;
 
-    /// Each app Magnus subscribes for by itself has its provider's kind, at
+    /// Each app Magnus subscribes for by itself has its provider's channels, at
     /// most the provider's longest lifetime; every other app has none.
     #[test]
     fn only_the_apps_whose_provider_takes_a_subscription_have_a_kind() {
-        for app in ["microsoft-outlook", "microsoft-calendar", "microsoft-onedrive", "google-calendar", "google-drive"] {
-            assert!(kind(app).is_some(), "{app} has no subscription kind");
+        let ms = kinds("microsoft");
+        assert_eq!(ms.len(), 3, "microsoft should subscribe to mail, calendar and drive");
+        let g = kinds("google");
+        assert_eq!(g.len(), 2, "google should subscribe to calendar and drive");
+        for app in ["slack", "github", "asana", "vercel", "mail"] {
+            assert!(kinds(app).is_empty(), "{app} has a subscription kind it cannot have");
         }
-        for app in ["google-gmail", "google-chat", "slack", "github", "asana", "vercel", "mail"] {
-            assert!(kind(app).is_none(), "{app} has a subscription kind it cannot have");
-        }
-        let Some(Kind::Graph { life_minutes, change_type, .. }) = kind("microsoft-onedrive") else { panic!("OneDrive is not Graph") };
-        assert!(life_minutes < 42_300 && change_type == "updated", "OneDrive's root takes only `updated`, under 30 days");
-        let Some(Kind::Graph { life_minutes, .. }) = kind("microsoft-outlook") else { panic!("Outlook is not Graph") };
-        assert!(life_minutes < 10_080);
+        let Some((_, Kind::Graph { life_minutes, change_type, .. })) = ms.iter().find(|(ch, _)| *ch == Some("drive")) else { panic!("microsoft drive channel missing") };
+        assert!(*life_minutes < 42_300 && *change_type == "updated", "OneDrive's root takes only `updated`, under 30 days");
+        let Some((_, Kind::Graph { life_minutes, .. })) = ms.iter().find(|(ch, _)| *ch == Some("mail")) else { panic!("microsoft mail channel missing") };
+        assert!(*life_minutes < 10_080);
         let asked = (Utc::now() + Duration::seconds(GOOGLE_CHANNEL_LIFE_SECS)).signed_duration_since(Utc::now());
         assert!(asked < Duration::weeks(1), "a Google channel asks for more than Drive's week");
     }
 
-    /// Every app given a kind is a catalog app that has watched reads, so a
-    /// subscription always has something to poll.
+    /// Every app given subscription channels is a catalog app that has watched
+    /// reads, so a subscription always has something to poll.
     #[test]
     fn every_subscribed_app_is_a_watched_catalog_app() {
         for m in crate::catalog::manifests() {
-            if kind(&m.id).is_some() {
+            if !kinds(&m.id).is_empty() {
                 assert!(!crate::catalog::connector(m).watch.is_empty(), "{} is subscribed to but watches nothing", m.id);
             }
         }
-        for app in ["microsoft-outlook", "microsoft-calendar", "microsoft-onedrive", "google-calendar", "google-drive"] {
+        for app in ["microsoft", "google"] {
             assert!(crate::catalog::manifests().iter().any(|m| m.id == app), "{app} is not in the catalog");
         }
     }

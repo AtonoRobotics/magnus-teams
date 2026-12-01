@@ -26,8 +26,14 @@ get_database = "read"
 query_database = "read"
 list_comments = "read"
 list_users = "read"
-create_pages = "irreversible"
-update_page = "irreversible"
+create_pages = "reversible_write"
+update_page = "reversible_write"
 create_comment = "irreversible"
-create_database = "irreversible"
-update_database = "irreversible"
+create_database = "reversible_write"
+update_database = "reversible_write"
+
+[[watch]]
+tool = "search"
+items = "/results"
+id = "id+last_edited_time"
+poll_minutes = 15

@@ -235,29 +235,28 @@ fn the_company_context_is_an_admins_and_in_everyones_runs() {
 fn a_stated_field_is_one_source_in_outlook_and_gmail() {
     on_big_stacks(async {
         let s = boot().await;
-        app(&s, "microsoft-outlook", &["get_profile", "list_messages"]).await;
-        app(&s, "google-gmail", &["get_profile"]).await;
+        app(&s, "microsoft", &["get_profile", "list_messages"]).await;
+        app(&s, "google", &["get_profile"]).await;
         let run = discovery_of(&s, "mo").await;
-        read_as(&s, &run, "p1", "microsoft-outlook__get_profile", json!({ "name": "Mo Lind", "email": "mo@acme.example", "job_title": "Head of Purchasing", "company": "Acme GmbH", "department": "Purchasing", "manager": null, "direct_reports": [], "time_zone": "W. Europe Standard Time", "working_hours": null, "notes": [] })).await;
-        read_as(&s, &run, "p2", "microsoft-outlook__list_messages", json!({ "value": [{ "id": "o1", "job_title": "Head of Purchasing" }] })).await;
+        read_as(&s, &run, "p1", "microsoft__get_profile", json!({ "name": "Mo Lind", "email": "mo@acme.example", "job_title": "Head of Purchasing", "company": "Acme GmbH", "department": "Purchasing", "manager": null, "direct_reports": [], "time_zone": "W. Europe Standard Time", "working_hours": null, "notes": [] })).await;
+        read_as(&s, &run, "p2", "microsoft__list_messages", json!({ "value": [{ "id": "o1", "job_title": "Head of Purchasing" }] })).await;
         let role = |sources: Vec<Value>| json!({ "kind": "role", "statement": "Mo is Head of Purchasing.", "sources": sources });
-        let (text, is_error) = act(&s, &run, 0, "notice_fact", role(vec![profile("microsoft-outlook__get_profile", "job_title", "Chief Buyer")])).await;
+        let (text, is_error) = act(&s, &run, 0, "notice_fact", role(vec![profile("microsoft__get_profile", "job_title", "Chief Buyer")])).await;
         assert!(is_error && text.contains("not in the field job_title"), "{text}");
-        let (text, is_error) = act(&s, &run, 1, "notice_fact", role(vec![profile("microsoft-outlook__list_messages", "job_title", "Head of Purchasing")])).await;
+        let (text, is_error) = act(&s, &run, 1, "notice_fact", role(vec![profile("microsoft__list_messages", "job_title", "Head of Purchasing")])).await;
         assert!(is_error && text.contains("not a stated field"), "{text}");
-        let (text, is_error) = act(&s, &run, 2, "notice_fact", role(vec![profile("google-gmail__get_profile", "title", "Head of Purchasing")])).await;
+        let (text, is_error) = act(&s, &run, 2, "notice_fact", role(vec![profile("google__get_profile", "title", "Head of Purchasing")])).await;
         assert!(is_error && text.contains("did not read"), "{text}");
-        let (text, is_error) = act(&s, &run, 3, "notice_fact", role(vec![profile("microsoft-outlook__get_profile", "job_title", "Head of Purchasing")])).await;
+        let (text, is_error) = act(&s, &run, 3, "notice_fact", role(vec![profile("microsoft__get_profile", "job_title", "Head of Purchasing")])).await;
         assert!(!is_error, "Outlook's stated title was refused: {text}");
         // Gmail's profile and signature, wrapped as text as the app sends it.
         let me = json!({ "name": "Mo Lind", "email": "mo@acme.example", "organizations": [{ "name": "Acme GmbH", "title": "Head of Purchasing", "department": "Purchasing" }], "phones": [], "locale": "de", "signature": "Mo Lind | Head of Purchasing | Acme GmbH | +49 30 1234" });
-        read_as(&s, &run, "p3", "google-gmail__get_profile", json!([{ "type": "text", "text": me.to_string() }])).await;
-        let sig =
-            json!({ "kind": "contact", "statement": "Mo signs mail with a Berlin phone number.", "sources": [profile("google-gmail__get_profile", "signature", "+49 30 1234")] });
+        read_as(&s, &run, "p3", "google__get_profile", json!([{ "type": "text", "text": me.to_string() }])).await;
+        let sig = json!({ "kind": "contact", "statement": "Mo signs mail with a Berlin phone number.", "sources": [profile("google__get_profile", "signature", "+49 30 1234")] });
         let (text, is_error) = act(&s, &run, 4, "notice_fact", sig).await;
         assert!(!is_error, "Gmail's signature was refused: {text}");
         let n: Vec<_> = s.k.read(|st| st.onboarding.noticed_of("mo").cloned().collect());
-        assert_eq!(n.iter().map(|x| x.sources[0].handle.clone()).collect::<Vec<_>>(), vec!["microsoft-outlook__get_profile#job_title", "google-gmail__get_profile#signature"]);
+        assert_eq!(n.iter().map(|x| x.sources[0].handle.clone()).collect::<Vec<_>>(), vec!["microsoft__get_profile#job_title", "google__get_profile#signature"]);
         s.done().await;
     });
 }
@@ -335,13 +334,13 @@ fn company_proposals_are_an_admins_and_kept_into_the_company() {
 fn a_schedule_is_proposed_from_outlook_or_google_and_kept_into_preferences() {
     on_big_stacks(async {
         let s = boot().await;
-        app(&s, "microsoft-outlook", &["get_profile"]).await;
-        app(&s, "google-calendar", &["list_events"]).await;
+        app(&s, "microsoft", &["get_profile"]).await;
+        app(&s, "google", &["list_events"]).await;
         let run = discovery_of(&s, "mo").await;
         let settings = json!({ "name": "Mo Lind", "job_title": "Head of Purchasing", "time_zone": "Europe/Berlin", "working_hours": { "days": ["monday", "tuesday"], "start": "08:30:00.0000000", "end": "16:30:00.0000000", "time_zone": "Europe/Berlin" } });
-        read_as(&s, &run, "o1", "microsoft-outlook__get_profile", settings).await;
+        read_as(&s, &run, "o1", "microsoft__get_profile", settings).await;
         let events = json!({ "items": [{ "id": "e1", "summary": "Lunch", "description": "Lunch 12:00-13:00, no meetings please" }, { "id": "e2", "summary": "Lunch", "description": "Lunch 12:00-13:00, no meetings please" }] });
-        read_as(&s, &run, "g1", "google-calendar__list_events", events).await;
+        read_as(&s, &run, "g1", "google__list_events", events).await;
         let hours = json!({ "timezone": "Europe/Berlin", "working_hours": { "start": "08:30", "end": "16:30" } });
         let with = |mut v: Value, sources: Vec<Value>| {
             v["sources"] = json!(sources);
@@ -355,7 +354,7 @@ fn a_schedule_is_proposed_from_outlook_or_google_and_kept_into_preferences() {
             act(&s, &run, 2, "notice_schedule", with(json!({ "scheduling": { "buffer_minutes": 999 } }), vec![mail("e1", "Lunch 12:00-13:00"), mail("e2", "Lunch 12:00-13:00")]))
                 .await;
         assert!(is_error && text.contains("at most"), "{text}");
-        let (text, is_error) = act(&s, &run, 3, "notice_schedule", with(hours, vec![profile("microsoft-outlook__get_profile", "working_hours", "08:30:00")])).await;
+        let (text, is_error) = act(&s, &run, 3, "notice_schedule", with(hours, vec![profile("microsoft__get_profile", "working_hours", "08:30:00")])).await;
         assert!(!is_error, "Outlook's working hours were refused: {text}");
         let (text, is_error) =
             act(&s, &run, 4, "notice_schedule", with(json!({ "scheduling": lunch() }), vec![mail("e1", "Lunch 12:00-13:00"), mail("e2", "Lunch 12:00-13:00")])).await;
@@ -399,12 +398,12 @@ fn a_schedule_is_proposed_from_outlook_or_google_and_kept_into_preferences() {
 fn an_edited_fact_is_kept_in_the_persons_words_and_a_role_replaces_the_last() {
     on_big_stacks(async {
         let s = boot().await;
-        app(&s, "microsoft-outlook", &["get_profile"]).await;
+        app(&s, "microsoft", &["get_profile"]).await;
         let mo = s.token("mo").await;
         s.call(&mo, reqwest::Method::PUT, "/v1/onboarding/about", Some(json!({ "role": "Buyer" }))).await;
         let run = discovery_of(&s, "mo").await;
-        read_as(&s, &run, "p1", "microsoft-outlook__get_profile", json!({ "job_title": "Head of Purchasing" })).await;
-        let role = json!({ "kind": "role", "statement": "Mo is Head of Purchasing.", "sources": [profile("microsoft-outlook__get_profile", "job_title", "Head of Purchasing")] });
+        read_as(&s, &run, "p1", "microsoft__get_profile", json!({ "job_title": "Head of Purchasing" })).await;
+        let role = json!({ "kind": "role", "statement": "Mo is Head of Purchasing.", "sources": [profile("microsoft__get_profile", "job_title", "Head of Purchasing")] });
         let (text, is_error) = act(&s, &run, 0, "notice_fact", role).await;
         assert!(!is_error, "{text}");
         let id = s.k.read(|st| st.onboarding.noticed_of("mo").next().unwrap().id.clone());

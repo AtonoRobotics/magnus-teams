@@ -52,23 +52,52 @@ pub enum Change {
     Received { person: String, app: String, at: DateTime<Utc> },
     /// Magnus subscribed to the app's notifications for the person, at the
     /// provider (decisions/2026-11-10-push-subscriptions.md).
-    Subscribed { person: String, app: String, sub: Sub, at: DateTime<Utc> },
+    Subscribed {
+        person: String,
+        app: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
+        sub: Sub,
+        at: DateTime<Utc>,
+    },
     /// The subscription was kept going: extended, or replaced by a new one.
-    Renewed { person: String, app: String, sub: Sub, at: DateTime<Utc> },
+    Renewed {
+        person: String,
+        app: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
+        sub: Sub,
+        at: DateTime<Utc>,
+    },
     /// The subscription ended: deleted at the provider, or given up when it
     /// could not be (it then ends there by itself at its end time).
-    Unsubscribed { person: String, app: String, why: String, at: DateTime<Utc> },
+    Unsubscribed {
+        person: String,
+        app: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
+        why: String,
+        at: DateTime<Utc>,
+    },
     /// Subscribing or renewing failed; tried again after a wait.
-    SubscribeFailed { person: String, app: String, why: String, at: DateTime<Utc> },
+    SubscribeFailed {
+        person: String,
+        app: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
+        why: String,
+        at: DateTime<Utc>,
+    },
 }
 
 /// The latest push not yet known to be answered, by person and app, and
-/// the subscriptions Magnus holds at providers.
+/// the subscriptions Magnus holds at providers (keyed by person, app and
+/// optional channel for multi-service connectors).
 #[derive(Clone, Debug, Default)]
 pub struct Ledger {
     received: BTreeMap<(String, String), DateTime<Utc>>,
-    subs: BTreeMap<(String, String), Sub>,
-    failed: BTreeMap<(String, String), DateTime<Utc>>,
+    subs: BTreeMap<(String, String, Option<String>), Sub>,
+    failed: BTreeMap<(String, String, Option<String>), DateTime<Utc>>,
 }
 
 /// Their pushes go with them: whoever is next known by their name starts
@@ -77,8 +106,8 @@ impl crate::forget::Forget for Ledger {
     fn forget(&mut self, who: &crate::forget::Erased) {
         let mine = |p: &String| who.is(p);
         self.received.retain(|(p, _), _| !mine(p));
-        self.subs.retain(|(p, _), _| !mine(p));
-        self.failed.retain(|(p, _), _| !mine(p));
+        self.subs.retain(|(p, _, _), _| !mine(p));
+        self.failed.retain(|(p, _, _), _| !mine(p));
     }
 }
 
@@ -88,16 +117,16 @@ impl Ledger {
             Change::Received { person, app, at } => {
                 self.received.insert((person.clone(), app.clone()), *at);
             }
-            Change::Subscribed { person, app, sub, .. } | Change::Renewed { person, app, sub, .. } => {
-                self.subs.insert((person.clone(), app.clone()), sub.clone());
-                self.failed.remove(&(person.clone(), app.clone()));
+            Change::Subscribed { person, app, channel, sub, .. } | Change::Renewed { person, app, channel, sub, .. } => {
+                self.subs.insert((person.clone(), app.clone(), channel.clone()), sub.clone());
+                self.failed.remove(&(person.clone(), app.clone(), channel.clone()));
             }
-            Change::Unsubscribed { person, app, .. } => {
-                self.subs.remove(&(person.clone(), app.clone()));
-                self.failed.remove(&(person.clone(), app.clone()));
+            Change::Unsubscribed { person, app, channel, .. } => {
+                self.subs.remove(&(person.clone(), app.clone(), channel.clone()));
+                self.failed.remove(&(person.clone(), app.clone(), channel.clone()));
             }
-            Change::SubscribeFailed { person, app, at, .. } => {
-                self.failed.insert((person.clone(), app.clone()), *at);
+            Change::SubscribeFailed { person, app, channel, at, .. } => {
+                self.failed.insert((person.clone(), app.clone(), channel.clone()), *at);
             }
         }
     }
@@ -110,16 +139,16 @@ impl Ledger {
         self.received.iter().map(|((p, a), t)| (p.clone(), a.clone(), *t)).collect()
     }
 
-    pub fn sub(&self, person: &str, app: &str) -> Option<Sub> {
-        self.subs.get(&(person.to_string(), app.to_string())).cloned()
+    pub fn sub(&self, person: &str, app: &str, channel: Option<&str>) -> Option<Sub> {
+        self.subs.get(&(person.to_string(), app.to_string(), channel.map(String::from))).cloned()
     }
 
-    pub fn subs(&self) -> Vec<(String, String, Sub)> {
-        self.subs.iter().map(|((p, a), s)| (p.clone(), a.clone(), s.clone())).collect()
+    pub fn subs(&self) -> Vec<(String, String, Option<String>, Sub)> {
+        self.subs.iter().map(|((p, a, ch), s)| (p.clone(), a.clone(), ch.clone(), s.clone())).collect()
     }
 
-    pub fn failed(&self, person: &str, app: &str) -> Option<DateTime<Utc>> {
-        self.failed.get(&(person.to_string(), app.to_string())).copied()
+    pub fn failed(&self, person: &str, app: &str, channel: Option<&str>) -> Option<DateTime<Utc>> {
+        self.failed.get(&(person.to_string(), app.to_string(), channel.map(String::from))).copied()
     }
 }
 

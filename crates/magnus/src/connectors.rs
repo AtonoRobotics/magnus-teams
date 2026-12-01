@@ -91,7 +91,7 @@ impl Standing {
     }
 }
 
-/// An app's name as people read it: "google-calendar" is "Google calendar".
+/// An app's name as people read it: "google" is "Google calendar".
 pub fn title(name: &str) -> String {
     let words = name.replace(['-', '_'], " ");
     let mut c = words.chars();

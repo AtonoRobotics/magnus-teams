@@ -18,7 +18,7 @@ const sandbox = {
   App: { me: { name: "Alex Rivera" }, seq: 1, appSearch: null },
   Resources: {
     read: async () => [
-      { name: "google-gmail", title: "Gmail", state: "connected", for_you: true },
+      { name: "google", title: "Gmail", state: "connected", for_you: true },
       { name: "github", title: "GitHub", state: "available", for_you: true },
     ],
   },

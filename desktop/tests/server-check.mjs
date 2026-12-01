@@ -116,7 +116,7 @@ const table = [
   ["connectors.disconnect", ["crm"], "DELETE", "/v1/connectors/crm/connection", undefined],
   ["connectors.signIn", ["crm", "http://127.0.0.1:9/cb"], "POST", "/v1/connectors/crm/sign-in", { redirect_uri: "http://127.0.0.1:9/cb" }],
   ["connectors.signIn", ["shopify", "http://127.0.0.1:9/cb", "acme.myshopify.com"], "POST", "/v1/connectors/shopify/sign-in", { redirect_uri: "http://127.0.0.1:9/cb", store: "acme.myshopify.com" }],
-  ["connectors.signIn", ["google-gmail", "http://127.0.0.1:9/cb", null, ["google-calendar"]], "POST", "/v1/connectors/google-gmail/sign-in", { redirect_uri: "http://127.0.0.1:9/cb", also: ["google-calendar"] }],
+  ["connectors.signIn", ["google", "http://127.0.0.1:9/cb", null, ["google"]], "POST", "/v1/connectors/google/sign-in", { redirect_uri: "http://127.0.0.1:9/cb", also: ["google"] }],
   ["connectors.completeSignIn", ["crm", { state: "s", code: "c", iss: "i" }], "POST", "/v1/connectors/crm/sign-in/complete", { state: "s", code: "c", iss: "i" }],
   ["tasks.cancel", ["t 1"], "POST", "/v1/tasks/t%201/cancel", {}],
   ["tasks.pause", ["t 1"], "POST", "/v1/tasks/t%201/pause", {}],

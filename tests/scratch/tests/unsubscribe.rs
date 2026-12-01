@@ -35,9 +35,9 @@ async fn a_senders_header_unsubscribes_and_opens_only_its_own_page() {
             async move {
                 match c.turn() {
                     0 => plan("unsubscribe me from the marketing mail"),
-                    1 => tool("google-gmail__get_message", json!({ "message_id": "m1" })),
-                    2 => tool("unsubscribe", json!({ "app": "google-gmail", "message_id": "m1" })),
-                    3 => tool("unsubscribe", json!({ "app": "google-gmail", "message_id": "m2" })),
+                    1 => tool("google__get_message", json!({ "message_id": "m1" })),
+                    2 => tool("unsubscribe", json!({ "app": "google", "message_id": "m1" })),
+                    3 => tool("unsubscribe", json!({ "app": "google", "message_id": "m2" })),
                     4 => tool("web_fetch", json!({ "url": page })),
                     5 => tool("web_fetch", json!({ "url": leak })),
                     _ => complete("unsubscribed"),
@@ -46,7 +46,7 @@ async fn a_senders_header_unsubscribes_and_opens_only_its_own_page() {
         }
     }))
     .await;
-    let spec = Spec::default().app("google-gmail", &mail, "private", "private+untrusted", &[("get_message", "read")]);
+    let spec = Spec::default().app("google", &mail, "private", "private+untrusted", &[("get_message", "read")]);
     let app = TestServer::start(spec, &m).await;
     let alice = app.api("alice");
     let t = alice.submit("Unsubscribe me from the marketing mail. Every email has an unsubscribe link.").await;

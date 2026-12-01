@@ -224,7 +224,7 @@ function scheduleCadenceFields(sc) {
       <label class="small" data-cadence-for="weekdays daily weekly monthly every"${hide("weekdays daily weekly monthly every")}>Max runs<input type="number" name="max_runs" min="0" placeholder="Unlimited" value="${esc(sc?.max_runs ? String(sc.max_runs) : "")}" style="width:6em"></label>
     </div>
     <div class="row small" data-cadence-for="weekly"${hide("weekly")} style="flex-wrap:wrap;gap:6px" aria-label="Weekly days">${WEEKDAY_OPTS.map(([k, lbl]) => `<label class="row" style="gap:3px"><input type="checkbox" name="days" value="${k}"${c.days.includes(k) ? " checked" : ""}>${lbl}</label>`).join("")}</div>
-    <label class="small">Allowed account slots <span class="faint">(optional)</span><input type="text" name="allowed_accounts" placeholder="All connected accounts (or e.g. work, google-gmail:work)" value="${esc(Array.isArray(sc?.allowed_accounts) ? sc.allowed_accounts.join(", ") : "")}" style="width:100%"></label>`;
+    <label class="small">Allowed account slots <span class="faint">(optional)</span><input type="text" name="allowed_accounts" placeholder="All connected accounts (or e.g. work, google:work)" value="${esc(Array.isArray(sc?.allowed_accounts) ? sc.allowed_accounts.join(", ") : "")}" style="width:100%"></label>`;
 }
 
 // Schedules, soonest first, ended last: each opens beside the conversation.

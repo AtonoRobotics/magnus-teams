@@ -11,10 +11,10 @@ use magnus_invariants::*;
 use serde_json::{json, Value};
 
 const SERVERS: [(&str, &str, &str); 4] = [
-    ("google-gmail", "Gmail", "https://www.googleapis.com/auth/gmail.modify"),
-    ("google-calendar", "Google Calendar", "https://www.googleapis.com/auth/calendar"),
-    ("google-drive", "Google Drive", "https://www.googleapis.com/auth/drive.readonly"),
-    ("google-chat", "Google Chat", "https://www.googleapis.com/auth/chat.messages"),
+    ("google", "Gmail", "https://www.googleapis.com/auth/gmail.modify"),
+    ("google", "Google Calendar", "https://www.googleapis.com/auth/calendar"),
+    ("google", "Google Drive", "https://www.googleapis.com/auth/drive.readonly"),
+    ("google", "Google Chat", "https://www.googleapis.com/auth/chat.messages"),
 ];
 
 fn client() -> (String, String) {
@@ -39,9 +39,9 @@ async fn google_s_connectors_are_in_every_library_already_set_up_and_sign_in_at_
     // provisioned (a deployment step, never typed by anyone), the card says
     // it is not ready rather than offering a sign-in that cannot finish.
     let (_, list) = carol.get("/v1/connectors").await;
-    let gmail = list["connectors"].as_array().unwrap().iter().find(|c| c["name"] == "google-gmail").cloned().unwrap_or_else(|| panic!("{list}"));
+    let gmail = list["connectors"].as_array().unwrap().iter().find(|c| c["name"] == "google").cloned().unwrap_or_else(|| panic!("{list}"));
     assert_eq!((gmail["state"].as_str(), gmail["ready"].as_bool()), (Some("available"), Some(false)), "{gmail}");
-    assert!(!carol.post("/v1/connectors/google-gmail/sign-in", json!({ "redirect_uri": "http://127.0.0.1:9/callback" })).await.0.is_success());
+    assert!(!carol.post("/v1/connectors/google/sign-in", json!({ "redirect_uri": "http://127.0.0.1:9/callback" })).await.0.is_success());
 
     // Only the owner's credentials (Alpha Vector's deployment) provision it;
     // it is kept in the vault and never shown again, nor logged.
@@ -88,7 +88,7 @@ async fn google_s_connectors_are_in_every_library_already_set_up_and_sign_in_at_
 #[tokio::test(flavor = "multi_thread")]
 async fn each_google_manifest_names_exactly_the_tools_its_live_server_lists() {
     let http = reqwest::Client::new();
-    for name in ["google-drive"] {
+    for name in ["google"] {
         let path = magnus_invariants::server::workspace_root().join(format!("catalog/{name}.toml"));
         let m: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         let endpoint = m["endpoint"].as_str().unwrap();
@@ -122,7 +122,7 @@ async fn a_person_s_card_for_gmail_says_what_magnus_can_do_in_plain_words() {
     let app = TestServer::start(Spec::default(), &m).await;
     let _ = id;
     assert_eq!(app.api("alice").put("/v1/registrations/google", json!({ "client_secret": secret })).await.0, 204);
-    let (st, c) = app.api("carol").get("/v1/connectors/google-gmail").await;
+    let (st, c) = app.api("carol").get("/v1/connectors/google").await;
     assert!(st.is_success(), "{c}");
     assert_eq!((c["title"].as_str(), c["state"].as_str()), (Some("Gmail"), Some("available")), "{c}");
     assert_eq!(c["summary"], "Magnus can search and read your email, write drafts and send one when your request needs it, and file, label or trash messages.", "{c}");

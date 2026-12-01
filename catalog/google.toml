@@ -1,0 +1,249 @@
+id = "google"
+version = "1.0.0"
+name = "Google"
+summary = "Magnus can work across your Google account in one sign-in: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Forms, Chat and Contacts."
+publisher = "Google"
+category = "email"
+abilities = [
+  "Search, read, draft, send and organize your Gmail email and contacts",
+  "Check your Google Calendar, find open times, and schedule or answer events",
+  "Find, read, create and edit your Google Drive files, Docs, Sheets and Slides",
+  "Manage your Google Tasks, read Google Forms responses, and work in Google Chat",
+]
+asks = [
+  "Read, write, send and label your Gmail email",
+  "See your name and profile picture",
+  "See your job title, department and company",
+  "See your phone numbers",
+  "See your contacts",
+  "See the people Gmail saved from your email (Other contacts)",
+  "See your company's directory of people",
+  "See and change your calendars and events, and when you are free",
+  "See, create, edit, organize and trash your Google Drive files",
+  "Read, create and edit your Google Docs",
+  "Read, create and edit your Google Sheets",
+  "Read, create and edit your Google Slides",
+  "Read, create and complete your Google Tasks",
+  "Read your Google Forms questions",
+  "Read submitted responses to your Google Forms",
+  "See your Google Chat spaces and conversations",
+  "See who is in your Google Chat spaces",
+  "Read your Google Chat messages, and send, edit and delete yours",
+  "Identify your Google account to verify which messages are yours",
+]
+can = "Read, draft, send and organize Gmail, manage Google Calendar, read, create and edit Google Drive files, Docs, Sheets, Slides and Tasks, read Google Forms responses, and read and send Google Chat messages (every external send or invite is checked against what you asked for)"
+cannot = "Permanently delete emails or Drive files, change sharing permissions or calendar ACLs, or edit your Google profile or contacts"
+letters = "Go"
+tint = "#1A73E8"
+kind = "brokered"
+endpoint = "sha256:1318ca54085766adb81121526b9944ddccb0657c29ccacdfe070e9ae969444d9"
+hosts = [
+  "gmail.googleapis.com",
+  "people.googleapis.com",
+  "www.googleapis.com",
+  "docs.googleapis.com",
+  "sheets.googleapis.com",
+  "slides.googleapis.com",
+  "tasks.googleapis.com",
+  "forms.googleapis.com",
+  "chat.googleapis.com",
+  "openidconnect.googleapis.com",
+]
+issuer = "https://accounts.google.com"
+audience = "public"
+label = "private+untrusted"
+registration = "preregistered"
+provider = "google"
+remove_access = "https://myaccount.google.com/connections"
+scopes = [
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://www.googleapis.com/auth/userinfo.profile",
+  "https://www.googleapis.com/auth/user.organization.read",
+  "https://www.googleapis.com/auth/user.phonenumbers.read",
+  "https://www.googleapis.com/auth/contacts.readonly",
+  "https://www.googleapis.com/auth/contacts.other.readonly",
+  "https://www.googleapis.com/auth/directory.readonly",
+  "https://www.googleapis.com/auth/calendar",
+  "https://www.googleapis.com/auth/drive",
+  "https://www.googleapis.com/auth/documents",
+  "https://www.googleapis.com/auth/spreadsheets",
+  "https://www.googleapis.com/auth/presentations",
+  "https://www.googleapis.com/auth/tasks",
+  "https://www.googleapis.com/auth/forms.body.readonly",
+  "https://www.googleapis.com/auth/forms.responses.readonly",
+  "https://www.googleapis.com/auth/chat.spaces.readonly",
+  "https://www.googleapis.com/auth/chat.memberships.readonly",
+  "https://www.googleapis.com/auth/chat.messages",
+  "openid",
+]
+
+[tools]
+# Gmail & People
+gmail_search_threads = "read"
+gmail_get_thread = "read"
+gmail_get_message = "read"
+gmail_get_attachment = "read"
+gmail_list_drafts = "read"
+gmail_get_draft = "read"
+gmail_list_labels = "read"
+gmail_get_profile = "read"
+gmail_list_contacts = "read"
+gmail_list_directory = "read"
+gmail_create_draft = "reversible_write"
+gmail_update_draft = "reversible_write"
+gmail_reply_draft = "reversible_write"
+gmail_forward_draft = "reversible_write"
+gmail_send_draft = "irreversible"
+gmail_delete_draft = "irreversible"
+gmail_create_label = "reversible_write"
+gmail_label_message = "reversible_write"
+gmail_unlabel_message = "reversible_write"
+gmail_label_thread = "reversible_write"
+gmail_unlabel_thread = "reversible_write"
+gmail_update_message_labels = "reversible_write"
+gmail_trash_message = "reversible_write"
+gmail_untrash_message = "reversible_write"
+gmail_trash_thread = "reversible_write"
+gmail_untrash_thread = "reversible_write"
+gmail_mark_message_spam = "reversible_write"
+gmail_unmark_message_spam = "reversible_write"
+gmail_mark_thread_spam = "reversible_write"
+gmail_unmark_thread_spam = "reversible_write"
+# Calendar
+calendar_list_calendars = "read"
+calendar_list_events = "read"
+calendar_search_events = "read"
+calendar_get_event = "read"
+calendar_suggest_time = "read"
+calendar_create_event = "irreversible"
+calendar_update_event = "irreversible"
+calendar_delete_event = "irreversible"
+calendar_respond_to_event = "irreversible"
+# Drive
+drive_search_files = "read"
+drive_list_recent_files = "read"
+drive_get_file_metadata = "read"
+drive_read_file_content = "read"
+drive_create_file = "reversible_write"
+drive_create_folder = "reversible_write"
+drive_rename_file = "reversible_write"
+drive_move_file = "reversible_write"
+drive_trash_file = "reversible_write"
+# Docs & Sheets
+docs_read_document = "read"
+docs_create_document = "reversible_write"
+docs_append_text = "reversible_write"
+sheets_get_metadata = "read"
+sheets_create_spreadsheet = "reversible_write"
+sheets_read_values = "read"
+sheets_append_rows = "reversible_write"
+sheets_update_values = "reversible_write"
+# Slides, Tasks & Forms
+slides_read_presentation = "read"
+slides_create_presentation = "reversible_write"
+slides_append_slide = "reversible_write"
+tasks_list_tasklists = "read"
+tasks_list_tasks = "read"
+tasks_create_task = "reversible_write"
+tasks_complete_task = "reversible_write"
+forms_get_form = "read"
+forms_list_responses = "read"
+# Chat
+chat_search_conversations = "read"
+chat_list_members = "read"
+chat_list_messages = "read"
+chat_search_messages = "read"
+chat_get_message = "read"
+chat_send_message = "irreversible"
+chat_update_message = "irreversible"
+chat_delete_message = "irreversible"
+
+[reach]
+gmail_create_draft = "self"
+gmail_update_draft = "self"
+gmail_reply_draft = "self"
+gmail_forward_draft = "self"
+gmail_delete_draft = "self"
+gmail_create_label = "self"
+gmail_label_message = "self"
+gmail_unlabel_message = "self"
+gmail_label_thread = "self"
+gmail_unlabel_thread = "self"
+gmail_update_message_labels = "self"
+gmail_trash_message = "self"
+gmail_untrash_message = "self"
+gmail_trash_thread = "self"
+gmail_untrash_thread = "self"
+gmail_mark_message_spam = "self"
+gmail_unmark_message_spam = "self"
+gmail_mark_thread_spam = "self"
+gmail_unmark_thread_spam = "self"
+drive_create_file = "self"
+drive_create_folder = "self"
+drive_rename_file = "self"
+drive_move_file = "self"
+drive_trash_file = "self"
+docs_create_document = "self"
+docs_append_text = "self"
+sheets_create_spreadsheet = "self"
+sheets_append_rows = "self"
+sheets_update_values = "self"
+slides_create_presentation = "self"
+slides_append_slide = "self"
+tasks_create_task = "self"
+tasks_complete_task = "self"
+
+[destinations.gmail_send_draft]
+read = "gmail_get_draft"
+id = "draft_id"
+recipients = ["/message/to", "/message/cc", "/message/bcc"]
+content = ["/message/subject", "/message/body", "/message/attachments"]
+bound = ["/message/digest"]
+
+[read_back.gmail_send_draft]
+read = "gmail_get_message"
+input = { message_id = "/result/message_id" }
+expect = { "/shown/content/subject" = "/subject", "/shown/recipients/to" = "/to", "/shown/recipients/cc" = "/cc", "/shown/recipients/bcc" = "/bcc", "/shown/content/body" = "/body", "/shown/content/attachments" = "/attachments", "/bound/digest" = "/digest" }
+
+[read_back.chat_send_message]
+read = "chat_get_message"
+input = { message_id = "/result/message_id" }
+expect = { "/result/message_id" = "/message_id", "/input/text" = "/text" }
+
+[read_back.calendar_create_event]
+read = "calendar_get_event"
+input = { event_id = "/result/event_id" }
+expect = { "/result/event_id" = "/event_id", "/input/summary" = "/summary" }
+
+[sent]
+read = "gmail_search_threads"
+input = "query"
+query = "in:sent to:{address}"
+found = "/threads"
+
+[[watch]]
+tool = "gmail_search_threads"
+items = "/threads"
+id = "thread_id+snippet"
+poll_minutes = 5
+input = { query = "in:inbox newer_than:2d", max_results = 50 }
+
+[[watch]]
+tool = "calendar_list_events"
+items = "/events"
+id = "event_id+changed"
+poll_minutes = 15
+input = { start_time = "{now}", changed_since = "{now-1d}" }
+
+[[watch]]
+tool = "drive_list_recent_files"
+items = "/files"
+id = "id+modified_time"
+poll_minutes = 15
+input = { orderBy = "modifiedTime desc", pageSize = 20 }
+
+[[watch]]
+tool = "chat_search_conversations"
+items = "/spaces"
+id = "space_id+last_active"
+poll_minutes = 5

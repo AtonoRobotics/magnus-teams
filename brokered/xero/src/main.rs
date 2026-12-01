@@ -204,6 +204,63 @@ fn create_draft_invoice(a: &Value, t: &str) -> Result<Value, Failure> {
     Ok(invoice_row(inv))
 }
 
+fn list_accounts(a: &Value, t: &str) -> Result<Value, Failure> {
+    let tid = resolve_tenant(a, t)?;
+    let v = xero_call("GET", "/Accounts", &tid, t, None)?;
+    let accounts: Vec<Value> = v["Accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|ac| json!({ "account_id": ac["AccountID"], "code": ac["Code"], "name": ac["Name"], "type": ac["Type"], "status": ac["Status"] }))
+        .collect();
+    Ok(json!({ "accounts": accounts }))
+}
+
+fn list_bills(a: &Value, t: &str) -> Result<Value, Failure> {
+    let tid = resolve_tenant(a, t)?;
+    let page = a["page"].as_u64().unwrap_or(1).clamp(1, 100);
+    let mut path = format!("/Invoices?where=Type%3D%3D%22ACCPAY%22&page={page}");
+    if let Some(status) = a["status"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        if !status.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
+            return Err(Failure::NotDone("status must be an uppercase Xero status (DRAFT, SUBMITTED, AUTHORISED, PAID).".into()));
+        }
+        path.push_str(&format!("&Statuses={status}"));
+    }
+    let v = xero_call("GET", &path, &tid, t, None)?;
+    let bills: Vec<Value> = v["Invoices"].as_array().into_iter().flatten().map(invoice_row).collect();
+    Ok(json!({ "bills": bills }))
+}
+
+fn list_payments(a: &Value, t: &str) -> Result<Value, Failure> {
+    let tid = resolve_tenant(a, t)?;
+    let page = a["page"].as_u64().unwrap_or(1).clamp(1, 100);
+    let v = xero_call("GET", &format!("/Payments?page={page}"), &tid, t, None)?;
+    let payments: Vec<Value> = v["Payments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            json!({
+                "payment_id": p["PaymentID"],
+                "date": p["DateString"].as_str().or_else(|| p["Date"].as_str()),
+                "amount": p["Amount"],
+                "status": p["Status"],
+                "reference": p["Reference"],
+                "invoice_id": p["Invoice"]["InvoiceID"],
+                "invoice_number": p["Invoice"]["InvoiceNumber"],
+            })
+        })
+        .collect();
+    Ok(json!({ "payments": payments }))
+}
+
+fn get_balance_sheet(a: &Value, t: &str) -> Result<Value, Failure> {
+    let tid = resolve_tenant(a, t)?;
+    let suffix = a["date"].as_str().map(str::trim).filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '-')).map(|d| format!("?date={d}")).unwrap_or_default();
+    let v = xero_call("GET", &format!("/Reports/BalanceSheet{suffix}"), &tid, t, None)?;
+    Ok(json!({ "reports": v["Reports"].as_array().cloned().unwrap_or_default() }))
+}
+
 fn tools() -> Vec<Tool> {
     let st = json!({ "type": "string" });
     let n = json!({ "type": "integer" });
@@ -220,12 +277,27 @@ fn tools() -> Vec<Tool> {
             list_organisations,
         ),
         tool(
+            "list_accounts",
+            "List Xero chart of accounts (`account_id`, `code`, `name`, `type`).",
+            obj(json!({ "tenant_id": st }), &[]),
+            has(json!({ "accounts": list }), &["accounts"]),
+            list_accounts,
+        ),
+        tool(
             "list_invoices",
             "List Xero invoices, optionally filtered by `status` (DRAFT, SUBMITTED, AUTHORISED, PAID).",
             obj(json!({ "tenant_id": st, "status": st, "page": n }), &[]),
             has(json!({ "invoices": list }), &["invoices"]),
             list_invoices,
         ),
+        tool(
+            "list_bills",
+            "List Xero supplier bills (accounts payable), optionally filtered by `status`.",
+            obj(json!({ "tenant_id": st, "status": st, "page": n }), &[]),
+            has(json!({ "bills": list }), &["bills"]),
+            list_bills,
+        ),
+        tool("list_payments", "List recorded Xero payments.", obj(json!({ "tenant_id": st, "page": n }), &[]), has(json!({ "payments": list }), &["payments"]), list_payments),
         tool(
             "get_invoice",
             "Read one Xero invoice by `invoice_id`.",
@@ -246,6 +318,13 @@ fn tools() -> Vec<Tool> {
             obj(json!({ "tenant_id": st, "from_date": st, "to_date": st }), &[]),
             has(json!({ "reports": list }), &["reports"]),
             get_profit_and_loss,
+        ),
+        tool(
+            "get_balance_sheet",
+            "Read Xero's Balance Sheet report as of an optional `date` (`YYYY-MM-DD`).",
+            obj(json!({ "tenant_id": st, "date": st }), &[]),
+            has(json!({ "reports": list }), &["reports"]),
+            get_balance_sheet,
         ),
         tool(
             "create_draft_invoice",

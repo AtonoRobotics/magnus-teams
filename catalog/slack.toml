@@ -24,7 +24,7 @@ tint = "#4A154B"
 # Slack is given the server's public callback. The browser is sent on
 # to the desktop, which is listening at `handoff`.
 kind = "brokered"
-endpoint = "sha256:dde9a49f4e39d6d6ab5618465f9faf7433cb242532ce39fd80add729109784c4"
+endpoint = "sha256:69dd8908f5c711dd8a50e96e438978840e7d9d45f129e3d151a7fc0f29ec4515"
 hosts = ["slack.com"]
 issuer = "https://mcp.slack.com"
 pkce = false
@@ -54,7 +54,11 @@ read_thread = "read"
 get_message = "read"
 # Sent where other people see it, and not taken back.
 post_message = "irreversible"
+update_message = "irreversible"
+delete_message = "irreversible"
 lookup_user = "read"
+list_users = "read"
+get_profile = "read"
 
 # A post is read back (spec rev 147): the message Slack keeps at the
 # conversation and timestamp the post returned, with the text it was sent.

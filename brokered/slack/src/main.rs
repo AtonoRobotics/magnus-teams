@@ -263,6 +263,71 @@ fn lookup_user(a: &Value, t: &str) -> Result<Value, Failure> {
     }))
 }
 
+fn update_message(a: &Value, t: &str) -> Result<Value, Failure> {
+    let channel = slack_id(a, "channel")?;
+    let ts = slack_id(a, "ts")?;
+    let text = s(a, "text");
+    if text.trim().is_empty() {
+        return Err("A message needs text. Nothing was changed.".to_string().into());
+    }
+    let body = json!({ "channel": channel, "ts": ts, "text": text });
+    let r = slack("POST", "/api/chat.update", t, Some(&body), true, &["chat:write"])?;
+    Ok(json!({ "channel": r["channel"], "ts": r["ts"], "text": r["text"].as_str().unwrap_or(&text) }))
+}
+
+fn delete_message(a: &Value, t: &str) -> Result<Value, Failure> {
+    let channel = slack_id(a, "channel")?;
+    let ts = slack_id(a, "ts")?;
+    let body = json!({ "channel": channel, "ts": ts });
+    let r = slack("POST", "/api/chat.delete", t, Some(&body), true, &["chat:write"])?;
+    Ok(json!({ "deleted": r["ok"] == true, "channel": r["channel"], "ts": r["ts"] }))
+}
+
+fn list_users(a: &Value, t: &str) -> Result<Value, Failure> {
+    let mut path = format!("/api/users.list?limit={}", limit(a));
+    if let Some(c) = a["cursor"].as_str().filter(|c| !c.is_empty()) {
+        path.push_str(&format!("&cursor={}", enc(c)));
+    }
+    let r = slack("GET", &path, t, None, false, &["users:read"])?;
+    let users: Vec<Value> = r["members"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|u| u["deleted"] != true && u["is_bot"] != true)
+        .map(|u| {
+            json!({
+                "user_id": u["id"].as_str().unwrap_or_default(),
+                "name": u["name"].as_str().unwrap_or_default(),
+                "real_name": u["real_name"].as_str().unwrap_or_default(),
+                "display_name": u["profile"]["display_name"].as_str().unwrap_or_default(),
+                "title": u["profile"]["title"].as_str().unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(json!({ "users": users, "next_cursor": cursor(&r) }))
+}
+
+fn get_profile(_a: &Value, t: &str) -> Result<Value, Failure> {
+    let auth = slack("POST", "/api/auth.test", t, Some(&json!({})), false, &["users:read"])?;
+    let uid = auth["user_id"].as_str().unwrap_or_default();
+    let mut out = json!({
+        "user_id": uid,
+        "workspace": auth["team"].as_str().unwrap_or_default(),
+        "workspace_id": auth["team_id"].as_str().unwrap_or_default(),
+        "name": auth["user"].as_str().unwrap_or_default(),
+    });
+    if !uid.is_empty() {
+        if let Ok(info) = slack("GET", &format!("/api/users.info?user={}", enc(uid)), t, None, false, &["users:read"]) {
+            let u = &info["user"];
+            out["real_name"] = json!(u["real_name"].as_str().unwrap_or_default());
+            out["display_name"] = json!(u["profile"]["display_name"].as_str().unwrap_or_default());
+            out["title"] = json!(u["profile"]["title"].as_str().unwrap_or_default());
+            out["tz"] = json!(u["tz"].as_str().unwrap_or_default());
+        }
+    }
+    Ok(out)
+}
+
 fn obj(props: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
 }
@@ -320,11 +385,39 @@ fn tools() -> Vec<Tool> {
             post_message,
         ),
         tool(
+            "update_message",
+            "Edit a Slack message the person sent, by `channel` and `ts`. Everyone in the conversation sees the edit.",
+            obj(json!({ "channel": st, "ts": st, "text": st }), &["channel", "ts", "text"]),
+            obj(json!({ "channel": st, "ts": st, "text": st }), &["channel", "ts", "text"]),
+            update_message,
+        ),
+        tool(
+            "delete_message",
+            "Delete a Slack message the person sent, by `channel` and `ts`.",
+            obj(json!({ "channel": st, "ts": st }), &["channel", "ts"]),
+            obj(json!({ "deleted": { "type": "boolean" }, "channel": maybe, "ts": maybe }), &["deleted"]),
+            delete_message,
+        ),
+        tool(
             "lookup_user",
             "The name of a person in the workspace.",
             obj(json!({ "user": st }), &["user"]),
             obj(json!({ "user_id": st, "name": st, "real_name": st, "display_name": st }), &["user_id"]),
             lookup_user,
+        ),
+        tool(
+            "list_users",
+            "List active people in the Slack workspace.",
+            obj(json!({ "max_results": n, "cursor": st }), &[]),
+            obj(json!({ "users": { "type": "array" }, "next_cursor": maybe }), &["users"]),
+            list_users,
+        ),
+        tool(
+            "get_profile",
+            "Read who the signed-in person is in Slack: their workspace, name, display name, title and timezone.",
+            obj(json!({}), &[]),
+            obj(json!({ "user_id": st, "workspace": st, "workspace_id": st, "name": st, "real_name": st, "display_name": st, "title": st, "tz": st }), &["user_id"]),
+            get_profile,
         ),
     ]
 }

@@ -92,8 +92,8 @@ await step("the Library is the catalog: Google's apps under Popular, each a card
   await page.getByRole("link", { name: "Apps", exact: true }).click();
   await page.getByRole("heading", { name: "Apps", level: 1 }).waitFor({ timeout: T });
   const popular = page.locator(".lsect[data-section=popular]");
-  for (const name of ["google-gmail", "google-calendar", "google-drive", "google-chat"]) await popular.locator(`[data-connector=${name}]`).getByRole("button", { name: /^Connect / }).waitFor({ timeout: T });
-  const gmail = popular.locator("[data-connector=google-gmail]");
+  for (const name of ["google", "google", "google", "google"]) await popular.locator(`[data-connector=${name}]`).getByRole("button", { name: /^Connect / }).waitFor({ timeout: T });
+  const gmail = popular.locator("[data-connector=google]");
   await gmail.getByRole("img", { name: "Reviewed by Alpha Vector" }).waitFor({ timeout: T });
   await gmail.getByText("by Google", { exact: true }).waitFor({ timeout: T });
   const said = (await page.locator("#lib-sections").allInnerTexts()).join(" ");
@@ -108,26 +108,26 @@ await step("the Library is the catalog: Google's apps under Popular, each a card
 
 await step("search and the category chips narrow the catalog", async () => {
   await page.getByLabel("Search apps and capabilities").fill("drive");
-  await page.locator("[data-connector=google-gmail]").waitFor({ state: "detached", timeout: T });
-  await page.locator("[data-connector=google-drive]").waitFor({ timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ state: "detached", timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ timeout: T });
   // What the person wants done finds it too.
   await page.getByLabel("Search apps and capabilities").fill("free or busy");
-  await page.locator("[data-connector=google-drive]").waitFor({ state: "detached", timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ state: "detached", timeout: T });
   await page.getByLabel("Search apps and capabilities").fill("find a time");
-  await page.locator("[data-connector=google-calendar]").waitFor({ timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ timeout: T });
   await page.getByLabel("Search apps and capabilities").fill("no-such-app-anywhere");
   await page.getByText("No connectors match.", { exact: false }).waitFor({ timeout: T });
   await page.getByLabel("Search apps and capabilities").fill("");
   await page.getByRole("button", { name: "Files", exact: true }).click();
-  await page.locator("[data-connector=google-drive]").waitFor({ timeout: T });
-  await page.locator("[data-connector=google-gmail]").waitFor({ state: "detached", timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ state: "detached", timeout: T });
   await page.getByRole("button", { name: "Code", exact: true }).click();
-  await page.locator("[data-connector=google-gmail]").waitFor({ state: "detached", timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ state: "detached", timeout: T });
   for (const id of code) await page.locator(`[data-connector=${id}]`).waitFor({ timeout: T });
   await page.getByRole("button", { name: "Design & CAD", exact: true }).click();
   await page.getByText("No connectors match.", { exact: false }).waitFor({ timeout: T });
   await page.getByRole("button", { name: "All", exact: true }).click();
-  await page.locator("[data-connector=google-gmail]").waitFor({ timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ timeout: T });
 });
 
 await step("the Library renders in light and dark, and at phone width with no sideways scroll", async () => {
@@ -146,13 +146,13 @@ await step("the Library renders in light and dark, and at phone width with no si
 
 await step("connecting happens in the desktop app, on the app's own page, and asks nothing here", async () => {
   if (await typed("main")) throw new Error("the Library asks for something to be typed");
-  await page.locator("[data-connector=google-gmail]").getByRole("button", { name: "Connect Gmail" }).click();
+  await page.locator("[data-connector=google]").getByRole("button", { name: "Connect Gmail" }).click();
   await page.getByText("Gmail can be connected only from the Magnus desktop app: its sign-in comes back only to the desktop app.").waitFor({ timeout: T });
   for (const scope of ["main", "#detail", "[role=dialog]", ".sheet", ".toast"]) if (await typed(scope)) throw new Error(`connecting asks for something to be typed in Magnus (${scope})`);
 });
 
 await step("a connector opens to what Magnus can do with it and what it asks for, in plain words", async () => {
-  await page.locator("[data-connector=google-gmail]").getByRole("link", { name: "Gmail" }).click();
+  await page.locator("[data-connector=google]").getByRole("link", { name: "Gmail" }).click();
   const d = page.locator(".cp");
   await d.getByRole("heading", { name: "Gmail", exact: true }).waitFor({ timeout: T });
   for (const t of ["What Magnus can do with Gmail", "What it asks for", "Write drafts, replies and forwards, and send one when your request needs it", "Read, write, send and label your email"]) await d.getByText(t, { exact: true }).first().waitFor({ timeout: T });
@@ -164,7 +164,7 @@ await step("a connector opens to what Magnus can do with it and what it asks for
   if (await d.getByRole("button", { name: /Disconnect/ }).count()) throw new Error("Disconnect is offered for an app the person has not connected");
   if (await typed("main")) throw new Error("the connector's page asks for something to be typed");
   await page.getByRole("link", { name: "Apps", exact: true }).first().click();
-  await page.locator("[data-connector=google-gmail]").waitFor({ timeout: T });
+  await page.locator("[data-connector=google]").waitFor({ timeout: T });
 });
 
 // The organisation's connectors are administration: Admin › Connectors.
@@ -174,14 +174,14 @@ await step("the owner's Connectors in Admin are the catalog's apps, and ask for 
   await page.evaluate(() => { location.hash = "#/admin"; });
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Connectors", exact: true }).click();
-  await settings.locator('tr[data-connector="google-gmail"]').getByText("catalog").waitFor({ timeout: T });
+  await settings.locator('tr[data-connector="google"]').getByText("catalog").waitFor({ timeout: T });
   const said = await settings.locator("#setting").innerText();
   if (/client (id|secret)|registration|its address/i.test(said)) throw new Error(`Admin › Connectors asks for setup: ${said}`);
 });
 
 await step("from Settings, the Library's address opens the Library", async () => {
   await page.evaluate(() => { location.hash = "#/library"; });
-  await page.locator(".lsect [data-connector=google-gmail]").waitFor({ timeout: T });
+  await page.locator(".lsect [data-connector=google]").waitFor({ timeout: T });
 });
 
 if (errors.length) { console.error(`FAIL page errors: ${errors.join("; ")}`); await browser.close(); process.exit(1); }

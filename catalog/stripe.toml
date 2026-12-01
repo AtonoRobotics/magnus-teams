@@ -11,7 +11,7 @@ cannot = "Charge a card, move funds, issue payouts or refunds, or finalize and e
 letters = "St"
 tint = "#635BFF"
 kind = "brokered"
-endpoint = "sha256:973fab307e5796de19b5bc750a3bde537fe5861cfaca67a0d1b03f378b8ac146"
+endpoint = "sha256:9f3fe8e7d82241362c4252ff3d7bfeea60b2f87d1c51b3ea6e1483b744991cfd"
 hosts = ["api.stripe.com"]
 issuer = "https://connect.stripe.com"
 audience = "private"
@@ -24,11 +24,34 @@ scopes = ["read_write"]
 [tools]
 get_balance = "read"
 list_customers = "read"
+get_customer = "read"
 list_invoices = "read"
 get_invoice = "read"
 list_charges = "read"
 list_subscriptions = "read"
+list_disputes = "read"
+list_refunds = "read"
+list_payouts = "read"
 create_draft_invoice = "reversible_write"
 
 [reach]
 create_draft_invoice = "self"
+
+[read_back.create_draft_invoice]
+read = "get_invoice"
+input = { invoice_id = "/result/id" }
+expect = { "/result/id" = "/id", "/result/status" = "/status" }
+
+[[watch]]
+tool = "list_invoices"
+items = "/invoices"
+id = "id+status"
+poll_minutes = 15
+input = { limit = 25 }
+
+[[watch]]
+tool = "list_charges"
+items = "/charges"
+id = "id+status"
+poll_minutes = 15
+input = { limit = 25 }

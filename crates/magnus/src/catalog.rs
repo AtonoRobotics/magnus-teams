@@ -15,10 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 const SOURCES: &[&str] = &[
-    include_str!("../../../catalog/google-gmail.toml"),
-    include_str!("../../../catalog/google-calendar.toml"),
-    include_str!("../../../catalog/google-drive.toml"),
-    include_str!("../../../catalog/google-chat.toml"),
+    include_str!("../../../catalog/google.toml"),
+    include_str!("../../../catalog/microsoft.toml"),
     include_str!("../../../catalog/sentry.toml"),
     include_str!("../../../catalog/huggingface.toml"),
     include_str!("../../../catalog/gitlab.toml"),
@@ -28,9 +26,6 @@ const SOURCES: &[&str] = &[
     include_str!("../../../catalog/github.toml"),
     include_str!("../../../catalog/vercel.toml"),
     include_str!("../../../catalog/asana.toml"),
-    include_str!("../../../catalog/microsoft-outlook.toml"),
-    include_str!("../../../catalog/microsoft-calendar.toml"),
-    include_str!("../../../catalog/microsoft-onedrive.toml"),
     include_str!("../../../catalog/linear.toml"),
     include_str!("../../../catalog/notion.toml"),
     include_str!("../../../catalog/shopify.toml"),
@@ -291,7 +286,7 @@ mod tests {
     /// connector made from it carries the watch.
     #[test]
     fn the_main_apps_poll_a_watched_read() {
-        for id in ["google-gmail", "google-calendar", "google-drive", "google-chat", "microsoft-outlook", "slack", "github"] {
+        for id in ["google", "microsoft", "slack", "github", "shopify", "stripe", "xero", "linear", "notion", "sentry", "gitlab"] {
             let m = super::manifest(id).unwrap_or_else(|| panic!("{id}"));
             assert!(m.watch.iter().any(|w| w.poll_minutes.is_some()), "{id} polls nothing");
             assert_eq!(super::connector(m).watch, m.watch, "{id}");
@@ -309,7 +304,7 @@ mod tests {
         assert_eq!((m.kind.as_str(), c.store_domain.as_deref(), c.registration.as_deref(), c.issuer.as_deref()), ("brokered", Some("myshopify.com"), Some("shopify"), None));
         assert!(c.hosts.is_empty(), "a store's host comes from its sign-in alone");
         assert_eq!(m.scopes, ["read_products", "read_orders", "read_reports", "read_inventory", "write_draft_orders", "write_orders"]);
-        for tool in ["get-shop-info", "search_products", "search_collections", "run-analytics-query", "list-draft-orders"] {
+        for tool in ["get-shop-info", "search_products", "search_collections", "run-analytics-query", "list-draft-orders", "get-draft-order"] {
             assert_eq!(m.tools.get(tool).map(String::as_str), Some("read"), "{tool}");
         }
         for tool in ["create-draft-order", "update-order-note", "add-order-tags"] {
@@ -320,9 +315,23 @@ mod tests {
         let client = super::client("shopify").unwrap();
         assert_eq!((client.client_id.as_deref(), client.needs_secret()), (None, true));
 
-        let drive = super::manifest("google-drive").unwrap();
-        assert_eq!(drive.kind, "brokered");
-        assert_eq!(drive.hosts, ["www.googleapis.com", "docs.googleapis.com", "sheets.googleapis.com"]);
+        let google = super::manifest("google").unwrap();
+        assert_eq!(google.kind, "brokered");
+        for host in [
+            "gmail.googleapis.com",
+            "www.googleapis.com",
+            "docs.googleapis.com",
+            "sheets.googleapis.com",
+            "slides.googleapis.com",
+            "tasks.googleapis.com",
+            "forms.googleapis.com",
+            "chat.googleapis.com",
+        ] {
+            assert!(google.hosts.iter().any(|h| h == host), "google missing host {host}");
+        }
+        let microsoft = super::manifest("microsoft").unwrap();
+        assert_eq!(microsoft.kind, "brokered");
+        assert_eq!(microsoft.hosts, ["graph.microsoft.com"]);
         for fin in ["stripe", "xero", "quickbooks"] {
             let fm = super::manifest(fin).unwrap();
             assert_eq!(fm.kind, "brokered", "{fin}");

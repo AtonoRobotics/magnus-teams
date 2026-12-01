@@ -14,16 +14,24 @@ fn email_calendar_and_chat_sends_map_to_expected_stage_kinds() {
     assert_eq!(classify_stageable("gmail", "gmail__send_draft", Risk::Irreversible, &json!({ "draft_id": "d1" })), Some(StageKind::NativeDraft { draft_id: Some("d1".into()) }));
     assert_eq!(classify_stageable("calendar", "calendar__create_event", Risk::Irreversible, &json!({})), Some(StageKind::CalendarSilentEvent));
     assert_eq!(classify_stageable("slack", "slack__post", Risk::Irreversible, &json!({})), Some(StageKind::MagnusHeld));
-    assert_eq!(classify_stageable("google-chat", "google-chat__send_message", Risk::Irreversible, &json!({})), Some(StageKind::MagnusHeld));
-    assert_eq!(classify_stageable("microsoft-calendar", "microsoft-calendar__respond_to_event", Risk::Irreversible, &json!({})), Some(StageKind::CalendarSilentEvent));
+    assert_eq!(classify_stageable("google", "google__chat_send_message", Risk::Irreversible, &json!({})), Some(StageKind::MagnusHeld));
+    assert_eq!(
+        classify_stageable("google", "google__gmail_send_draft", Risk::Irreversible, &json!({ "draft_id": "d1" })),
+        Some(StageKind::NativeDraft { draft_id: Some("d1".into()) })
+    );
+    assert_eq!(classify_stageable("microsoft", "microsoft__calendar_respond_to_event", Risk::Irreversible, &json!({})), Some(StageKind::CalendarSilentEvent));
+    assert_eq!(
+        classify_stageable("microsoft", "microsoft__outlook_send_draft", Risk::Irreversible, &json!({ "draft_id": "d2" })),
+        Some(StageKind::NativeDraft { draft_id: Some("d2".into()) })
+    );
 }
 
 #[test]
 fn non_connector_and_metadata_writes_are_never_stageable() {
     assert!(classify_stageable("browser", "browser_sign_in", Risk::ReversibleWrite, &json!({ "identity": "idn_1" })).is_none());
     assert!(classify_stageable("local", "local_exec", Risk::Irreversible, &json!({ "command": "curl x", "network": true })).is_none());
-    assert!(classify_stageable("google-gmail", "google-gmail__label_message", Risk::ReversibleWrite, &json!({})).is_none());
-    assert!(classify_stageable("google-calendar", "google-calendar__set_color", Risk::ReversibleWrite, &json!({})).is_none());
+    assert!(classify_stageable("google", "google__gmail_label_message", Risk::ReversibleWrite, &json!({})).is_none());
+    assert!(classify_stageable("google", "google__calendar_set_color", Risk::ReversibleWrite, &json!({})).is_none());
 }
 
 #[test]
