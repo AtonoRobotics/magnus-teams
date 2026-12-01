@@ -100,13 +100,14 @@ fn first_line(s: &str) -> String {
     s.lines().next().unwrap_or_default().chars().take(200).collect()
 }
 
+const MAX_CONTEXT_RESETS: usize = 2;
+
 impl crate::kernel::Kernel {
     /// Before the next model call, act on a lost run. With lost-reset on, the
     /// first time: cut the loop out of the context and leave a note. With
     /// escalation on, the next time (or the first, with lost-reset off):
-    /// move the run to the stronger model. Lost again with nothing left to
-    /// try: suspend for a person. With both modules off this does nothing,
-    /// and the run goes on until its budget stops it (their ablation).
+    /// move the run to the stronger model. If no escalation model is set, allow
+    /// a second strategy reset before suspending for a person.
     pub(super) async fn when_lost(&self, run: &Run) -> anyhow::Result<Option<super::agent_loop::Flow>> {
         use super::agent_loop::Flow;
         let c = &run.config;
@@ -118,16 +119,19 @@ impl crate::kernel::Kernel {
         let to = run.replies.len() as u32;
         // Never to a provider an admin turned off since the run started.
         let target = c.escalate_to.as_deref().and_then(|t| t.split_once('/')).filter(|t| *t != run.model() && crate::spend::paid::provider_on(self, t.0).is_ok());
-        let first = run.cuts.is_empty() && run.escalated.is_none();
-        if reset && first {
-            self.reset(run, from, to, &signal).await?;
+        if reset && run.cuts.is_empty() && run.escalated.is_none() {
+            self.reset(run, from, to, &signal, false).await?;
             return Ok(Some(Flow::Continue));
         }
         if let Some((adapter, model)) = target.filter(|_| escalate && run.escalated.is_none()) {
             self.emit("kernel", crate::events::Ev::Escalated { run: run.id.clone(), adapter: adapter.into(), model: model.into(), signal: signal.clone() }).await?;
             if reset {
-                self.reset(run, from, to, &signal).await?;
+                self.reset(run, from, to, &signal, false).await?;
             }
+            return Ok(Some(Flow::Continue));
+        }
+        if reset && run.cuts.len() < MAX_CONTEXT_RESETS {
+            self.reset(run, from, to, &signal, true).await?;
             return Ok(Some(Flow::Continue));
         }
         self.suspend_with_notice(
@@ -140,7 +144,7 @@ impl crate::kernel::Kernel {
         Ok(Some(Flow::Stop))
     }
 
-    async fn reset(&self, run: &Run, from: u32, to: u32, signal: &str) -> anyhow::Result<()> {
+    async fn reset(&self, run: &Run, from: u32, to: u32, signal: &str, final_try: bool) -> anyhow::Result<()> {
         // What the cut replies did still happened: say so, by tool.
         let mut done: std::collections::BTreeMap<String, usize> = Default::default();
         for r in run.replies.get(from as usize..to as usize).unwrap_or_default() {
@@ -155,10 +159,12 @@ impl crate::kernel::Kernel {
         } else {
             format!("Their calls still happened: {}.", done.iter().map(|(n, k)| format!("{n} ×{k}")).collect::<Vec<_>>().join(", "))
         };
-        let note = format!(
-            "You were going in circles: {signal}. Your {} latest replies were taken out of this conversation. {did} Do not repeat that approach: try a different one, or call task_fail if the task cannot be done.",
-            to - from
-        );
+        let closing = if final_try {
+            "Do not repeat that approach: switch to a different tool or strategy, or call task_fail if the task truly cannot be done."
+        } else {
+            "Do not repeat that approach: diagnose why it failed and switch to a different tool, path, or strategy to reach the goal."
+        };
+        let note = format!("You were going in circles: {signal}. Your {} latest replies were taken out of this conversation. {did} {closing}", to - from);
         self.emit("kernel", crate::events::Ev::ContextReset(crate::events::ContextResetPayload { run: run.id.clone(), from, to, signal: signal.into(), note })).await?;
         Ok(())
     }

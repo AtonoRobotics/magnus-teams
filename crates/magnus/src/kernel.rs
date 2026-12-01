@@ -521,7 +521,9 @@ impl Kernel {
                 let due = s
                     .runs
                     .values()
-                    .filter(|r| r.status == Status::Suspended && r.reason.as_deref() == Some("timer") && r.wait_until.is_some_and(|t| t <= now))
+                    .filter(|r| {
+                        r.status == Status::Suspended && matches!(r.reason.as_deref(), Some("timer" | "provider" | "usage_limit")) && r.wait_until.is_some_and(|t| t <= now)
+                    })
                     .map(|r| (r.id.clone(), r.replies.len() as u32))
                     .collect();
                 (running, due)

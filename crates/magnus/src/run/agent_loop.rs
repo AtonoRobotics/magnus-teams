@@ -499,13 +499,33 @@ impl Kernel {
                             // A rejection has many causes (billing, context
                             // too long): the person needs the provider's.
                             let why = if class == ErrorClass::InvalidRequest { format!(": {}", e.message.trim_end_matches('.')) } else { String::new() };
+                            let auto_resume = if matches!(class, ErrorClass::Unavailable | ErrorClass::UsageLimit) {
+                                let prior = run.suspensions.iter().filter(|s| matches!(s.as_str(), "provider" | "usage_limit")).count();
+                                if prior < MAX_AUTO_RESUMES_PER_RUN {
+                                    let backoff_secs = (MIN_PROVIDER_RESUME_WAIT_SECS.saturating_mul(1_i64 << prior.min(4)))
+                                        .max(e.retry_after_s.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.ceil() as i64).unwrap_or(0))
+                                        .min(MAX_PROVIDER_RESUME_WAIT_SECS);
+                                    Some(chrono::Utc::now() + chrono::Duration::seconds(backoff_secs))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            };
+                            let summary = match auto_resume {
+                                Some(until) => format!("{what}{why}. The task is paused and will retry automatically at {}.", until.to_rfc3339()),
+                                None => format!("{what}{why}. The task is paused; resume it when this is fixed."),
+                            };
                             self.suspend_with_notice(
                                 run_id,
                                 reason,
-                                format!("{what}{why}. The task is paused; resume it when this is fixed."),
-                                json!({ "class": class, "message": e.message, "attempts": attempt + 1, "retry_after_s": e.retry_after_s }),
+                                summary,
+                                json!({ "class": class, "message": e.message, "attempts": attempt + 1, "retry_after_s": e.retry_after_s, "auto_resume_at": auto_resume }),
                             )
                             .await?;
+                            if let Some(until) = auto_resume {
+                                let _ = self.emit("kernel", Ev::Wait { run: run_id.into(), until }).await;
+                            }
                             return Ok(Flow::Stop);
                         }
                     }
@@ -514,6 +534,10 @@ impl Kernel {
         }
     }
 }
+
+const MIN_PROVIDER_RESUME_WAIT_SECS: i64 = 60;
+const MAX_PROVIDER_RESUME_WAIT_SECS: i64 = 15 * 60;
+const MAX_AUTO_RESUMES_PER_RUN: usize = 5;
 
 #[cfg(test)]
 mod tests {

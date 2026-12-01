@@ -56,7 +56,7 @@ pub fn is_system_task(s: &State, t: &Task, r: &Run) -> bool {
 pub const MAX_RETRY_COUNT_CEILING: u32 = 10;
 
 /// Retries after the first attempt, unless configured.
-const DEFAULT_MAX_RETRY_COUNT: u32 = 2;
+const DEFAULT_MAX_RETRY_COUNT: u32 = 4;
 
 /// Outcomes returned per sweep, so a backlog does not hold the sweep up.
 const RETURNS_PER_SWEEP_COUNT: usize = 8;
