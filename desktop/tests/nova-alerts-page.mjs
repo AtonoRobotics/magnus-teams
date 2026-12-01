@@ -19,7 +19,7 @@ function when() { return "just now"; } function until() { return ""; } function 
 function enc(s) { return encodeURIComponent(s); } function stateOf(c) { return c.state; }
 function needsYou() { return false; } function needsMe() { return FX.pending; }
 function toast(msg, ms = 3200) {
-  if (typeof NovaReasoning !== "undefined" && NovaReasoning.tell(String(msg), ms)) return;
+  if (typeof NovaSay !== "undefined" && NovaSay.tell(String(msg), ms)) return;
   const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; t.setAttribute("role", "status");
   let box = $("#toasts"); if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.append(box); }
   box.append(t); setTimeout(() => t.remove(), ms);
@@ -67,5 +67,5 @@ export const page = (motion, background = "off", files = {}) => { const ui = (/*
   <div id="workspace-splitter" hidden></div><aside class="detail" id="detail" hidden></aside>
 </div>
 <script>${stubs}</script>
-${scripts(["asks.js", "notices.js", "nova-boxes.js", "nova-stage.js", "nova-reasoning.js", "nova-alerts.js"], files)}</body></html>`; };
+${scripts(["asks.js", "notices.js", "nova-boxes.js", "nova-stage.js", "nova-say.js", "nova-alerts.js"], files)}</body></html>`; };
 

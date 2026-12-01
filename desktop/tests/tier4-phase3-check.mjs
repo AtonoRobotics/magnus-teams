@@ -23,10 +23,10 @@ const sampleReceipts = [
   { call_id: "c1", tool: "gmail__send", what: "Sent Q4 summary", to: ["cfo@acme.com"], at: "2026-11-27T10:00:00Z", read_back: { matches: true, note: "Verified in Sent folder" } },
 ];
 const md = ctx.receiptsToMarkdown("Q4 Board Summary", sampleReceipts);
-assert.match(md, /## Magnus Verification Proof — Q4 Board Summary/);
+assert.match(md, /## What Magnus did — Q4 Board Summary/);
 assert.match(md, /Sent Q4 summary/);
 assert.match(md, /cfo@acme\.com/);
-assert.match(md, /✓ Verified read-back/);
+assert.match(md, /✓ Checked afterwards/);
 
 const json = JSON.parse(ctx.receiptsToJson("Q4 Board Summary", sampleReceipts));
 assert.equal(json.title, "Q4 Board Summary");
@@ -34,8 +34,8 @@ assert.equal(json.receipts.length, 1);
 assert.equal(json.receipts[0].call_id, "c1");
 
 const html = ctx.evidenceSection({ task_id: "t-99", title: "Q4 Board Summary", evidence: { receipts: sampleReceipts, sources: [], not_done: [] } });
-assert.match(html, /data-evidence-copy-md="t-99"/, "evidenceSection renders Copy proof button");
-assert.match(html, /data-evidence-download-json="t-99"/, "evidenceSection renders Export JSON button");
+assert.match(html, /data-evidence-copy-md="t-99"/, "evidenceSection renders the Copy button");
+assert.match(html, /data-evidence-download-json="t-99"/, "evidenceSection renders the download button");
 
 // 2. Verify live approvals and tasks in Command Palette
 const appSrc = readAppBundle();

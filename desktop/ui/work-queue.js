@@ -16,7 +16,7 @@ const WorkQueue = (() => {
     if (!running && !waiting && !updates) return "";
     const pills = [];
     if (running) {
-      pills.push(`<a class="wq-pill wq-run" href="#/tasks" data-open="tasks"><span class="wq-dot" aria-hidden="true"></span><span>${running} running</span></a>`);
+      pills.push(`<a class="wq-pill wq-run" href="#/tasks"><span class="wq-dot" aria-hidden="true"></span><span>${running} running</span></a>`);
     }
     if (waiting) {
       pills.push(`<a class="wq-pill wq-need" href="#/inbox"><span class="wq-dot" aria-hidden="true"></span><span>${waiting} needs you</span></a>`);

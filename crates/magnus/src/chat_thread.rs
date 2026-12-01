@@ -238,7 +238,10 @@ impl Kernel {
     /// The turn's answer, or where the turn stands while it has none.
     fn turn_reply(&self, t: &Task, r: &Run) -> Placed {
         let at = r.ended_at.unwrap_or(t.created_at);
+        let steps = crate::evidence::steps(r);
         if r.status == Status::Completed {
+            let evidence =
+                (!steps.is_empty()).then(|| self.evidence_of(r)).filter(|e| ["receipts", "not_done", "sources"].iter().any(|k| e[*k].as_array().is_some_and(|a| !a.is_empty())));
             let e = ChatEntry {
                 id: format!("a:{}", t.task_id),
                 kind: Kind::Answer.as_str(),
@@ -249,11 +252,13 @@ impl Kernel {
                 task_id: Some(t.task_id.clone()),
                 model: Some(json!({ "adapter": r.config.adapter, "model": r.config.model })),
                 verdict: t.verdict.as_ref().map(|v| json!(v)),
+                steps: (!steps.is_empty()).then_some(steps),
+                evidence,
                 ..Default::default()
             };
             return (at, i64::MAX, Entry::said(e));
         }
-        let turn = Turn { status: crate::api::status_str(r.status), waiting_on: r.reason.clone(), waiting_item: r.waiting_item.clone(), text: r.summary.clone() };
+        let turn = Turn { status: crate::api::status_str(r.status), waiting_on: r.reason.clone(), waiting_item: r.waiting_item.clone(), text: r.summary.clone(), steps };
         (
             at,
             i64::MAX,

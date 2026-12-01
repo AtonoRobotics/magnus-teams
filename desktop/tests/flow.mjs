@@ -145,41 +145,44 @@ await step("approve under Needs you", async () => {
 await step("see the outcome, not how it was checked", async () => {
   await page.locator("#thread [data-chat-task][data-status=completed]").waitFor({ timeout: T });
   await page.locator("#thread [data-chat-task] a.rg-row").click();
-  // The task opens beside the conversation, finished. A finished task wears
-  // no status chip (cd566648: done is the quiet default); its card above says
-  // completed, and its panel no longer says it is working.
-  await panel.locator(".detail-body[data-panel=task]").waitFor({ timeout: T });
-  if (await panel.locator("#plive").count()) throw new Error("the finished task's panel still says it is working");
+  // The task opens on its own page, finished, with a way back to the
+  // conversation; it no longer says it is working.
+  const tp = page.locator("#main .task-page");
+  await tp.waitFor({ timeout: T });
+  await tp.getByRole("link", { name: "Open conversation" }).waitFor({ timeout: T });
+  if (await tp.locator("[data-tp-live]:not([hidden])").count()) throw new Error("the finished task's page still says it is working");
   // Checking is internal (spec rev 140): no criteria, checks or contract.
   for (const gone of [".verification-detail", "[data-done-line]", ".evidence.pass"]) {
-    if (await panel.locator(gone).count()) throw new Error(`the person sees how the work was checked: ${gone}`);
+    if (await tp.locator(gone).count()) throw new Error(`the person sees how the work was checked: ${gone}`);
   }
-  if (await panel.getByText(/checks verified|server-verified|done-criteria/i).count()) throw new Error("the person sees the checks");
-  const frame = page.frameLocator("#detail iframe.composed");
+  if (await tp.getByText(/checks verified|server-verified|done-criteria/i).count()) throw new Error("the person sees the checks");
+  const frame = page.frameLocator("#main iframe.composed");
   await frame.locator("body").getByText(/\S/).first().waitFor({ timeout: T });
   // The deliverable leads, with the delivered file shown in full, before the
-  // summary and the cost.
+  // summary, the steps and the cost.
   await frame.getByText("Q3 revenue: 41.7M, up from 38.2M in Q2.").waitFor({ timeout: T });
-  const order = await page.evaluate(() => ["iframe.composed", "[data-summary]", "[data-cost]"].map(q => {
-    const el = document.querySelector(`#detail ${q}`);
+  const order = await page.evaluate(() => ["iframe.composed", "[data-summary]", ".tp-did", "[data-cost]"].map(q => {
+    const el = document.querySelector(`#main ${q}`);
     return el ? el.getBoundingClientRect().top : null;
   }));
-  if (order.some(y => y === null) || order.some((y, i) => i && y <= order[i - 1])) throw new Error(`the outcome is out of order (deliverable, summary, cost): ${order}`);
+  if (order.some(y => y === null) || order.some((y, i) => i && y <= order[i - 1])) throw new Error(`the outcome is out of order (deliverable, summary, steps, cost): ${order}`);
   // The composed outcome cannot run scripts.
-  const sandbox = await panel.locator("iframe.composed").getAttribute("sandbox");
+  const sandbox = await tp.locator("iframe.composed").getAttribute("sandbox");
   if (sandbox === null || /allow-scripts/.test(sandbox)) throw new Error(`the outcome frame may run scripts: ${sandbox}`);
-  const files = await panel.locator("button[data-file-download]").count();
+  const files = await tp.locator("button[data-file-download]").count();
   if (!files) throw new Error("the delivered file is not offered");
   await shot("outcome");
-  // The plan left u1 active; once the task is done, nothing shows as active.
-  await panel.getByRole("tab", { name: "Progress" }).click(); // the plan, named Progress since spec rev 147
-  await panel.locator("[data-unit-status]").first().waitFor({ timeout: T });
+  // Every step shows at once, in plain words, with no tool names outside Details.
+  await tp.locator(".tp-did").first().waitFor({ timeout: T });
+  if (await tp.getByText(/issued by|Kernel/).count()) throw new Error("the steps are in technical words");
+  // The plan left u1 active; once the task is done, nothing shows as active or to come.
+  await tp.locator("[data-unit-status]").first().waitFor({ timeout: T });
   // Checking is internal (spec rev 140): the plan shows no verified checks.
-  if (await panel.getByText(/server-verified/i).count()) throw new Error("the plan shows how the work was checked");
-  const states = await panel.locator("[data-unit-status]").evaluateAll(els => els.map(e => e.dataset.unitStatus));
+  if (await tp.getByText(/server-verified/i).count()) throw new Error("the plan shows how the work was checked");
+  const states = await tp.locator("[data-unit-status]").evaluateAll(els => els.map(e => e.dataset.unitStatus));
   if (states.some(s => s === "active" || s === "pending")) throw new Error(`a finished task shows plan units as ${states.join(", ")}`);
-  await panel.getByRole("tab", { name: "Steps" }).click();
-  await panel.locator(".call").first().waitFor({ timeout: T });
+  await tp.getByRole("link", { name: "Open conversation" }).click();
+  await page.locator("#thread").waitFor({ timeout: T });
 });
 
 const [question, answer] = [process.env.MAGNUS_CHAT_QUESTION, process.env.MAGNUS_CHAT_ANSWER];
@@ -206,12 +209,11 @@ if (question) await step("ask in a new conversation and see the answer", async (
   await page.waitForFunction(n => document.querySelectorAll('#side a[href^="#/chat/"]').length === n, before + 1, { timeout: T });
   await shot("chat thread");
   // A chat turn is a conversation, not a task.
-  // Tasks is a tab of the panel beside the conversation, which Approvals at
-  // the navigation's foot opens (decisions/2026-11-28-chat-first-navigation.md).
-  await page.locator("#side").getByRole("link", { name: /^Approvals/ }).click();
-  await panel.getByRole("navigation", { name: "Inspector" }).getByRole("link", { name: /^Tasks/ }).click();
-  await panel.locator("section.tsec").first().waitFor({ timeout: T });
-  if (await panel.getByText(question).count()) throw new Error("the chat message is listed as a task");
+  // Tasks is a page in the navigation
+  // (decisions/2026-12-01-tasks-are-a-page-with-their-steps-shown.md).
+  await page.locator("#side").getByRole("link", { name: /^Tasks/ }).click();
+  await page.locator("#main .tasks-page section.tsec").first().waitFor({ timeout: T });
+  if (await page.locator("#main .tasks-page").getByText(question).count()) throw new Error("the chat message is listed as a task");
   // Opening Magnus again returns to the latest conversation, not a blank one.
   await page.goto(base);
   await home();

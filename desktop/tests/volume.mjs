@@ -49,35 +49,24 @@ await step("sign in", async () => {
   await page.getByRole("link", { name: /^Approvals/ }).waitFor({ timeout: T });
 });
 
-// The work beside the conversation is the panel's: Approvals, at the foot of
-// the navigation, opens it, and its tabs (Activity, Tasks, Routines,
-// Approvals, Files, Apps) move between its pages
-// (decisions/2026-11-28-chat-first-navigation.md).
-const panelTab = async name => {
-  await page.locator("#side").getByRole("link", { name: /^Approvals/ }).click();
-  await page.locator("#detail").getByRole("navigation", { name: "Inspector" }).getByRole("link", { name }).click();
-};
-
+// Tasks is a page in the navigation
+// (decisions/2026-12-01-tasks-are-a-page-with-their-steps-shown.md).
 await step("actionable tasks lead and stay reachable without page scrolling", async () => {
-  // Tasks opens beside the conversation.
-  await panelTab(/^Tasks/);
-  const rows = page.locator('#detail [data-section="needs"] .trow[data-state="needs"]');
+  await page.locator("#side").getByRole("link", { name: /^Tasks/ }).click();
+  const rows = page.locator('#main [data-section="needs"] .trow[data-state="needs"]');
   await until(`${needs} tasks needing you`, async () => await rows.count() === Number(needs));
   const order = await page.locator("section.tsec").evaluateAll(els => els.map(e => e.dataset.section));
   const wanted = ["needs", "running", "waiting", "done", "failed"];
   if (order.join() !== wanted.filter(s => order.includes(s)).join()) throw new Error(`sections out of order: ${order.join(", ")}`);
   if (await page.evaluate(() => window.scrollY) !== 0) throw new Error("the page scrolled");
-  // UX-01 keeps readable typography and permits long lists to scroll locally.
-  const reading=page.locator('#detail .detail-body');
+  // UX-01 keeps readable typography and permits long lists to scroll in the page.
+  const reading=page.locator('#main');
   await rows.first().scrollIntoViewIfNeeded();
   for(const row of await rows.all()){
     await row.scrollIntoViewIfNeeded();const box=await row.boundingBox(),clip=await reading.boundingBox();
     if(box.y<clip.y-1 || box.y+box.height>Math.min(win.height,clip.y+clip.height)+1)throw new Error('an actionable task cannot be reached inside its reading region');
     if(await page.evaluate(()=>window.scrollY)!==0)throw new Error('task navigation scrolled the application shell');
   }
-  // The panel's head: Classic's .detail-head, the top of Nova's canvas.
-  const heading=await page.locator('#detail :is(.detail-head, .artifact-top)').first().boundingBox();if(heading.y<0 || heading.y+heading.height>win.height)throw new Error('task header is clipped');
-  const send=await page.locator('#send').boundingBox();if(send.y<0 || send.y+send.height>win.height)throw new Error('task reading hides the composer');
   const group = page.locator(".tgroup", { hasText: "Plan the company offsite." });
   const progress = await group.locator(".ghead").innerText();
   if (!/3 of 5 done · 2 need you/.test(progress)) throw new Error(`the group's progress reads ${progress}`);
@@ -110,7 +99,9 @@ await step("a chat message's tasks are one card, results shown open", async () =
 });
 
 await step("a schedule shows its next run", async () => {
-  await panelTab(/^Routines/);
+  // Routines is a tab of the panel beside the conversation, opened from Approvals.
+  await page.locator("#side").getByRole("link", { name: /^Approvals/ }).click();
+  await page.locator("#detail").getByRole("navigation", { name: "Inspector" }).getByRole("link", { name: /^Routines/ }).click();
   const sched = page.locator("#detail [data-schedule]");
   await sched.first().waitFor({ timeout: T });
   await sched.first().getByText("Weekly invoice summary").waitFor({ timeout: T });

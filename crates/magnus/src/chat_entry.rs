@@ -127,6 +127,13 @@ pub struct ChatEntry {
     pub model: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Value>,
+    /// An answer's steps, each action it took in plain words with how it
+    /// went (`evidence::steps`), when it took any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Vec<Value>>,
+    /// What an answer that acted did and rests on (`evidence.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Value>,
 
     // The tasks one message started.
     #[serde(skip_serializing_if = "Option::is_none")]

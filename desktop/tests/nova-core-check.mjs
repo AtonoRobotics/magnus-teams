@@ -13,18 +13,25 @@ const assets = readFileSync(join(here, "../../crates/magnus/src/ui/assets.rs"), 
 
 const corePos = index.indexOf('<script src="nova-core.js"></script>');
 assert.ok(corePos >= 0, "index.html loads nova-core.js");
-for (const dep of ["nova.js", "nova-avatar.js", "nova-orb.js", "nova-reasoning.js", "nova-compact.js", "nova-alerts.js"]) {
+for (const dep of ["nova.js", "nova-avatar.js", "nova-orb.js", "nova-say.js", "nova-compact.js", "nova-alerts.js"]) {
   const pos = index.indexOf(`<script src="${dep}"></script>`);
   assert.ok(pos > corePos, `index.html loads nova-core.js before ${dep}`);
 }
 assert.ok(assets.includes('"nova-core.js"'), "assets.rs embeds nova-core.js");
 
+/** An entry as the page gives it to NovaCore. @param {{ attrs: Record<string, string>, live: boolean, steps: boolean, bad: boolean }} e */
+const entryEl = e => ({
+  getAttribute: (/** @type {string} */ a) => e.attrs[a] ?? null,
+  querySelector: (/** @type {string} */ sel) => (sel === "[data-live]" ? e.live : sel === "[data-step-state]" ? e.steps : sel === ".msg > .bad" ? e.bad : false) || null,
+});
+
 function makeHarness({ style = "nova", motion = "full" } = {}) {
   let nowMs = 10_000;
   /** @type {Set<string>} */
   let activeSelectors = new Set();
-  /** @type {Array<{ isConnected: boolean, dataset: Record<string, string>, attrs: Set<string>, hasAttribute: (a: string) => boolean }>} */
-  let pills = [];
+  /** The thread's entries, as the chat draws them: a turn at work has a slot for its words (live), and steps once it has done something; one that failed shows a problem (bad).
+   * @type {Array<{ attrs: Record<string, string>, live: boolean, steps: boolean, bad: boolean }>} */
+  let entries = [];
   let hidden = false;
   let rafQueue = [];
   let nextTimerId = 1;
@@ -44,7 +51,8 @@ function makeHarness({ style = "nova", motion = "full" } = {}) {
       return null;
     },
     querySelectorAll(sel) {
-      if (sel === ".nova-reason") return pills;
+      if (sel === '.entry[data-entry][data-kind="turn"]') return entries.filter(e => e.attrs["data-kind"] === "turn").map(entryEl);
+      if (sel === ".entry[data-entry]") return entries.map(entryEl);
       return [];
     },
     addEventListener(type, fn) {
@@ -90,13 +98,8 @@ function makeHarness({ style = "nova", motion = "full" } = {}) {
     core: ctx.NovaCore,
     documentElement,
     setSelectors: list => { activeSelectors = new Set(list); },
-    setPills: list => {
-      pills = list.map(p => ({
-        isConnected: p.isConnected !== false,
-        dataset: { ...(p.dataset || {}) },
-        hasAttribute: a => (p.attrs || []).includes(a),
-      }));
-      return pills;
+    setEntries: list => {
+      entries = list.map(e => ({ attrs: { "data-entry": e.id, "data-kind": e.kind }, live: !!e.live, steps: !!e.steps, bad: !!e.bad }));
     },
     advance(ms) {
       nowMs += ms;
@@ -149,49 +152,43 @@ function makeHarness({ style = "nova", motion = "full" } = {}) {
   assert.equal(h.core.refreshState(), "control");
   assert.equal(h.documentElement.dataset.novaState, "takeover");
 
-  // Thinking
-  h.setSelectors(['.nova-reason:is([data-phase="thinking"], [data-phase="writing"])']);
+  // Thinking: an answer at work with nothing done yet.
+  h.setSelectors([]);
+  h.setEntries([{ id: "a:t1", kind: "turn", live: true }]);
   assert.equal(h.core.refreshState(), "thinking");
   assert.equal(h.documentElement.dataset.novaState, "thinking");
 
-  // Working vs Planning
-  const [livePill] = h.setPills([{ dataset: { phase: "working" }, attrs: [] }]);
-  h.setSelectors(['.nova-reason[data-phase="working"]']);
+  // Working: it has steps.
+  h.setEntries([{ id: "a:t1", kind: "turn", live: true, steps: true }]);
   assert.equal(h.core.refreshState(), "working");
   assert.equal(h.documentElement.dataset.novaState, "executing");
 
-  h.setPills([{ dataset: { phase: "working" }, attrs: ["data-planned"] }]);
-  assert.equal(h.core.refreshState(), "planning");
-  assert.equal(h.documentElement.dataset.novaState, "executing");
-
-  // Done hold & auto-decay back to ready on the same pill element.
-  const [donePill] = h.setPills([{ dataset: { phase: "working" }, attrs: [] }]);
-  h.setSelectors(['.nova-reason[data-phase="working"]']);
-  assert.equal(h.core.refreshState(), "working");
-  h.setSelectors([]);
-  donePill.dataset.phase = "done";
+  // Done hold & auto-decay back to ready: the turn became its answer.
+  h.setEntries([{ id: "a:t1", kind: "answer" }]);
   assert.equal(h.core.refreshState(), "done");
   assert.equal(h.documentElement.dataset.novaAvatarState, "done");
   h.advance(4100);
   assert.equal(h.core.state, "ready", "done decays back to ready after 4s");
 
-  // Failed hold & auto-decay back to ready.
-  const [failPill] = h.setPills([{ dataset: { phase: "working" }, attrs: [] }]);
-  h.setSelectors(['.nova-reason[data-phase="working"]']);
+  // An answer already in when first seen is ready, not done.
+  h.setEntries([{ id: "a:t1", kind: "answer" }, { id: "a:t2", kind: "answer" }]);
+  assert.equal(h.core.refreshState(), "ready");
+
+  // Failed hold & auto-decay back to ready: the turn shows a problem.
+  h.setEntries([{ id: "a:t3", kind: "turn", live: true, steps: true }]);
   assert.equal(h.core.refreshState(), "working");
-  h.setSelectors([]);
-  failPill.dataset.phase = "stopped";
-  failPill.dataset.outcome = "failed";
+  h.setEntries([{ id: "a:t3", kind: "turn", bad: true }]);
   assert.equal(h.core.refreshState(), "failed");
   h.advance(4100);
   assert.equal(h.core.state, "failed", "failed still holds at 4.1s");
   h.advance(4100);
   assert.equal(h.core.state, "ready", "failed decays back to ready after 8s");
 
+  // Planning is the store's (ui-store-check.mjs): a plan is not in the page.
   assert.ok(seen.some(([s, b]) => s === "waiting" && b === "needs"));
   assert.ok(seen.some(([s, b]) => s === "listening" && b === "listening"));
   assert.ok(seen.some(([s, b]) => s === "control" && b === "takeover"));
-  assert.ok(seen.some(([s, b]) => s === "planning" && b === "executing"));
+  assert.ok(seen.some(([s, b]) => s === "working" && b === "executing"));
   assert.ok(seen.some(([s, b]) => s === "done" && b === "idle"));
   assert.ok(seen.some(([s, b]) => s === "failed" && b === "idle"));
 }

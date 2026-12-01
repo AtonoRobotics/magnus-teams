@@ -61,11 +61,8 @@ const TaskReplay = (() => {
     return `${imgHtml}${metaHtml}${textHtml}${callsHtml}`;
   }
 
-  /** Detect the currently open task ID from Panel or location.hash. */
+  /** The open task's ID: a task shows on its own page (#/task/{id}). */
   function activeTaskId() {
-    if (typeof Panel !== "undefined" && typeof Panel.what === "string" && Panel.what.startsWith("task:")) {
-      return Panel.what.slice(5);
-    }
     const m = (typeof location !== "undefined" ? location.hash : "").match(/^#\/task\/([^/?#]+)/);
     return m ? decodeURIComponent(m[1]) : "";
   }

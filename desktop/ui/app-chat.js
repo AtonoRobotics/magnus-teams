@@ -44,7 +44,7 @@ function convHead(thread, project) {
   const dnd = typeof Notices !== "undefined" && Notices.isDnd?.();
   const nCount = typeof Notices !== "undefined" && Array.isArray(Notices.history) ? Notices.history.length : 0;
   const noticeBtn = `<div class="notice-center-wrap"><button type="button" class="icon-btn stage-dock-btn${dnd ? " muted" : ""}" data-toggle-notices aria-expanded="false" aria-controls="notice-center" title="${dnd ? "Notifications snoozed (click to open)" : "Notifications & Do Not Disturb"}" aria-label="${dnd ? "Notifications snoozed" : `Notifications${nCount ? `, ${nCount} recent` : ""}`}">${icon("bell")}${!dnd && nCount ? `<span class="stage-dock-badge" aria-hidden="true">${Math.min(nCount, 99)}</span>` : ""}</button><div id="notice-center" class="notice-center card" role="region" aria-label="Notifications" hidden></div></div>`;
-  const sidebarBtn = `<button type="button" class="icon-btn stage-dock-btn" data-toggle-inspector aria-pressed="${Panel.what ? "true" : "false"}" title="${Panel.what ? "Close workspace sidebar" : "Open workspace details (Tasks, Routines, Approvals, Files, Apps)"}" aria-label="${Panel.what ? "Close workspace sidebar" : `Open workspace sidebar${pending ? `, ${pending} waiting` : ""}`}">${icon("sidebar")}${pending && !Panel.what && !(typeof Theme !== "undefined" && Theme.has?.("hideDockPendingBadge")) ? `<span class="stage-dock-badge" aria-hidden="true">${pending}</span>` : ""}</button>`;
+  const sidebarBtn = `<button type="button" class="icon-btn stage-dock-btn" data-toggle-inspector aria-pressed="${Panel.what ? "true" : "false"}" title="${Panel.what ? "Close workspace sidebar" : "Open workspace details (Activity, Routines, Approvals, Files, Apps)"}" aria-label="${Panel.what ? "Close workspace sidebar" : `Open workspace sidebar${pending ? `, ${pending} waiting` : ""}`}">${icon("sidebar")}${pending && !Panel.what && !(typeof Theme !== "undefined" && Theme.has?.("hideDockPendingBadge")) ? `<span class="stage-dock-badge" aria-hidden="true">${pending}</span>` : ""}</button>`;
   const nova = typeof Theme !== "undefined" && Theme.has?.("topBar");
   const chip = computerChip(App.computers);
   const inMenu = nova ? `${chip}${shareBtn}` : "";
@@ -107,10 +107,11 @@ route(/^#\/(?:home|chat)?$/, main => home(main), true);
 route(/^#\/draft\/([^/]+)$/, () => { location.replace("#/chat/new"); }, true);
 route(/^#\/chat\/new$/, m => showNewChat(m), true);
 route(/^#\/chat\/new\/([^/]+)$/, (m, project) => showNewChat(m, project), true);
-// Where the views over tasks, schedules, files and decisions used to be
-// pages: each opens beside the latest conversation.
+// Where the views over schedules, files and decisions used to be pages:
+// each opens beside the latest conversation. Tasks is a page of its own.
 route(/^#\/inbox$/, main => home(main, "needs"), true);
-route(/^#\/(activity|tasks|schedules|files)$/, (main, k) => home(main, k), true);
+route(/^#\/(activity|schedules|files)$/, (main, k) => home(main, k), true);
+route(/^#\/tasks$/, main => showTasks(main));
 route(/^#\/projects$/, main => Projects.showList(main));
 route(/^#\/briefing$/, main => NovaPages.showBriefing(main));
 route(/^#\/approve(?:\?(.*))?$/, (main, qs) => MobileApprove.show(main, qs));
@@ -123,18 +124,9 @@ route(/^#\/library(?:\/([^/]+))?$/, (main, name) => showLibrary(main, name));
 route(/^#\/new$/, main => home(main), true);
 route(/^#\/file\/([^/]+)$/, (main, id) => home(main, `file:${id}`), true);
 route(/^#\/project\/([^/]+)$/, (main, id) => Projects.show(main, id));
-// A task opens beside the conversation it came from; one with no
-// conversation has a page of its own (task-page.js).
-route(/^#\/task\/([^/]+)$/, async (main, id) => {
-  const seq = App.seq;
-  const t = await Server.tasks.get(id);
-  if (seq !== App.seq) return;
-  if (!t.thread) {
-    App.workspace = false; App.thread = null; closePanel(); sidebar();
-    return TaskPage.show(main, id);
-  }
-  return showChat(main, `#/chat/${enc(t.thread)}`, m => showThread(m, t.thread), `task:${id}`);
-}, true);
+// Every task opens on its own page (task-page.js); one with a conversation
+// links back to it.
+route(/^#\/task\/([^/]+)$/, (main, id) => TaskPage.show(main, id));
 
 function rule(e) {
   const m = e.every_minutes;
@@ -188,7 +180,7 @@ function taskCard(t) {
   const [ic, pill] = standing(t);
   return ChatView.workRow({ id: t.task_id, status: t.status, icon: ic, pill, title: t.title, tip: t.text,
     sub: t.status === "running" ? why : why ? `<span class="sub why">${why}</span>` : `<span class="sub">${esc(firstLine(t.text))}</span>`,
-    href: `#/task/${enc(t.task_id)}`, open: `task:${t.task_id}`, opened: Panel.what === `task:${t.task_id}`, stop: !ENDED.includes(t.status) });
+    href: `#/task/${enc(t.task_id)}`, open: `task:${t.task_id}`, stop: !ENDED.includes(t.status) });
 }
 // A schedule where it was confirmed: a row that opens it, with when it runs
 // next and how its last run went.
@@ -364,7 +356,7 @@ function entry(e, ui = {}) {
     case "opener": return `<div class="msg magnus" data-opener><div class="small faint">Magnus · ${esc(when(e.at))}</div><div class="small muted">${e.app_title ? `You connected ${esc(e.app_title)}, so I had a look at what I could take over there.` : "You are new here, so I had a look at what I could take over for you."}</div></div>`;
     case "turn": return e.status === "failed" || e.status === "cancelled"
       ? `<div class="msg magnus"><div class="small bad">Could not answer: ${esc(e.text || e.status)}</div></div>`
-      : `<div class="msg magnus"><div class="small faint">${e.status === "running" ? "Working on an answer…" : esc(WAITING[e.waiting_on] || "paused")}</div>${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}</div>${waitingCard(e.waiting_item, ui)}`;
+      : `<div class="msg magnus"><div class="small faint">${e.status === "running" ? "Working on it…" : esc(WAITING[e.waiting_on] || "paused")}</div>${liveStepsSlot(e.task_id, e.steps)}${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}</div>${waitingCard(e.waiting_item, ui)}`;
     case "tasks": {
       const done = e.tasks.filter(t => t.status === "completed").length, need = e.tasks.filter(needsYou).length;
       const showHead = e.tasks.length > 1 || need > 0;

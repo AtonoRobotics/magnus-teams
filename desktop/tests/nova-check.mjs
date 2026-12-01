@@ -100,7 +100,7 @@ for (const m of novaAll.matchAll(/animation(?:-name)?\s*:\s*([^;}]+)/g)) {
 }
 
 // 8. The widgets the shared stage engines draw under Nova have Nova rules.
-for (const c of ["nova-reason", "nova-reason-toggle", "nova-reason-steps", "nova-reason-chev", "nova-reason-spark",
+for (const c of [
   "nova-say-state", "nova-say-text", "nova-say-told", "nova-state-dot", "stage-tile-acts", "stage-tile-stop",
   "stage-tile-link", "stage-tile-bar", "stage-preview-row", "stage-preview-key", "stage-preview-val", "stage-preview-body",
   "stage-bento-overflow", "nova-confirmed-pill", "nova-decision-line", "nova-decision-dot", "nova-decision-said",

@@ -128,7 +128,7 @@ const ChatView = (() => {
   /** The agent's answer. @param {ChatEntry} e @param {ChatUi} ui @param {ChatConversation} conv @param {ChatViewState} view */
   function answer(e, ui, conv, view) {
     const extra = `${e.model ? ` · ${esc(e.model.model)}` : ""}${e.for && !e.sender?.startsWith("agent:") ? ` · for ${esc(e.for)}` : ""}`;
-    return `<div class="msg magnus" data-answer data-task="${esc(e.task_id)}">${byline(e, conv, extra)}<div class="answer-body">${answerBody(e.text || "", conv)}</div>${e.view ? shownFrame(e.id, "What Magnus showed") : ""}${conv.note?.(e, view) || ""}</div>`;
+    return `<div class="msg magnus" data-answer data-task="${esc(e.task_id)}">${byline(e, conv, extra)}<div class="answer-body">${answerBody(e.text || "", conv)}</div>${e.view ? shownFrame(e.id, "What Magnus showed") : ""}${typeof answerWork === "function" ? answerWork(e) : ""}${conv.note?.(e, view) || ""}</div>`;
   }
 
   /**
@@ -202,6 +202,7 @@ const ChatView = (() => {
     const newAnswer = newEntries.find(e => e.kind === "answer" || (e.sender?.startsWith("agent:") && e.text));
     ui.entryIds = new Set(entries.map(e => e.id)); ui.drawn = true;
     const painted = paint(el, listHtml(entries, view));
+    if (typeof liveSteps === "function") liveSteps(el);
     if (painted) {
       liveStatusLines(el);
       const editBox = ui.editing ? $(".msg.editing textarea", el) : null;

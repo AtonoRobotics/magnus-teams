@@ -288,7 +288,7 @@ function askText(msg, placeholder = "", yes = "Submit", danger = false) {
 
 function toast(msg, ms = 3200, action = null) {
   // Nova says it on its stage, in the line above the composer (unless an action button is needed).
-  if (!action && typeof NovaReasoning !== "undefined" && NovaReasoning.tell(String(msg), ms)) return;
+  if (!action && typeof NovaSay !== "undefined" && NovaSay.tell(String(msg), ms)) return;
   const t = document.createElement("div");
   t.className = "toast"; t.setAttribute("role", "status");
   const text = document.createElement("span");

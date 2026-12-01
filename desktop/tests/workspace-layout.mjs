@@ -10,7 +10,7 @@ const page=await browser.newPage({viewport:{width:1440,height:900}}), errors=[];
 const until=async(fn,arg)=>{const end=Date.now()+15000;while(Date.now()<end){if(await page.evaluate(fn,arg))return;await page.waitForTimeout(40);}throw Error('UI condition timed out');};
 const state=()=>page.evaluate(()=>({nav:document.body.dataset.navigation,mode:document.body.dataset.workspace,region:document.body.dataset.region,width:document.querySelector('#main').getBoundingClientRect().width,work:document.querySelector('#detail').getBoundingClientRect().width,stored:Theme.prefs().panelWidthPx,overflow:document.documentElement.scrollWidth>innerWidth}));
 // The panel beside the conversation: Approvals, at the navigation's foot,
-// opens it, and its tabs (Activity, Tasks, Routines, Approvals, Files, Apps)
+// opens it, and its tabs (Activity, Routines, Approvals, Files, Apps)
 // move between its pages (decisions/2026-11-28-chat-first-navigation.md).
 const panelTab=async name=>{if(!(await page.locator('#detail').getByRole('navigation',{name:'Inspector'}).count()))await page.locator('#side').getByRole('link',{name:/^Approvals/}).click();await page.locator('#detail').getByRole('navigation',{name:'Inspector'}).getByRole('link',{name}).click();};
 const select=async region=>{const b=page.locator(`button[data-region=${region}]`);if(await b.isVisible())await b.click();};

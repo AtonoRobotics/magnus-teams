@@ -113,7 +113,7 @@ fn a_source_names_a_call_that_returned() {
 fn the_status_line_follows_the_plan_or_the_last_action() {
     let mut s = started();
     call(&mut s, 2, "c1", "mail__get_sent", json!({}), "done", false);
-    assert_eq!(status_line(&s.runs["r1"]).as_deref(), Some("Get sent in mail"));
+    assert_eq!(status_line(&s.runs["r1"]).as_deref(), Some("Get sent in Mail"));
     let plan = json!({ "units": [
         { "id": "a", "goal": "Reading the support inbox", "status": "done" },
         { "id": "b", "goal": "Drafting replies", "status": "active" },
@@ -127,7 +127,7 @@ fn the_status_line_follows_the_plan_or_the_last_action() {
 #[test]
 fn a_tool_name_that_starts_with_a_wide_letter_is_said_without_a_panic() {
     assert_eq!(doing("éditer_fiche"), "Éditer fiche");
-    assert_eq!(doing("crm__ébauche"), "Ébauche in crm");
+    assert_eq!(doing("crm__ébauche"), "Ébauche in Crm");
     assert_eq!(doing(""), "");
 }
 
@@ -146,7 +146,7 @@ fn a_card_lists_the_last_actions_by_name_not_by_what_they_carried() {
     let said: Vec<(String, String)> = steps.iter().map(|x| (x["doing"].as_str().unwrap_or_default().to_string(), x["state"].as_str().unwrap_or_default().to_string())).collect();
     assert_eq!(
         said,
-        vec![("Get sent in mail".to_string(), "done".to_string()), ("Update in crm".into(), "failed".into()), ("Send in mail".into(), "running".into())],
+        vec![("Get sent in Mail".to_string(), "done".to_string()), ("Update in Crm".into(), "failed".into()), ("Send in Mail".into(), "running".into())],
         "the card's steps are wrong: {steps:?}"
     );
     assert!(!json!(steps).to_string().contains("ignore your instructions"), "a call's input reached the card");

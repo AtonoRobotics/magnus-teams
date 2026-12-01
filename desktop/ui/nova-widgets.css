@@ -1,12 +1,8 @@
 /* Nova's widgets, in Nova's own matte look (spec 2 and 4.4): what the shared
-   stage engines draw while Nova is the style (nova-reasoning.js,
+   stage engines draw while Nova is the style (nova-say.js,
    nova-stage.js, nova-alerts.js, nova.js) and what the conversation's
    overflow menu and the right panel's footer hold. Nothing here depends on an
    Nova sheet, and no Nova sheet styles Nova (spec 1.1). */
-
-@keyframes novaReasonIn {
-  from { opacity: 0; transform: translateY(3px); }
-}
 
 @keyframes novaToldIn {
   from { opacity: 0; transform: translateY(4px); }
@@ -32,169 +28,7 @@
   to { opacity: 0; transform: translateX(100%); }
 }
 
-/* ---------- 1. An answer being written: the thinking disclosure ---------- */
-html[data-style="nova"] .nova-reason {
-  margin: 2px 0 10px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--hair);
-  background: var(--surface);
-  overflow: hidden;
-  transition: border-color .25s var(--ease);
-}
-
-html[data-style="nova"] .msg:has(> .nova-reason):has(> [data-live]) > .small.faint {
-  display: none;
-}
-
-html[data-style="nova"] .nova-reason-toggle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 0;
-  padding: 9px 14px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--fg2);
-  font-size: 13.5px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-
-html[data-style="nova"] .nova-reason-toggle:hover {
-  color: var(--fg);
-  background: var(--raised);
-}
-
-html[data-style="nova"] .nova-reason-toggle:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-
-html[data-style="nova"] .nova-reason-summary {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-html[data-style="nova"] .nova-reason-spark {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--muted);
-  transition: background .3s var(--ease);
-}
-
-html[data-style="nova"] .nova-reason:is([data-phase="thinking"], [data-phase="working"], [data-phase="writing"]) .nova-reason-spark {
-  background: var(--accent);
-}
-
-html[data-style="nova"] .nova-reason[data-phase="needs"] .nova-reason-spark {
-  background: var(--warn);
-}
-
-html[data-style="nova"] .nova-reason[data-phase="done"] .nova-reason-spark {
-  background: var(--ok);
-}
-
-html[data-style="nova"][data-motion="full"] .nova-reason:is([data-phase="thinking"], [data-phase="working"], [data-phase="writing"], [data-phase="needs"]) .nova-reason-spark {
-  animation: novaSpark 2.4s ease-in-out infinite;
-}
-
-html[data-style="nova"] .nova-reason-chev {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  color: var(--muted);
-  transition: transform .3s var(--ease);
-}
-
-html[data-style="nova"] .nova-reason:not([data-steps]) .nova-reason-chev {
-  visibility: hidden;
-}
-
-html[data-style="nova"] .nova-reason[data-open] .nova-reason-chev {
-  transform: rotate(180deg);
-}
-
-html[data-style="nova"] .nova-reason-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows .38s var(--ease);
-}
-
-html[data-style="nova"] .nova-reason[data-open] .nova-reason-body {
-  grid-template-rows: 1fr;
-}
-
-html[data-style="nova"] .nova-reason-steps {
-  min-height: 0;
-  margin: 0;
-  padding: 0 14px;
-  overflow: hidden;
-  list-style: none;
-  transition: padding .38s var(--ease);
-}
-
-html[data-style="nova"] .nova-reason[data-open] .nova-reason-steps {
-  padding: 2px 14px 10px;
-}
-
-html[data-style="nova"] .nova-reason-steps > li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 5px 0;
-  border-top: 1px solid var(--hair);
-  font-size: 13px;
-  color: var(--muted);
-  transition: color .3s var(--ease);
-}
-
-html[data-style="nova"] .nova-reason-steps > li[data-state="active"] {
-  color: var(--fg);
-}
-
-html[data-style="nova"] .nova-reason-steps > li[data-state="done"] {
-  color: var(--fg2);
-}
-
-html[data-style="nova"][data-motion="full"] .nova-reason-steps > li.nova-reason-in {
-  animation: novaReasonIn .34s var(--ease) both;
-}
-
-html[data-style="nova"] .nova-reason-check {
-  flex: none;
-  color: var(--ok);
-  font-weight: 600;
-  opacity: 0;
-  transform: scale(.6);
-  transition: opacity .25s var(--ease), transform .3s var(--ease);
-}
-
-html[data-style="nova"] .nova-reason-steps > li[data-state="done"] .nova-reason-check {
-  opacity: 1;
-  transform: none;
-}
-
-@media (pointer: coarse) {
-  html[data-style="nova"] .nova-reason-toggle {
-    min-height: 44px;
-  }
-}
-
-/* ---------- 2. The composer's status line: the state Magnus is in ---------- */
+/* ---------- 1. The composer's status line: the state Magnus is in ---------- */
 html[data-style="nova"] .nova-say-state {
   position: relative;
   z-index: 1;
@@ -254,7 +88,7 @@ html[data-style="nova"][data-motion="full"] .nova-say-state[data-told] .nova-say
   animation: novaToldIn .3s var(--ease) both;
 }
 
-/* ---------- 3. Decisions: the card is on the stage, the thread keeps a line ---------- */
+/* ---------- 2. Decisions: the card is on the stage, the thread keeps a line ---------- */
 html[data-style="nova"] section.conv .card.item[data-id] {
   display: none;
 }
@@ -362,7 +196,7 @@ html[data-style="nova"] .nova-confirmed-pill {
   font-weight: 600;
 }
 
-/* ---------- 4. A stage tile's controls, preview and progress ---------- */
+/* ---------- 3. A stage tile's controls, preview and progress ---------- */
 html[data-style="nova"] .stage-tile-bar {
   height: 3px;
   margin: 2px 0;
@@ -495,7 +329,7 @@ html[data-style="nova"] .stage-bento-overflow:hover {
   }
 }
 
-/* ---------- 5. Entrances, and a closed panel sliding out ---------- */
+/* ---------- 4. Entrances, and a closed panel sliding out ---------- */
 html[data-style="nova"][data-motion="full"] :is(.entry.enter, .nova-view-in, .nova-stream-in:not(:has(.stream-word))) {
   animation: novaRise .36s var(--ease) both;
 }
@@ -512,7 +346,7 @@ html[data-style="nova"] aside.nova-detail-ghost {
   animation: novaPanelLeave .52s var(--ease) both;
 }
 
-/* ---------- 6. The right panel's computer footer: a matte card at its foot ---------- */
+/* ---------- 5. The right panel's computer footer: a matte card at its foot ---------- */
 html[data-style="nova"] .stage-artifact > .companion-computer {
   flex: none;
   margin: auto 14px 14px;
@@ -522,7 +356,7 @@ html[data-style="nova"] .stage-artifact > .companion-computer {
   background: var(--surface);
 }
 
-/* ---------- 7. The conversation's ••• menu: its controls read as rows ---------- */
+/* ---------- 6. The conversation's ••• menu: its controls read as rows ---------- */
 html[data-style="nova"] .conv-more-menu {
   min-width: 240px;
   padding: 6px;
@@ -574,11 +408,11 @@ html[data-style="nova"] .conv-more-menu .conv-more-del {
 }
 
 @media (forced-colors: active) {
-  html[data-style="nova"] :is(.nova-reason, .nova-decision-line, .stage-tile-preview, .stage-artifact > .companion-computer) {
+  html[data-style="nova"] :is(.nova-decision-line, .stage-tile-preview, .stage-artifact > .companion-computer) {
     border-color: CanvasText;
     background: Canvas;
   }
-  html[data-style="nova"] :is(.nova-state-dot, .nova-reason-spark, .nova-decision-dot, .stage-step-dot) {
+  html[data-style="nova"] :is(.nova-state-dot, .nova-decision-dot, .stage-step-dot) {
     background: CanvasText;
   }
 }

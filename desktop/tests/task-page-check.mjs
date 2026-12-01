@@ -1,14 +1,18 @@
-// A task with no conversation has a page of its own to steer it from
-// (decisions/2026-11-30-a-task-page-to-steer-from.md):
-// - #/task/{id} draws the page for a task with no conversation, and opening
-//   such a task from anywhere (Tasks, a box) goes there, not beside another
-//   conversation;
+// Every task has a page of its own, with everything shown in plain words
+// (decisions/2026-11-30-a-task-page-to-steer-from.md,
+// decisions/2026-12-01-tasks-are-a-page-with-their-steps-shown.md):
+// - #/task/{id} draws the page for every task, and opening a task from
+//   anywhere (Tasks, a conversation's card, a box) goes there, never beside
+//   a conversation; one with a conversation links back to it;
 // - it says where the task stands, with Pause, Resume, Stop or Delete;
-// - its plan is edited in place: change a step, add, move or remove one, and
-//   Save sends the plan with the version it was made from;
+// - every step shows at once, in plain words, with how it went, why a failed
+//   one did not work, and its technical input and result under Details;
+// - its plan is a numbered checklist in plain words, edited in place: change
+//   a step, add, move or remove one, and Save sends the plan with the version
+//   it was made from;
 // - its box steers it; a paused one continues with the instruction; once it
 //   has ended the box starts a new task from the request as changed;
-// - the panel's Steer box beside a conversation sends too.
+// - Tasks is a page in the navigation, not a tab beside a conversation.
 import assert from "node:assert/strict";
 import { readAppBundle } from "./app-bundle.mjs";
 import { loadServer } from "./server-harness.mjs";
@@ -90,7 +94,7 @@ function load(task) {
     Magnus: { live: () => () => {} },
     Server: { tasks: {
       get: async () => structuredClone(task),
-      timeline: async () => ({ steps: [], notices: [] }),
+      timeline: async () => structuredClone(timeline),
       pause: async (/** @type {string} */ id) => { sent.push(["pause", id]); },
       resume: async (/** @type {string} */ id) => { sent.push(["resume", id]); },
       cancel: async (/** @type {string} */ id) => { sent.push(["cancel", id]); },
@@ -104,9 +108,9 @@ function load(task) {
     standing: (/** @type {any} */ t) => ["", t.status === "completed" ? "" : `<span class="chip">${t.status}</span>`],
     chip: (/** @type {string} */ s) => `<span class="chip">${s}</span>`,
     statusLineSlot: () => "", trashButton: (/** @type {string} */ id, /** @type {string} */ l, /** @type {string} */ then) => `<button data-trash="${id}" data-then="${then}">${l}</button>`,
-    moveControl: () => "", card: () => "", plan: (/** @type {any} */ t) => `<table>${(t.plan?.units || []).map((/** @type {any} */ u) => `<tr><td>${u.goal}</td></tr>`).join("")}</table>`,
+    moveControl: () => "", card: () => "", appOfferCard: () => "", subAgentsCard: () => "",
     deliverable: () => [], latestOutputs: () => [], fileRow: () => "", evidenceSection: () => "", verdictBar: () => "<div data-verdict-for></div>",
-    trace: () => "<div class='step'></div>", fileChip: () => "", fill: () => {},
+    fieldValue: (/** @type {any} */ v) => `<pre>${JSON.stringify(v)}</pre>`, fileChip: () => "", fill: () => {},
     toast: (/** @type {string} */ m) => toasts.push(m), ask: async () => true, onLeave: () => {},
   };
   vm.createContext(ctx);
@@ -116,6 +120,17 @@ function load(task) {
 const settle = () => new Promise(r => setTimeout(r, 0));
 /** @param {any} main @param {string} type @param {any} t */
 async function fire(main, type, t) { for (const fn of main.on[type] || []) await fn({ target: t, preventDefault() {} }); await settle(); }
+
+/** Its steps as the server gives them: each call with what it did in plain words. */
+const timeline = { steps: [
+  { step: 1, text: "First I read the thread.", calls: [
+    { call_id: "c1", tool: "mail__read", doing: "Reading your email", issuer: "model", input: { q: "Edward" }, decisions: [{ stage: "policy", outcome: "allow" }], result: "3 messages", is_error: false },
+    { call_id: "c2", tool: "mail__send", doing: "Sending an email", issuer: "model", input: { to: "e@x.example" }, decisions: [{ stage: "approval", outcome: "ask" }], result: "Mailbox is full\nretry later", is_error: true },
+  ] },
+  { step: 2, text: "", calls: [
+    { call_id: "c3", tool: "slack__post", doing: "Posting in Slack", issuer: "model", input: {}, decisions: [{ stage: "policy", outcome: "deny" }], result: null, is_error: null },
+  ] },
+], notices: [{ step: 2, seq: 1, text: "The budget is half spent." }] };
 
 const running = { task_id: "t1", status: "running", title: "Follow up with Edward", text: "Follow up with Edward about the case.", project: null, plan_version: 1, plan: { units: [{ id: "u1", goal: "Read the Nov 23 thread", status: "active" }, { id: "u2", goal: "Draft the follow-up" }] } };
 
@@ -129,10 +144,28 @@ const running = { task_id: "t1", status: "running", title: "Follow up with Edwar
   assert.ok(head.includes('href="#/tasks"'), "the page does not lead back to Tasks");
   assert.match(main.parts.composer._html, />Steer<\/button>/, "a running task has no Steer box");
   assert.match(main.parts.plan._html, /data-tp-act="edit-plan">Edit plan</, "the plan cannot be edited");
+  assert.ok(!head.includes("Open conversation"), "a task with no conversation links to one");
+
+  // Every step, shown at once in plain words.
+  const steps = main.parts.steps._html;
+  assert.ok(!/data-tp-act="steps"|issued by|Kernel/.test(steps), "the steps are hidden or say it in technical words");
+  assert.match(steps, /data-step-state="done"><span class="tp-mark" title="Done">✓<\/span><div class="tp-did-body"><span>Reading your email<\/span>/, "a done step is not its plain words with a tick");
+  assert.match(steps, /data-step-state="failed">[\s\S]*?Sending an email<\/span> <span class="chip warn">Needed your approval<\/span><p class="small tp-why">Mailbox is full<\/p>/, "a failed step does not say why, or that it needed approval");
+  assert.match(steps, /data-step-state="running">[\s\S]*?Posting in Slack<\/span> <span class="chip bad">Refused<\/span>/, "a refused step does not say so");
+  assert.match(steps, /<summary class="small">Details<\/summary>[\s\S]*?<span class="mono">mail__read<\/span>/, "the technical input and result are not under Details");
+  assert.match(steps, /<h3>Notes Magnus was given<\/h3>[\s\S]*The budget is half spent\./, "the notes Magnus was given are not shown");
+  assert.match(steps, /First I read the thread\./, "what Magnus said at a step is not shown");
+
+  // The plan, in plain words: numbered, with no ids or versions.
+  const planRead = main.parts.plan._html;
+  assert.match(planRead, /<ol class="tp-plan"><li data-unit-status="active">[\s\S]*Working on it[\s\S]*Not started/, "the plan's statuses are not plain words");
+  assert.ok(!/u1|u2|Version|agent's own account/.test(planRead), "the plan shows its ids or version");
 
   // The plan, edited in place: a step changed, one added, one moved, one removed.
   await fire(main, "click", target({ tpAct: "edit-plan" }));
   assert.equal((main.parts.plan._html.match(/<li class="tp-unit"/g) || []).length, 2, "the plan's steps are not each a form");
+  assert.match(main.parts.plan._html, /<option value="active" selected>Working on it<\/option>/, "a step's status is not picked in plain words");
+  assert.ok(!/editing version|>u1</.test(main.parts.plan._html), "the plan being edited shows its ids or version");
   await fire(main, "input", target({ unit: "goal", value: "Read the Nov 23 thread again" }, "0"));
   await fire(main, "click", target({ tpUnit: "add" }));
   await fire(main, "input", target({ unit: "goal", value: "Copy Jazlyn" }, "2"));
@@ -186,6 +219,8 @@ const running = { task_id: "t1", status: "running", title: "Follow up with Edwar
   assert.match(main.parts.head._html, /data-trash="t1" data-then="#\/tasks"/, "a finished task cannot be deleted");
   assert.ok(!main.parts.plan._html.includes("edit-plan"), "a finished task's plan can be edited");
   assert.ok(main.parts.page.attrs.has("data-ended"), "a finished task's result does not lead");
+  assert.match(main.parts.plan._html, /<li data-unit-status="not-done">[\s\S]*?Not done<\/span><\/li><li data-unit-status="not-done">/, "a finished task's plan says a step is still being worked on or to come");
+  assert.match(main.parts.steps._html, /data-step-state="stopped">[\s\S]*?Posting in Slack/, "a finished task's step with no result is not marked stopped");
   assert.match(main.parts.composer._html, /<textarea id="tp-text"[^>]*>Follow up with Edward about the case\.<\/textarea>/, "the request is not there to change");
   main.parts.text.value = "Follow up with Edward and Jazlyn.";
   await fire(main, "submit", target({ composer: "1" }));
@@ -193,10 +228,34 @@ const running = { task_id: "t1", status: "running", title: "Follow up with Edwar
   assert.equal(ctx.location.hash, "#/task/t9", "the new task is not opened");
 }
 
-// Wired into the app.
-assert.match(app, /if \(!t\.thread\) \{\s*App\.workspace = false; App\.thread = null; closePanel\(\); sidebar\(\);\s*return TaskPage\.show\(main, id\);/, "#/task does not draw the page for a task with no conversation");
-assert.match(app, /if \(tk && !options\.auto && \(App\.tasks \|\| \[\]\)\.some\(t => t\.task_id === tk\[1\] && !t\.thread\)\) \{ location\.hash = `#\/task\/\$\{enc\(tk\[1\]\)\}`; return; \}/, "a task with no conversation still opens beside another one");
-assert.match(app, /el\.addEventListener\("submit", async e => \{\s*const form = e\.target\.closest\?\.\("\[data-task-steer\]"\);[\s\S]{0,200}await TaskPage\.steer\(form\.dataset\.taskSteer, text\)/, "the panel's Steer box sends nothing");
+// A task with a conversation links back to it.
+{
+  const { ctx } = load({ ...running, thread: "th1" });
+  const main = fakeMain();
+  await ctx.TaskPage.show(main, "t1");
+  assert.match(main.parts.head._html, /<a class="button" href="#\/chat\/th1" data-tp-conversation>Open conversation<\/a>/, "a task with a conversation does not link back to it");
+}
+
+// A row on the Tasks page: where the task stands and its step, in plain words, opening its page.
+{
+  const ctx = /** @type {any} */ ({ String, Object, Map, Set, App: { tasks: [], schedules: [] }, ENDED: ["completed", "failed", "cancelled"], WAITING: { question: "waiting for your answer" },
+    esc: (/** @type {any} */ s) => String(s ?? ""), enc: encodeURIComponent, when: () => "now", chip: (/** @type {string} */ st) => `<span class="chip">${st}</span>`, icon: () => "" });
+  vm.createContext(ctx);
+  vm.runInContext(`${read("tasks-schedules.js")}\nthis.taskRow = taskRow;`, ctx);
+  const row = ctx.taskRow({ task_id: "t1", title: "Follow up", text: "x", status: "running", recent_steps: [{ doing: "Reading your email", state: "done" }, { doing: "Sending an email", state: "running" }] });
+  assert.match(row, /<a href="#\/task\/t1"><span class="ttl"[^>]*>Follow up<\/span><span class="chip">running<\/span><span class="small muted why">Now: Sending an email<\/span>/, "a running task's row does not say what it is doing");
+  assert.ok(!row.includes("data-open"), "a task's row opens beside a conversation");
+  assert.match(ctx.taskRow({ task_id: "t2", title: "Done one", text: "x", status: "completed", recent_steps: [{ doing: "Sending an email", state: "done" }] }), /Last step: Sending an email/, "a finished task's row does not say its last step");
+  assert.match(ctx.taskRow({ task_id: "t3", title: "Asks", text: "x", status: "suspended", waiting_on: "question", needs_you: true }), /<span class="chip warn">Needs you<\/span><span class="small muted why">waiting for your answer</, "a task that needs the person does not say so");
+}
+
+// Wired into the app: every task opens its page, Tasks is a page in the navigation.
+assert.match(app, /route\(\/\^#\\\/task\\\/\(\[\^\/\]\+\)\$\/, \(main, id\) => TaskPage\.show\(main, id\)\);/, "#/task does not draw the task's page");
+assert.match(app, /route\(\/\^#\\\/tasks\$\/, main => showTasks\(main\)\);/, "#/tasks is not a page");
+assert.match(app, /if \(tk\) \{ location\.hash = `#\/task\/\$\{enc\(tk\[1\]\)\}`; return; \}/, "a task still opens beside a conversation");
+assert.match(app, /if \(task\) \{ location\.hash=`#\/task\/\$\{enc\(task\[1\]\)\}`; return; \}/, "a task's row in a conversation does not open its page");
+assert.match(app, /more\("#\/tasks","nav-tasks",/, "Tasks is not in the navigation");
+assert.ok(!/\["tasks", "Tasks"|tasks: \(\) => plain/.test(app), "the panel still has a Tasks tab or a task view");
 assert.ok(index.indexOf('<script src="task-page.js"></script>') > index.indexOf('<script src="tasks-schedules.js"></script>'), "index.html does not load task-page.js");
 assert.match(assets, /\("task-page\.js", "text\/javascript; charset=utf-8", include_bytes!\("\.\.\/\.\.\/\.\.\/\.\.\/desktop\/ui\/task-page\.js"\)\)/, "the server does not serve task-page.js");
 console.log("task page check passed");

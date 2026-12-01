@@ -3,15 +3,15 @@
 
 // ---------- The panel beside the conversation ----------
 
-// Whatever the person opens (a task, a file, a schedule, a decision, or a
-// view over them) shows here, beside the conversation, never instead of it.
-// `what` is "kind:id" or a view's name.
-const Panel = { anchors:{}, layers:{}, unwatch:null, opener:null, focusNext:false, drawn:null, what: null, layer: "outcome", seq: 0, live: null, liveFor: null, liveText: "", autoOpened: false, userClosed: false, lib: { q: "", project: "", kind: "all" } };
+// Whatever the person opens (a file, a schedule, a decision, or a view over
+// them) shows here, beside the conversation, never instead of it. A task
+// opens on its own page (task-page.js). `what` is "kind:id" or a view's name.
+const Panel = { anchors:{}, unwatch:null, opener:null, focusNext:false, drawn:null, what: null, seq: 0, autoOpened: false, userClosed: false, lib: { q: "", project: "", kind: "all" } };
 
 function openPanel(what, options={}) {
-  // A task with no conversation opens on its own page, never beside another conversation.
+  // A task opens on its own page, never beside a conversation.
   const tk = /^task:(.+)$/.exec(what || "");
-  if (tk && !options.auto && (App.tasks || []).some(t => t.task_id === tk[1] && !t.thread)) { location.hash = `#/task/${enc(tk[1])}`; return; }
+  if (tk) { location.hash = `#/task/${enc(tk[1])}`; return; }
   // Nova's automatic overview is the bento under the conversation; explicit Activity tab clicks still open it.
   if (what === "activity" && options.auto && typeof NovaStage !== "undefined" && NovaStage.on()) { if (Panel.what) closePanel(false); return; }
   if (options.history && Panel.what!==what) {
@@ -22,13 +22,7 @@ function openPanel(what, options={}) {
   if (options.focus) Panel.focusNext=true;
   Panel.autoOpened = !!options.auto;
   if (!options.auto) Panel.userClosed = false;
-  if (Panel.what !== what) {
-    if (Panel.what) Panel.layers[Panel.what]=Panel.layer;
-    Panel.unwatch?.(); Panel.unwatch=null;
-    // A task still at work opens on its steps: its result is not there yet.
-    const atWork = (App.tasks || []).some(t => `task:${t.task_id}` === what && t.status === "running");
-    Panel.layer=Panel.layers[what] || (atWork ? "trace" : "outcome"); stopPanelLive();
-  }
+  if (Panel.what !== what) { Panel.unwatch?.(); Panel.unwatch=null; }
   Panel.what = what;
   const el = $("#detail");
   if (!el) return;
@@ -48,12 +42,9 @@ function markOpen() {
 }
 function closePanel(restoreFocus=false) {
   Panel.unwatch?.(); Panel.unwatch=null;
-  if (Panel.what) Panel.layers[Panel.what]=Panel.layer;
   if (restoreFocus && Panel.what) history.pushState({...history.state,work:null},"",location.href);
   if (restoreFocus) Panel.userClosed = true;
   Panel.autoOpened = false;
-  stopPanelLive();
-  hush();
   Panel.what = null; Panel.drawn=null;
   if (typeof NovaStage !== "undefined") NovaStage.closed();
   Panel.rendered=null;Resources.forget("Work");
@@ -74,20 +65,12 @@ function closePanel(restoreFocus=false) {
   }
   Panel.focusNext=false;
 }
-function stopPanelLive() {
-  if (Panel.live) Panel.live();
-  Panel.live = Panel.liveFor = null;
-  Panel.liveText = "";
-}
-
-const PANEL_TITLES = { activity: "Activity", needs: "Approvals", tasks: "Tasks", schedules: "Routines", files: "Files", apps: "Apps", projects: "Projects", task: "Task", file: "File", schedule: "Schedule", project: "Project", item: "Item", search: "Search", connector: "Connector", rules: "Rules" };
-const PANEL_TAB_PARENT = { activity: "activity", tasks: "tasks", task: "tasks", schedules: "schedules", schedule: "schedules", needs: "needs", rules: "needs", item: "needs", apps: "apps", connector: "apps", files: "files", file: "files", projects: "projects", project: "projects" };
+const PANEL_TITLES = { activity: "Activity", needs: "Approvals", schedules: "Routines", files: "Files", apps: "Apps", projects: "Projects", file: "File", schedule: "Schedule", project: "Project", item: "Item", search: "Search", connector: "Connector", rules: "Rules" };
+const PANEL_TAB_PARENT = { activity: "activity", schedules: "schedules", schedule: "schedules", needs: "needs", rules: "needs", item: "needs", apps: "apps", connector: "apps", files: "files", file: "files", projects: "projects", project: "projects" };
 function panelTabs(kind) {
   const cur = PANEL_TAB_PARENT[kind] || "activity", n = needsMe().length;
-  const activeTasks = (App.tasks || []).filter(t => !ENDED.includes(t.status)).length;
   return SidePanel.tabs([
     ["activity", "Activity", { href: "#/activity", open: "activity" }],
-    ["tasks", "Tasks", { href: "#/tasks", open: "tasks", badge: activeTasks }],
     ["schedules", "Routines", { href: "#/schedules", open: "schedules" }],
     ["needs", "Approvals", { href: "#/inbox", open: "needs", badge: n }],
     ["files", "Files", { href: "#/files", open: "files" }],
@@ -116,7 +99,7 @@ async function drawPanel() {
   const title = kind === "search" ? `Search: ${id}` : PANEL_TITLES[kind] || kind;
   const backTo = kind === "shared" ? null : (id || kind === "rules" ? PANEL_TAB_PARENT[kind] || "activity" : null);
   const backBtn = backTo ? `<button type="button" class="link small" data-panel-back="${esc(backTo)}">← Back</button>` : "";
-  const isRootCompanion = !backTo && ["activity", "tasks", "schedules", "needs", "files", "apps"].includes(kind);
+  const isRootCompanion = !backTo && ["activity", "schedules", "needs", "files", "apps"].includes(kind);
   const tabsHtml = kind === "shared" ? "" : panelTabs(kind);
   const headHtml = isRootCompanion
     ? `${companionHeader()}${tabsHtml}`
@@ -177,7 +160,6 @@ async function appsPanelView() {
 const PANELS = {
   activity: (_, composed) => plain(activityView(composed)),
   needs: (_, composed) => plain(needsView(composed)),
-  tasks: () => plain(tasksView()),
   schedules: () => plain(schedulesView()),
   schedule: id => plain(scheduleView(id)),
   rules: () => ({ body: '<div class="rules-host"></div>', after: el => rulesSection($(".rules-host", el)) }),
@@ -185,7 +167,6 @@ const PANELS = {
     const i = App.inbox.find(x => x.id === id);
     return plain(i ? card(i, composed) : `<p class="empty">This decision is gone.</p>`);
   },
-  task: taskView,
   file: fileView,
   apps: appsPanelView,
   // app-library.js loads after this script, so its views are looked up when
@@ -215,59 +196,9 @@ function appOfferCard(e) {
     <div class="row cc-act">${act}</div></div>`;
 }
 
-// A task: its request, the decisions it waits on (the same cards as in its
-// conversation), then its outcome, what was asked and its plan, or its
-// trace. How the agent checked its work is internal (spec rev 140): it is in
-// the developer view and the run inspector, not here.
 // The heading the person sees: Nova's canvas keeps the head's title hidden
 // under the panel's tabs, and a hidden heading cannot take the focus.
 function shownHeading(el) { return [...el.querySelectorAll("h2")].find(h => h.getClientRects().length) || null; }
-async function taskView(id, composed) {
-  const [t, tl] = await Promise.all([Server.tasks.get(id), Panel.layer === "trace" ? Server.tasks.timeline(id) : null]);
-  const running = t.status === "running";
-  if (running && Panel.liveFor !== id) {
-    stopPanelLive();
-    Panel.liveFor = id;
-    Panel.live = Magnus.live(id, txt => { Panel.liveText += txt; const el = $("#plive"); if (el) el.textContent = Panel.liveText; });
-  }
-  if (!running && Panel.liveFor === id) stopPanelLive();
-  const items = App.inbox.filter(i => i.task_id === id && i.status === "open");
-  const view = deliverable(t);
-  const files = latestOutputs(t);
-  const cost = Number.isFinite(t.usage?.cost_usd) ? `$${t.usage.cost_usd.toFixed(2)}` : null;
-  // The result leads with the deliverable, then its files, the person's
-  // verdict; what it cost closes it.
-  const deliverableBar = view.length ? `<div class="row small" data-deliverable-bar style="margin-bottom:6px;justify-content:flex-end">
-      <button type="button" class="link small" data-act="copy-deliverable">Copy Markdown</button>
-      <button type="button" class="link small" data-act="export-deliverable">Export .md</button>
-      <button type="button" class="link small" data-act="fullscreen-deliverable">Fullscreen</button>
-    </div>` : "";
-  const outcome = `${deliverableBar}${view.length ? `<iframe class="composed" sandbox="allow-same-origin" title="The deliverable" id="pview"></iframe>` : running ? "" : `<p class="empty">No result yet.</p>`}
-    ${t.spoken && App.canReadAloud ? `<div class="row" style="margin:10px 0"><button type="button" class="icon-btn" data-act="${voice.entry===`task:${id}` ? "hush" : "speak"}" data-voice-entry="task:${esc(id)}" aria-label="${voice.entry===`task:${id}` ? "Stop reading" : "Read aloud"}" data-tooltip="${voice.entry===`task:${id}` ? "Stop reading" : "Read aloud"}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[voice.entry===`task:${id}` ? "hush" : "listen"]}</svg></button></div>` : ""}
-    ${files.length ? `<div class="frows">${files.map(f => fileRow(f, t.project)).join("")}</div>` : ""}
-    ${evidenceSection(t)}
-    ${t.outcome_view && t.summary ? `<h3>Summary</h3><p data-summary>${esc(t.summary)}</p>` : ""}
-    ${ENDED.includes(t.status) ? `<details data-work-feedback data-key="feedback:${esc(id)}"><summary>Feedback</summary>${verdictBar(t.task_id, t.verdict)}</details>` : ""}
-    ${cost ? `<p class="foot-note num" data-cost>${cost}</p>` : ""}
-    ${t.model?.name || Number.isFinite(t.usage?.model_calls) || Number.isFinite(t.usage?.actions) ? `<details data-key="usage:${esc(id)}"><summary>Execution details</summary><p class="small muted">${[t.model?.name,Number.isFinite(t.usage?.model_calls) ? `${t.usage.model_calls} model calls` : null,Number.isFinite(t.usage?.actions) ? `${t.usage.actions} actions` : null].filter(Boolean).map(esc).join(" · ")}</p></details>` : ""}`;
-  const contract = `<h3>Request</h3><p class="request">${esc(t.text)}</p>
-    ${t.files?.length ? `<p class="small"><span class="muted">Your files:</span> ${t.files.map(fileChip).join(" ")}</p>` : ""}
-    <h3>Plan</h3>${plan(t)}`;
-  const layers = { outcome, contract, trace: tl ? trace(tl) : "" };
-  const [, pill] = standing({ ...t, waiting_item: items.find(i => i.can_respond)?.id });
-  const head = `<h2 class="ptitle" data-task="${esc(t.task_id)}">${esc(t.title || t.text)}</h2>
-    <div class="row small dh-sub">${pill}${t.waiting_on ? `<span class="muted">${esc(WAITING[t.waiting_on] || "")}</span>` : running && t.status_line ? statusLineSlot(t, "muted") : ""}</div>`;
-  const body = `${items.map(i => card(i, composed)).join("")}
-    ${(t.app_offers || []).filter(o => o.state !== "connected").map(appOfferCard).join("")}
-    ${t.sub_agents?.length ? subAgentsCard({ id: `s:${t.task_id}`, kind: "sub_agents", task_id: t.task_id, from_run: t.run_id, agents: t.sub_agents, at: t.created_at }, { composed }) : ""}
-    ${running ? `<div class="live" id="plive" aria-live="polite">${esc(Panel.liveText) || `<span class="faint">Working…</span>`}</div>` : ""}
-    <div class="seg layers" role="tablist" aria-label="What to show">${[["outcome", "Result"], ["contract", "Progress"], ["trace", "Steps"]].map(([k, l]) => `<button role="tab" aria-selected="${Panel.layer === k}" class="${Panel.layer === k ? "on" : ""}" data-layer="${k}">${l}</button>`).join("")}</div>
-    <section class="layer">${layers[Panel.layer]}</section>
-    ${!ENDED.includes(t.status) ? `<form class="row small" data-task-steer="${esc(id)}"><input placeholder="Steer Magnus on the next step…" aria-label="Steer Magnus" autocomplete="off"><button type="submit">Steer</button></form>` : ""}
-    <div class="row pactions">${moveControl(t.task_id, t.project, App.projects)}${running ? `<button data-act="pause-task" data-id="${esc(id)}">Pause</button>` : ""}${!ENDED.includes(t.status) ? `<button data-act="cancel" data-id="${esc(id)}">Stop</button>` : trashButton(t.task_id, "Delete task")}${t.status === "suspended" && !t.waiting_item ? `<button data-act="resume" data-id="${esc(id)}">Resume</button>` : ""}</div>`;
-  Panel.task = t;
-  return { head, body, after: el => Panel.layer === "outcome" && view.length && fill($("#pview", el), view, id, t) };
-}
 
 // A delivered file as a row: its type, its name (opens it), where it is
 // kept, and Download.

@@ -689,7 +689,7 @@ const NovaStage = (() => {
       document.querySelectorAll(".stage-bento-overflow").forEach(o => { if (o.parentElement !== overflowHost) o.remove(); });
       let over = overflowHost.querySelector(":scope > .stage-bento-overflow");
       if (extra > 0) {
-        if (!over) { over = document.createElement("a"); over.className = "stage-bento-overflow"; over.setAttribute("href", "#/tasks"); over.setAttribute("data-open", "tasks"); overflowHost.append(over); }
+        if (!over) { over = document.createElement("a"); over.className = "stage-bento-overflow"; over.setAttribute("href", "#/tasks"); overflowHost.append(over); }
         over.textContent = `+${extra} more active in workspace sidebar →`;
       } else if (over) {
         over.remove();

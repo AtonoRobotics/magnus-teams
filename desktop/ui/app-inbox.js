@@ -507,8 +507,8 @@ function briefingCard() {
   const stats = [
     stat(st.needs_count, "waiting", 'href="#/inbox" data-open="needs"'),
     stat(st.staged_count, "drafts", 'href="#/inbox" data-open="needs"'),
-    stat(st.active_count, "running", 'href="#/tasks" data-open="tasks"'),
-    stat(st.completed_24h, "done 24h", 'href="#/tasks" data-open="tasks"'),
+    stat(st.active_count, "running", 'href="#/tasks"'),
+    stat(st.completed_24h, "done 24h", 'href="#/tasks"'),
     stat(st.overdue_count, "overdue", 'href="#/settings/memory"'),
   ].filter(Boolean).join("");
   const list = Array.isArray(b.overdue_commitments) ? b.overdue_commitments.filter(o => o.overdue !== false) : Array.isArray(b.overdue) ? b.overdue : [];

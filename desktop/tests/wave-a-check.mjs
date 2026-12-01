@@ -1,4 +1,4 @@
-// Wave A regression checks: schedule Run now / Edit, task Pause, deck & table exports,
+// Wave A regression checks: schedule Run now / Edit, task Pause (on its page), deck & table exports,
 // deliverable bar, personal spend meter, Memory & Promises settings tab and approval
 // card fixes.
 import assert from "node:assert/strict";
@@ -13,6 +13,7 @@ const read = f => readFileSync(join(root, f), "utf8");
 
 const app = readAppBundle();
 const ts = read("desktop/ui/tasks-schedules.js");
+const taskPage = read("desktop/ui/task-page.js");
 const compose = read("desktop/ui/compose.js");
 const frames = read("desktop/ui/composed-frames.js");
 const chatView = read("desktop/ui/chat-view.js");
@@ -28,14 +29,14 @@ assert.ok(app.includes("form[data-edit-schedule]") && app.includes("Server.sched
 
 // 2. Task Pause & paused_by_user waiting text.
 assert.ok(app.includes('paused_by_user: "paused by you"'), "WAITING includes paused_by_user");
-assert.ok(app.includes('data-act="pause-task"') && app.includes('case "pause-task":') && app.includes("Server.tasks.pause("), "taskView and wirePanel expose task Pause");
+assert.ok(taskPage.includes('data-tp-act="pause"') && taskPage.includes("Server.tasks.pause("), "a task's page offers Pause");
 
 // 3. Deck PPTX/PDF export, Table Copy/CSV, HTML Fullscreen, Deliverable toolbar, data-ui-id.
 assert.ok(compose.includes('class="deck-export" data-format="pptx"') && compose.includes('data-format="pdf"'), "compose.js renders deck PPTX and PDF export buttons");
 assert.ok(compose.includes('class="table-btn table-copy"') && compose.includes('table-btn table-csv'), "compose.js renders table Copy and CSV buttons");
 assert.ok(chatView.includes('data-ui-id="${esc(p.id || "")}"'), "chat-view.js emits data-ui-id on .ui-block");
 assert.ok(frames.includes("wireFrameExports") && frames.includes("/v1/ui/docs/") && frames.includes("data-html-fullscreen"), "composed-frames.js wires deck/table exports and HTML fullscreen");
-assert.ok(app.includes("data-deliverable-bar") && app.includes('data-act="copy-deliverable"') && app.includes('data-act="export-deliverable"'), "taskView includes deliverable action toolbar");
+assert.ok(taskPage.includes("tp-result-acts") && taskPage.includes('data-tp-act="copy"') && taskPage.includes('data-tp-act="download"'), "a task's page offers Copy and Download for its result");
 
 // 4. Personal Spend Meter and Memory & Promises tab.
 assert.ok(settings.includes("function personalSpendCard(") && settings.includes("Server.spend.get()"), "settings-sections.js renders personal spend meter");

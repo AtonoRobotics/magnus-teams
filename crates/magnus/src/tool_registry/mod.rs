@@ -240,9 +240,14 @@ pub(crate) fn doing_words(tool: &str) -> String {
     let (app, name) = tool.split_once("__").map_or((None, tool), |(a, r)| (Some(a), r));
     let verb = capitalised(&name.replace('_', " "));
     match app {
-        Some(a) => format!("{verb} in {a}"),
+        Some(a) => format!("{verb} in {}", app_words(a)),
         None => verb,
     }
+}
+
+/// A connector's name as words: "microsoft-outlook" is "Microsoft Outlook".
+fn app_words(app: &str) -> String {
+    app.split(['-', '_']).filter(|w| !w.is_empty()).map(capitalised).collect::<Vec<_>>().join(" ")
 }
 
 /// Whether a tool is a run record (a plan, a note to the person), not an

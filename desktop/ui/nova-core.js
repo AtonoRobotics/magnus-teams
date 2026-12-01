@@ -39,8 +39,8 @@ const NovaCore = (() => {
   let state = "ready";
   /** @type {{ state: string, until: number }} */
   let ending = { state: "", until: 0 };
-  /** @type {WeakMap<Element, string>} */
-  const pillSeen = new WeakMap();
+  /** The turn last seen at work in the page, by its entry's id. */
+  let atWork = "";
   let decayTimer = 0;
 
   /** @type {Set<(state: string, base: string) => void>} */
@@ -57,28 +57,30 @@ const NovaCore = (() => {
     if (document.querySelector('.voice-in[aria-pressed="true"]')) return "listening";
     if (document.querySelector('.state-pill[data-pill="mine"], .screen.held')) return "control";
     if (typeof UIStore !== "undefined" && UIStore.hasState()) return UIStore.derivePhase();
-    if (document.querySelector('.st.need, .stage-tile[data-tone="needs"], .stage-decision, .detail-body[data-panel="needs"] .ask-answers, .nova-reason[data-phase="needs"]')) return "waiting";
+    if (document.querySelector('.st.need, .stage-tile[data-tone="needs"], .stage-decision, .detail-body[data-panel="needs"] .ask-answers')) return "waiting";
 
-    const pills = [...document.querySelectorAll(".nova-reason")].filter(p => p.isConnected);
-    const last = /** @type {HTMLElement|undefined} */ (pills[pills.length - 1]);
-    const phase = last?.dataset.phase || "";
+    // An answer at work is a turn with a slot for its words coming, working
+    // once it has steps. When the turn last seen at work becomes an answer
+    // the run ended well; when it shows a problem, badly: either is held.
+    const live = [...document.querySelectorAll('.entry[data-entry][data-kind="turn"]')].reverse().find(t => t.querySelector("[data-live]"));
     const now = Date.now();
-    if (last) {
-      const before = pillSeen.get(last);
-      pillSeen.set(last, phase);
-      const bad = phase === "stopped" && last.dataset.outcome === "failed";
-      if (before && before !== phase && (phase === "done" || bad)) {
+    if (!live && atWork) {
+      const was = [...document.querySelectorAll(".entry[data-entry]")].find(e => e.getAttribute("data-entry") === atWork);
+      const bad = !!was?.querySelector(".msg > .bad");
+      if (bad || was?.getAttribute("data-kind") === "answer") {
         const hold = bad ? CORE_FAILED_HOLD_MS : CORE_DONE_HOLD_MS;
         ending = { state: bad ? "failed" : "done", until: now + hold };
         clearTimeout(decayTimer);
         decayTimer = window.setTimeout(refreshState, hold + CORE_DECAY_PADDING_MS);
       }
     }
+    atWork = live?.getAttribute("data-entry") || "";
 
-    const busyWork = !!document.querySelector('.st.working, .comp-dot.run, .tcard[data-status="running"], .tcard[data-status="working"], .state-pill[data-pill="working"], .state-pill[data-pill="waking"], .nova-reason[data-phase="working"]');
-    const busyThink = !!document.querySelector('.nova-reason:is([data-phase="thinking"], [data-phase="writing"])');
+    const stepping = !!live?.querySelector("[data-step-state]");
+    const busyWork = stepping || !!document.querySelector('.st.working, .comp-dot.run, .tcard[data-status="running"], .tcard[data-status="working"], .state-pill[data-pill="working"], .state-pill[data-pill="waking"]');
+    const busyThink = !!live && !stepping;
     if (busyWork || busyThink) ending = { state: "", until: 0 };
-    if (busyWork) return last?.hasAttribute("data-planned") ? "planning" : "working";
+    if (busyWork) return "working";
     if (busyThink) return "thinking";
     if (ending.until > now) return ending.state;
     return "ready";
@@ -188,7 +190,7 @@ const NovaCore = (() => {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["class", "data-pill", "data-status", "aria-pressed", "data-phase", "data-tone", "data-outcome", "data-planned"],
+      attributeFilter: ["class", "data-pill", "data-status", "aria-pressed", "data-tone", "data-kind", "data-step-state"],
     });
     refreshState();
     wake();

@@ -1,5 +1,5 @@
 // Regression tests for Tier 5 Phase 4:
-//   - nova-reasoning.js and nova.js retired their fallback MutationObservers
+//   - nova-say.js and nova.js retired their fallback MutationObservers
 //   - app-library.js and app-settings.js extracted cleanly (<800L each) and
 //     registered in index.html + crates/magnus/src/ui/assets.rs
 import assert from "node:assert/strict";
@@ -11,9 +11,9 @@ const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const lines = rel => read(rel).split("\n").length;
 
 // 1. Final Nova fallback MutationObservers retired
-const reasoning = read("desktop/ui/nova-reasoning.js");
-assert.doesNotMatch(reasoning, /new MutationObserver/, "nova-reasoning.js must not instantiate a MutationObserver");
-assert.match(reasoning, /magnus-render/, "nova-reasoning.js listens for magnus-render");
+const say = read("desktop/ui/nova-say.js");
+assert.doesNotMatch(say, /new MutationObserver/, "nova-say.js must not instantiate a MutationObserver");
+assert.match(say, /magnus-render/, "nova-say.js listens for magnus-render");
 
 const nova = read("desktop/ui/nova.js");
 assert.doesNotMatch(nova, /new MutationObserver\(handleDom\)/, "nova.js must not instantiate fallback handleDom MutationObserver");

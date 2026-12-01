@@ -55,24 +55,21 @@ assert.equal(UIStore.derivePhase(), "thinking");
 UIStore.setLiveWriting("t3", false);
 assert.equal(UIStore.derivePhase(), "ready");
 
-// 3. Task freshness cache + pub/sub notifications
+// 3. Pub/sub notifications
 let hits = 0;
 const unsub = UIStore.subscribe("tasksById", () => { hits += 1; });
 UIStore.setTask({ id: "t4", status: "running", status_line: "Scanning inbox" });
 assert.equal(hits, 1, "tasksById subscriber should fire");
-assert.equal(UIStore.isTaskFresh("t4"), true, "just-stored task should be fresh");
-assert.equal(UIStore.isTaskFresh("t4", 0), false, "zero maxAge should treat task as stale");
 unsub();
 UIStore.setTask({ id: "t4", status: "completed" });
 assert.equal(hits, 1, "unsubscribed listener should not fire");
 
-// 4. Verify wiring in index.html, assets.rs, nova-core.js, nova-reasoning.js, bridge.js, computers.js, app.js
+// 4. Verify wiring in index.html, assets.rs, nova-core.js, nova-say.js, bridge.js, computers.js, app.js
 assert.match(read("desktop/ui/index.html"), /<script src="ui-store\.js"><\/script>/);
 assert.match(read("crates/magnus/src/ui/assets.rs"), /ui-store\.js/);
 assert.match(read("desktop/ui/nova-core.js"), /UIStore\.derivePhase\(\)/);
 assert.match(read("desktop/ui/nova-core.js"), /UIStore\.subscribe\("\*"/);
-assert.match(read("desktop/ui/nova-reasoning.js"), /UIStore\.isTaskFresh\(r\.task\)/);
-assert.match(read("desktop/ui/nova-reasoning.js"), /UIStore\.subscribe\("tasksById"/);
+assert.match(read("desktop/ui/nova-say.js"), /UIStore\.subscribe\("tasksById"/);
 assert.match(read("desktop/ui/bridge.js"), /UIStore\.setLiveWriting\(task,\s*true\)/);
 assert.match(read("desktop/ui/computers.js"), /UIStore\.patch\(\{\s*takeoverHeld:\s*true\s*\}\)/);
 assert.match(read("desktop/ui/app.js"), /UIStore\.setTasks\(App\.tasks\)/);

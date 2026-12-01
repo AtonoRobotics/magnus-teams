@@ -34,7 +34,7 @@ assert.match(shellCss, /\.stage-bento-bottom\[data-count="0"\]\s*\{[^}]*height:\
 
 // 3. Antigravity-style change history styling strips card chrome inside #thread.
 assert.match(shellCss, /#thread \[data-history="1"\] \.sub-agent\s*\{[^}]*background:\s*transparent;/s, "sub-agent rows in #thread strip card background");
-assert.match(shellCss, /#thread \[data-history="1"\] \.card-acts\s*\{\s*display:\s*none;\s*\}/, "inline card action bars are hidden in #thread history");
+assert.doesNotMatch(shellCss, /\.card-acts\s*\{\s*display:\s*none;/, "a card's Stop is hidden in the thread (decisions/2026-12-01-the-chat-shows-each-step-and-its-evidence.md)");
 
 // 4. nova-stage.js never repeats on the stage the sub-agents the thread shows inline (decisions/2026-11-28-stage-column-fits-its-tiles.md), and keeps tight caps.
 assert.doesNotMatch(stageJs, /key:\s*`sub:\$\{/, "sub-agents must not spawn a separate bento card per sub-agent");

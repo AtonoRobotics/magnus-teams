@@ -36,7 +36,7 @@ const html = `<!doctype html><html><head><style>${sheets()}</style></head>
 <script>var FX = { opened: [], needs: [] }; function openPanel(what, o) { FX.opened.push(what); } function needsMe() { return FX.needs; }</script>
 <div class="shell"><nav class="side"><div class="brand"><span class="logo" aria-hidden="true"><svg width="20" height="20"></svg></span><span class="brand-name">Magnus</span></div></nav>
 <main id="main"><div class="hello-head"><h1 class="hello-title">What should Magnus do?</h1></div><div id="thread"></div></main></div>
-${scripts(["nova-avatar.js", "nova-orb.js"])}</body></html>`;
+${scripts(["ui-store.js", "nova-avatar.js", "nova-orb.js"])}</body></html>`;
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 /** @type {string[]} */
@@ -50,21 +50,35 @@ try {
   const tick = () => p.waitForTimeout(500);
   /** The avatars' state and names. */
   const seen = () => p.evaluate(() => [...document.querySelectorAll(".nova-avatar")].map(b => ({ state: /** @type {HTMLElement} */ (b).dataset.state, name: b.getAttribute("aria-label"), canvas: !!b.querySelector("canvas") })));
-  /** Puts the page's state and the last answer's pill as given. */
+  /** Puts the page's state and the conversation's last turn as given. */
   // NovaCore reads the state from the page (nova-core.js):
-  // the voice button pressed is listening, the person's hold on the screen is control.
-  const put = (/** @type {string} */ state, /** @type {Record<string, string>|null} */ pill) => p.evaluate(([s, a]) => {
+  // the voice button pressed is listening, the person's hold on the screen is control;
+  // a turn at work has a slot for its words, and steps once it does something;
+  // the turn becomes its answer, or shows a problem; a decision waiting is a need.
+  const put = (/** @type {string} */ state, /** @type {null|"thinking"|"working"|"needs"|"answer"|"failed"} */ turn) => p.evaluate(([s, a]) => {
     document.getElementById("voice-on")?.remove();
     document.getElementById("held")?.remove();
     if (s === "listening") document.body.insertAdjacentHTML("beforeend", '<button id="voice-on" class="voice-in" aria-pressed="true"></button>');
     if (s === "takeover") document.body.insertAdjacentHTML("beforeend", '<span id="held" class="state-pill" data-pill="mine"></span>');
     const t = document.getElementById("thread");
-    let el = /** @type {HTMLElement|null} */ (t?.querySelector(".nova-reason") || null);
-    if (!a) { el?.remove(); return; }
-    if (!el) { el = document.createElement("div"); el.className = "nova-reason"; t?.append(el); }
-    for (const k of ["phase", "outcome"]) { if (a[k]) el.dataset[k] = a[k]; else delete el.dataset[k]; }
-    el.toggleAttribute("data-planned", !!a.planned);
-  }, /** @type {const} */ ([state, pill]));
+    if (!t) return;
+    const at = (/** @type {string} */ kind, /** @type {string} */ inner) => `<div class="entry agent" data-entry="a:t1" data-kind="${kind}"><div class="msg magnus">${inner}</div></div>`;
+    t.innerHTML = {
+      thinking: at("turn", '<div class="small faint">Working on it…</div><ol class="step-list" data-steps-live="t1"></ol><div class="pre" data-live="t1"></div>'),
+      working: at("turn", '<div class="small faint">Working on it…</div><ol class="step-list" data-steps-live="t1"><li data-step-state="running">Searching the web</li></ol><div class="pre" data-live="t1"></div>'),
+      needs: at("turn", '<div class="small faint">Waiting for you</div>') + '<span class="st need"></span>',
+      answer: at("answer", '<div class="answer-body"><p>Done.</p></div>'),
+      failed: at("turn", '<div class="small bad">Could not answer: failed</div>'),
+    }[a || ""] || "";
+  }, /** @type {const} */ ([state, turn]));
+  /** Puts a running task with a plan laid out and nothing started, as the store has it, for `ms`; the page reads the store while it holds anything. */
+  const plan = (/** @type {number} */ ms) => p.evaluate(async w => {
+    UIStore.setTask({ task_id: "t9", status: "running", plan: { units: [{ goal: "Find flights", status: "pending" }] } });
+    await new Promise(r => setTimeout(r, w));
+    const b = /** @type {HTMLElement} */ (document.querySelectorAll(".nova-avatar")[1]);
+    UIStore.reset();
+    return { state: b.dataset.state, name: b.getAttribute("aria-label") };
+  }, ms);
   /** The orb's colour in the hero, averaged over what it draws (its core is near white in every state). */
   const colour = () => p.evaluate(() => {
     const c = /** @type {HTMLCanvasElement} */ (document.querySelector(".nova-avatar-hero canvas")), x = c.getContext("2d");
@@ -86,43 +100,44 @@ try {
 
   // States.
   const states = [];
-  for (const [s, pill, want] of /** @type {Array<[string, any, string]>} */ ([
-    ["listening", null, "listening"], ["idle", { phase: "thinking" }, "thinking"],
-    ["idle", { phase: "working", planned: "1" }, "planning"], ["executing", { phase: "working" }, "working"],
-    ["needs", { phase: "needs" }, "waiting"], ["takeover", null, "control"], ["idle", null, "ready"],
+  for (const [s, turn, want] of /** @type {Array<[string, any, string]>} */ ([
+    ["listening", null, "listening"], ["idle", "thinking", "thinking"], ["executing", "working", "working"],
+    ["needs", "needs", "waiting"], ["takeover", null, "control"], ["idle", null, "ready"],
   ])) {
-    await put(s, pill);
+    await put(s, turn);
     await tick();
     const got = (await seen())[1];
     states.push([want, got.state, got.name]);
   }
+  await put("idle", null);
+  const planned = await plan(600);
+  states.push(["planning", planned.state, planned.name]);
   check("it follows each state", () => assert.deepEqual(states.map(x => x[1]), states.map(x => x[0])));
   check("its name says each state", () => assert.ok(states.every(x => x[2]?.startsWith("Magnus is ")) && states.find(x => x[0] === "waiting")?.[2] === "Magnus is waiting on you. Show what Magnus is doing", JSON.stringify(states)));
 
   // Colour follows the state.
   await put("idle", null); await p.waitForTimeout(1200);
   const ready = await colour();
-  await put("needs", { phase: "needs" }); await p.waitForTimeout(1200);
+  await put("needs", "needs"); await p.waitForTimeout(1200);
   const waiting = await colour();
   check("ready is blue and waiting is amber", () => assert.ok(ready[2] > ready[0] && waiting[0] > waiting[2], JSON.stringify({ ready, waiting })));
 
   // A run's end.
-  await put("executing", { phase: "working" }); await tick();
-  await put("idle", { phase: "done" }); await tick();
+  await put("executing", "working"); await tick();
+  await put("idle", "answer"); await tick();
   const done = (await seen())[1].state;
   await p.waitForTimeout(4200);
   const after = (await seen())[1].state;
   check("done shows when a run ends well, then ready", () => assert.deepEqual([done, after], ["done", "ready"]));
-  await put("executing", { phase: "working" }); await tick();
-  await put("idle", { phase: "stopped", outcome: "failed" }); await tick();
+  await put("executing", "working"); await tick();
+  await put("idle", "failed"); await tick();
   const failed = (await seen())[1].state;
-  await put("executing", { phase: "working" }); await tick();
-  await put("idle", { phase: "stopped", outcome: "cancelled" }); await tick();
+  await put("executing", "working"); await tick();
+  await put("idle", null); await tick();
   const cancelled = (await seen())[1].state;
   check("failed shows when a run ends badly; one the person stopped is ready", () => assert.deepEqual([failed, cancelled], ["failed", "ready"]));
   await put("idle", null); await tick();
-  await p.evaluate(() => { const el = document.createElement("div"); el.className = "nova-reason"; el.dataset.phase = "done"; document.getElementById("thread")?.append(el); });
-  await tick();
+  await put("idle", "answer"); await tick();
   const earlier = (await seen())[1].state;
   check("an answer ended before it was seen leaves the avatar ready", () => assert.equal(earlier, "ready"));
   await put("idle", null);
@@ -142,7 +157,7 @@ try {
   await p.evaluate(() => Theme.set({ motion: "reduced" })); await p.waitForTimeout(800);
   const r1 = await snapshot(); await p.waitForTimeout(400); const r2 = await snapshot();
   check("with reduced motion it is still", () => assert.equal(r1, r2));
-  await put("executing", { phase: "working" }); await tick();
+  await put("executing", "working"); await tick();
   const r3 = await snapshot();
   check("with reduced motion it is drawn again for a new state", () => assert.notEqual(r2, r3));
   await p.evaluate(() => Theme.set({ motion: "full" })); await tick();

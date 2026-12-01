@@ -96,6 +96,8 @@ pub struct Turn {
     pub waiting_item: Option<String>,
     /// What it said so far.
     pub text: Option<String>,
+    /// Each action it has taken so far, in plain words (`evidence::steps`).
+    pub steps: Vec<Value>,
 }
 
 /// A task's result, posted to the thread that started it.

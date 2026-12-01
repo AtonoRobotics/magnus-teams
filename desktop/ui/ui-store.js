@@ -1,6 +1,6 @@
 // Reactive UIStore (Tier 3 Phase 1):
 // Single source of truth for Magnus UI runtime state so NovaCore,
-// nova-reasoning, Nova chrome, and mobile approval views subscribe to
+// the composer's line, Nova chrome, and mobile approval views subscribe to
 // structured state transitions instead of scraping DOM classes or duplicating
 // Server.tasks.get() polling loops.
 "use strict";
@@ -9,15 +9,12 @@
 const STORE_DONE_HOLD_MS = 4000;
 /** How long a failed run holds the `failed` phase before settling to `ready`. */
 const STORE_FAILED_HOLD_MS = 8000;
-/** How long a task snapshot in UIStore is considered fresh without re-fetching. */
-const STORE_TASK_FRESH_MS = 4000;
 
 const UIStore = (() => {
   /** @type {{
    *   route: string,
    *   asks: any[],
    *   tasksById: Record<string, any>,
-   *   taskUpdatedAt: Record<string, number>,
    *   activeTaskId: ?string,
    *   liveWriting: Record<string, boolean>,
    *   takeoverHeld: boolean,
@@ -29,7 +26,6 @@ const UIStore = (() => {
     route: "",
     asks: [],
     tasksById: {},
-    taskUpdatedAt: {},
     activeTaskId: null,
     liveWriting: {},
     takeoverHeld: false,
@@ -83,7 +79,6 @@ const UIStore = (() => {
     const prev = state.tasksById[id];
     const now = Date.now();
     state.tasksById = { ...state.tasksById, [id]: task };
-    state.taskUpdatedAt[id] = now;
     hydrated = true;
     const prevStatus = prev?.status || "";
     const nextStatus = task.status || "";
@@ -109,7 +104,6 @@ const UIStore = (() => {
         else if (t.status === "failed") ending = { state: "failed", until: now + STORE_FAILED_HOLD_MS };
       }
       next[id] = t;
-      state.taskUpdatedAt[id] = now;
     }
     state.tasksById = next;
     hydrated = true;
@@ -129,13 +123,6 @@ const UIStore = (() => {
 
   /** @param {string} id */
   function getTask(id) { return id ? state.tasksById[id] || null : null; }
-
-  /** Whether the cached snapshot for `id` is fresh enough to skip a redundant poll.
-   * @param {string} id @param {number} [maxAgeMs] */
-  function isTaskFresh(id, maxAgeMs = STORE_TASK_FRESH_MS) {
-    const ts = state.taskUpdatedAt[id];
-    return typeof ts === "number" && (Date.now() - ts) < maxAgeMs;
-  }
 
   /** Subscribe to a single state slice key, or "*" for all changes. Returns unsubscribe fn.
    * @param {string} key @param {Function} fn */
@@ -178,7 +165,6 @@ const UIStore = (() => {
     state.route = "";
     state.asks = [];
     state.tasksById = {};
-    state.taskUpdatedAt = {};
     state.activeTaskId = null;
     state.liveWriting = {};
     state.takeoverHeld = false;
@@ -197,7 +183,6 @@ const UIStore = (() => {
     setTasks,
     setLiveWriting,
     getTask,
-    isTaskFresh,
     subscribe,
     derivePhase,
     reset,

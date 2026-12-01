@@ -25,7 +25,7 @@ const NovaUx = (() => {
       document.querySelectorAll(".nova-replay").forEach(el => el.remove());
       return;
     }
-    const steps = [...document.querySelectorAll("#main .step, #detail .step")];
+    const steps = [...document.querySelectorAll("#main .step")];
     if (steps.length < 2) return;
     const first = steps[0];
     const parent = first.parentElement;

@@ -90,15 +90,16 @@ await step("ask for work in the project and see its output in full", async () =>
   await page.locator(".conv-head").getByRole("link", { name: "Kitchen remodel" }).waitFor({ timeout: T });
   await page.locator("#thread [data-chat-task][data-status=completed]").waitFor({ timeout: T });
   await page.locator("#thread [data-chat-task] a.rg-row").click();
-  // The task opens beside the conversation, finished. A finished task wears
-  // no status chip (cd566648: done is the quiet default); its card above says
-  // completed, and its panel no longer says it is working.
-  await page.locator("#detail .detail-body[data-panel=task]").waitFor({ timeout: T });
-  if (await page.locator("#detail #plive").count()) throw new Error("the finished task's panel still says it is working");
-  // The delivered report is in the panel, drawn as a table, without opening it.
-  const frame = page.frameLocator("#detail iframe.composed");
+  // The task opens on its own page, finished; it no longer says it is working.
+  await page.locator("#main .task-page").waitFor({ timeout: T });
+  if (await page.locator("#main [data-tp-live]:not([hidden])").count()) throw new Error("the finished task's page still says it is working");
+  // The delivered report is on the page, drawn as a table, without opening it.
+  const frame = page.frameLocator("#main iframe.composed");
   await frame.getByText("Total: 42 EUR").waitFor({ timeout: T });
   await frame.locator("td", { hasText: "widget" }).waitFor({ timeout: T });
+  // Back to the conversation it came from.
+  await page.locator("#main .task-page").getByRole("link", { name: "Open conversation" }).click();
+  await page.locator("#thread").waitFor({ timeout: T });
 });
 
 await step("find the output in Files under the project", async () => {
@@ -143,9 +144,9 @@ await step("open files from the library", async () => {
 });
 
 await step("the task is listed in Tasks", async () => {
-  await panelTab(/^Tasks/);
+  await page.locator("#side").getByRole("link", { name: /^Tasks/ }).click();
   // Under the request that started it, a conversation; done work is folded.
-  const group = page.locator("#detail .tgroup", { hasText: "Total the prices" });
+  const group = page.locator("#main .tasks-page .tgroup", { hasText: "Total the prices" });
   await group.locator("summary").click();
   await group.locator(".trow", { hasText: "Total the prices" }).waitFor({ timeout: T });
 });

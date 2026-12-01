@@ -384,9 +384,10 @@ pub(super) async fn timeline(State(k): K, Caller(p): Caller, Path(id): Path<Stri
     Ok(Json(view).into_response())
 }
 
-/// A run's steps, each with its tool calls, the boundary's decisions (their
-/// stage and outcome: rules and reasons are the developer view's) and
-/// their results; its notices and verifications. With `redact_private`, the
+/// A run's steps, each with its tool calls (with what each did in plain
+/// words, as a card says it: the task page's step list), the boundary's
+/// decisions (their stage and outcome: rules and reasons are the developer
+/// view's) and their results; its notices and verifications. With `redact_private`, the
 /// calls that are the person's alone keep their name but lose their words.
 pub(crate) fn timeline_of(run: &Run, redact_private: bool) -> Value {
     let mut steps = vec![];
@@ -401,7 +402,7 @@ pub(crate) fn timeline_of(run: &Run, redact_private: bool) -> Value {
                     let decisions: Vec<Value> = run.decisions.iter().filter(|d| &d.call_id == id).map(|d| json!({ "stage": d.stage, "outcome": d.outcome })).collect();
                     let hidden = redact_private && crate::tools::person_only_tool(name);
                     calls.push(json!({
-                        "call_id": id, "tool": name, "input": if hidden { json!(crate::tools::REDACTED_CALL) } else { input.clone() },
+                        "call_id": id, "tool": name, "doing": crate::tool_registry::doing_words(name), "input": if hidden { json!(crate::tools::REDACTED_CALL) } else { input.clone() },
                         "issuer": run.intents.get(id).map(|i| i.issuer.clone()).unwrap_or_else(|| "model".into()),
                         "decisions": decisions,
                         "result": r.map(|r| if hidden { crate::tools::REDACTED_CALL.to_string() } else { r.text.chars().take(4000).collect::<String>() }),

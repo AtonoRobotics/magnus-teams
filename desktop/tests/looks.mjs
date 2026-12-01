@@ -1,10 +1,10 @@
 // The looks as the Magnus Workspace references draw them, in a real browser
 // (tests/scratch/tests/looks.rs sets the scene up): each look the references
-// draw, at their size, with the trip open beside its conversation, and
-// Settings > Appearance.
+// draw, at their size, with the trip open on its page, the panel beside a
+// conversation, and Settings > Appearance.
 //
 // MAGNUS_URL, MAGNUS_PERSON, MAGNUS_PASSWORD  where and who
-// MAGNUS_TASK      the finished trip, opened in the panel; each look's colors
+// MAGNUS_TASK      the finished trip, opened on its page; each look's colors
 //                  and sizes are checked against the references' values
 // MAGNUS_CHROMIUM  Chrome to drive; MAGNUS_SHOTS  where to keep screenshots
 import { createRequire } from "node:module";
@@ -68,21 +68,19 @@ async function open(look) {
 
 for (const [name, look] of LOOKS) {
   const page = await open(look);
-  // The conversation is home; the trip opens beside it.
+  // The conversation is home; the trip opens on its own page.
   await page.locator(`[data-open="task:${task}"]`).first().click();
-  await page.locator("aside.detail").waitFor({ timeout: T });
-  await page.locator("iframe.composed").first().waitFor({ timeout: T });
+  await page.locator("#main .task-page iframe.composed").first().waitFor({ timeout: T });
   // Measured again until every part is drawn: a live update redraws the
-  // panel, and one measured mid-redraw found none of its parts (#250, run
+  // page, and one measured mid-redraw found none of its parts (#250, run
   // 42169676436). A part still missing after T is reported as not drawn.
   const measure = () => page.evaluate(() => {
     const cs = (sel, prop, root = document) => { const e = root.querySelector(sel); return e ? getComputedStyle(e)[prop] : null; };
-    const frame = document.querySelector("aside.detail iframe.composed")?.contentDocument;
+    const frame = document.querySelector("main iframe.composed")?.contentDocument;
     return {
       body: cs("body", "color"),
       documentFont: frame ? cs("body", "fontSize", frame) : null,
       side: cs("nav.side", "backgroundColor"),
-      panel: cs("aside.detail", "backgroundColor"),
       main: cs("main", "backgroundColor"),
       cardText: frame && cs(".tl .lbl", "color", frame),
     };
@@ -99,6 +97,24 @@ for (const [name, look] of LOOKS) {
   for (const [what,key,want] of [['content text','body',r.text],['conversation','main',r.main],['result text','cardText',r.text]]) expect(name,what,got[key],want);
   const chrome = await page.locator('nav.side').evaluate(el => getComputedStyle(el).color);
   expect(name,'chrome text',chrome,r.text);
+  if (parseFloat(got.documentFont)<15 || !got.documentFont) failures.push(`${name}: document typography is ${got.documentFont}, expected at least 15px`);
+  const avatarContrast = await page.locator('nav.side .avatar').evaluate(el => {
+    const hex = value => '#' + value.match(/\d+/g).slice(0,3).map(v => Number(v).toString(16).padStart(2,'0')).join('');
+    const css = getComputedStyle(el); return Theme.contrast(hex(css.color), hex(css.backgroundColor));
+  });
+  if (avatarContrast < 4.5) failures.push(`${name}: avatar initial contrast ${avatarContrast.toFixed(2)}:1`);
+  expect(name,'navigation surface',got.side,r.side);
+  const prior = await page.locator('iframe.composed').first().evaluate(f => ({html:f.contentDocument.body.innerHTML,scroll:f.contentWindow.scrollY}));
+  const other = look.mode === 'dark' ? 'light' : 'dark';
+  await page.evaluate(mode => Theme.set({mode}), other);
+  const after = await page.locator('iframe.composed').first().evaluate(f => ({html:f.contentDocument.body.innerHTML,scroll:f.contentWindow.scrollY,color:getComputedStyle(f.contentDocument.body).color}));
+  if (prior.html !== after.html || prior.scroll !== after.scroll) failures.push(`${name}: changing theme replaced frame content or scroll`);
+  expect(name,'open frame theme',after.color,REF[other].text);
+  // The panel beside the conversation (Approvals) wears the conversation's surface.
+  await page.evaluate(mode => Theme.set({mode}), look.mode);
+  await page.goto(`${base}/#/inbox`);
+  await page.locator("aside.detail").waitFor({ timeout: T });
+  expect(name,'work panel',await page.locator("aside.detail").evaluate(el => getComputedStyle(el).backgroundColor),r.main);
   // Check a real chrome control's hover/pressed fills and contrast, cancelling the pointer click.
   const action=page.locator('[data-expand-work]');
   const color=()=>action.evaluate(el=>{const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');const rgba=value=>{x.clearRect(0,0,1,1);x.fillStyle=value;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data];};const s=getComputedStyle(el);return {fg:rgba(s.color),bg:rgba(s.backgroundColor)};});
@@ -107,20 +123,6 @@ for (const [name, look] of LOOKS) {
   for(const state of [hover,pressed]){const [a,b]=[luminance(state.fg),luminance(state.bg)].sort((a,b)=>b-a);if((a+.05)/(b+.05)<4.5)failures.push(`${name}: control state contrast failed`);}
   if(hover.bg.join(',')===pressed.bg.join(','))failures.push(`${name}: pressed fill must differ from hover`);
 
-  if (parseFloat(got.documentFont)<15 || !got.documentFont) failures.push(`${name}: document typography is ${got.documentFont}, expected at least 15px`);
-  const avatarContrast = await page.locator('nav.side .avatar').evaluate(el => {
-    const hex = value => '#' + value.match(/\d+/g).slice(0,3).map(v => Number(v).toString(16).padStart(2,'0')).join('');
-    const css = getComputedStyle(el); return Theme.contrast(hex(css.color), hex(css.backgroundColor));
-  });
-  if (avatarContrast < 4.5) failures.push(`${name}: avatar initial contrast ${avatarContrast.toFixed(2)}:1`);
-  expect(name,'navigation surface',got.side,r.side);
-  expect(name,'work panel',got.panel,r.main);
-  const prior = await page.locator('iframe.composed').first().evaluate(f => ({html:f.contentDocument.body.innerHTML,scroll:f.contentWindow.scrollY}));
-  const other = look.mode === 'dark' ? 'light' : 'dark';
-  await page.evaluate(mode => Theme.set({mode}), other);
-  const after = await page.locator('iframe.composed').first().evaluate(f => ({html:f.contentDocument.body.innerHTML,scroll:f.contentWindow.scrollY,color:getComputedStyle(f.contentDocument.body).color}));
-  if (prior.html !== after.html || prior.scroll !== after.scroll) failures.push(`${name}: changing theme replaced frame content or scroll`);
-  expect(name,'open frame theme',after.color,REF[other].text);
   console.log(`checked ${name}`);
   await page.close();
 }

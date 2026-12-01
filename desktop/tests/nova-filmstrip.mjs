@@ -9,9 +9,9 @@
 // screencast, made by the system's ffmpeg (FFMPEG overrides it), as filmstrip-kit.mjs does.
 //
 // The app's page has the app's own theme, sheets and Nova scripts, and a
-// conversation as the app draws one. Its task moves through the mockup's four
-// steps at the mockup's pace (520 ms each); in the app the pill reads the
-// task every 1.5 s, so there each step shows for as long as the task is on it.
+// conversation as the app draws one. Its turn moves through the mockup's four
+// steps at the mockup's pace (520 ms each), each step put in the turn's step
+// list as the chat fills it (evidence.js) when the server sends it.
 import { createRequire } from "node:module";
 import { readFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -36,8 +36,7 @@ const MOMENTS = [["Request in, thinking", 120], ["Step 2: working", 700], ["Step
 
 const sheets = ["base.css", "layout.css", "chat.css", "nova.css", "nova-widgets.css", "nova-stage.css"].map(ui).join("\n");
 const stubs = `
-var TASK = { task_id: "t4", status: "running", created_at: new Date().toISOString(), status_line: null, plan: null };
-var Server = { tasks: { get: async () => JSON.parse(JSON.stringify(TASK)) }, files: { list: async () => ({ files: [] }) } };
+var Server = { files: { list: async () => ({ files: [] }) } };
 var App = { me: { id: "p1" }, thread: "c1", tasks: [], schedules: [], connectors: [], computers: [] };
 var Panel = { what: null };
 var ENDED = ["completed", "failed", "stopped", "cancelled"];
@@ -54,7 +53,7 @@ section.conv { display: flex; flex-direction: column; height: 100%; } .thread { 
 <div class="thread" id="thread"></div>
 <div class="composer-slot" id="slot"><form class="say" onsubmit="return false"><textarea id="msg" rows="1" placeholder="Ask Magnus to handle something..."></textarea><div class="say-bar"><span class="grow"></span><button type="button" class="icon-btn voice-in" aria-pressed="false" aria-label="Voice input"><svg class="ic"></svg></button><button class="send primary" aria-label="Send">Send</button></div></form></div>
 </section></main></div>
-<script>${stubs}</script><script>${ui("nova.js")}</script><script>${ui("nova-boxes.js")}</script><script>${ui("nova-stage.js")}</script><script>${ui("nova-reasoning.js")}</script>
+<script>${stubs}</script><script>${ui("nova.js")}</script><script>${ui("nova-boxes.js")}</script><script>${ui("nova-stage.js")}</script><script>${ui("nova-say.js")}</script>
 <script>const box = document.getElementById("msg"); box.addEventListener("input", () => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; });</script></body></html>`;
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -102,17 +101,20 @@ try {
   await p.evaluate(text => {
     const box = document.getElementById("msg"); box.value = ""; box.style.height = "";
     document.getElementById("thread").innerHTML = `<div class="entry me enter" data-entry="m1" data-kind="message"><div class="msg me">${text}</div></div>
-      <div class="entry agent enter" data-entry="a:t4" data-kind="turn"><div class="msg magnus"><div class="small faint">Working on an answer…</div><div class="pre" data-live="t4"></div></div></div>`;
-    TASK.created_at = new Date().toISOString();
+      <div class="entry agent enter" data-entry="a:t4" data-kind="turn"><div class="msg magnus"><div class="small faint">Working on it…</div><ol class="step-list" data-steps-live="t4"></ol><div class="pre" data-live="t4"></div></div></div>`;
   }, PROMPT);
+  // The turn's steps as the chat lists them: those before done, this one running.
+  const step = async (/** @type {number} */ n) => p.evaluate(([all, n]) => {
+    const list = document.querySelector('[data-steps-live="t4"]');
+    if (list) list.innerHTML = all.slice(0, n + 1).map((s, i) => `<li data-step-state="${i < n ? "done" : "running"}"><span class="step-mark">${i < n ? "✓" : "…"}</span><span>${s}</span></li>`).join("");
+  }, /** @type {const} */ ([STEPS, n]));
   // One timeline: the task's steps, the answer, and the moments shot.
   const answer = async () => p.evaluate(a => {
-    TASK.status = "completed";
     const turn = document.querySelector('[data-entry="a:t4"]');
     turn.outerHTML = `<div class="entry agent enter" data-entry="a:t4" data-kind="answer"><div class="msg magnus" data-answer data-task="t4"><div class="small faint">Magnus · just now</div><div class="answer-body"><p>${a}</p></div></div></div>`;
   }, ANSWER);
   const events = [
-    ...STEPS.map((line, i) => [STEP_MS * (i + 0.15), () => p.evaluate(l => { TASK.status_line = l; return NovaReasoning.poll(); }, line)]),
+    ...STEPS.map((_, i) => [STEP_MS * (i + 0.15), () => step(i)]),
     [STEP_MS * STEPS.length, answer],
     ...MOMENTS.map(([, ms]) => [ms, async () => { frames.app.push(await shot()); }]),
   ].sort((x, y) => x[0] - y[0]);

@@ -52,8 +52,15 @@ pub(crate) async fn fixture(k: &crate::kernel::Kernel) {
         created("t3", "r3", "Look up hotels", Value::Null),
         ev(json!({ "kind": "sub_agent", "child": "r3", "parent": "r1", "tools": ["web_fetch"] })),
         ev(json!({ "kind": "completed", "run": "r3", "summary": "Two hotels near the river." })),
+        // The answer's own steps: one read it made, listed in plain words.
+        ev(json!({ "kind": "intent", "run": "r1", "call_id": "c4", "step_id": "s", "key": "c4", "tool": "web_search", "input": { "query": "Lisbon" }, "issuer": "model" })),
+        ev(json!({ "kind": "tool_result", "run": "r1", "call_id": "c4", "status": "ok", "text": "found", "is_error": false, "label": { "untrusted": false, "private": false } })),
         ev(json!({ "kind": "completed", "run": "r1", "summary": "Here is your plan." })),
         created("t4", "r4", "And the hotel?", json!({ "thread": "th1", "turn": true })),
+        // The live turn's step so far, still running.
+        ev(
+            json!({ "kind": "intent", "run": "r4", "call_id": "c5", "step_id": "s", "key": "c5", "tool": "browser_navigate", "input": { "url": "https://hotels.example" }, "issuer": "model" }),
+        ),
         ev(json!({ "kind": "reacted", "person": "mo", "thread": "th1", "entry": "a:t1", "reaction": "great" })),
         created("t5", "r5", "Mail me about new invoices", json!({ "thread": "th2", "turn": true, "opener": { "app": "mail", "app_title": "Mail" } })),
         ev(json!({ "kind": "completed", "run": "r5", "summary": "I will watch for invoices." })),

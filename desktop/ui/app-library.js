@@ -380,75 +380,16 @@ function wirePanel() {
   // Connect and Disconnect in any panel view, answered once, by the same
   // handler as the Apps page.
   bindConnectorActs(el);
-  // Its Steer box sends, as the task page's does.
-  el.addEventListener("submit", async e => {
-    const form = e.target.closest?.("[data-task-steer]");
-    if (!form) return;
-    e.preventDefault();
-    const box = $("input", form), text = box?.value.trim();
-    if (!text) return;
-    try { await TaskPage.steer(form.dataset.taskSteer, text); box.value = ""; } catch (err) { toast(err.message); }
-  });
   el.addEventListener("click", async e => {
     if (e.target.closest("[data-act=close-panel]")) return closePanel(true);
     if (e.target.closest("[data-dismiss-routine]")) { save("routine-hint-dismissed", true); return drawPanel(); }
     const fk = e.target.closest("[data-lib-kind]");
     if (fk) { Panel.lib.kind = fk.dataset.libKind; return drawPanel(); }
-    const l = e.target.closest("[data-layer]");
-    if (l) { Panel.layer = l.dataset.layer; return drawPanel(); }
-    const m = e.target.closest("[data-more]");
-    if (m) { MORE.add(m.dataset.more); return drawPanel(); }
-    const tf = e.target.closest("[data-task-filter]");
-    if (tf && typeof TaskFilter !== "undefined") { TaskFilter.state = tf.dataset.taskFilter || "all"; return drawPanel(); }
-    if (e.target.closest("[data-clear-ended-tasks]")) {
-      const ended = App.tasks.filter(x => ENDED.includes(x.status));
-      if (!ended.length) return;
-      if (!await ask(`Move ${ended.length} ended task${ended.length === 1 ? "" : "s"} to the trash? You can restore them from Trash.`, "Clear ended tasks")) return;
-      try {
-        await Promise.all(ended.map(x => Server.trash.add(x.task_id)));
-        toast(`Cleared ${ended.length} ended task${ended.length === 1 ? "" : "s"}.`);
-        await refresh();
-      } catch (err) { toast(err.message); }
-      return;
-    }
     const a = e.target.closest("button[data-act]");
     if (!a) return;
     const id = a.dataset.id;
     try {
       switch (a.dataset.act) {
-        case "speak": await readAloud(Panel.task.spoken,`task:${Panel.task.task_id}`); break;
-        case "hush": await hush(); break;
-        case "cancel":
-          if (!await ask("Stop this task? What it already did stays done.", "Stop")) return;
-          await Server.tasks.cancel(id); break;
-        case "pause-task":
-          await Server.tasks.pause(id);
-          toast("Task paused. Resume it anytime.");
-          break;
-        case "resume": await Server.tasks.resume(id); break;
-        case "copy-deliverable": {
-          const text = Panel.task?.summary || $("#pview", el)?.contentDocument?.body?.innerText || "";
-          if (text && navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); toast("Copied to clipboard."); }
-          else toast("Nothing to copy yet.");
-          return;
-        }
-        case "export-deliverable": {
-          const text = Panel.task?.summary || $("#pview", el)?.contentDocument?.body?.innerText || "";
-          if (!text) { toast("Nothing to export yet."); return; }
-          const slug = String(Panel.task?.title || "deliverable").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "deliverable";
-          const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
-          const url = URL.createObjectURL(blob);
-          const link = Object.assign(document.createElement("a"), { href: url, download: `${slug}.md` });
-          document.body.append(link); link.click(); link.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          toast(`Exported ${slug}.md.`);
-          return;
-        }
-        case "fullscreen-deliverable": {
-          const frame = $("#pview", el);
-          if (frame?.requestFullscreen) frame.requestFullscreen().catch(() => {});
-          return;
-        }
         case "ask-file": {
           const fname = a.dataset.fileName || "this file";
           const fid = a.dataset.fileId || "";
@@ -461,7 +402,7 @@ function wirePanel() {
           const r = await Server.schedules.run(id);
           toast("Started a run now.");
           await refresh();
-          if (r?.task_id) await openPanel(`task:${r.task_id}`);
+          if (r?.task_id) location.hash = `#/task/${enc(r.task_id)}`;
           return;
         }
         case "dry-run-schedule": {
@@ -540,18 +481,6 @@ function wirePanel() {
   });
   let t;
   el.addEventListener("input", e => {
-    if (e.target.id === "tasks-q" && typeof TaskFilter !== "undefined") {
-      const inp = /** @type {HTMLInputElement} */ (e.target);
-      const pos = [inp.selectionStart ?? inp.value.length, inp.selectionEnd ?? inp.value.length];
-      TaskFilter.q = inp.value;
-      clearTimeout(t);
-      t = setTimeout(async () => {
-        await drawPanel();
-        const next = /** @type {?HTMLInputElement} */ ($("#tasks-q", el));
-        if (next) { next.focus(); try { next.setSelectionRange(pos[0], pos[1]); } catch { /* ignore */ } }
-      }, 150);
-      return;
-    }
     if (e.target.id !== "lq") return;
     clearTimeout(t);
     t = setTimeout(() => { Panel.lib.q = e.target.value.trim(); drawPanel(); }, 200);

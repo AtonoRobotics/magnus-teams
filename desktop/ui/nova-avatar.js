@@ -8,8 +8,8 @@
 // whichever the style names, where the app shows Magnus: at the top of the
 // navigation, and in the middle of a new conversation.
 //
-// The states follow the line above the composer and the answer's reasoning
-// pill (nova-reasoning.js): ready, listening, thinking, planning, working,
+// The states are NovaCore's, as the line above the composer says them
+// (nova-say.js): ready, listening, thinking, planning, working,
 // waiting (on the person), in control (the person's), done and failed. Done
 // and failed show for a moment after a run ends, then the avatar is ready.
 //

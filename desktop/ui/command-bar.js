@@ -60,7 +60,7 @@ const CommandBar = (() => {
       ...(App.tasks || []).slice(0, 12).map(t => ({
         label: displayTitle(t.title || t.text || "Task"),
         kind: t.status === "running" || t.status === "suspended" ? "Live Task" : "Task",
-        run: () => { if (typeof openPanel === "function") openPanel(`task:${t.task_id}`); else location.hash = `#/task/${enc(t.task_id)}`; },
+        run: () => { location.hash = `#/task/${enc(t.task_id)}`; },
       })),
       ...(App.schedules || []).slice(0, 8).map(s => ({
         label: s.title || s.name || "Schedule",

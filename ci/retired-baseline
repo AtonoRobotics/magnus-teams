@@ -4,7 +4,7 @@ lanes 8
 orchestrator 0
 airlock 0
 team_runs 0
-aurora 34
+aurora 33
 obsidian 2
 appliance 2
 promote 0
@@ -13,3 +13,5 @@ discovery_wizard 0
 wizard_tiers 0
 how_magnus_works 0
 playbooks 0
+reasoning_pill 0
+task_panel 0

@@ -8,7 +8,7 @@
 //   then slides away;
 // - in a list of decisions, one arriving rises in, and one answered says
 //   the answer, then folds away;
-// - a toast, where there is no stage to say it (nova-reasoning.js `tell`),
+// - a toast, where there is no stage to say it (nova-say.js `tell`),
 //   slides out when it goes.
 // app.js and asks.js remove and redraw at once, and what they removed is
 // played out here. An answer shows once the server took it: app.js tells

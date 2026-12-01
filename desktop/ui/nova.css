@@ -352,10 +352,12 @@ html[data-style="nova"] .stage-tile[data-tier="irreversible"] .stage-tile-previe
   border-top: 1px dashed color-mix(in srgb, var(--bad) 35%, var(--line));
 }
 
-/* Whisper-quiet rail Inbox & You count badges & conversation header overflow menu */
+/* Whisper-quiet rail Inbox, Tasks & You count badges & conversation header overflow menu */
 .nav-inbox,
+.nav-tasks,
 .nav-you { position: relative; }
 .nav-inbox-count,
+.nav-tasks-count,
 .nav-you-count {
   position: absolute;
   top: 3px;
@@ -373,6 +375,7 @@ html[data-style="nova"] .stage-tile[data-tier="irreversible"] .stage-tile-previe
   background: var(--bad);
   color: #ffffff;
 }
+.nav-tasks-count,
 .nav-you-count {
   background: var(--accent);
   color: #ffffff;

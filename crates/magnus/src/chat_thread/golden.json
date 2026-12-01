@@ -26,9 +26,6 @@
         "title": "Book the flights",
         "text": "Book flights to Lisbon",
         "plan": "Find and book the flights",
-        "id": "c:card1",
-        "task_id": "t1",
-        "kind": "suggestion_card",
         "state": "open",
         "schedule": null,
         "started": null,
@@ -39,6 +36,9 @@
           "untrusted": false,
           "private": false
         },
+        "id": "c:card1",
+        "kind": "suggestion_card",
+        "task_id": "t1",
         "may": {
           "edit": false,
           "retry": false,
@@ -56,9 +56,6 @@
         "title": "Watch prices",
         "text": "Watch the fares",
         "every_minutes": 1440,
-        "id": "c:card2",
-        "task_id": "t1",
-        "kind": "suggestion_card",
         "state": "declined",
         "schedule": null,
         "started": null,
@@ -69,6 +66,9 @@
           "untrusted": false,
           "private": false
         },
+        "id": "c:card2",
+        "kind": "suggestion_card",
+        "task_id": "t1",
         "may": {
           "edit": false,
           "retry": false,
@@ -128,9 +128,6 @@
         }
       },
       {
-        "id": "s:t1",
-        "kind": "sub_agents",
-        "task_id": "t1",
         "from_run": "r1",
         "agents": [
           {
@@ -142,17 +139,20 @@
             "status": "completed",
             "waiting_on": null,
             "waiting_item": null,
+            "status_line": null,
             "summary": "Two hotels near the river.",
+            "outcome_view": null,
+            "outputs": [],
             "tools": [
               "web_fetch"
             ],
             "at": "<at>",
-            "ended_at": "<at>",
-            "outcome_view": null,
-            "outputs": [],
-            "status_line": null
+            "ended_at": "<at>"
           }
         ],
+        "id": "s:t1",
+        "kind": "sub_agents",
+        "task_id": "t1",
         "at": "<at>"
       },
       {
@@ -165,6 +165,13 @@
           "adapter": "a",
           "model": "m"
         },
+        "steps": [
+          {
+            "doing": "Searching the web",
+            "state": "done",
+            "at": "<at>"
+          }
+        ],
         "may": {
           "edit": false,
           "retry": true,
@@ -178,15 +185,11 @@
         "reaction": "great"
       },
       {
-        "id": "r:t2",
-        "kind": "result",
-        "task_id": "t2",
         "title": "Find flights to Lisbon",
         "text": "Find flights to Lisbon",
         "status": "completed",
         "summary": "Found three flights.",
         "view": null,
-        "at": "<at>",
         "files": [],
         "verdict": null,
         "evidence": {
@@ -195,6 +198,10 @@
           "sources": [],
           "status_line": null
         },
+        "id": "r:t2",
+        "kind": "result",
+        "task_id": "t2",
+        "at": "<at>",
         "may": {
           "edit": false,
           "retry": false,
@@ -225,12 +232,19 @@
         }
       },
       {
-        "id": "a:t4",
-        "kind": "turn",
         "status": "running",
         "waiting_on": null,
         "waiting_item": null,
         "text": null,
+        "steps": [
+          {
+            "doing": "Reading a page",
+            "state": "running",
+            "at": "<at>"
+          }
+        ],
+        "id": "a:t4",
+        "kind": "turn",
         "task_id": "t4",
         "at": null,
         "may": {
@@ -359,9 +373,6 @@
         "copied": true
       },
       {
-        "id": "s:t1",
-        "kind": "sub_agents",
-        "task_id": "t1",
         "from_run": "r1",
         "agents": [
           {
@@ -373,17 +384,20 @@
             "status": "completed",
             "waiting_on": null,
             "waiting_item": null,
+            "status_line": null,
             "summary": "Two hotels near the river.",
+            "outcome_view": null,
+            "outputs": [],
             "tools": [
               "web_fetch"
             ],
             "at": "<at>",
-            "ended_at": "<at>",
-            "outcome_view": null,
-            "outputs": [],
-            "status_line": null
+            "ended_at": "<at>"
           }
         ],
+        "id": "s:t1",
+        "kind": "sub_agents",
+        "task_id": "t1",
         "at": "<at>",
         "copied": true
       },
@@ -397,6 +411,13 @@
           "adapter": "a",
           "model": "m"
         },
+        "steps": [
+          {
+            "doing": "Searching the web",
+            "state": "done",
+            "at": "<at>"
+          }
+        ],
         "may": {
           "edit": false,
           "retry": true,
@@ -415,9 +436,6 @@
         "title": "Book the flights",
         "text": "Book flights to Lisbon",
         "plan": "Find and book the flights",
-        "id": "c:card1",
-        "task_id": "t1",
-        "kind": "suggestion_card",
         "state": "open",
         "schedule": null,
         "started": null,
@@ -428,6 +446,9 @@
           "untrusted": false,
           "private": false
         },
+        "id": "c:card1",
+        "kind": "suggestion_card",
+        "task_id": "t1",
         "may": {
           "edit": false,
           "retry": false,
@@ -446,9 +467,6 @@
         "title": "Watch prices",
         "text": "Watch the fares",
         "every_minutes": 1440,
-        "id": "c:card2",
-        "task_id": "t1",
-        "kind": "suggestion_card",
         "state": "declined",
         "schedule": null,
         "started": null,
@@ -459,6 +477,9 @@
           "untrusted": false,
           "private": false
         },
+        "id": "c:card2",
+        "kind": "suggestion_card",
+        "task_id": "t1",
         "may": {
           "edit": false,
           "retry": false,

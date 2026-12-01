@@ -1,8 +1,9 @@
 // The outcome page shows the deliverable in full, first, without opening a
 // file or the trace: each day with its places, times and costs, drawn from
 // the fixed components; a delivered file the agent did not place is shown
-// too. Then the summary, the evidence, the cost, and the trace, folded. A
-// verdict tapped on it (right, partly, wrong), and its note, are kept.
+// too. Then the summary, the evidence, every step in plain words, and the
+// cost, on the task's page. A verdict tapped on it (right, partly, wrong),
+// and its note, are kept.
 //
 // MAGNUS_URL, MAGNUS_PERSON, MAGNUS_PASSWORD  where and who
 // MAGNUS_TASK      the task to look at
@@ -40,10 +41,10 @@ await step("sign in", async () => {
 });
 
 await step("the itinerary is on the page in full", async () => {
-  // A task's link opens it beside the conversation.
+  // A task's link opens its page.
   await page.goto(`${base}/#/task/${task}`);
-  await page.locator("#detail .detail-head .chip", { hasText: "Done" }).waitFor({ timeout: T });
-  const frame = page.frameLocator("#detail iframe.composed");
+  await page.locator("#main .tp-state .chip", { hasText: "Done" }).waitFor({ timeout: T });
+  const frame = page.frameLocator("#main iframe.composed");
   for (const s of ["Day 1: Balboa Park", "Day 2: The harbor", "Day 3: La Jolla Cove", "13:00 Check in at Harbor View Inn, 641 Camino del Rio S ($67 a night)", "12:30 Lunch at Tacos El Gordo ($28)", "8:30 Sea lions at La Jolla Cove (free)", "$914"]) {
     await frame.getByText(s, { exact: false }).first().waitFor({ timeout: T });
   }
@@ -51,26 +52,19 @@ await step("the itinerary is on the page in full", async () => {
   // shown as one too.
   await frame.locator('[data-file="San Diego itinerary.md"] table').getByRole("cell", { name: "Lodging", exact: true }).waitFor({ timeout: T });
   await frame.locator('[data-file="costs.csv"] td', { hasText: "food" }).waitFor({ timeout: T });
-  // Nothing was opened to see it: no file, and the steps stay behind their tab.
-  if (await page.locator("#detail .call").count()) throw new Error("the steps are shown");
-  if (await page.getByRole("tab", { name: "Result" }).getAttribute("aria-selected") !== "true") throw new Error("not on the result");
 });
 
-await step("then the summary and cost; the steps a tab away", async () => {
-  const order = await page.evaluate(() => ["iframe.composed", "[data-summary]", "[data-cost]"].map(q => {
-    const el = document.querySelector(`#detail ${q}`);
+await step("then the summary, every step in plain words, and the cost", async () => {
+  const order = await page.evaluate(() => ["iframe.composed", "[data-summary]", ".tp-did", "[data-cost]"].map(q => {
+    const el = document.querySelector(`#main ${q}`);
     return el ? el.getBoundingClientRect().top : null;
   }));
-  if (order.some(y => y === null) || order.some((y, i) => i && y <= order[i - 1])) throw new Error(`out of order (deliverable, summary, cost): ${order}`);
-  await page.locator("#detail [data-summary]", { hasText: "Nothing was booked." }).waitFor({ timeout: T });
-  await page.getByRole("tab", { name: "Steps" }).click();
-  await page.locator("#detail .call").first().waitFor({ timeout: T });
-  await page.getByRole("tab", { name: "Result" }).click();
+  if (order.some(y => y === null) || order.some((y, i) => i && y <= order[i - 1])) throw new Error(`out of order (deliverable, summary, steps, cost): ${order}`);
+  await page.locator("#main [data-summary]", { hasText: "Nothing was booked." }).waitFor({ timeout: T });
 });
 
 await step("a one-tap verdict with a note is kept", async () => {
   const bar = () => page.locator(`[data-verdict-for="${task}"]`);
-  await page.locator("[data-work-feedback] > summary").click();
   await bar().getByRole("button", { name: "Partly", exact: true }).click();
   await page.getByText("Recorded.").waitFor({ timeout: T });
   await bar().locator("details.vnote > summary").click();
@@ -80,7 +74,6 @@ await step("a one-tap verdict with a note is kept", async () => {
   // Opened again from its link after a restart of the page, it is kept.
   await page.reload();
   await page.goto(`${base}/#/task/${task}`);
-  await page.locator("[data-work-feedback] > summary").click();
   await bar().locator('button[data-verdict="partly"][aria-pressed="true"]').waitFor({ timeout: T });
   const note = await bar().getByLabel("Note").inputValue();
   if (note !== "Lodging is far from the coast.") throw new Error(`the note reads "${note}" after a reload`);

@@ -1,4 +1,4 @@
-// Tasks, schedules, and task detail views.
+// The Tasks page and its list, schedules, and what a task delivered.
 
 // Where a task stands for the person looking: waiting on them, working,
 // waiting on something else (a set time), done, or failed or cancelled.
@@ -37,13 +37,23 @@ function progress(g) {
   return parts.join(" · ");
 }
 
+// What a task's row says beside its status: what it waits on, or the step
+// it is on or took last, in the plain words its card uses.
+function rowLine(t) {
+  if (t.status === "suspended") return WAITING[t.waiting_on] || (t.needs_you ? "waiting for you" : "");
+  const last = (t.recent_steps || [])[(t.recent_steps || []).length - 1];
+  return last ? `${t.status === "running" ? "Now" : "Last step"}: ${last.doing}` : "";
+}
+
+// A task's row: its title, where it stands, its step, and when. It opens the
+// task's page (#/task/{id}).
 function taskRow(t) {
-  const why = t.status === "suspended" ? WAITING[t.waiting_on] || (t.needs_you ? "waiting for you" : "") : "";
   const canDelete = typeof ENDED !== "undefined" && ENDED.includes(t.status);
   const delBtn = canDelete
     ? `<button type="button" class="trow-del" data-trash="${esc(t.task_id)}" data-trash-label="Delete task" title="Delete task" aria-label="Delete ${esc(t.title || "task")}">${typeof icon === "function" ? icon("trash") : "×"}</button>`
     : "";
-  return `<li class="trow" data-state="${STATE(t)}" data-task="${esc(t.task_id)}"><div class="trow-wrap"><a href="#/task/${enc(t.task_id)}" data-open="task:${esc(t.task_id)}"><span class="ttl" title="${esc(t.text)}">${esc(t.title)}</span>${chip(t.status)}<span class="small muted why">${esc(why)}</span><span class="small faint when">${esc(when(t.ended_at || t.created_at))}</span></a>${delBtn}</div></li>`;
+  const pill = t.needs_you ? `<span class="chip warn">Needs you</span>` : chip(t.status);
+  return `<li class="trow" data-state="${STATE(t)}" data-task="${esc(t.task_id)}"><div class="trow-wrap"><a href="#/task/${enc(t.task_id)}"><span class="ttl" title="${esc(t.text)}">${esc(t.title)}</span>${pill}<span class="small muted why">${esc(rowLine(t))}</span><span class="small faint when">${esc(when(t.ended_at || t.created_at))}</span></a>${delBtn}</div></li>`;
 }
 
 // A group: its request and progress, the tasks that need the person in
@@ -87,10 +97,51 @@ function tasksView() {
     const n = sec.groups.reduce((k, g) => k + g.count[sec.state], 0);
     const cap = LIMIT[sec.state] && !MORE.has(sec.state) ? LIMIT[sec.state] : Infinity;
     const left = sec.groups.length - Math.min(cap, sec.groups.length);
-    return `<section class="tsec" data-section="${sec.state}"><h3>${esc(sec.label)} <span class="count">${n}</span></h3>
+    return `<section class="tsec" data-section="${sec.state}"><h2>${esc(sec.label)} <span class="count">${n}</span></h2>
       ${sec.groups.slice(0, cap).map(g => groupBlock(g, sec.state)).join("")}
       ${left ? `<button class="link small" data-more="${sec.state}">Show ${left} more</button>` : ""}</section>`;
   }).join("")}` : (visibleTasks.length ? `${stopBar}${filterBar}<p class="empty">No tasks match that filter.</p>` : offered("No tasks yet. Ask for something in a conversation."));
+}
+
+// How long the filter waits for typing to pause before it redraws the list.
+const TASK_FILTER_WAIT_MS = 150;
+// The Tasks page (#/tasks, in the navigation): every task, in sections by
+// where it stands, each row opening its page. It redraws as the tasks change.
+async function showTasks(main) {
+  const draw = async () => paint(main, `<article class="tasks-page"><h1>Tasks</h1>
+    <p class="muted">What Magnus is doing and has done for you. Open a task to see its steps, its result and how it was checked.</p>
+    <div data-tasks-list>${tasksView()}</div></article>`);
+  let typing = 0;
+  main.addEventListener("click", async e => {
+    const t = /** @type {HTMLElement} */ (e.target);
+    const m = t.closest?.("[data-more]");
+    if (m) { MORE.add(/** @type {HTMLElement} */ (m).dataset.more); return draw(); }
+    const tf = t.closest?.("[data-task-filter]");
+    if (tf) { TaskFilter.state = /** @type {HTMLElement} */ (tf).dataset.taskFilter || "all"; return draw(); }
+    if (!t.closest?.("[data-clear-ended-tasks]")) return;
+    const ended = App.tasks.filter(x => ENDED.includes(x.status));
+    if (!ended.length || !await ask(`Move ${ended.length} ended task${ended.length === 1 ? "" : "s"} to the trash? You can restore them from Trash.`, "Clear ended tasks")) return;
+    try {
+      await Promise.all(ended.map(x => Server.trash.add(x.task_id)));
+      toast(`Cleared ${ended.length} ended task${ended.length === 1 ? "" : "s"}.`);
+      await refresh();
+    } catch (err) { toast(/** @type {Error} */ (err).message); }
+  });
+  main.addEventListener("input", e => {
+    const inp = /** @type {HTMLInputElement} */ (e.target);
+    if (inp.id !== "tasks-q") return;
+    const pos = [inp.selectionStart ?? inp.value.length, inp.selectionEnd ?? inp.value.length];
+    TaskFilter.q = inp.value;
+    clearTimeout(typing);
+    typing = setTimeout(async () => {
+      await draw();
+      const next = /** @type {HTMLInputElement | null} */ (main.querySelector("#tasks-q"));
+      if (next) { next.focus(); try { next.setSelectionRange(pos[0], pos[1]); } catch { /* not a text field */ } }
+    }, TASK_FILTER_WAIT_MS);
+  });
+  App.redraw = draw;
+  onLeave(() => { if (App.redraw === draw) App.redraw = null; clearTimeout(typing); });
+  await draw();
 }
 
 // An empty Tasks or Schedules: what Magnus offered to take over (its ideas
@@ -225,31 +276,6 @@ function scheduleView(id) {
     ${sc.failures?.length ? `<h3>Firings that could not start</h3><ul class="small">${sc.failures.map(f => `<li>${esc(when(f.at))}: ${esc(f.error)}</li>`).join("")}</ul>` : ""}`;
 }
 
-
-// ---------- Task detail ----------
-
-function plan(t) {
-  const units = t.plan?.units || [];
-  if (!units.length) return `<p class="empty">No plan: it is optional, and shows progress when kept.</p>`;
-  const mark = { done: "ok", active: "run", dropped: "", pending: "" };
-  // Once the task has ended nothing is in progress: a unit the agent left
-  // active or pending was simply not marked done.
-  const ended = ["completed", "failed", "cancelled"].includes(t.status);
-  const status = u => (ended && (!u.status || u.status === "active" || u.status === "pending")) ? ["", "not marked done"] : [mark[u.status] || "", u.status || "pending"];
-  return `<p class="small faint">Version ${esc(t.plan_version)}. Statuses are the agent's own account.</p>
-    <table class="t"><tbody>${units.map(u => { const [cls, label] = status(u); return `<tr><td class="mono small">${esc(u.id)}</td><td>${esc(u.goal)}${u.done_when ? `<div class="small muted">Done when ${esc(u.done_when)}</div>` : ""}</td><td><span class="chip ${cls}" data-unit-status="${esc(label)}">${esc(label)}</span></td></tr>`; }).join("")}</tbody></table>`;
-}
-
-function trace(tl) {
-  const steps = tl.steps.map(s => `<div class="step"><div class="small faint">Step ${esc(s.step)}</div>
-    ${s.text ? `<p>${esc(s.text)}</p>` : ""}
-    ${s.calls.map(c => `<div class="call"><div><span class="mono">${esc(c.tool)}</span> <span class="small faint">issued by ${esc(c.issuer)}</span>
-      ${(c.decisions || []).map(d => `<span class="chip ${d.outcome === "allow" || d.outcome === "dedupe" ? "ok" : d.outcome === "ask" ? "warn" : "bad"}"${d.reason || d.rule ? ` title="${esc([d.reason, d.rule].filter(Boolean).join(" · "))}"` : ""}>${esc(d.stage)}: ${esc(d.outcome)}</span>${d.reason ? ` <span class="small muted">${esc(d.reason)}</span>` : ""}${d.rule ? ` <span class="small faint mono">(${esc(d.rule)})</span>` : ""}`).join(" ")}</div>
-      <details><summary class="small">Input${c.result !== null && c.result !== undefined ? " and result" : ""}</summary>${fieldValue(c.input)}${c.result !== null && c.result !== undefined ? `<div class="small muted" style="margin-top:6px">Result${c.is_error ? " (error)" : ""}</div><pre>${esc(c.result)}</pre>` : ""}</details></div>`).join("")}
-  </div>`).join("");
-  const notices = (tl.notices || []).map(n => `<div class="evidence none small"><span class="muted">Kernel, step ${esc(n.step)}:</span> ${esc(n.text)}</div>`).join("");
-  return (steps || `<p class="empty">No steps yet.</p>`) + (notices ? `<h3>Kernel notices</h3>${notices}` : "");
-}
 
 // What the outcome page draws first: the deliverable the agent composed
 // (the summary when it gave none), then each delivered file it does not

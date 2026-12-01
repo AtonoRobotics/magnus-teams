@@ -49,16 +49,12 @@ fn nova_alerts_are_part_of_the_stage() {
     println!("{said}");
 }
 
-/// Nova says what Magnus is doing where the person looks: the reasoning
-/// pill on an answer being written, and the state above the composer
-/// (`desktop/tests/nova-reasoning.mjs`).
+/// Nova says the state of the conversation where the person is typing, in
+/// the line above the composer (`desktop/tests/nova-say.mjs`).
 #[test]
-fn nova_says_what_magnus_is_doing_as_it_does_it() {
-    let out = std::process::Command::new("node")
-        .arg(workspace_root().join("desktop/tests/nova-reasoning.mjs"))
-        .env("MAGNUS_CHROMIUM", magnus_scratch::chromium())
-        .output()
-        .expect("node");
+fn nova_says_the_conversations_state_above_the_composer() {
+    let out =
+        std::process::Command::new("node").arg(workspace_root().join("desktop/tests/nova-say.mjs")).env("MAGNUS_CHROMIUM", magnus_scratch::chromium()).output().expect("node");
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "{said}");
     println!("{said}");

@@ -61,8 +61,8 @@ const BriefingCard = (() => {
     const stats = [
       stat(b.needs_count, "waiting", 'href="#/inbox" data-open="needs"'),
       stat(b.staged_count, "drafts", 'href="#/inbox" data-open="needs"'),
-      stat(b.active_count, "running", 'href="#/tasks" data-open="tasks"'),
-      stat(b.completed_24h, "done 24h", 'href="#/tasks" data-open="tasks"'),
+      stat(b.active_count, "running", 'href="#/tasks"'),
+      stat(b.completed_24h, "done 24h", 'href="#/tasks"'),
       stat(b.overdue_count, "overdue", 'href="#/settings/memory"'),
     ].filter(Boolean).join("");
     const overdue = b.overdue.length

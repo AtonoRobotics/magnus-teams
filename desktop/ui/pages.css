@@ -5,8 +5,6 @@
 .masked-secret { font-family: ui-monospace, monospace; letter-spacing: .1em; padding: 0 4px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--fg) 10%, transparent); }
 
 .needs-item .where { margin: 14px 0 -4px; }
-.pactions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hair); }
-.pactions button, .pactions select { font-size: 13px; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); }
 .seg button { border: 0; background: none; border-radius: var(--r-xs); padding: 0 12px; color: var(--muted); font-weight: 500; font-size: 12.5px; height: 28px; }
 .seg button.on { font-weight: 500; background: var(--raised); color: var(--fg); }
@@ -600,6 +598,25 @@ dialog.settings-modal::backdrop {
 .tp-composer { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
 .tp-composer .row { gap: 10px; align-items: center; flex-wrap: wrap; }
 .task-page[data-ended] .tp-composer { order: 1; }
+.tp-result-acts { gap: 12px; flex-wrap: wrap; }
+.tp-plan { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
+.tp-plan > li { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.tp-plan > li > .chip { flex: none; }
+.tp-plan-goal { min-width: 0; overflow-wrap: anywhere; }
+.tp-steps { list-style: none; margin: 0; padding: 0; }
+.tp-said { margin: 0 0 6px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tp-did-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tp-did { display: flex; gap: 8px; align-items: baseline; }
+.tp-mark { flex: none; width: 1em; text-align: center; color: var(--muted); }
+.tp-did[data-step-state="done"] .tp-mark { color: var(--ok, var(--accent-text)); }
+.tp-did[data-step-state="failed"] .tp-mark { color: var(--bad, var(--warn)); }
+.tp-did-body { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.tp-why { margin: 2px 0 0; color: var(--bad, var(--warn)); }
+.tp-detail { margin-top: 2px; }
+.tp-detail > summary { cursor: pointer; color: var(--muted); }
+.tp-detail pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
+.tp-notes { margin: 0; padding-left: 18px; }
+.tasks-page { max-width: 860px; margin: 0 auto; }
 @media (max-width: 720px) {
   .task-page { gap: 14px; }
   .tp-title { font-size: 19px; }

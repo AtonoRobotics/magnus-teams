@@ -72,7 +72,7 @@ fn an_entry_says_what_it_shows_without_a_kernel() {
     d.insert("reason".into(), json!("too late"));
     let card = Entry::card("c:c1".into(), Kind::SuggestionCard, "t1".into(), d);
     assert_eq!(card.transcript_line().map(|l| l.1), Some("Suggested Book it (declined: \"too late\", card c1): Book the table".to_string()));
-    let turn = Turn { status: "running", waiting_on: None, waiting_item: None, text: None };
+    let turn = Turn { status: "running", waiting_on: None, waiting_item: None, text: None, steps: vec![] };
     let t = Entry { id: "a:t4".into(), kind: Kind::Turn, at: None, task_id: Some("t4".into()), may: None, reaction: None, body: Body::Turn(turn) };
     assert_eq!((t.transcript_line(), t.said_text()), (None, None), "a turn with no answer says nothing yet");
 }

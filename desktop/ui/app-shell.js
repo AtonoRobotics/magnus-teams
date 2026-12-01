@@ -178,6 +178,7 @@ function navigationTree() {
 function nav() {
   const route=location.hash || "#/home";
   const pending=typeof needsMe === "function" ? needsMe().length : 0;
+  const running=(App.tasks || []).filter(t => t.status === "running").length;
   const nova = typeof Theme !== "undefined" && Theme.has?.("topBar");
   // Nova names the places as its spec does (§4.1).
   const L=nova ? { inbox: "Inbox / Approvals", briefing: "Briefing & Routines", apps: "Apps & Skills" } : { inbox: "Approvals", briefing: "Briefing", apps: "Apps" };
@@ -193,7 +194,7 @@ function nav() {
     <a href="#/chat/new" class="new-chat primary-nav" aria-label="New chat" title="New chat">${icon(I.new)}<span class="nav-label">New chat</span></a>${nova ? `<button type="button" class="nav-quick-jump" data-quick-jump title="Search (⌘K)">${icon("search")}<span class="nav-label">Search</span><kbd class="kbd" aria-hidden="true">⌘K</kbd></button>` : ""}<a href="#/projects" class="nav-projects primary-nav${route.startsWith("#/project") ? " on" : ""}" ${route.startsWith("#/project") ? 'aria-current="page"' : ""} aria-label="Projects" title="Projects">${icon("folder")}<span class="nav-label">Projects</span></a>
     <button type="button" class="rail-tree icon-btn" data-nav-tree aria-label="Projects and conversations" title="Projects and conversations" aria-expanded="false" aria-controls="navigation-flyout">${icon("folder")}</button>
     <div class="nav-tree">${navigationTree()}</div>
-    <div class="nav-more" role="group" aria-label="More">${more("#/inbox","nav-inbox",[`Approvals${pending ? `, ${pending} waiting` : ""}`,L.inbox],I.inbox,route==="#/inbox",pending ? `<span class="nav-inbox-count" aria-hidden="true">${pending > 9 ? "9+" : pending}</span>` : "")}${more("#/briefing","nav-briefing",["Briefing and routines",L.briefing],"clock",route==="#/briefing")}${more("#/explore","nav-explore",["Explore","Explore"],I.explore,route==="#/explore"||route.startsWith("#/routines"))}${more("#/library","nav-apps",["Apps",L.apps],I.apps,route.startsWith("#/library"))}${more("#/you","nav-you",[`You${noticed ? `, ${noticed} noticed` : ""}`,"What Magnus knows about you"],"brain",route==="#/you",noticed ? `<span class="nav-you-count" aria-hidden="true">${noticed > 9 ? "9+" : noticed}</span>` : "")}${more("#/trash","nav-trash",["Trash","Trash"],"trash",route==="#/trash")}</div>
+    <div class="nav-more" role="group" aria-label="More">${more("#/inbox","nav-inbox",[`Approvals${pending ? `, ${pending} waiting` : ""}`,L.inbox],I.inbox,route==="#/inbox",pending ? `<span class="nav-inbox-count" aria-hidden="true">${pending > 9 ? "9+" : pending}</span>` : "")}${more("#/tasks","nav-tasks",[`Tasks${running ? `, ${running} running` : ""}`,"Tasks"],"tasks",route==="#/tasks"||route.startsWith("#/task/"),running ? `<span class="nav-tasks-count" aria-hidden="true">${running > 9 ? "9+" : running}</span>` : "")}${more("#/briefing","nav-briefing",["Briefing and routines",L.briefing],"clock",route==="#/briefing")}${more("#/explore","nav-explore",["Explore","Explore"],I.explore,route==="#/explore"||route.startsWith("#/routines"))}${more("#/library","nav-apps",["Apps",L.apps],I.apps,route.startsWith("#/library"))}${more("#/you","nav-you",[`You${noticed ? `, ${noticed} noticed` : ""}`,"What Magnus knows about you"],"brain",route==="#/you",noticed ? `<span class="nav-you-count" aria-hidden="true">${noticed > 9 ? "9+" : noticed}</span>` : "")}${more("#/trash","nav-trash",["Trash","Trash"],"trash",route==="#/trash")}</div>
     <div class="foot"><div class="who">${avatar}<div class="whoami" data-server="${esc(App.server)}"><span class="ttl" title="${esc(App.me?.id)}">${esc(App.me?.name)}</span><button class="link" data-act="sign-out">Sign out</button></div><a href="#/settings" class="icon-btn${route.startsWith("#/settings") ? " on" : ""}" ${route.startsWith("#/settings") ? 'aria-current="page"' : ""} aria-label="Settings" title="Settings">${icon("gear")}</a></div></div>`;
 }
 function sidebar() {
@@ -237,7 +238,7 @@ const Workspace = (() => {
     for(const b of $$("[data-region]",selectors)){const on=b.dataset.region===region;b.setAttribute("aria-pressed",String(on));}
     const grow=$("[data-expand-work]");grow.hidden=!work || (!m.eligible && !expanded);grow.setAttribute("aria-label",expanded ? "Restore split view" : "Expand work");grow.title=grow.getAttribute("aria-label");grow.setAttribute("aria-pressed",String(expanded));
     $("[data-close-work]").hidden=!work || m.split || region==="work";
-    $(".workspace-heading").textContent=App.workspace ? "Conversation" : location.hash.startsWith("#/library") ? "Apps" : location.hash.startsWith("#/settings") ? "Settings" : location.hash.startsWith("#/admin") ? "Admin" : location.hash.startsWith("#/dev") ? "Developer" : "Magnus";
+    $(".workspace-heading").textContent=App.workspace ? "Conversation" : location.hash.startsWith("#/library") ? "Apps" : location.hash.startsWith("#/settings") ? "Settings" : location.hash.startsWith("#/task") ? "Tasks" : location.hash.startsWith("#/admin") ? "Admin" : location.hash.startsWith("#/dev") ? "Developer" : "Magnus";
     $(".workspace-heading").hidden=work;
     const separator=$("#workspace-splitter");separator.hidden=!m.split;separator.setAttribute("aria-valuenow",String(Math.round(m.panel)));separator.setAttribute("aria-valuemin",String(m.min));separator.setAttribute("aria-valuemax",String(m.max));separator.setAttribute("aria-valuetext",`${Math.round(m.panel)} pixels`);
     if (m.nav!=="drawer" && !railDrawerOpen && $("#navigation-drawer").open) closeDrawer(false);
@@ -509,6 +510,9 @@ function wireDocument() {
     const o = e.target.closest("[data-open]");
     if (!o || e.button !== 0 || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
+    // A task opens on its own page, never beside the conversation.
+    const task=/^task:(.+)$/.exec(o.dataset.open || "");
+    if (task) { location.hash=`#/task/${enc(task[1])}`; return; }
     // From Settings, Trash or a developer view: back to the conversation,
     // with it open beside.
     Panel.opener=o; Panel.focusNext=true;
@@ -582,7 +586,6 @@ function wireDocument() {
       });
       if (b.closest("#detail")) {
         if (Panel.what === `file:${itemId}`) await openPanel("files");
-        else if (Panel.what === `task:${itemId}`) await openPanel("tasks");
         else if (Panel.what === `project:${itemId}`) await openPanel("projects");
       }
       if (b.dataset.then) location.hash = b.dataset.then; else await refresh();

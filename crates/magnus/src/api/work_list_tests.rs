@@ -62,3 +62,20 @@ async fn a_task_made_by_someone_else_is_not_what_its_person_asked() {
     assert!(w.named_by_person(usize::MAX).is_empty(), "a teammate's address stood for one mo named");
     s.done().await;
 }
+
+/// A task's page lists every step in plain words: each call in its
+/// timeline carries what it did as a card says it, never only the tool's
+/// name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timeline_call_says_what_it_did_in_plain_words() {
+    let s = server_with("", |_| Router::new()).await;
+    let (_, run) = s.k.create_run("person:mo", "mo", "read the supplier's page".into(), vec![], NewRun::default()).await.unwrap();
+    let mut r = s.k.read(|st| st.runs[&run].clone());
+    let call = magnus_adapter_proto::Block::ToolCall { id: "c1".into(), name: "web_fetch".into(), input: serde_json::json!({ "url": "https://example.com" }) };
+    r.replies.push(crate::state::work::Reply { step: 1, seq: 1, blocks: vec![call], state: None });
+    let view = super::timeline_of(&r, false);
+    let doing = &view["steps"][0]["calls"][0]["doing"];
+    assert_eq!(doing.as_str(), Some(crate::tool_registry::doing_words("web_fetch").as_str()), "a step names its tool and not what it did");
+    assert_ne!(doing.as_str(), Some("web_fetch"));
+    s.done().await;
+}

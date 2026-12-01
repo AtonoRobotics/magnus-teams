@@ -15,12 +15,13 @@ const NovaStageView = (() => {
   const STAGE_VIEW_WORD_ANIM_MS = 340;
   const STAGE_VIEW_WORD_UNWRAP_BUFFER_MS = 80;
 
-  /** Marks verbose thread history cards with collapsed details. @param {Element} conv */
+  /** Marks the request and sub-agent cards as history, their details folded.
+   * A task's result stays open with its evidence. @param {Element} conv */
   function compactThreadHistory(conv) {
     const thread = conv.querySelector(":scope > .thread");
     if (!thread) return;
     const apply = () => {
-      thread.querySelectorAll(".reqgroup.chatcard[data-chat-tasks], .reqgroup.chatcard.sub-agents, .result[data-result]").forEach(el => {
+      thread.querySelectorAll(".reqgroup.chatcard[data-chat-tasks], .reqgroup.chatcard.sub-agents").forEach(el => {
         if (!(el instanceof HTMLElement)) return;
         el.dataset.history = "1";
         el.querySelectorAll("details").forEach(d => {

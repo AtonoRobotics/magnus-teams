@@ -304,6 +304,12 @@ pub fn recent_steps(run: &Run, count: usize) -> Vec<Value> {
         .collect()
 }
 
+/// Every action a run took, oldest first, as `recent_steps` words them: what
+/// a chat answer lists under its text while it works and once it is done.
+pub fn steps(run: &Run) -> Vec<Value> {
+    recent_steps(run, usize::MAX)
+}
+
 /// Lightweight count of confirmed read-backs / cited sources recorded for
 /// a run, safe to compute while already holding a `State` read lock.
 pub fn receipts_count_in_state(s: &State, run: &Run) -> usize {
