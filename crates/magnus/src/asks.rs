@@ -482,7 +482,18 @@ impl Kernel {
                 self.raise(a, run, f, shown, Reason::OutsideRequest, OUTSIDE_REQUEST, "the owner's policy does not let Auto Review decide this alone").await
             }
             crate::auto_review::Verdict::Deny(why) => Ok(Gate::Stop(self.deny(a, "auto_review", &why, false, None).await?)),
-            crate::auto_review::Verdict::Ask(why) => self.raise(a, run, f, shown, Reason::OutsideRequest, OUTSIDE_REQUEST, &why).await,
+            crate::auto_review::Verdict::Ask(why) => {
+                let unattended = self.read(|s| s.run_kind(&a.run).unattended());
+                let stageable = if unattended && f.connector.is_some() { crate::staging::classify_stageable(&f.app, &a.tool, f.risk, &a.input) } else { None };
+                if let Some(kind) = stageable {
+                    let msg = self.stage_action(a, run, f, shown, crate::staging::StageMeta { kind, dests: &dests, reason: &why, plan: None }).await?;
+                    self.decision(a, "stage", "auto_review", &why, None).await?;
+                    return Ok(Gate::Stop(
+                        self.record(a, None, crate::boundary::Record { status: "staged", text: msg, is_error: false, label: crate::tools::Label::PRINCIPAL, data: None }).await?,
+                    ));
+                }
+                self.raise(a, run, f, shown, Reason::OutsideRequest, OUTSIDE_REQUEST, &why).await
+            }
         }
     }
 

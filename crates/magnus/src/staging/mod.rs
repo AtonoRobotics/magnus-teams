@@ -237,12 +237,18 @@ const CHAT_APP_PARTS: [&str; 3] = ["slack", "chat", "discord"];
 const MESSAGE_SEND_PARTS: [&str; 4] = ["send", "post", "reply", "forward"];
 /// Tool-name parts that make a calendar tool an event or invite others see.
 const CALENDAR_SEND_PARTS: [&str; 2] = ["event", "invite"];
+/// Tool-name parts for reversible work-connector writes (issues, PRs, docs, CRM)
+/// that can be staged as Magnus-held review cards instead of blocking the run.
+const WORK_WRITE_PARTS: [&str; 6] = ["create", "update", "comment", "edit", "assign", "transition"];
+/// Built-in non-connector apps that are never staged as connector drafts.
+const NON_CONNECTOR_APPS: [&str; 6] = ["browser", "local", "computer", "sandbox", "memory", "payments"];
 
 /// Classify whether `(app, tool, risk)` can be staged asynchronously, or
-/// `None` if it cannot. Only a message is stageable: a mail, calendar or
-/// chat send or post. Anything else (a sign-in, a secure form, a local
-/// command given the network, a payment, a delete, an ACL change) keeps
-/// case 3's ask: a held item no one can carry out is no answer to it.
+/// `None` if it cannot. Stageable actions are mail, calendar, or chat
+/// sends/posts and reversible work-connector writes (`create`, `update`,
+/// `comment`, `edit`, `assign`, `transition`). Payments, deletes, ACL changes,
+/// A2A, sign-ins, local commands, and VM host additions always keep modal
+/// approval cards.
 pub fn classify_stageable(app: &str, tool: &str, risk: Risk, input: &Value) -> Option<StageKind> {
     // A task for an outside agent asks: no draft of it can be held there.
     if risk == Risk::Financial || !risk.changes_state() || app == crate::a2a::APP {
@@ -253,19 +259,28 @@ pub fn classify_stageable(app: &str, tool: &str, risk: Risk, input: &Value) -> O
         return None;
     }
     let app = app.to_ascii_lowercase();
+    if NON_CONNECTOR_APPS.iter().any(|a| *a == app) {
+        return None;
+    }
     let remote = lower.split_once("__").map_or(lower.as_str(), |(_, r)| r);
     let has = |parts: &[&str], s: &str| parts.iter().any(|p| s.contains(p));
     if has(&CALENDAR_APP_PARTS, &app) {
         return has(&CALENDAR_SEND_PARTS, remote).then_some(StageKind::CalendarSilentEvent);
     }
-    if !has(&MESSAGE_SEND_PARTS, remote) {
-        return None;
-    }
     if has(&MAIL_APP_PARTS, &app) {
+        if !has(&MESSAGE_SEND_PARTS, remote) {
+            return None;
+        }
         let draft_id = input["draft_id"].as_str().map(String::from);
         return Some(StageKind::NativeDraft { draft_id });
     }
-    has(&CHAT_APP_PARTS, &app).then_some(StageKind::MagnusHeld)
+    if has(&CHAT_APP_PARTS, &app) {
+        return has(&MESSAGE_SEND_PARTS, remote).then_some(StageKind::MagnusHeld);
+    }
+    if has(&MESSAGE_SEND_PARTS, remote) {
+        return None;
+    }
+    (risk == Risk::ReversibleWrite && has(&WORK_WRITE_PARTS, remote)).then_some(StageKind::MagnusHeld)
 }
 
 /// Scope options the kernel offers when a user sends a staged item.

@@ -19,12 +19,19 @@ fn email_calendar_and_chat_sends_map_to_expected_stage_kinds() {
 }
 
 #[test]
-fn what_is_not_a_message_is_never_stageable() {
+fn non_connector_and_metadata_writes_are_never_stageable() {
     assert!(classify_stageable("browser", "browser_sign_in", Risk::ReversibleWrite, &json!({ "identity": "idn_1" })).is_none());
     assert!(classify_stageable("local", "local_exec", Risk::Irreversible, &json!({ "command": "curl x", "network": true })).is_none());
-    assert!(classify_stageable("github", "github__create_issue", Risk::ReversibleWrite, &json!({})).is_none());
     assert!(classify_stageable("google-gmail", "google-gmail__label_message", Risk::ReversibleWrite, &json!({})).is_none());
     assert!(classify_stageable("google-calendar", "google-calendar__set_color", Risk::ReversibleWrite, &json!({})).is_none());
+}
+
+#[test]
+fn reversible_work_connector_writes_stage_as_magnus_held() {
+    assert_eq!(classify_stageable("github", "github__create_issue", Risk::ReversibleWrite, &json!({})), Some(StageKind::MagnusHeld));
+    assert_eq!(classify_stageable("linear", "linear__update_issue", Risk::ReversibleWrite, &json!({})), Some(StageKind::MagnusHeld));
+    assert_eq!(classify_stageable("crm", "crm__comment_record", Risk::ReversibleWrite, &json!({})), Some(StageKind::MagnusHeld));
+    assert!(classify_stageable("github", "github__create_issue", Risk::Irreversible, &json!({})).is_none());
 }
 
 #[test]
