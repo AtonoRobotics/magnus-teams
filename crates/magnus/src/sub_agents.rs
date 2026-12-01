@@ -190,6 +190,12 @@ fn child_budget(parent: &Budget, used: crate::spend::tree::Used, spent_usd: f64,
 /// Tools retired in spec rev 147: a sub-agent's list that names one still starts.
 const RETIRED_TOOLS: &[&str] = &["task_contract", "propose_grant"];
 
+/// Tools that find other tools. A sub-agent is given its tools by name, so
+/// a list that names one of these still starts, without it: the finding is
+/// the parent's (production, 2026-12-01: two sub-agents were refused for
+/// naming `find_tools` beside the tool they needed).
+const FINDING_TOOLS: &[&str] = &["find_tools"];
+
 /// The tools a sub-agent is limited to: the ones the parent named, each one
 /// the parent holds and within its own limit; none named, the parent's own
 /// limit. `held` is every tool the parent may use; an empty `ceiling` is no
@@ -197,7 +203,7 @@ const RETIRED_TOOLS: &[&str] = &["task_contract", "propose_grant"];
 fn narrowed(mut named: Vec<String>, held: &[String], ceiling: Vec<String>) -> std::result::Result<Vec<String>, String> {
     // A retired tool names nothing to hold (spec rev 147): it is dropped,
     // not refused, so a call written before it was retired still starts.
-    named.retain(|t| !RETIRED_TOOLS.contains(&t.as_str()));
+    named.retain(|t| !RETIRED_TOOLS.contains(&t.as_str()) && !FINDING_TOOLS.contains(&t.as_str()));
     if let Some(extra) = named.iter().find(|t| !held.contains(t) || (!ceiling.is_empty() && !ceiling.contains(t))) {
         return Err(format!("{extra} is not a tool you hold, so a sub-agent cannot be given it: it works within your authority, never more."));
     }
@@ -508,6 +514,7 @@ mod tests {
         assert!(narrowed(v(&["crm__update_record"]), &held, vec![]).is_err(), "a sub-agent was given a tool its parent lacks");
         assert!(narrowed(v(&["notes__save"]), &held, v(&["notes__list"])).is_err(), "a sub-agent was given a tool past its parent's limit");
         assert_eq!(narrowed(v(&["task_contract", "notes__list"]), &held, vec![]), Ok(v(&["notes__list"])), "a retired tool stopped a sub-agent");
+        assert_eq!(narrowed(v(&["notes__list", "find_tools"]), &held, vec![]), Ok(v(&["notes__list"])), "naming find_tools stopped a sub-agent");
         // And at the boundary, every limit above binds it.
         let s = scheduled_run_with_sub_agents();
         assert!(s.sub_agents.refusal("r2", "notes__save").is_some());

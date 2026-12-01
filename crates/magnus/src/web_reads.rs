@@ -111,7 +111,8 @@ pub(crate) fn page_host(s: &State, run: &str) -> Option<String> {
 }
 
 /// Runs whose tool results belong to `run`'s provenance scope: its lineage
-/// (self + ancestors) plus earlier turns in the same chat thread.
+/// (self + ancestors), earlier turns in the same chat thread, and the
+/// sub-agents below any of them.
 fn context_runs<'a>(s: &'a State, run: &str) -> Vec<&'a Run> {
     let mut seen = std::collections::BTreeSet::new();
     let mut runs = Vec::new();
@@ -131,6 +132,16 @@ fn context_runs<'a>(s: &'a State, run: &str) -> Vec<&'a Run> {
                         runs.push(r);
                     }
                 }
+            }
+        }
+    }
+    // What a sub-agent read was read for this work: a link in a mail it
+    // read for its parent is the sender's, as if the parent had read it.
+    let below: Vec<String> = runs.iter().flat_map(|r| s.sub_agents.below(&r.id)).map(|(_, c)| c.child).collect();
+    for child in below {
+        if let Some(r) = s.runs.get(&child) {
+            if seen.insert(r.id.as_str()) {
+                runs.push(r);
             }
         }
     }

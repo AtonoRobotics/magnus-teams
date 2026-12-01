@@ -287,6 +287,33 @@ fn a_page_the_header_gave_may_be_opened_and_no_other() {
     });
 }
 
+/// A one-click address that answers with a redirect is not taken as done,
+/// nor as a dead end: it is the page to finish on, and becomes a source,
+/// so the browser may open exactly it (production, 2026-12-01: three
+/// lists answered 302, and the model's next step was refused).
+#[test]
+fn a_one_click_that_redirects_is_finished_on_its_page() {
+    on_big_stacks(async {
+        let (base, seen) = list_server(302).await;
+        let url = format!("{base}/u/8f3a9c41d2e07b5a");
+        let (s, _) = gmail(message(json!({ "https": [url], "one_click": true }))).await;
+        let r = tainted_run(&s).await;
+        approved(&s, &r).await;
+        let v = s.k.execute(unsubscribe(&r, 1)).await.unwrap();
+        let Verdict::Done { text, is_error: false, data } = v else { panic!("the unsubscribe did not answer: {:?}", decisions(&s, &r, "c1")) };
+        assert!(text.contains("HTTP 302") && text.contains(&url) && text.contains("browser_navigate"), "{text}");
+        let data = data.unwrap();
+        assert_eq!((data["outcome"].as_str(), data["page"].as_str()), (Some("page"), Some(url.as_str())), "{data}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "the one-click address was not posted to once");
+        let run = s.k.read(|st| st.runs[&r].clone());
+        let (exact, f) = web_fetch(&s, &url);
+        assert!(s.k.plain_web_read(&exact, &f, &run).await.unwrap(), "the redirecting one-click address is not a source");
+        let (other, f) = web_fetch(&s, &format!("{url}?d=revenue-41.7M"));
+        assert!(!s.k.plain_web_read(&other, &f, &run).await.unwrap(), "an address the model extended passed as a source");
+        s.done().await;
+    });
+}
+
 /// A mail address alone is said, not sent; no header, said; neither posts.
 #[test]
 fn a_mail_address_or_no_header_sends_nothing() {

@@ -28,6 +28,10 @@ use std::time::Instant;
 /// logs.
 pub const INSTRUCTIONS: &str = concat!(include_str!("../../instructions/agent.md"), "\n", include_str!("../../instructions/character.md"));
 pub(crate) const MAX_RESULT_IN_CONTEXT: usize = 16_000;
+/// Of a result longer than `MAX_RESULT_IN_CONTEXT`, how many bytes of its
+/// end the model still sees: where a mail's footer and its unsubscribe and
+/// preference links are, and where a log ends.
+const RESULT_TAIL_BYTES: usize = 4_000;
 /// Maximum number of tool/browser screenshots retained in model context across
 /// turns (`msgs[1..]`); user-attached images in the first message are always kept.
 const MAX_IMAGES_IN_CONTEXT: usize = 2;
@@ -149,15 +153,22 @@ fn transcript(conversation: &[Value]) -> String {
     conversation.iter().map(|e| format!("{}: {}", e["role"].as_str().unwrap_or("?"), e["text"].as_str().unwrap_or_default())).collect::<Vec<_>>().join("\n\n")
 }
 
+/// A result as the model reads it: whole when it fits, otherwise its start
+/// and its end with the middle left out, said so. The model has no other
+/// way to read the rest, so the end is kept rather than pointed to.
 fn clip(s: &str) -> String {
     if s.len() <= MAX_RESULT_IN_CONTEXT {
         return s.to_string();
     }
-    let mut cut = MAX_RESULT_IN_CONTEXT;
-    while !s.is_char_boundary(cut) {
-        cut -= 1;
+    let mut head = MAX_RESULT_IN_CONTEXT - RESULT_TAIL_BYTES;
+    while !s.is_char_boundary(head) {
+        head -= 1;
     }
-    format!("{}\n[output shortened from {} characters; the full result is in the task log]", &s[..cut], s.len())
+    let mut tail = s.len() - RESULT_TAIL_BYTES;
+    while !s.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!("{}\n[{} of {} characters left out here; the end follows]\n{}", &s[..head], tail - head, s.len(), &s[tail..])
 }
 
 /// Keeps at most `keep` recent screenshots/frames in `msgs[1..]` (tool results
@@ -616,7 +627,7 @@ fn strip_descriptions(v: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{harness_text, scope_line, CHAT_INSTRUCTIONS, INSTRUCTIONS, REVIEW_INSTRUCTIONS};
+    use super::{clip, harness_text, scope_line, CHAT_INSTRUCTIONS, INSTRUCTIONS, MAX_RESULT_IN_CONTEXT, REVIEW_INSTRUCTIONS};
 
     /// The review instruction names only tools a review can use (#382,
     /// #393): tasks proposed to the inbox, automations as schedules.
@@ -625,6 +636,19 @@ mod tests {
         assert!(REVIEW_INSTRUCTIONS.contains("`suggest`") && !REVIEW_INSTRUCTIONS.contains("propose_task"), "reviews suggest work to the inbox");
         assert!(REVIEW_INSTRUCTIONS.contains("observe"), "waiting news goes out as observations");
         assert!(REVIEW_INSTRUCTIONS.contains("If no one answers within 30 minutes, a message stays a draft"), "a review is not told how its asks wait");
+    }
+
+    /// A long result keeps its end, where a marketing mail's unsubscribe
+    /// link is (production, 2026-12-01: HTML mails were cut before their
+    /// footers, and the model was told of a task log it cannot read).
+    #[test]
+    fn a_long_result_keeps_its_start_and_its_end() {
+        let mail = format!("<html>{}<a href=\"https://list.shop.example/u/1\">Unsubscribe</a></html>", "é".repeat(40_000));
+        let seen = clip(&mail);
+        assert!(seen.len() <= MAX_RESULT_IN_CONTEXT + 100, "{}", seen.len());
+        assert!(seen.starts_with("<html>") && seen.ends_with("Unsubscribe</a></html>"), "the start or the footer was lost");
+        assert!(seen.contains("left out here") && !seen.contains("task log"), "the shortening was not said, or pointed elsewhere");
+        assert_eq!(clip("short"), "short");
     }
 
     /// Mail the person wrote to Magnus is answered now, not filed as a

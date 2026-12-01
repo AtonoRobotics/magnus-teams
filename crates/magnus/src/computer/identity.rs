@@ -111,6 +111,29 @@ impl Kernel {
         json!({ "identities": shown })
     }
 
+    /// What the model is told when it names a browser identity the person
+    /// does not have: the ones they do (production, 2026-12-01: an app's
+    /// name was given as one, and the answer was `NotFound("identity")`
+    /// with "a retry may help").
+    fn no_such_identity(&self, person: &str, id: &str) -> String {
+        let mine = Owner::Person(person.to_string());
+        let theirs: Vec<String> = self.read(|s| {
+            s.computers
+                .all()
+                .filter(|c| c.owner == mine)
+                .filter_map(|c| match &c.role {
+                    Role::Identity { site } => Some(format!("{} ({site})", c.id)),
+                    _ => None,
+                })
+                .collect()
+        });
+        if theirs.is_empty() {
+            format!("{id:?} is not one of the person's signed-in browsers, and they have none: they add one themselves. Use the app's own tools, or tell the person.")
+        } else {
+            format!("{id:?} is not one of the person's signed-in browsers. Theirs, by id: {}. Give one of those ids.", theirs.join(", "))
+        }
+    }
+
     /// The person sees "no such identity" for one that is not theirs.
     fn own_identity(&self, person: &str, id: &str) -> Result<Computer, Refused> {
         self.read(|s| s.computers.get(id).cloned())
@@ -248,7 +271,10 @@ impl Kernel {
         let (c, op, throwaway) = match tool.strip_prefix("browser_as_") {
             Some(op) => {
                 let id = input["identity"].as_str().unwrap_or_default();
-                (self.own_identity(&person, id).map_err(|e| anyhow!("{e:?}"))?, op, false)
+                match self.own_identity(&person, id) {
+                    Ok(c) => (c, op, false),
+                    Err(_) => return Ok(Some((self.no_such_identity(&person, id), true, None))),
+                }
             }
             None => (self.throwaway_for(run, &person).await?, tool.trim_start_matches("browser_"), true),
         };
@@ -296,7 +322,7 @@ impl Kernel {
     /// through a secure form, which the run waits for.
     async fn sign_in(&self, run: &str, person: &str, input: &Value) -> Result<(String, bool, Option<Value>)> {
         let id = input["identity"].as_str().unwrap_or_default();
-        let c = self.own_identity(person, id).map_err(|e| anyhow!("{e:?}"))?;
+        let Ok(c) = self.own_identity(person, id) else { return Ok((self.no_such_identity(person, id), true, None)) };
         let password_field = input["password_field"].as_str().context("password_field is required")?;
         self.running_browser(&c).await?;
         if let Some(password) = self.vault.get(&password_name(id))? {

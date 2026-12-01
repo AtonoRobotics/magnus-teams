@@ -8,6 +8,8 @@
 //! `null` when the message has none. Every
 //! address in it is the sender's, so it carries nothing the model added:
 //! - one-click (RFC 8058): a POST of the fixed body to the sender's address;
+//!   when it does not confirm (a redirect, a refusal, no answer), that same
+//!   address is the page to finish on, as below;
 //! - a page only: that exact address becomes a source for the provenance
 //!   rule (`web_reads`), so the model may open it, and only it;
 //! - a mail address only: said, for an ordinary send through the gates;
@@ -241,17 +243,26 @@ impl Kernel {
                 false,
                 Some(json!({ "sender": from, "list": host, "outcome": "unsubscribed", "status": status.as_u16() })),
             )),
-            Ok(status) => Ok((
-                format!(
-                    "{host} answered the one-click unsubscribe with HTTP {}, so it is not done. Tell the person; they can use the link in the message themselves.",
-                    status.as_u16()
-                ),
-                true,
-                Some(json!({ "sender": from, "list": host, "outcome": "refused", "status": status.as_u16() })),
-            )),
-            Err(e) => Ok((format!("{host} could not be reached for the one-click unsubscribe ({e:#}). Nothing is known to have changed."), true, None)),
+            Ok(status) => {
+                Ok(on_its_page(&from, url, host, &format!("answered the one-click unsubscribe with HTTP {}, not a confirmation", status.as_u16()), Some(status.as_u16())))
+            }
+            Err(e) => Ok(on_its_page(&from, url, host, &format!("could not be reached for the one-click unsubscribe ({e:#})"), None)),
         }
     }
+}
+
+/// A one-click unsubscribe that did not confirm (a redirect, a refusal, no
+/// answer) is finished on the sender's own page: the same address, which
+/// the header gave, so it becomes a source as a page-only header's does
+/// (`web_reads::returned`). Not an error: the next step is the model's.
+fn on_its_page(from: &str, url: &str, host: &str, what: &str, status: Option<u16>) -> (String, bool, Option<Value>) {
+    (
+        format!(
+            "{host} {what}, so it is not confirmed. The address is the sender's own: open exactly {url} with browser_navigate and finish there, pressing its unsubscribe or confirm button with browser_click. If the page will not load either, tell the person; they can use the link in the message themselves."
+        ),
+        false,
+        Some(json!({ "sender": from, "list": host, "outcome": "page", "page": url, "one_click_status": status })),
+    )
 }
 
 #[cfg(test)]

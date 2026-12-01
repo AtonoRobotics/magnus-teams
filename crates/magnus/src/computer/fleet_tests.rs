@@ -72,6 +72,33 @@ async fn a_kill_switch_stops_the_browser_computers() {
     s.done().await;
 }
 
+/// A signed-in browser the person does not have is named back with the
+/// ones they do, as a failure no retry helps, and nothing is started
+/// (production, 2026-12-01: `NotFound("identity")`, "a retry may help").
+#[tokio::test(flavor = "multi_thread")]
+async fn an_identity_the_person_lacks_is_answered_with_theirs() {
+    let s = server().await;
+    let config = serde_json::json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 9, "max_actions": 9, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
+    let created = serde_json::json!({ "kind": "task_created", "task": "t_mo", "run": "r_mo", "person": "mo", "text": "Open my mail.", "config": config });
+    s.k.emit("person:mo", serde_json::from_value(created).unwrap()).await.unwrap();
+    let act = |identity: &str| crate::boundary::Action {
+        run: "r_mo".into(),
+        call_id: "c1".into(),
+        step_id: "s1.0".into(),
+        tool: "browser_as_navigate".into(),
+        input: serde_json::json!({ "identity": identity, "url": "https://outlook.live.com/mail/" }),
+        issuer: crate::boundary::Issuer::Model,
+    };
+    let (none, is_error, _) = s.k.browser_tool(&act("microsoft-outlook")).await.unwrap();
+    assert!(is_error && none.contains("they have none") && !none.contains("NotFound"), "{none}");
+    let mine = s.k.create_identity(&s.k.person("mo").unwrap(), "outlook.live.com").await.unwrap()["id"].as_str().unwrap().to_string();
+    let theirs = s.k.create_identity(&s.k.person("sam").unwrap(), "bank.example").await.unwrap()["id"].as_str().unwrap().to_string();
+    let (named, is_error, _) = s.k.browser_tool(&act("microsoft-outlook")).await.unwrap();
+    assert!(is_error && named.contains(&mine) && named.contains("outlook.live.com"), "{named}");
+    assert!(!named.contains(&theirs), "another person's browser was named: {named}");
+    s.done().await;
+}
+
 /// A computer that cannot start leaves the queue, so the next one starts in
 /// its turn; one its person paused while it waited starts again when asked.
 #[tokio::test(flavor = "multi_thread")]

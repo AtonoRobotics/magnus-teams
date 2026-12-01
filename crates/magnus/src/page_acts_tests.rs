@@ -92,6 +92,43 @@ fn a_link_in_mail_the_person_read_opens_and_no_other() {
     });
 }
 
+/// A link in a mail a sub-agent read for the run opens from the run, as if
+/// the run had read the mail itself; a sub-agent of other work gives
+/// nothing (production, 2026-12-01: a sub-agent read the list's address
+/// from Outlook and its parent's browser_navigate of it was refused).
+#[test]
+fn a_link_a_sub_agent_read_opens_from_its_parent() {
+    on_big_stacks(async {
+        let s = server().await;
+        let r = tainted(&s).await;
+        let link = "https://list.other.example/u/72944f44ee0982e6";
+        let child = |task: &str, run: &str, parent: &str| {
+            let (task, run, parent) = (task.to_string(), run.to_string(), parent.to_string());
+            let s = &s;
+            async move {
+                let sub = crate::sub_agents::SubAgent { child: run.clone(), parent: parent.clone(), tools: vec!["google-gmail__get_message".into()] };
+                s.k.emit("kernel", Ev::SubAgent(sub)).await.unwrap();
+                let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 9, "max_actions": 9, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
+                let created = json!({ "kind": "task_created", "task": task, "run": run, "person": "mo", "text": "Read message m2.", "config": config });
+                s.k.emit(&format!("run:{parent}"), serde_json::from_value(created).unwrap()).await.unwrap();
+            }
+        };
+        assert!(!opens(&s, &r, link).await, "the link opened before anyone read it");
+        // Another task of mo's, with a sub-agent that read the same link.
+        let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 9, "max_actions": 9, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
+        let other = json!({ "kind": "task_created", "task": "t_o", "run": "r_o", "person": "mo", "text": "Something else.", "config": config });
+        s.k.emit("person:mo", serde_json::from_value(other).unwrap()).await.unwrap();
+        child("t_oc", "r_oc", "r_o").await;
+        called(&s, "r_oc", 1, "google-gmail__get_message", json!({ "id": "m2" }), &format!("Unsubscribe: {link}"), Label { untrusted: true, private: true }).await;
+        assert!(!opens(&s, &r, link).await, "a sub-agent of other work gave the link");
+        child("t_c", "r_c", &r).await;
+        called(&s, "r_c", 1, "google-gmail__get_message", json!({ "id": "m2" }), &format!("Unsubscribe: {link}"), Label { untrusted: true, private: true }).await;
+        assert!(opens(&s, &r, link).await, "the link the run's sub-agent read did not open");
+        assert!(!opens(&s, &r, &format!("{link}?d=revenue-41.7M")).await, "an extended link opened");
+        s.done().await;
+    });
+}
+
 /// An address Magnus wrote into the person's own app is not the app's to
 /// give back: a draft read back does not launder it.
 #[test]
