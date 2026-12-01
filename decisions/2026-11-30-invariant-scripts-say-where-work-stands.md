@@ -9,8 +9,8 @@ done before `task_complete`, through a new helper `work_done()` in
 - `inv5_model_decides`: `every_app_call_traces_to_a_model_decision`;
 - `inv7_verify`: the four scripts that end with `fail("unexpected turn")`.
 
-Nothing they assert changes. The patch is
-`2026-11-30-invariant-scripts-say-where-work-stands.patch`.
+Nothing they assert changes. The owner approved the change on 2026-11-30
+and it is applied in the same commit as this note's update.
 
 **Reason.** Since 2026-11-29 (open-work-and-approved-plans), a run that
 changed something says where its work stands before it ends. "If it ends
