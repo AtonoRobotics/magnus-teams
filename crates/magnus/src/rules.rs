@@ -177,12 +177,15 @@ fn quoted(s: &str) -> Result<String, String> {
     serde_json::to_string(s).map_err(|e| e.to_string())
 }
 
-/// The match, as Cedar. An allow is narrow: one tool, and the destinations
-/// it names. One that names none covers only actions that reach no
-/// destination (`Kernel::covering_rule`), so it never answers case 3
-/// (2026-11-28-gates-beyond-the-invariants). An ask or a block may be as
-/// wide as one connector, because widening either only makes the agent do
-/// less.
+/// Tool wildcard that matches only `reversible_write` tools on a named connector.
+pub const REVERSIBLE_TOOLS_WILDCARD: &str = "*:reversible";
+
+/// The match, as Cedar. An allow is narrow: one tool (or `*:reversible` for
+/// reversible writes only), and the destinations it names. One that names none
+/// covers only actions that reach no destination (`Kernel::covering_rule`), so
+/// it never answers case 3 (2026-11-28-gates-beyond-the-invariants). An ask or
+/// a block may be as wide as one connector, because widening either only makes
+/// the agent do less.
 pub fn compile(person: &str, connector: &str, tool: &str, destinations: &[String], once: bool, effect: Effect) -> Result<Compiled, String> {
     if connector.is_empty() {
         return Err("a rule names a connector".to_string());
@@ -190,19 +193,27 @@ pub fn compile(person: &str, connector: &str, tool: &str, destinations: &[String
     if effect == Effect::Allow && tool.is_empty() {
         return Err("a rule that allows names a connector and a tool".to_string());
     }
+    let reversible_group = effect == Effect::Allow && tool == REVERSIBLE_TOOLS_WILDCARD;
     let named = !destinations.is_empty();
     let destinations: Vec<String> = destinations.iter().map(|d| normalized(d)).filter(|d| !d.is_empty()).collect();
     if effect == Effect::Allow && named && destinations.is_empty() {
         return Err("a rule that allows names its destinations as addresses or hosts".to_string());
     }
-    let scope = if tool.is_empty() { format!("resource in App::{}", quoted(connector)?) } else { format!("resource == Tool::{}", quoted(tool)?) };
+    let scope = if tool.is_empty() || reversible_group { format!("resource in App::{}", quoted(connector)?) } else { format!("resource == Tool::{}", quoted(tool)?) };
     let mut when = vec![format!("resource in App::{}", quoted(connector)?)];
+    if reversible_group {
+        when.push(format!("resource.risk == {}", quoted("reversible_write")?));
+    }
     if !destinations.is_empty() {
         let mut clauses = Vec::new();
         let mut exact = Vec::new();
         for d in &destinations {
             if let Some(domain) = d.strip_prefix('@').filter(|dom| !dom.is_empty() && !dom.contains('*') && !dom.contains('@') && dom.contains('.')) {
                 clauses.push(format!("context.destination like {}", quoted(&format!("*@{domain}"))?));
+            } else if let Some(suffix) = d.strip_prefix("*.").filter(|dom| !dom.is_empty() && !dom.contains('*') && !dom.contains('/') && dom.contains('.')) {
+                clauses.push(format!("context.destination like {}", quoted(&format!("*.{suffix}"))?));
+            } else if let Some(prefix) = d.strip_suffix("/*").filter(|p| !p.is_empty() && !p.contains('*') && !p.contains('@') && !p.contains('/')) {
+                clauses.push(format!("context.destination like {}", quoted(&format!("{prefix}/*"))?));
             } else {
                 exact.push(d.as_str());
             }
@@ -342,8 +353,10 @@ impl NewRule {
     }
 }
 
-/// Minimum identical approvals before suggesting a standing allow rule.
+/// Minimum identical approvals before suggesting a standing allow rule for irreversible actions.
 const TRUST_GRADUATION_MIN_APPROVALS: usize = 3;
+/// Minimum identical approvals before suggesting a standing allow rule for reversible writes.
+const TRUST_GRADUATION_MIN_REVERSIBLE_APPROVALS: usize = 2;
 
 pub fn router() -> Router<Arc<Kernel>> {
     Router::new()
@@ -360,15 +373,16 @@ async fn list(State(k): State<Arc<Kernel>>, h: HeaderMap) -> Response {
     }
 }
 
-/// Suggest graduating repeated identical non-financial approvals (>= 3) into a standing allow rule.
+/// Suggest graduating repeated identical non-financial approvals into a standing allow rule.
 async fn suggestions(State(k): State<Arc<Kernel>>, Caller(p): Caller) -> Response {
     let items: Vec<Value> = k.read(|s| {
         let existing: Vec<Rule> = s.rules.of(&p.id).into_iter().filter(|r| r.live() && r.effect() == Effect::Allow).collect();
-        let mut counts: BTreeMap<(String, String, String), usize> = BTreeMap::new();
+        let mut counts: BTreeMap<(String, String, String), (usize, bool)> = BTreeMap::new();
         for ap in s.inbox.approvals().iter().filter(|a| a.person == p.id) {
             if matches!(ap.risk.as_deref(), Some("financial" | "payment")) {
                 continue;
             }
+            let reversible = ap.risk.as_deref() == Some("reversible_write");
             let Some((connector, _)) = ap.tool.split_once("__") else { continue };
             for d in ap.destinations.as_deref().unwrap_or(&[]) {
                 let norm = normalized(d);
@@ -377,15 +391,25 @@ async fn suggestions(State(k): State<Arc<Kernel>>, Caller(p): Caller) -> Respons
                 }
                 let covered = existing.iter().any(|r| {
                     r.compiled.as_ref().is_some_and(|c| {
-                        c.connector == connector && c.tool == ap.tool && c.destinations.iter().any(|rd| rd == &norm || (rd.starts_with('@') && norm.ends_with(rd)))
+                        c.connector == connector
+                            && (c.tool == ap.tool || (reversible && c.tool == REVERSIBLE_TOOLS_WILDCARD))
+                            && c.destinations.iter().any(|rd| rd == &norm || (rd.starts_with('@') && norm.ends_with(rd)))
                     })
                 });
                 if !covered {
-                    *counts.entry((connector.to_string(), ap.tool.clone(), norm)).or_insert(0) += 1;
+                    let entry = counts.entry((connector.to_string(), ap.tool.clone(), norm)).or_insert((0, true));
+                    entry.0 += 1;
+                    entry.1 = entry.1 && reversible;
                 }
             }
         }
-        let mut out: Vec<((String, String, String), usize)> = counts.into_iter().filter(|(_, n)| *n >= TRUST_GRADUATION_MIN_APPROVALS).collect();
+        let mut out: Vec<((String, String, String), usize)> = counts
+            .into_iter()
+            .filter_map(|(k, (n, rev))| {
+                let min = if rev { TRUST_GRADUATION_MIN_REVERSIBLE_APPROVALS } else { TRUST_GRADUATION_MIN_APPROVALS };
+                (n >= min).then_some((k, n))
+            })
+            .collect();
         out.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
         out.into_iter()
             .take(8)
@@ -548,5 +572,19 @@ mod tests {
         assert!(policy::rule_covers(&c.cedar, &alice, &facts("gmail__send", "gmail"), "carol@acme.example").unwrap());
         assert!(!policy::rule_covers(&c.cedar, &alice, &facts("gmail__send", "gmail"), "bob@evil-acme.example").unwrap());
         assert!(!policy::rule_covers(&c.cedar, &alice, &facts("gmail__send", "gmail"), "bob@acme.example.evil.org").unwrap());
+    }
+
+    #[test]
+    fn reversible_tool_group_and_prefix_wildcards_stay_bounded() {
+        let c = compile("alice", "github", REVERSIBLE_TOOLS_WILDCARD, &["atonorobotics/*".to_string(), "*.acme.example".to_string()], false, Effect::Allow).unwrap();
+        let alice = person("alice");
+        let rev = ToolFacts { name: "github__update_issue", app: "github", risk: Risk::ReversibleWrite, audience: Audience::Internal };
+        let irrev = ToolFacts { name: "github__delete_repo", app: "github", risk: Risk::Irreversible, audience: Audience::Internal };
+        let fin = ToolFacts { name: "github__sponsor", app: "github", risk: Risk::Financial, audience: Audience::Public };
+        assert!(allow_covers(&c, &alice, &rev, &["atonorobotics/magnus-teams".to_string()]));
+        assert!(allow_covers(&c, &alice, &rev, &["api.acme.example".to_string()]));
+        assert!(!allow_covers(&c, &alice, &rev, &["otherorg/repo".to_string()]));
+        assert!(!allow_covers(&c, &alice, &irrev, &["atonorobotics/magnus-teams".to_string()]));
+        assert!(!allow_covers(&c, &alice, &fin, &["atonorobotics/magnus-teams".to_string()]));
     }
 }

@@ -15,7 +15,8 @@ use call::memory_taint;
 pub(crate) use call::CallFailure;
 pub use call::{computer_command, media_type_for};
 use finish::Answer;
-use record::{err_text, Record};
+use record::err_text;
+pub(crate) use record::Record;
 
 use crate::config::{Connector, Person};
 use crate::events::Ev;
@@ -145,6 +146,9 @@ pub(crate) fn shown_hash(a: &Action, shown: Option<&Shown>) -> String {
 
 pub(crate) fn is_reviewed_send(a: &Action, f: &Facts) -> bool {
     if a.issuer != Issuer::Model || is_chat_tool(f) || f.reaches_self || !f.risk.changes_state() {
+        return false;
+    }
+    if f.audience == Audience::Private && f.risk == Risk::ReversibleWrite {
         return false;
     }
     if f.connector.is_none() && f.app == "memory" {

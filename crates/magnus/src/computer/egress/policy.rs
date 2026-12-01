@@ -15,6 +15,18 @@ fn matches(pattern: &str, host: &str) -> bool {
     }
 }
 
+/// Curated host packs a person can add to their computer in one step instead of
+/// approving hosts one at a time.
+pub const DESTINATION_PACKS: &[(&str, &[&str])] = &[
+    ("github-api", &["api.github.com", "github.com", "raw.githubusercontent.com", "objects.githubusercontent.com"]),
+    ("dev-registries", &["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "crates.io", "static.crates.io", "index.crates.io"]),
+    ("docs-common", &["docs.rs", "developer.mozilla.org", "docs.github.com", "docs.python.org"]),
+];
+
+pub fn destination_pack_hosts(pack: &str) -> Option<&'static [&'static str]> {
+    DESTINATION_PACKS.iter().find(|(name, _)| name.eq_ignore_ascii_case(pack.trim())).map(|(_, hosts)| *hosts)
+}
+
 /// Hosts each open page was seen to use, learned from the page itself.
 pub type Learned = HashMap<String, BTreeSet<String>>;
 

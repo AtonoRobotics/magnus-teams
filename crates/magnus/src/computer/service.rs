@@ -221,6 +221,21 @@ impl Kernel {
         Ok(json!({ "added": host }))
     }
 
+    /// Add every host in a curated destination pack (`github-api`, `dev-registries`, `docs-common`).
+    pub async fn add_computer_destination_pack(&self, who: &Person, id: &str, pack: &str) -> Result<Value, Refused> {
+        self.controlled_computer(who, id)?;
+        let Some(hosts) = super::egress::policy::destination_pack_hosts(pack) else {
+            return Err(Refused::Invalid(format!("unknown destination pack: {pack}")));
+        };
+        let mut added = Vec::with_capacity(hosts.len());
+        for raw in hosts {
+            let host = checked_host(raw)?;
+            self.record_computer(who, Change::DestinationAdded { id: id.into(), host: host.clone() }).await?;
+            added.push(host);
+        }
+        Ok(json!({ "pack": pack, "added": added }))
+    }
+
     pub async fn open_computer_page(&self, who: &Person, id: &str, url: &str) -> Result<Value, Refused> {
         self.controlled_computer(who, id)?;
         let parsed = url::Url::parse(url).map_err(|_| Refused::Invalid("not a URL".into()))?;

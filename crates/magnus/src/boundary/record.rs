@@ -21,7 +21,7 @@ pub(super) fn err_text(what: &str, retry: bool) -> String {
     }
 }
 
-pub(super) struct Record<'a> {
+pub(crate) struct Record<'a> {
     pub status: &'a str,
     pub text: String,
     pub is_error: bool,
@@ -31,8 +31,27 @@ pub(super) struct Record<'a> {
     pub data: Option<Value>,
 }
 
+/// Actionable pivot hint for common boundary denials so the model switches
+/// strategy instead of giving up.
+fn recovery_hint(stage: &str, reason: &str) -> &'static str {
+    let lower = reason.to_ascii_lowercase();
+    if lower.contains("url") && (lower.contains("taint") || lower.contains("untrusted") || lower.contains("constructed") || lower.contains("research_web")) {
+        return " Pivot: delegate open-web lookups to `research_web`, or use an exact URL already returned by a connected app.";
+    }
+    if lower.contains("browser_type") || lower.contains("verbatim") {
+        return " Pivot: on tainted pages only text written by the person may be typed; use a connected app tool or ask the person for the exact value.";
+    }
+    if lower.contains("not a declared destination") || lower.contains("x-magnus-refused") {
+        return " Pivot: request host access with `add_computer_destination`, or use a connected app tool.";
+    }
+    if stage == "auto_review" {
+        return " Pivot: adjust the action to stay strictly within what the person asked, or continue independent steps.";
+    }
+    ""
+}
+
 impl Kernel {
-    pub(super) async fn record(&self, a: &Action, key: Option<String>, r: Record<'_>) -> Result<Verdict> {
+    pub(crate) async fn record(&self, a: &Action, key: Option<String>, r: Record<'_>) -> Result<Verdict> {
         let sources = facts(self, &a.tool).map(|f| vec![f.app]).unwrap_or_default();
         self.record_from(a, key, sources, r).await
     }
@@ -87,7 +106,8 @@ impl Kernel {
     /// a quarantined run sees them only behind a handle.
     pub(super) async fn deny_as(&self, a: &Action, stage: &str, reason: &str, retry: bool, rule: Option<String>, label: Label) -> Result<Verdict> {
         self.decision(a, "deny", stage, reason, rule).await?;
-        let text = err_text(&format!("Denied ({stage}): {reason}."), retry);
+        let hint = recovery_hint(stage, reason);
+        let text = format!("{}{hint}", err_text(&format!("Denied ({stage}): {reason}."), retry));
         self.record(a, None, Record { status: "denied", text, is_error: true, label, data: None }).await
     }
 }
