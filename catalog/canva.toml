@@ -1,0 +1,127 @@
+id = "canva"
+version = "1.0.0"
+name = "Canva"
+summary = "Magnus can search and read your Canva designs, folders, assets and brand templates, generate or edit designs, autofill templates, export files and comment."
+publisher = "Canva"
+category = "design"
+abilities = [
+  "Search and read your Canva designs, pages, presenter notes, assets and folders",
+  "Generate, copy, resize, edit and export designs to PDF, PNG, JPG, PPTX or MP4",
+  "Autofill Canva brand templates and organize designs into folders",
+  "Read and reply to comments on your Canva designs when your request needs it",
+]
+asks = [
+  "See your Canva designs and their details",
+  "Read the text, pages and contents of your Canva designs",
+  "Generate, create, edit, resize and import Canva designs",
+  "See your Canva media assets",
+  "Upload and manage media assets in your Canva library",
+  "See your Canva folders and what is in them",
+  "Create Canva folders and organize designs into them",
+  "Read comments and replies on your Canva designs",
+  "Add comments and replies on your Canva designs",
+  "See your team's Canva brand templates and brand kits",
+  "Read autofill fields of your team's Canva brand templates",
+  "See your Canva account profile",
+]
+can = "Search and read your Canva designs, folders, assets, comments and brand templates, generate, edit, resize, autofill and export designs, organize folders, and add comments (each shared edit or comment is checked against what you asked for)"
+cannot = "Change team or billing settings, share a design publicly, or reach designs your Canva account cannot access"
+letters = "Ca"
+tint = "#7D2AE8"
+kind = "remote"
+endpoint = "https://mcp.canva.com/mcp"
+# Comments and committed edits on shared designs reach collaborators; designs
+# and comments may have been written by others.
+audience = "public"
+label = "private+untrusted"
+registration = "dcr"
+remove_access = "https://www.canva.com/settings/apps"
+scopes = [
+  "design:meta:read",
+  "design:content:read",
+  "design:content:write",
+  "asset:read",
+  "asset:write",
+  "folder:read",
+  "folder:write",
+  "comment:read",
+  "comment:write",
+  "brandtemplate:meta:read",
+  "brandtemplate:content:read",
+  "profile:read",
+]
+
+[tools]
+# Designs & discovery
+search-designs = "read"
+get-design = "read"
+get-design-pages = "read"
+get-design-content = "read"
+get-presenter-notes = "read"
+get-design-thumbnail = "read"
+get-design-generation-job = "read"
+get-design-import-from-url-status = "read"
+search = "read"
+fetch = "read"
+resolve-shortlink = "read"
+help = "read"
+generate-design = "reversible_write"
+create-design = "reversible_write"
+copy-design = "reversible_write"
+merge-designs = "reversible_write"
+resize-design = "reversible_write"
+import-design-from-url = "reversible_write"
+# Editing transactions: start/perform/cancel stay uncommitted until commit.
+start-editing-transaction = "reversible_write"
+perform-editing-operations = "reversible_write"
+cancel-editing-transaction = "reversible_write"
+commit-editing-transaction = "irreversible"
+# Exports
+get-export-formats = "read"
+get-design-export-status = "read"
+export-design = "reversible_write"
+# Assets & folders
+get-assets = "read"
+list-folder-items = "read"
+upload-asset-from-url = "reversible_write"
+generate-image = "reversible_write"
+remove-background = "reversible_write"
+create-folder = "reversible_write"
+move-item-to-folder = "reversible_write"
+# Brand kits & templates
+list-brand-kits = "read"
+search-brand-templates = "read"
+get-brand-template-dataset = "read"
+create-design-from-brand-template = "reversible_write"
+autofill-design = "reversible_write"
+# Comments (visible to collaborators and send notifications)
+list-comments = "read"
+list-replies = "read"
+comment-on-design = "irreversible"
+add-comment-thread-to-design = "irreversible"
+reply-to-comment = "irreversible"
+
+[reach]
+generate-design = "self"
+create-design = "self"
+copy-design = "self"
+merge-designs = "self"
+resize-design = "self"
+import-design-from-url = "self"
+start-editing-transaction = "self"
+perform-editing-operations = "self"
+cancel-editing-transaction = "self"
+export-design = "self"
+upload-asset-from-url = "self"
+generate-image = "self"
+remove-background = "self"
+create-folder = "self"
+move-item-to-folder = "self"
+create-design-from-brand-template = "self"
+autofill-design = "self"
+
+[[watch]]
+tool = "search-designs"
+items = "/items"
+id = "id+updated_at"
+poll_minutes = 15

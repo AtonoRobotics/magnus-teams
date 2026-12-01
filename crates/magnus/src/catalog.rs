@@ -32,6 +32,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../catalog/stripe.toml"),
     include_str!("../../../catalog/xero.toml"),
     include_str!("../../../catalog/quickbooks.toml"),
+    include_str!("../../../catalog/canva.toml"),
 ];
 
 #[derive(Deserialize, Clone, Debug)]
@@ -286,7 +287,7 @@ mod tests {
     /// connector made from it carries the watch.
     #[test]
     fn the_main_apps_poll_a_watched_read() {
-        for id in ["google", "microsoft", "slack", "github", "shopify", "stripe", "xero", "linear", "notion", "sentry", "gitlab"] {
+        for id in ["google", "microsoft", "slack", "github", "shopify", "stripe", "xero", "linear", "notion", "sentry", "gitlab", "canva"] {
             let m = super::manifest(id).unwrap_or_else(|| panic!("{id}"));
             assert!(m.watch.iter().any(|w| w.poll_minutes.is_some()), "{id} polls nothing");
             assert_eq!(super::connector(m).watch, m.watch, "{id}");

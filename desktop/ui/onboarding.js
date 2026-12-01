@@ -39,6 +39,7 @@ const Onboarding = (() => {
     { name: "github", label: "GitHub", sub: "Your code and issues" },
     { name: "linear", label: "Linear", sub: "Your issues and projects" },
     { name: "notion", label: "Notion", sub: "Your pages and notes" },
+    { name: "canva", label: "Canva", sub: "Your designs, decks and brand templates" },
   ];
   /** The screens: the headline on the left, and what it is for. */
   const STEPS = [
