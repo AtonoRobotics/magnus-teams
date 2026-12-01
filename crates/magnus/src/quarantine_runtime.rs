@@ -63,7 +63,11 @@ pub fn default_typed_schema() -> Value {
         "type": "object",
         "properties": {
             "relevant": { "type": "boolean" },
+            "action_needed": { "type": "boolean" },
+            "has_deadline": { "type": "boolean" },
             "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+            "category": { "type": "string", "enum": ["meeting_prep", "blocker", "ci_failure", "deadline", "follow_up", "other"] },
+            "sentiment": { "type": "string", "enum": ["positive", "neutral", "urgent", "negative"] },
             "count": { "type": "integer" }
         }
     })
