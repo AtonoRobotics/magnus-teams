@@ -229,6 +229,12 @@ pub struct Shown {
     pub content: std::collections::BTreeMap<String, Value>,
     /// What the approval also holds for, unshown (`bound`, #177).
     pub bound: std::collections::BTreeMap<String, Value>,
+    /// What leaves, when that is not the action's input: a tool the kernel
+    /// carries out from what it reads itself. `unsubscribe` is named by a
+    /// message id and sends only RFC 8058's fixed body to the sender's own
+    /// address. The outgoing checks read this as the content (`None`: the
+    /// input is what leaves).
+    pub sent: Option<Value>,
 }
 
 impl Shown {

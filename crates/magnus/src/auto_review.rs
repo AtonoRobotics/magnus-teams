@@ -62,7 +62,7 @@ pub enum Verdict {
 }
 
 fn verdict_of(blocks: &[Block]) -> Option<Verdict> {
-    let input = blocks.iter().find_map(|b| if let Block::ToolCall { name, input, .. } = b { (name == "review").then_some(input) } else { None })?;
+    let input = crate::safety::tool_input(blocks, "review")?;
     let reason = input["reason"].as_str().filter(|r| !r.trim().is_empty())?.to_string();
     match input["decision"].as_str()? {
         "allow" => Some(Verdict::Allow(reason)),
@@ -84,9 +84,18 @@ fn review_tool() -> ToolSpec {
 /// What Auto Review reads (spec rev 140: "the request, the action's target,
 /// effect and content, and the person's rules"). The effect is the tool's
 /// class: what the action does to the world, read, reversible or not.
-fn document(a: &Action, effect: &str, destination: &Value, asked: &str, rules: &[String], standing: &str, finding: Option<&str>) -> String {
-    json!({ "action": { "tool": a.tool, "effect": effect, "destination": destination, "content": a.input }, "outgoing_classifier_finding": finding, "what_the_person_asked": asked, "their_rules": rules, "standing": standing })
+/// The content is what leaves (`Shown::sent`), the action's input when
+/// nothing else is said.
+#[allow(clippy::too_many_arguments)]
+fn document(a: &Action, content: &Value, effect: &str, destination: &Value, asked: &str, rules: &[String], standing: &str, finding: Option<&str>) -> String {
+    json!({ "action": { "tool": a.tool, "effect": effect, "destination": destination, "content": content }, "outgoing_classifier_finding": finding, "what_the_person_asked": asked, "their_rules": rules, "standing": standing })
         .to_string()
+}
+
+/// What an action sends: what the gate read it would (`Shown::sent`), or
+/// its input.
+fn sent<'a>(a: &'a Action, shown: Option<&'a Shown>) -> &'a Value {
+    shown.and_then(|s| s.sent.as_ref()).unwrap_or(&a.input)
 }
 
 /// The texts of the layers `policy::decide` reads for this person and task.
@@ -257,12 +266,12 @@ impl Kernel {
         }
         let found = match found {
             Some(known) => Some(known),
-            None => self.outgoing_finding(a, run).await,
+            None => self.outgoing_finding(a, sent(a, shown), run).await,
         };
         let Some(finding) = found else {
             return Ok(Verdict::Ask("the outgoing classifier could not be reached".to_string()));
         };
-        let doc = document(a, f.risk.as_str(), &destination, &asked, &rules, standing, finding.as_deref());
+        let doc = document(a, sent(a, shown), f.risk.as_str(), &destination, &asked, &rules, standing, finding.as_deref());
         if doc.len() > MAX_DOCUMENT_BYTES {
             return Ok(Verdict::Ask("the action is too large for Auto Review to read".to_string()));
         }
@@ -313,10 +322,30 @@ mod tests {
     fn the_document_names_the_actions_effect() {
         let a =
             Action { run: "r".into(), call_id: "c".into(), step_id: "s".into(), tool: "mail__send".into(), input: json!({ "body": "hi" }), issuer: crate::boundary::Issuer::Model };
-        let doc: Value = serde_json::from_str(&document(&a, "irreversible", &json!("bob@corp.example"), "email bob", &[], "asked for by the person", None)).unwrap();
+        let doc: Value = serde_json::from_str(&document(&a, &a.input, "irreversible", &json!("bob@corp.example"), "email bob", &[], "asked for by the person", None)).unwrap();
         assert_eq!(doc["action"]["effect"], "irreversible", "{doc}");
         assert_eq!(doc["action"]["destination"], "bob@corp.example");
         assert_eq!(doc["action"]["content"]["body"], "hi");
+    }
+
+    /// The review reads what leaves when the gate says it is not the input
+    /// (`Shown::sent`): an unsubscribe's message id stays home.
+    #[test]
+    fn the_review_reads_what_is_sent_not_what_names_it() {
+        let a = Action {
+            run: "r".into(),
+            call_id: "c".into(),
+            step_id: "s".into(),
+            tool: "unsubscribe".into(),
+            input: json!({ "app": "google", "message_id": "m1" }),
+            issuer: crate::boundary::Issuer::Model,
+        };
+        let mut shown =
+            Shown { recipients: [("list".to_string(), vec!["list.shop.example".to_string()])].into(), content: Default::default(), bound: Default::default(), sent: None };
+        assert_eq!(sent(&a, Some(&shown)), &a.input, "with nothing said, the input is what leaves");
+        shown.sent = Some(json!({ "request": "POST", "to": "https://list.shop.example/u/1", "body": "List-Unsubscribe=One-Click" }));
+        let doc = document(&a, sent(&a, Some(&shown)), "reversible_write", &shown.details(), "unsubscribe me", &[], "", None);
+        assert!(!doc.contains("message_id") && doc.contains("List-Unsubscribe=One-Click"), "{doc}");
     }
 
     #[test]
@@ -326,6 +355,20 @@ mod tests {
         assert_eq!(verdict_of(&review("yes", "x")), None);
         assert_eq!(verdict_of(&review("allow", " ")), None);
         assert_eq!(verdict_of(&[Block::Text { text: "allow".into() }]), None);
+    }
+
+    /// Production, 2026-12-02: the reviewer wrote its allow as text instead
+    /// of calling `review`, the kernel read no answer, and the person was
+    /// asked "Auto Review could not be reached" about an unsubscribe.
+    #[test]
+    fn a_decision_written_as_text_counts() {
+        let text = |t: &str| [Block::Text { text: t.into() }];
+        let allow = r#"{"decision":"allow","reason":"This unsubscribes you from Lennar marketing, as asked."}"#;
+        assert_eq!(verdict_of(&text(allow)), Some(Verdict::Allow("This unsubscribes you from Lennar marketing, as asked.".into())));
+        assert_eq!(verdict_of(&text(&format!("```json\n{allow}\n```"))), Some(Verdict::Allow("This unsubscribes you from Lennar marketing, as asked.".into())));
+        assert_eq!(verdict_of(&text(r#"{"decision":"ask","reason":"unsure"}"#)), Some(Verdict::Ask("unsure".into())));
+        assert_eq!(verdict_of(&text(r#"{"decision":"allow"}"#)), None, "a written decision still needs its reason");
+        assert_eq!(verdict_of(&text("I would allow this.")), None);
     }
 
     #[test]

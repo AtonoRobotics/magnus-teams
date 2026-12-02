@@ -275,7 +275,7 @@ impl Kernel {
 
         // 4. Mandatory outgoing classifier when both private and untrusted
         // content are in the run's context. Fail closed if unreachable.
-        match self.outgoing_finding(a, run).await {
+        match self.outgoing_finding(a, &a.input, run).await {
             Some(None) => {
                 charge_query_bytes(scope_key, qbytes);
                 let _ = self

@@ -173,7 +173,7 @@ impl Kernel {
         if recipients.values().all(|v| v.is_empty()) {
             return Err(format!("{id} names no recipients at {}, so {} would reach no one Magnus can show. {nothing}", f.app, a.tool));
         }
-        Ok(Some(Shown { recipients, content: d.content.iter().map(field).collect(), bound: d.bound.iter().map(field).collect() }))
+        Ok(Some(Shown { recipients, content: d.content.iter().map(field).collect(), bound: d.bound.iter().map(field).collect(), sent: None }))
     }
 
     /// Whether the person has mailed `address` before (#210): the

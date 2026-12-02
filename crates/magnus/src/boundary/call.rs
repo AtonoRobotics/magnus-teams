@@ -135,6 +135,9 @@ impl Kernel {
             if let Some(obj) = outbound_args.as_object_mut() {
                 obj.remove("account_slot");
             }
+            if let Some(schema) = self.read(|s| s.tools.pins.get(&a.tool).map(|p| p.input_schema.clone())) {
+                without_blank_optionals(&mut outbound_args, &schema);
+            }
             let out = t.call(&person, bearer, &f.remote, &outbound_args, &fence, k).await;
             return match out {
                 Ok(o) => {
@@ -295,4 +298,33 @@ pub fn media_type_for(name: &str) -> String {
         _ => "application/octet-stream",
     }
     .to_string()
+}
+
+/// Codex fills every field of a schema and gives the optional ones it does
+/// not use as "" (`compose.rs`, 2026-10-29). An app may refuse an empty value
+/// where an absent one is fine: Canva answered `"continuation": ""` with
+/// "Invalid continuation" 291 times in one run until its budget ran out
+/// (production, 2026-12-02). A top-level "" the tool's schema does not
+/// require is not sent.
+pub(crate) fn without_blank_optionals(args: &mut Value, schema: &Value) {
+    let required: Vec<&str> = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if let Some(obj) = args.as_object_mut() {
+        obj.retain(|k, v| required.contains(&k.as_str()) || !v.as_str().is_some_and(|s| s.trim().is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod blank_tests {
+    use super::*;
+
+    #[test]
+    fn a_blank_optional_field_is_not_sent_to_the_app() {
+        let schema = json!({ "type": "object", "required": ["folder_id"], "properties": { "folder_id": {}, "continuation": {}, "query": {}, "limit": {} } });
+        let mut args = json!({ "folder_id": "", "continuation": "", "query": " ", "limit": 25, "sort_by": "modified_descending" });
+        without_blank_optionals(&mut args, &schema);
+        assert_eq!(args, json!({ "folder_id": "", "limit": 25, "sort_by": "modified_descending" }), "a required field stays, even blank");
+        let mut none_required = json!({ "continuation": "", "design_types": [] });
+        without_blank_optionals(&mut none_required, &json!({ "type": "object" }));
+        assert_eq!(none_required, json!({ "design_types": [] }));
+    }
 }

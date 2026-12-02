@@ -77,6 +77,19 @@ impl Plan {
             Plan::Nothing | Plan::Own => None,
         }
     }
+
+    /// What leaves when the kernel carries it out (`Shown::sent`): a
+    /// one-click POST of RFC 8058's fixed body to the sender's own address;
+    /// for a page or a mail address, nothing, the address is returned. The
+    /// message id the tool is named by never leaves.
+    pub(crate) fn sent(&self) -> Value {
+        match self {
+            Plan::OneClick { url, .. } => json!({ "request": "POST", "to": url, "body": crate::web::ONE_CLICK_BODY, "address_from": "the sender's List-Unsubscribe header" }),
+            Plan::Page { url, .. } => json!({ "request": null, "returned": url, "address_from": "the sender's List-Unsubscribe header" }),
+            Plan::Mail { mailto, .. } => json!({ "request": null, "returned": mailto, "address_from": "the sender's List-Unsubscribe header" }),
+            Plan::Nothing | Plan::Own => json!({ "request": null }),
+        }
+    }
 }
 
 /// A web address of the header's: http or https with a host and no
@@ -227,6 +240,7 @@ impl Kernel {
             recipients: [("list".to_string(), vec![to.to_string()])].into(),
             content: [("sender".to_string(), json!(sender(&message)))].into(),
             bound: [("address".to_string(), json!(address))].into(),
+            sent: Some(plan.sent()),
         }))
     }
 

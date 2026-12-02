@@ -216,6 +216,34 @@ fn a_one_click_unsubscribe_goes_from_a_tainted_run() {
     });
 }
 
+/// What the outgoing checks read an unsubscribe sends: the fixed one-click
+/// body to the sender's own address, or nothing. Production, 2026-12-02:
+/// they read the tool's input instead, judged that the private message id
+/// went to the list's host, and asked the person about each unsubscribe.
+#[test]
+fn the_checks_read_what_an_unsubscribe_sends_not_its_message_id() {
+    let one_click = plan(&message(json!({ "https": ["https://list.shop.example/u/8f3a9c"], "one_click": true }))).sent();
+    assert_eq!(
+        (one_click["request"].clone(), one_click["to"].clone(), one_click["body"].clone()),
+        (json!("POST"), json!("https://list.shop.example/u/8f3a9c"), json!(crate::web::ONE_CLICK_BODY))
+    );
+    let page = plan(&message(json!({ "https": ["https://list.shop.example/manage"], "one_click": false }))).sent();
+    assert_eq!((page["request"].clone(), page["returned"].clone()), (Value::Null, json!("https://list.shop.example/manage")));
+    let mail = plan(&message(json!({ "mailto": ["mailto:leave@list.example"] }))).sent();
+    assert_eq!((mail["request"].clone(), mail["returned"].clone()), (Value::Null, json!("mailto:leave@list.example")));
+    on_big_stacks(async {
+        let (s, _) = gmail(message(json!({ "https": ["https://list.shop.example/u/1"], "one_click": true }))).await;
+        let r = tainted_run(&s).await;
+        let run = s.k.read(|st| st.runs[&r].clone());
+        let person = s.k.person("mo").expect("mo");
+        let shown = s.k.unsubscribe_destinations(&unsubscribe(&r, 1), &run, &person).await.unwrap().expect("a destination");
+        let sent = shown.sent.expect("the gate says what an unsubscribe sends").to_string();
+        assert!(!sent.contains("m1") && !sent.contains("message_id"), "the message id is said to leave: {sent}");
+        assert!(sent.contains(crate::web::ONE_CLICK_BODY) && sent.contains("https://list.shop.example/u/1"), "{sent}");
+        s.done().await;
+    });
+}
+
 /// Without the person's answer, a tainted run's unsubscribe is judged as
 /// any boundary action is (here Auto Review cannot be reached, so it
 /// asks), never put to the envelope.

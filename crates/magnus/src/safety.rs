@@ -231,8 +231,21 @@ fn watch_of(input: Option<Value>) -> Watch {
     }
 }
 
-fn tool_input(blocks: &[Block], tool: &str) -> Option<Value> {
-    blocks.iter().find_map(|b| if let Block::ToolCall { name, input, .. } = b { (name == tool).then(|| input.clone()) } else { None })
+/// A check's answer: its one tool's input, or the same object written as
+/// the reply's text. Each check offers a single tool, and the reviewer
+/// model sometimes writes its answer out instead of calling it (production,
+/// 2026-12-02: an Auto Review allow in text became "could not be reached",
+/// and the person was asked).
+pub(crate) fn tool_input(blocks: &[Block], tool: &str) -> Option<Value> {
+    let called = blocks.iter().find_map(|b| if let Block::ToolCall { name, input, .. } = b { (name == tool).then(|| input.clone()) } else { None });
+    called.or_else(|| blocks.iter().rev().find_map(|b| if let Block::Text { text } = b { written_answer(text) } else { None }))
+}
+
+/// A JSON object written as text, bare or in a code fence.
+fn written_answer(text: &str) -> Option<Value> {
+    let t = text.trim();
+    let t = t.strip_prefix("```json").or_else(|| t.strip_prefix("```")).map_or(t, |rest| rest.trim_end().trim_end_matches("```")).trim();
+    serde_json::from_str::<Value>(t).ok().filter(Value::is_object)
 }
 
 /// `Some(None)`: nothing sensitive. `None`: the classifier could not say.
@@ -247,8 +260,8 @@ fn finding_of(blocks: &[Block]) -> Option<Option<String>> {
 impl Kernel {
     /// What the classifier found in an outgoing action. `None` means it
     /// could not be reached, and the action must not go on its word.
-    pub(crate) async fn outgoing_finding(&self, a: &Action, run: &Run) -> Option<Option<String>> {
-        let doc = json!({ "tool": a.tool, "content": a.input }).to_string();
+    pub(crate) async fn outgoing_finding(&self, a: &Action, content: &Value, run: &Run) -> Option<Option<String>> {
+        let doc = json!({ "tool": a.tool, "content": content }).to_string();
         let messages = vec![Message { role: Role::User, content: vec![Block::Text { text: doc }], state: None }];
         let reply = self.reviewer_call_within(run, "outgoing_classifier", CLASSIFIER_SYSTEM, messages, vec![classify_tool()], Some(CHECK_TIMEOUT_SECS)).await;
         finding_of(&reply.ok()??)

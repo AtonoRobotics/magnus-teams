@@ -96,9 +96,9 @@ impl Kernel {
         let Send { run, call_id, tool, app, audience, input, readers, text, content, covered, standing, .. } = send;
         let action = Action { run: run.id.clone(), call_id: call_id.clone(), step_id: String::new(), tool: tool.into(), input, issuer: Issuer::Model };
         let content = std::iter::once(("text".to_string(), text.to_string())).chain(content).map(|(k, v)| (k, Value::String(v))).collect();
-        let shown = Shown { recipients: [(readers.0.to_string(), readers.1)].into(), content, bound: Default::default() };
+        let shown = Shown { recipients: [(readers.0.to_string(), readers.1)].into(), content, bound: Default::default(), sent: None };
         let hash = shown.hash(tool, &action.input);
-        match self.outgoing_finding(&action, run).await {
+        match self.outgoing_finding(&action, &action.input, run).await {
             None => return hold("the outgoing classifier could not be reached"),
             Some(Some(finding)) => return hold(format!("the outgoing classifier found something sensitive: {finding}")),
             Some(None) => {}
