@@ -126,7 +126,7 @@ async fn stand_in() -> std::io::Result<(Endpoints, Arc<Mutex<Provider>>)> {
 }
 
 fn graph() -> Option<Kind> {
-    provider::kind("microsoft")
+    provider::kinds("microsoft").into_iter().find(|(ch, _)| *ch == Some("mail")).map(|(_, k)| k)
 }
 
 /// Graph: a subscription is made for the inbox's new mail at the push
@@ -176,7 +176,7 @@ async fn a_google_channel_is_opened_replaced_and_stopped() {
     let (ep, p) = stand_in().await.unwrap();
     let http = reqwest::Client::new();
     let now = Utc::now();
-    let drive = provider::kind("google").unwrap();
+    let drive = provider::kinds("google").into_iter().find(|(ch, _)| *ch == Some("drive")).map(|(_, k)| k).unwrap();
     let token = "person-token";
 
     let ch = provider::create(&http, &ep, &drive, token, ADDRESS, BASE, now).await.unwrap();
@@ -201,7 +201,7 @@ async fn a_google_channel_is_opened_replaced_and_stopped() {
     provider::delete(&http, &ep, &drive, token, &next).await.unwrap();
     assert!(p.lock().unwrap().live.is_empty(), "the channel was not stopped");
 
-    let cal = provider::kind("google").unwrap();
+    let cal = provider::kinds("google").into_iter().find(|(ch, _)| *ch == Some("calendar")).map(|(_, k)| k).unwrap();
     let c = provider::create(&http, &ep, &cal, token, ADDRESS, BASE, now).await.unwrap();
     provider::delete(&http, &ep, &cal, token, &c).await.unwrap();
     assert!(p.lock().unwrap().seen.iter().any(|s| s.1 == "/calendar/v3/channels/stop"), "the calendar channel was stopped at another API");
