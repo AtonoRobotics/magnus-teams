@@ -141,7 +141,7 @@ fn available_is_one_of_requires_connected_or_none_needed() {
     assert!(!by("c").available, "its app is not connected");
     assert_eq!(
         by("b").requires,
-        vec![App { id: "google".into(), name: "GOOGLE-GMAIL".into(), connected: false }, App { id: "microsoft".into(), name: "MICROSOFT-OUTLOOK".into(), connected: true }]
+        vec![App { id: "google".into(), name: "GOOGLE".into(), connected: false }, App { id: "microsoft".into(), name: "MICROSOFT".into(), connected: true }]
     );
 }
 

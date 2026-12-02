@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(crate::catalog::client("google").unwrap().kind, "desktop");
         assert_eq!(crate::catalog::client("microsoft").unwrap().kind, "public");
         assert_eq!(crate::catalog::client("microsoft_web").unwrap().client_id, crate::catalog::client("microsoft").unwrap().client_id);
-        assert!(crate::catalog::client("sentry").unwrap().web.is_none(), "Sentry's client lists no web address");
+        assert!(crate::catalog::client("shopify").unwrap().web.is_none(), "Shopify's client lists no web return address");
     }
 
     /// The page is the app, and it tells nothing it loads the address with

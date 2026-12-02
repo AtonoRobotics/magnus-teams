@@ -276,7 +276,7 @@ mod tests {
             assert!(ids.insert(m.id.clone()), "{} twice", m.id);
             well_formed(m, &["dcr", "preregistered", "cimd"]);
         }
-        for p in ["google", "microsoft", "github", "vercel", "slack", "sentry"] {
+        for p in ["google", "microsoft", "github", "vercel", "slack"] {
             let c = super::client(p).unwrap_or_else(|| panic!("{p}"));
             assert!(c.client_id.as_deref().is_some_and(|i| !i.is_empty()) && ["desktop", "confidential", "public"].contains(&c.kind.as_str()), "{p}: {c:?}");
         }

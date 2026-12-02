@@ -68,7 +68,8 @@ impl ReadBack {
 /// or posting it (`send_draft`, `send_message`, `post_message`).
 #[cfg(test)]
 fn sends_a_message(tool: &str, risk: &str) -> bool {
-    risk == "irreversible" && (tool.starts_with("send") || tool.starts_with("post"))
+    let bare = tool.strip_prefix("gmail_").or_else(|| tool.strip_prefix("outlook_")).or_else(|| tool.strip_prefix("chat_")).unwrap_or(tool);
+    risk == "irreversible" && (bare.starts_with("send") || bare.starts_with("post"))
 }
 
 /// What a connector's manifest leaves unread: every message send is read

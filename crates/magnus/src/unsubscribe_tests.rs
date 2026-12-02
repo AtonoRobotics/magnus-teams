@@ -208,7 +208,7 @@ fn a_one_click_unsubscribe_goes_from_a_tainted_run() {
         assert!(posted[0].starts_with("POST /u/8f3a9c "), "{}", posted[0]);
         assert!(posted[0].to_lowercase().contains("content-type: application/x-www-form-urlencoded"), "{}", posted[0]);
         assert!(posted[0].ends_with(crate::web::ONE_CLICK_BODY), "the body carried more than the one-click form: {}", posted[0]);
-        let reads: Vec<Value> = fake.sent().into_iter().filter(|c| c.tool == "get_message").map(|c| c.args).collect();
+        let reads: Vec<Value> = fake.sent().into_iter().filter(|c| c.tool == "gmail_get_message").map(|c| c.args).collect();
         assert!(!reads.is_empty() && reads.iter().all(|a| a == &json!({ "message_id": "m1" })), "{reads:?}");
         let gate = decisions(&s, &r, "c1");
         assert!(!gate.iter().any(|(stage, outcome, rule)| stage == "envelope" || outcome == "stage" || rule.as_deref() == Some(crate::asks::NEW_DESTINATION)), "{gate:?}");
@@ -324,7 +324,7 @@ fn a_mail_address_or_no_header_sends_nothing() {
         let v = s.k.execute(unsubscribe(&r, 1)).await.unwrap();
         let Verdict::Done { text, is_error: false, .. } = v else { panic!("{:?}", decisions(&s, &r, "c1")) };
         assert!(text.contains("leave@shop.example") && text.contains("\"stop\"") && text.contains("Sent with the person's mail tools"), "{text}");
-        assert!(fake.sent().iter().all(|c| c.tool == "get_message"), "something other than the read went to the app");
+        assert!(fake.sent().iter().all(|c| c.tool == "gmail_get_message"), "something other than the read went to the app");
         s.done().await;
         let (s, _) = gmail(message(Value::Null)).await;
         let r = tainted_run(&s).await;
