@@ -82,7 +82,6 @@ provision microsoft_web MICROSOFT
 provision github GH_OAUTH
 provision vercel VERCEL
 provision slack SLACK
-provision sentry SENTRY
 provision asana ASANA
 provision shopify SHOPIFY
 

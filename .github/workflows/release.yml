@@ -199,8 +199,6 @@ jobs:
           VERCEL_CLIENT_ID: ${{ secrets.VERCEL_CLIENT_ID }}
           SLACK_CLIENT_ID: ${{ secrets.SLACK_CLIENT_ID }}
           SLACK_CLIENT_SECRET: ${{ secrets.SLACK_CLIENT_SECRET }}
-          SENTRY_CLIENT_ID: ${{ secrets.SENTRY_CLIENT_ID }}
-          SENTRY_CLIENT_SECRET: ${{ secrets.SENTRY_CLIENT_SECRET }}
           ASANA_CLIENT_ID: ${{ secrets.ASANA_CLIENT_ID }}
           ASANA_CLIENT_SECRET: ${{ secrets.ASANA_CLIENT_SECRET }}
           SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
