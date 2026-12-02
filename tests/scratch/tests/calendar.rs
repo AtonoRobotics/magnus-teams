@@ -63,7 +63,7 @@ async fn calendar_adds_an_event_only_once_the_person_approves_it_reaching_only_g
         }
     }))
     .await;
-    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-calendar", "calendar").await;
+    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-google-workspace", "calendar").await;
     let alice = app.api("alice");
 
     let task = alice.submit("Invite Bob to a planning meeting on Thursday at ten.").await;
@@ -98,7 +98,7 @@ async fn calendar_lists_every_calendar_across_pages() {
         }
     }))
     .await;
-    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-calendar", "calendar").await;
+    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-google-workspace", "calendar").await;
     let alice = app.api("alice");
     let task = alice.submit("Which calendars do I have?").await;
     alice.wait_status(&task, &["completed"]).await;
@@ -127,7 +127,7 @@ async fn calendar_finds_a_time_when_everyone_is_free() {
         }
     }))
     .await;
-    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-calendar", "calendar").await;
+    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-google-workspace", "calendar").await;
     let alice = app.api("alice");
 
     let task = alice.submit("Find an hour Bob and I are both free on Thursday.").await;
@@ -166,7 +166,7 @@ async fn calendar_s_refusals_reach_the_boundary_as_what_they_mean() {
         }
     }))
     .await;
-    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-calendar", "calendar").await;
+    let (app, provider, _image) = signed_in(&m, &api, "google", "magnus-google-workspace", "calendar").await;
     let alice = app.api("alice");
     let scope = "https://www.googleapis.com/auth/calendar";
     api.then(

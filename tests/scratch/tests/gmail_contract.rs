@@ -58,7 +58,7 @@ async fn gmail_s_tools_do_what_they_say_against_gmail() {
     );
     let mf = manifest();
     let images = tempfile::tempdir().unwrap();
-    let out = std::process::Command::new(root().join("brokered/build.sh")).arg("magnus-gmail").arg(images.path()).output().unwrap();
+    let out = std::process::Command::new(root().join("brokered/build.sh")).arg("magnus-google-workspace").arg(images.path()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let digest = String::from_utf8(out.stdout).unwrap().trim().to_string();
     assert_eq!(mf["endpoint"].as_str(), Some(digest.as_str()), "catalog/google.toml names another image than the one built from this commit");

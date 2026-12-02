@@ -33,7 +33,7 @@ async fn gmail_for_alice(m: &FakeModel, gmail: &StandInGmail) -> (TestServer, Fa
 /// and Alice signed in to it.
 async fn brokered_gmail(app: &mut TestServer, gmail: &StandInGmail) -> (FakeOAuthApp, Image) {
     let mf = manifest();
-    let image = image("magnus-gmail");
+    let image = image("magnus-google-workspace");
     assert_eq!(mf["endpoint"].as_str(), Some(image.digest.as_str()), "catalog/google.toml names another image than the one built from this commit");
     let hosts: Vec<String> = mf["hosts"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect();
     assert_eq!(hosts, [HOST, "people.googleapis.com"]);

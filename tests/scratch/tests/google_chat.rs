@@ -18,7 +18,7 @@ const WRITES: [&str; 3] = ["send_message", "update_message", "delete_message"];
 
 async fn chat_signed_in(m: &FakeModel, api: &StandIn) -> (TestServer, magnus_scratch::FakeOAuthApp, magnus_scratch::brokered::Image, StandIn) {
     let identity = StandIn::start("openidconnect.googleapis.com", |r, _| if r.method == "GET" && r.path == "/v1/userinfo" { ok(json!({ "sub": "1" })) } else { not_found() }).await;
-    let (app, provider, image) = signed_in_at(m, &[api, &identity], "google", "magnus-chat", "chat").await;
+    let (app, provider, image) = signed_in_at(m, &[api, &identity], "google", "magnus-google-workspace", "chat").await;
     (app, provider, image, identity)
 }
 
