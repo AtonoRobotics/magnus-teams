@@ -286,7 +286,16 @@ async fn handle(http: reqwest::Client, mut req: Request, mut sink: Sink) -> anyh
         }
         Request::EstimatePrompt(p) => {
             // What a turn would send: the same body, measured, not asked.
-            let full = CompleteParams { model: p.model, settings: p.settings, credential: None, system: p.system, messages: p.messages, tools: p.tools, max_tokens: 0 };
+            let full = CompleteParams {
+                model: p.model,
+                settings: p.settings,
+                credential: None,
+                system: p.system,
+                messages: p.messages,
+                tools: p.tools,
+                max_tokens: 0,
+                conversation: None,
+            };
             let body = match full.settings["api"].as_str().unwrap_or("chat") {
                 "responses" => responses::request_body(&full),
                 _ => chat::request_body(&full),

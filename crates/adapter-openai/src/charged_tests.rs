@@ -15,7 +15,16 @@ async fn turn(api: &str, body: &str) -> Vec<Event> {
         "auth": { "kind": "api_key" },
         "prices": { "gpt-test": { "input": 2.0, "output": 10.0 } },
     });
-    let p = CompleteParams { model: "gpt-test".into(), settings, credential: Some("key".into()), system: String::new(), messages: vec![], tools: vec![], max_tokens: 10 };
+    let p = CompleteParams {
+        model: "gpt-test".into(),
+        settings,
+        credential: Some("key".into()),
+        system: String::new(),
+        messages: vec![],
+        tools: vec![],
+        max_tokens: 10,
+        conversation: None,
+    };
     one_turn(move |req, sink| handle(reqwest::Client::new(), req, sink), p).await.unwrap()
 }
 

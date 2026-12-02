@@ -200,7 +200,7 @@ impl Adapters {
         max_tokens: u32,
         on_text: impl FnMut(&str),
     ) -> Result<TurnOut, AdapterError> {
-        self.complete_with_reasoning(id, model, system, messages, tools, max_tokens, None, on_text).await
+        self.complete_with_reasoning(id, model, system, messages, tools, max_tokens, None, None, on_text).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -213,6 +213,7 @@ impl Adapters {
         tools: Vec<ToolSpec>,
         max_tokens: u32,
         reasoning: Option<&str>,
+        conversation: Option<&str>,
         mut on_text: impl FnMut(&str),
     ) -> Result<TurnOut, AdapterError> {
         let r = self.get(id).await.map_err(|e| AdapterError::unavailable(format!("adapter {id}: {e:#}")))?;
@@ -223,7 +224,7 @@ impl Adapters {
             }
         }
         let credential = self.credential(&cred_name);
-        let params = CompleteParams { model: model.into(), settings, credential, system: system.into(), messages, tools, max_tokens };
+        let params = CompleteParams { model: model.into(), settings, credential, system: system.into(), messages, tools, max_tokens, conversation: conversation.map(String::from) };
         let mut call = proto::Call::open(&r.socket, Request::Complete(params)).await.map_err(|e| AdapterError::unavailable(format!("adapter {id} unreachable: {e}")))?;
         read_turn(&mut call, id, &mut on_text, |v| self.store_refreshed(&cred_name, v)).await
     }
@@ -432,7 +433,16 @@ mod tests {
             })
             .await
         });
-        let params = CompleteParams { model: "m".into(), settings: Value::Null, credential: None, system: String::new(), messages: vec![], tools: vec![], max_tokens: 1 };
+        let params = CompleteParams {
+            model: "m".into(),
+            settings: Value::Null,
+            credential: None,
+            system: String::new(),
+            messages: vec![],
+            tools: vec![],
+            max_tokens: 1,
+            conversation: None,
+        };
         let mut call = loop {
             match proto::Call::open(&socket, Request::Complete(params.clone())).await {
                 Ok(c) => break c,

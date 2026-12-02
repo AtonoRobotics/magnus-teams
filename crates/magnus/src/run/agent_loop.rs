@@ -14,7 +14,7 @@ use crate::events::{ContextRef, Ev};
 use crate::kernel::Kernel;
 use crate::spend::allowance::{allowance_held, scope_of_run, Left, Spender};
 use crate::spend::holds::{Held, Hold};
-use crate::state::Status;
+use crate::state::{Run, Status};
 use anyhow::Result;
 use chrono::Utc;
 use magnus_adapter_proto::ErrorClass;
@@ -183,6 +183,14 @@ impl Kernel {
         }
     }
 
+    /// The conversation a run's model calls belong to
+    /// (`CompleteParams::conversation`): a chat turn's thread, so its
+    /// turns share one cache route, or else the run itself.
+    fn conversation_of(&self, run: &Run) -> String {
+        self.read(|s| s.tasks.get(&run.task).and_then(|t| t.chat.as_ref().filter(|c| c.turn).map(|c| format!("{}/thread/{}", run.person, c.thread))))
+            .unwrap_or_else(|| format!("run/{}", run.id))
+    }
+
     async fn step(self: &Arc<Self>, run_id: &str) -> Result<Flow> {
         let Some(run) = self.read(|s| s.runs.get(run_id).cloned()) else { return Ok(Flow::Stop) };
         if run.status != Status::Running {
@@ -322,6 +330,7 @@ impl Kernel {
             hex::encode(&sha2::Sha256::digest(serde_json::to_vec(&tools)?)[..16])
         };
         let step = run.replies.len() as u32;
+        let conversation = self.conversation_of(&run);
         let (primary_adapter, primary_model) = run.model();
         let mut active_adapter = primary_adapter.to_string();
         let mut active_model = primary_model.to_string();
@@ -389,7 +398,9 @@ impl Kernel {
             let rid = run_id.to_string();
             let out = self
                 .adapters
-                .complete_with_reasoning(&active_adapter, &active_model, &system, messages.clone(), tools.clone(), max_tokens, reasoning.as_deref(), |t| live.send(&rid, t))
+                .complete_with_reasoning(&active_adapter, &active_model, &system, messages.clone(), tools.clone(), max_tokens, reasoning.as_deref(), Some(&conversation), |t| {
+                    live.send(&rid, t)
+                })
                 .await;
             live.end(&rid);
             match out {

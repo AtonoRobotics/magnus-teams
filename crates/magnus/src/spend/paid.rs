@@ -198,7 +198,7 @@ impl Kernel {
         let Call { payer, purpose, adapter, model, system, messages, tools, max_tokens, servers_model, timeout } = c;
         let bill = Bill { payer, purpose, adapter, model, servers_model, timeout };
         let call = async move {
-            let out = self.adapters.complete_with_reasoning(adapter, model, system, messages, tools, max_tokens, reasoning, |_| {}).await;
+            let out = self.adapters.complete_with_reasoning(adapter, model, system, messages, tools, max_tokens, reasoning, None, |_| {}).await;
             out.map(|out| {
                 let usage = out.usage.clone();
                 (out, usage)

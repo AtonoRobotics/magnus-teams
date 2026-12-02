@@ -5,6 +5,10 @@
 pub(crate) mod admission;
 mod agent_loop;
 pub(crate) mod auto_reasoning;
+mod compaction;
+#[cfg(test)]
+mod context_cost_tests;
+mod finding;
 pub mod kind;
 mod loop_calls;
 pub mod lost;
@@ -12,6 +16,8 @@ mod memory;
 mod records;
 pub(crate) use records::validate_plan;
 pub(crate) mod reviewer;
+mod transcript;
+use transcript::transcript;
 
 pub use agent_loop::Flow;
 
@@ -128,10 +134,10 @@ fn harness_text(who: &str, search: bool, sandbox: bool, browser: bool, watched: 
         s.push_str("\nYou cannot search the web; web_fetch still reads a page at a given address, and research_web browses the public web in an isolated worker.\n");
     }
     if sandbox {
-        s.push_str("\nYou have a sandbox, a fresh VM from the sandbox image with /workspace, where tests and demos run.\n");
+        s.push_str("\nYou have a sandbox, a fresh VM from the sandbox image with /workspace, where tests and demos run. Its tools, and your computer's, are offered once find_tools finds them, as a search for \"computer\" does.\n");
     }
     if browser {
-        s.push_str("\nYou can drive a web browser with the browser tools; research_web browses the public web without this run's private data.\n");
+        s.push_str("\nYou can drive a web browser with the browser tools, offered once find_tools finds them, as a search for \"browser\" does; research_web browses the public web without this run's private data.\n");
     }
     s
 }
@@ -146,11 +152,6 @@ fn scope_line(scheduled: bool, scope: &str) -> String {
     } else {
         format!("The person approved this task for this scope; keep to it: {scope}")
     }
-}
-
-/// A conversation as the model reads it: who said what, in order.
-fn transcript(conversation: &[Value]) -> String {
-    conversation.iter().map(|e| format!("{}: {}", e["role"].as_str().unwrap_or("?"), e["text"].as_str().unwrap_or_default())).collect::<Vec<_>>().join("\n\n")
 }
 
 /// A result as the model reads it: whole when it fits, otherwise its start
@@ -264,6 +265,10 @@ impl Kernel {
             first.push(Block::Text { text: index });
         }
         first.push(Block::Text { text: said.clone() });
+        // The time is the run's own: in the system context it would make
+        // every turn's system context differ, and no turn could read the
+        // last one's from the provider's cache.
+        first.push(Block::Text { text: self.time_line(run) });
         // A schedule's run keeps to the scope the person confirmed for it;
         // a one-off task from an accepted card was approved, not scheduled.
         if let Some(scope) = scope {
@@ -341,6 +346,8 @@ impl Kernel {
         let notes = |i: usize| run.cuts.iter().filter(move |c| c.from as usize == i).map(|c| Block::Text { text: c.note.clone() });
         first.extend(notes(0));
         msgs.push(Message { role: Role::User, content: first, state: None });
+        // A long run's older results keep only their start (`compaction`).
+        let compacted = compaction::compacted_before(run.results.values().map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum(), run.replies.len());
         for (i, reply) in run.replies.iter().enumerate() {
             if cut(i) {
                 // A later reset can start inside an earlier one's cut: its
@@ -358,8 +365,9 @@ impl Kernel {
             let mut user = vec![];
             for (id, _, _) in reply.calls() {
                 if let Some(r) = run.results.get(&id) {
-                    let mut content = vec![Block::Text { text: clip(&r.text) }];
-                    if let Some(img) = r.data.as_ref().and_then(|d| d["image_b64"].as_str()) {
+                    let old = i < compacted;
+                    let mut content = vec![Block::Text { text: if old { compaction::compact(&clip(&r.text)) } else { clip(&r.text) } }];
+                    if let Some(img) = r.data.as_ref().and_then(|d| d["image_b64"].as_str()).filter(|_| !old) {
                         content.push(Block::Image { media_type: crate::attachment::image_media(img).into(), data_b64: img.to_string() });
                     }
                     user.push(Block::ToolResult { call_id: id, content, is_error: r.is_error });
@@ -410,20 +418,26 @@ impl Kernel {
             vec![]
         };
         watched.sort();
-        let zone = self.read(|s| s.identity.zone(&run.person));
-        let zone_name = zone.name(&self.cfg.server_zone);
-        let local_now = zone.local(run.created_at);
-        let utc_now = run.created_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let mut text = harness_text(&who, self.web.can_search(), self.sandboxes.available(), self.browser.available(), &watched);
-        text.push_str(&format!(
-            "\nCurrent local time for {who} when this run started: {} ({zone_name}; UTC: {utc_now}). Relative dates and times resolve against it, such as \"today\" or \"tomorrow at 9:00 AM\".\n",
-            local_now.format("%A, %Y-%m-%d %H:%M")
-        ));
         // How they work, beside their zone, once they set it: what a calendar
         // or scheduling action honours.
         let set = self.read(|s| s.identity.preferences_of(&run.person).cloned());
         text.push_str(&crate::scheduling::run_line(&who, set.as_ref()));
         text
+    }
+
+    /// When the run started, in its person's zone: what "today" and
+    /// "tomorrow at 9:00" resolve against.
+    fn time_line(&self, run: &Run) -> String {
+        let who = self.person(&run.person).map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() }).unwrap_or_else(|| run.person.clone());
+        let zone = self.read(|s| s.identity.zone(&run.person));
+        let zone_name = zone.name(&self.cfg.server_zone);
+        let local_now = zone.local(run.created_at);
+        let utc_now = run.created_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        format!(
+            "Current local time for {who} when this run started: {} ({zone_name}; UTC: {utc_now}). Relative dates and times resolve against it, such as \"today\" or \"tomorrow at 9:00 AM\".",
+            local_now.format("%A, %Y-%m-%d %H:%M")
+        )
     }
 
     /// Tools offered to the run's next model call: its catalog, as far as
@@ -445,10 +459,10 @@ impl Kernel {
     /// Every tool there is for this run on this server, before the one rule
     /// of what it may use (`admission`): the built-ins this server can carry
     /// out, the chat and shared tools, the person's families, and their
-    /// connected apps (past `LOAD_ALL`, those found, unless `every`).
+    /// connected apps; past `LOAD_ALL` app tools, and of the browser's and
+    /// the computer's, those found (`finding`), unless `every`.
     pub(crate) async fn tool_catalog(&self, run: &Run, every: bool) -> Vec<ToolSpec> {
-        let mut specs =
-            tools::builtin_specs(self.sandboxes.available(), self.web.can_search(), self.browser.available() || self.cfg.computer.is_some(), self.cfg.computer.is_some());
+        let mut specs = self.server_builtins();
         specs.extend(tools::chat_specs());
         // project_read only where there are reference files to read.
         if !self.read(|s| s.with_authority(&run.id).and_then(|t| t.project).is_some_and(|p| !p.files.is_empty())) {
@@ -460,13 +474,7 @@ impl Kernel {
         if !crate::unsubscribe::reads_mail(&apps) {
             specs.retain(|t| t.name != crate::unsubscribe::TOOL);
         }
-        if apps.len() > tools::LOAD_ALL && !every {
-            let found = self.found_tools(run);
-            specs.extend(apps.into_iter().filter(|t| found.contains(&t.name)));
-            specs.push(tools::find_tools_spec());
-        } else {
-            specs.extend(apps);
-        }
+        let mut specs = self.with_found(run, specs, apps, every);
         specs.extend(crate::shared::specs());
         specs
     }
@@ -487,33 +495,6 @@ impl Kernel {
                 .filter_map(|n| n.as_str().map(String::from))
                 .chain(named)
                 .collect()
-        })
-    }
-
-    /// `find_tools`: the tools of the run's connected apps whose name or
-    /// description holds the words asked for, best first, at most eight;
-    /// from the next model call they are offered with their definitions.
-    pub async fn find_tools(&self, run: &Run, query: &str) -> Value {
-        let words: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(String::from).collect();
-        let mut hits: Vec<(usize, ToolSpec)> = self
-            .app_tool_specs(run)
-            .await
-            .into_iter()
-            .map(|t| {
-                let hay = format!("{} {}", t.name.replace('_', " "), t.description).to_lowercase();
-                (words.iter().filter(|w| hay.contains(w.as_str())).count(), t)
-            })
-            .filter(|(n, _)| *n > 0)
-            .collect();
-        hits.sort_by_key(|a| std::cmp::Reverse(a.0));
-        hits.truncate(8);
-        if hits.is_empty() {
-            return json!({ "tools": [], "found": [], "note": "No tool of the person's connected apps matches. Try other words, or find_apps for an app they have not connected." });
-        }
-        let short = |d: &str| d.chars().take(300).collect::<String>();
-        json!({
-            "tools": hits.iter().map(|(_, t)| json!({ "name": t.name, "does": short(&t.description) })).collect::<Vec<_>>(),
-            "found": hits.iter().map(|(_, t)| t.name.clone()).collect::<Vec<_>>(),
         })
     }
 

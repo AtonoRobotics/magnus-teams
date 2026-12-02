@@ -102,6 +102,7 @@ fn params(model: &str, settings: &Value, credential: Option<String>, messages: V
         messages,
         tools,
         max_tokens: 2048,
+        conversation: None,
     }
 }
 

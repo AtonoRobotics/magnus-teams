@@ -57,14 +57,20 @@ fn input(p: &CompleteParams) -> Vec<Value> {
     out
 }
 
-/// One key for every turn of one conversation: the same model,
-/// instructions and opening item. The provider routes turns with the same
-/// key to the same cache, so each turn's prefix is read from it instead of
-/// charged again; without it turns scatter and most miss.
-fn cache_key(model: &str, system: &str, first: Option<&Value>) -> String {
+/// One key for every turn of one conversation. The provider routes turns
+/// with the same key to the same cache, so each turn's prefix is read from
+/// it instead of charged again; without it turns scatter and most miss.
+/// The conversation the kernel names (a run, or a chat thread across its
+/// turns) is the key; a call naming none is keyed by its model,
+/// instructions and opening item. Keyed by those alone, every chat turn
+/// had a key of its own, since its instructions and opening differ.
+fn cache_key(model: &str, conversation: Option<&str>, system: &str, first: Option<&Value>) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (model, system, first.map(Value::to_string)).hash(&mut h);
+    match conversation {
+        Some(c) => (model, c).hash(&mut h),
+        None => (model, system, first.map(Value::to_string)).hash(&mut h),
+    }
     format!("magnus-{:016x}", h.finish())
 }
 
@@ -85,7 +91,7 @@ pub fn request_body(p: &CompleteParams) -> Value {
         "parallel_tool_calls": s["parallel_tool_calls"].as_bool().unwrap_or(true),
     });
     if s["prompt_cache_key"].as_bool() != Some(false) {
-        body["prompt_cache_key"] = json!(cache_key(&p.model, &p.system, input.first()));
+        body["prompt_cache_key"] = json!(cache_key(&p.model, p.conversation.as_deref(), &p.system, input.first()));
     }
     body["input"] = json!(input);
     if let Some(inc) = s.get("include").filter(|v| v.is_array()) {
@@ -252,6 +258,7 @@ mod tests {
             messages: vec![],
             tools: vec![],
             max_tokens: 1,
+            conversation: None,
         };
         assert_eq!(request_body(&p)["instructions"], json!("SYS"));
     }
@@ -260,7 +267,7 @@ mod tests {
         let text = |t: &str| magnus_adapter_proto::Message { role: Role::User, content: vec![Block::Text { text: t.into() }], state: None };
         let mut messages = vec![text(opening)];
         messages.extend(later.iter().map(|t| text(t)));
-        CompleteParams { model: "m".into(), settings, credential: None, system: "SYS".into(), messages, tools: vec![], max_tokens: 1 }
+        CompleteParams { model: "m".into(), settings, credential: None, system: "SYS".into(), messages, tools: vec![], max_tokens: 1, conversation: None }
     }
 
     /// Every turn of one conversation carries one cache key, so the
@@ -274,6 +281,20 @@ mod tests {
         assert_eq!(key(&turn(json!({}), "Compare the prices.", &["more", "and more"])), first, "a later turn of the same conversation got another key");
         assert_ne!(key(&turn(json!({}), "Check the inbox.", &[])), first, "two conversations shared a key");
         assert_eq!(key(&turn(json!({ "prompt_cache_key": false }), "Compare the prices.", &[])), None, "a provider set not to take the key was sent one");
+    }
+
+    /// A chat thread's turns differ in instructions and opening (its time,
+    /// its growing transcript) yet share one key when the kernel names the
+    /// thread; another thread's differs.
+    #[test]
+    fn a_named_conversation_keys_every_turn_alike() {
+        let key = |opening: &str, conversation: &str| {
+            let mut p = turn(json!({}), opening, &[]);
+            p.conversation = Some(conversation.into());
+            request_body(&p)["prompt_cache_key"].as_str().map(String::from)
+        };
+        assert_eq!(key("person: hi", "p/thread/a"), key("person: hi\n\nyou: hello\n\nperson: more", "p/thread/a"), "a thread's turns got different keys");
+        assert_ne!(key("person: hi", "p/thread/a"), key("person: hi", "p/thread/b"), "two threads shared a key");
     }
 
     /// The conversation is named in the headers too, by its cache key: the

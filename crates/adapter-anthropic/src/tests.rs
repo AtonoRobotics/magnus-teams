@@ -14,7 +14,16 @@ const START: &str =
 async fn turn(body: String, chunked: bool) -> Vec<Event> {
     let addr = provider_once(SSE, body, chunked).await.unwrap();
     let settings = json!({ "base_url": format!("http://{addr}") });
-    let p = CompleteParams { model: "claude-sonnet-test".into(), settings, credential: Some("key".into()), system: String::new(), messages: vec![], tools: vec![], max_tokens: 10 };
+    let p = CompleteParams {
+        model: "claude-sonnet-test".into(),
+        settings,
+        credential: Some("key".into()),
+        system: String::new(),
+        messages: vec![],
+        tools: vec![],
+        max_tokens: 10,
+        conversation: None,
+    };
     one_turn(move |req, sink| handle(reqwest::Client::new(), req, sink), p).await.unwrap()
 }
 

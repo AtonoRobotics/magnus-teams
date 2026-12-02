@@ -111,6 +111,12 @@ pub struct CompleteParams {
     pub messages: Vec<Message>,
     pub tools: Vec<ToolSpec>,
     pub max_tokens: u32,
+    /// The conversation the call belongs to: one run, or one chat thread
+    /// across its turns. Calls naming the same one share the provider's
+    /// cache route, so each reads the prefix the last one left. None names
+    /// none, and an adapter keys by the prompt itself.
+    #[serde(default)]
+    pub conversation: Option<String>,
 }
 
 /// A prompt to measure, without asking: the same system, messages and
@@ -443,7 +449,8 @@ mod redaction {
                         system: String::new(),
                         messages: vec![],
                         tools: vec![],
-                        max_tokens: 1
+                        max_tokens: 1,
+                        conversation: None
                     }),
                 }
             ),
