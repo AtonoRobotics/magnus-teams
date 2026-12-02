@@ -111,7 +111,7 @@ fn a_long_runs_older_results_are_compacted_and_its_newest_kept_whole() {
             assert!(result_of(&msgs, &format!("c{step}")).len() > RESULT_BYTES, "a newest result was compacted: c{step}");
         }
         let total: usize = msgs.iter().flat_map(|m| m.content.iter()).map(|b| serde_json::to_string(b).map(|j| j.len()).unwrap_or(0)).sum();
-        assert!(total < LONG_RUN_REPLIES * RESULT_BYTES / 2, "the context is {total} bytes");
+        assert!(total < LONG_RUN_REPLIES * RESULT_BYTES * 2 / 3, "the context is {total} bytes");
     })
 }
 
@@ -146,5 +146,32 @@ fn the_browser_and_computer_tools_are_offered_once_found() {
         }
         assert!(!offered.iter().any(|t| group(t) == Some("computer")), "the computer's tools came with the browser's");
         assert!(offered.contains(&"find_tools".to_string()), "find_tools left while the computer's tools are still to find");
+    })
+}
+
+/// Production, 2026-12-02: 200 of one person's 320 runs found tools, mostly
+/// the same ones, and each find changed the tool list mid-run, so the
+/// provider read the whole prompt again uncached. A run now starts with
+/// what its person's runs found in the week before it.
+#[test]
+fn a_run_starts_with_the_tools_its_persons_runs_found() {
+    on_big_stacks(async {
+        let s = booted().await;
+        run_of_mos(&s, "r_found_first").await;
+        let all = crate::tools::builtin_specs(true, true, true, true);
+        let browser: Vec<String> = all.iter().filter(|t| group(&t.name) == Some("browser")).map(|t| t.name.clone()).collect();
+        let intent = json!({ "kind": "intent", "run": "r_found_first", "call_id": "f1", "step_id": "f1", "key": "f1", "tool": "find_tools", "input": { "query": "browser" }, "issuer": "model" });
+        let res = json!({ "kind": "tool_result", "run": "r_found_first", "call_id": "f1", "key": "f1", "status": "done", "text": "found", "is_error": false, "data": { "found": browser }, "label": { "untrusted": false, "private": false } });
+        for e in [intent, res] {
+            emit(&s, "kernel", e).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        run_of_mos(&s, "r_found_later").await;
+        let later = s.k.read(|st| st.runs["r_found_later"].clone());
+        let offered: Vec<String> = s.k.with_found(&later, all, vec![], false).into_iter().map(|t| t.name).collect();
+        for t in &browser {
+            assert!(offered.contains(t), "{t}, found by the run before, is not offered from the start");
+        }
+        assert!(!offered.iter().any(|t| group(t) == Some("computer")), "a tool no run found is offered");
     })
 }

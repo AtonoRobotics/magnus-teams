@@ -21,13 +21,17 @@ Every model call resends the whole run. Three things made that expensive:
 
 ## The choice
 
-- **Compaction** (`run/compaction.rs`). Once a run's results together pass
-  48 KB, results older than its newest 4 replies keep their first 1.5 KB and
-  a line saying how many bytes left and that the call can be made again. The
-  call itself stays in the context. The line moves in blocks of 4 replies, so
-  between moves the context still only grows at its end and the cache keeps
-  reading it. A short run is never compacted, and a compacted result is only
-  out of the context, never out of the log.
+- **Compaction** (`run/compaction.rs`). Once the results a run reads whole
+  pass 128 KB, results older than its newest 4 replies keep their first
+  1.5 KB and a line saying how many bytes left and that the call can be made
+  again. The call itself stays in the context. The line moves only when that
+  much has built up past it again, and then to the newest 4 replies, so it
+  moves rarely and far. Between moves the context only grows at its end, and
+  the cache keeps reading it. A short run is never compacted, and a
+  compacted result is only out of the context, never out of the log.
+  (First released moving every 4 replies past 48 KB. Production showed each
+  move made the provider read everything after it again, 40-60k uncached
+  tokens a time, more than the move saved.)
 - **A window on the thread** (`run/transcript.rs`). A turn, and a task from
   chat, reads the thread's newest entries within 24 KB, after a line saying
   how many earlier ones are left out. The window's start moves 8 entries at a
@@ -54,9 +58,29 @@ Every model call resends the whole run. Three things made that expensive:
   what the verifier may call is still every tool, so a parent can hand a
   sub-agent browser tools it has not found itself.
 
+- **A run starts with the tools its person's runs found** (`run/finding.rs`).
+  A tool found mid-run changes the tool list, which comes first in the
+  prompt, so the provider read the whole prompt again uncached: over three
+  days that was 30% of all uncached input, 200 of one person's 320 runs
+  found tools, and most finds were the same mail, calendar, chat and
+  repository tools. A run is now offered from its first call the tools its
+  person's runs found in the 7 days before it started, the 40 most found,
+  and finds mid-run only what is new. A sub-agent still has only what its
+  parent named.
+
 C1 ("the context only grows at its end") now holds between compaction and
-window steps rather than always. Those steps happen once every few replies
-or turns, and each one saves far more than the one cache miss it causes.
+window steps rather than always. A compaction step happens once a run has
+read about 90 KB more, and a window step once every 8 entries of a thread.
+
+## What the cache cannot fix here
+
+Over 14 days of production, each call left uncached a constant part of the
+previous call's prompt, and its size depends on the model alone: about 8k
+tokens on gpt-6.2-sol, 3k on gpt-6.1-sol, under 1k on gpt-6-luna and 180 on
+gpt-6.1-terra. It is the same for chats, reviews and tasks, for every tool
+set and at every run length. The context is not the cause; the provider
+caches the larger models that way. On gpt-6.2-sol that is about 8k
+uncached tokens a call, whatever Magnus sends.
 
 ## Still on every call
 

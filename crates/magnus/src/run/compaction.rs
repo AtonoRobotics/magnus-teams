@@ -2,33 +2,45 @@
 //!
 //! Every model call resends the whole run, so a result read early (a mail,
 //! a page, a list) was paid for again at every later step: an hour of
-//! unsubscribing cost 5% of a week's plan. Once a run's results pass
-//! `COMPACT_AFTER_RESULT_BYTES`, those older than its newest
+//! unsubscribing cost 5% of a week's plan. Once the results the model reads
+//! whole pass `COMPACT_AFTER_RESULT_BYTES`, those older than the newest
 //! `KEEP_WHOLE_RESULT_STEPS` replies keep only their start, and say how much
 //! left. The call that made one is still there, so the model can make it
-//! again. The line moves in blocks of `COMPACT_BLOCK_STEPS` replies, so
-//! between moves the context only grows at its end and the provider's cache
-//! keeps reading it (C1). A short run is never compacted.
+//! again. A short run is never compacted.
+//!
+//! Each move of the line changes the context where it moves, and the
+//! provider reads everything after that point again, uncached: in
+//! production a move every 4 replies cost 40-60k uncached tokens each time,
+//! more than it saved. So the line moves rarely and far: only once that
+//! much has built up again past it, and then to the newest replies. Between
+//! moves the context only grows at its end (C1). The line is worked out
+//! from the run's own results, the same at every call.
 
-/// A run's tool results, in bytes as the model reads them, past which its older ones are compacted.
-pub(crate) const COMPACT_AFTER_RESULT_BYTES: usize = 48_000;
+/// The bytes of whole results, past the line, that move it.
+pub(crate) const COMPACT_AFTER_RESULT_BYTES: usize = 128_000;
 /// How many of the newest replies keep their results whole.
 pub(crate) const KEEP_WHOLE_RESULT_STEPS: usize = 4;
-/// How many replies the compaction line moves by at once.
-pub(crate) const COMPACT_BLOCK_STEPS: usize = 4;
 /// How much of a compacted result stays, in bytes.
 pub(crate) const COMPACTED_RESULT_BYTES: usize = 1_500;
 /// What a compacted result's note adds, in bytes at most: a result this much
 /// over the kept start is left whole, as compacting it would save nothing.
 const NOTE_BYTES: usize = 160;
 
-/// The replies before this one have their results compacted: none while
-/// the run's results together are short, and the line moves in blocks.
-pub(crate) fn compacted_before(result_bytes: usize, replies: usize) -> usize {
-    if result_bytes <= COMPACT_AFTER_RESULT_BYTES || replies <= KEEP_WHOLE_RESULT_STEPS {
-        return 0;
+/// How many of a run's replies have their results compacted, given each
+/// reply's result bytes as the model reads them, oldest first.
+pub(crate) fn compacted_before(reply_result_bytes: &[usize]) -> usize {
+    let mut line = 0;
+    let mut whole = 0;
+    for (i, bytes) in reply_result_bytes.iter().enumerate() {
+        whole += bytes;
+        let replies = i + 1;
+        if whole > COMPACT_AFTER_RESULT_BYTES && replies > line + KEEP_WHOLE_RESULT_STEPS {
+            let to = replies - KEEP_WHOLE_RESULT_STEPS;
+            whole -= reply_result_bytes[line..to].iter().sum::<usize>();
+            line = to;
+        }
     }
-    (replies - KEEP_WHOLE_RESULT_STEPS) / COMPACT_BLOCK_STEPS * COMPACT_BLOCK_STEPS
+    line
 }
 
 /// An older result as the model reads it: its start, and how much is gone.
@@ -49,27 +61,29 @@ mod tests {
 
     #[test]
     fn a_short_run_keeps_every_result() {
-        assert_eq!(compacted_before(COMPACT_AFTER_RESULT_BYTES, 200), 0);
-        assert_eq!(compacted_before(10 * COMPACT_AFTER_RESULT_BYTES, KEEP_WHOLE_RESULT_STEPS), 0);
+        assert_eq!(compacted_before(&[COMPACT_AFTER_RESULT_BYTES / 4; 4]), 0);
+        assert_eq!(compacted_before(&[10 * COMPACT_AFTER_RESULT_BYTES; KEEP_WHOLE_RESULT_STEPS]), 0);
     }
 
-    /// The line moves only in blocks and never back: between moves the
-    /// context grows only at its end.
+    /// Production, 2026-12-02: the line moved every 4 replies, and every
+    /// move made the provider read 40-60k tokens again uncached.
     #[test]
-    fn the_line_moves_in_blocks_and_keeps_the_newest_whole() {
+    fn the_line_moves_rarely_and_keeps_the_newest_whole() {
+        const READ: usize = 10_000;
+        const REPLIES: usize = 100;
         let mut last = 0;
         let mut moves = 0;
-        for replies in 0..100 {
-            let at = compacted_before(COMPACT_AFTER_RESULT_BYTES + 1, replies);
+        for replies in 0..=REPLIES {
+            let at = compacted_before(&vec![READ; replies]);
             assert!(at >= last, "the line moved back at {replies}");
-            assert_eq!(at % COMPACT_BLOCK_STEPS, 0);
             assert!(replies < KEEP_WHOLE_RESULT_STEPS || at <= replies - KEEP_WHOLE_RESULT_STEPS, "a newest reply was compacted at {replies}");
             if at != last {
                 moves += 1;
             }
             last = at;
         }
-        assert!(moves <= 100 / COMPACT_BLOCK_STEPS, "{moves} moves");
+        assert!(last > 0, "a long run was never compacted");
+        assert!(moves <= REPLIES * READ / (COMPACT_AFTER_RESULT_BYTES - KEEP_WHOLE_RESULT_STEPS * READ), "{moves} moves");
     }
 
     #[test]

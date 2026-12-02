@@ -6,6 +6,13 @@
 //! about 10 KB in every call, though most work never opens either. They are
 //! offered once the run finds them, a whole group at once: finding one
 //! browser tool brings all of the browser's.
+//!
+//! A tool found mid-run changes the tool list, which comes first in the
+//! prompt, so the provider reads the whole prompt again uncached: in
+//! production 200 of one person's 320 runs found tools, mostly the same mail
+//! and calendar ones, and each find cost a full re-read. So a run is offered
+//! from its start the tools its person's runs found in the week before it
+//! started, the most found first, and finds mid-run only what is new.
 
 use super::*;
 use crate::tool_registry::{decl, Need, Offer};
@@ -17,6 +24,10 @@ const ALWAYS_OFFERED: &[&str] = &["deliver_file", "open_attachment", "import_att
 const MAX_APP_HITS: usize = 8;
 /// How much of a tool's description a search shows, in characters.
 const SHOWN_DESCRIPTION_CHARS: usize = 300;
+/// How far back a run looks for the tools its person's runs found.
+const RECENTLY_FOUND_DAYS: i64 = 7;
+/// The most recently found tools a run is offered from its start.
+const MAX_RECENTLY_FOUND: usize = 40;
 
 /// The group an on-demand built-in loads with, if it is one: the browser's
 /// tools, or the computer's (its sandbox, its desktop and its own browser).
@@ -55,7 +66,8 @@ impl Kernel {
             specs.extend(apps);
             return specs;
         }
-        let found = self.found_tools(run);
+        let mut found = self.found_tools(run);
+        found.extend(self.recently_found(run));
         let offered = specs.len();
         specs.retain(|t| group(&t.name).is_none() || found.contains(&t.name));
         let mut finding = specs.len() < offered;
@@ -69,6 +81,30 @@ impl Kernel {
             specs.push(tools::find_tools_spec());
         }
         specs
+    }
+
+    /// The tools the person's runs found in the week before this run
+    /// started, the most found first: the same at every call of the run.
+    /// A sub-agent has what its parent named, and no more.
+    pub(crate) fn recently_found(&self, run: &Run) -> std::collections::BTreeSet<String> {
+        let since = run.created_at - chrono::Duration::days(RECENTLY_FOUND_DAYS);
+        self.read(|s| {
+            if s.sub_agents.get(&run.id).is_some() {
+                return Default::default();
+            }
+            let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+            for r in s.runs.values().filter(|r| r.person == run.person && r.id != run.id && r.created_at >= since && r.created_at < run.created_at) {
+                for i in r.intents.values().filter(|i| i.tool == "find_tools") {
+                    let found = i.result.as_ref().filter(|res| !res.is_error).and_then(|res| res.data.as_ref()).and_then(|d| d["found"].as_array().cloned()).unwrap_or_default();
+                    for n in found.iter().filter_map(|n| n.as_str()) {
+                        *counts.entry(n.to_string()).or_default() += 1;
+                    }
+                }
+            }
+            let mut most: Vec<(String, usize)> = counts.into_iter().collect();
+            most.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            most.into_iter().take(MAX_RECENTLY_FOUND).map(|(n, _)| n).collect()
+        })
     }
 
     /// `find_tools`: the tools of the run's connected apps whose name or

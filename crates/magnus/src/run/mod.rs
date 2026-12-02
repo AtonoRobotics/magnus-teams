@@ -347,7 +347,9 @@ impl Kernel {
         first.extend(notes(0));
         msgs.push(Message { role: Role::User, content: first, state: None });
         // A long run's older results keep only their start (`compaction`).
-        let compacted = compaction::compacted_before(run.results.values().map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum(), run.replies.len());
+        let read: Vec<usize> =
+            run.replies.iter().map(|r| r.calls().iter().filter_map(|(id, _, _)| run.results.get(id)).map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum()).collect();
+        let compacted = compaction::compacted_before(&read);
         for (i, reply) in run.replies.iter().enumerate() {
             if cut(i) {
                 // A later reset can start inside an earlier one's cut: its
