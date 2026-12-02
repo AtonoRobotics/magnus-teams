@@ -60,7 +60,12 @@ or turns, and each one saves far more than the one cache miss it causes.
 
 ## Still on every call
 
-The 55 tools still offered by default are about 44.5 KB. Inside a
-run they are read from cache after the first call. Most of that is a few
-long descriptions (`task_complete` alone is 5 KB), which are text to shorten
-rather than tools to hide.
+The 55 tools still offered by default are about 41 KB: 19 KB of
+descriptions, 4.5 KB of parameter descriptions and 17 KB of schema
+structure (`task_complete`'s and `show`'s components are most of it).
+Inside a run they are read from cache after the first call.
+
+The 20 longest descriptions were rewritten shorter (owner, same day:
+"shorten the long tool descriptions too"), 14.1 KB to 12.0 KB. Each kept
+every field, value, limit and refusal rule: a rule the description drops
+is learned from a refused call instead, which costs more than its words.
