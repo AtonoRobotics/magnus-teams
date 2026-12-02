@@ -91,3 +91,24 @@ fn each_turn_caches_the_instructions_and_the_conversation_so_far() {
     let empty = request_body("claude-sonnet-test", &json!({}), "", &[], &[], 10);
     assert_eq!(empty["system"], json!(""), "an empty system prompt was sent as a block");
 }
+
+#[test]
+fn thinking_is_adaptive_where_the_model_takes_it() {
+    let level = |l: &str| json!({ "reasoning_effort": l });
+    let body = request_body("claude-opus-5-5", &level("high"), "SYS", &[], &[], 16000);
+    assert_eq!(body["thinking"], json!({ "type": "adaptive" }));
+    assert_eq!(body["output_config"], json!({ "effort": "high" }));
+    assert!(body["thinking"].get("budget_tokens").is_none(), "a fixed budget is rejected by current models");
+    assert_eq!(request_body("claude-opus-5-5", &level("off"), "", &[], &[], 10)["output_config"]["effort"], "low", "off cannot disable thinking here");
+    let auto = request_body("claude-opus-5-5", &json!({}), "", &[], &[], 10);
+    assert_eq!(auto["thinking"]["type"], "adaptive");
+    assert!(auto.get("output_config").is_none(), "no level sends no effort");
+    for m in ["claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-8", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] {
+        assert_eq!(request_body(m, &level("low"), "", &[], &[], 10)["thinking"]["type"], "adaptive", "{m}");
+    }
+    for m in ["claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-1", "claude-sonnet-4", "claude-sonnet-4-20250514", "claude-3-7-sonnet-latest"] {
+        let b = request_body(m, &level("medium"), "", &[], &[], 10);
+        assert_eq!(b["thinking"], json!({ "type": "enabled", "budget_tokens": 8192 }), "{m}");
+        assert!(request_body(m, &json!({}), "", &[], &[], 10).get("thinking").is_none(), "{m} thought with no level and no budget");
+    }
+}

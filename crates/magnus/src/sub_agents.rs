@@ -352,6 +352,8 @@ impl Kernel {
             label: (taint.untrusted || taint.private).then_some(taint),
             budget: Some(self.read(|s| child_budget_for(s, &parent, ask.budget_share))),
             model: Some((parent.config.adapter.clone(), parent.config.model.clone())),
+            // The parent's level, picked or chosen on Auto (`auto_reasoning`).
+            reasoning: parent.reasoning().map(String::from),
             ids: Some((task.clone(), child.clone())),
             scope,
             ..Default::default()

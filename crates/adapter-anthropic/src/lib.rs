@@ -1,9 +1,15 @@
 //! Magnus model adapter for the Anthropic Messages API.
 //!
 //! Settings: `base_url` (default https://api.anthropic.com), optional
-//! `anthropic_version`, optional `thinking_budget` (tokens; enables extended
-//! thinking), optional `price_per_mtok` {input, output, cache_read, cache_write}
-//! overriding the built-in price list. The credential is an API key.
+//! `anthropic_version`, optional `thinking_budget` (tokens; older models'
+//! thinking when no level is chosen), optional `price_per_mtok` {input,
+//! output, cache_read, cache_write} overriding the built-in price list. The
+//! credential is an API key.
+//!
+//! Thinking is adaptive on models that take it (Claude 4.6 on): the model
+//! decides from each request whether and how much to think, and the chosen
+//! reasoning level is its effort. Older models get a thinking budget per
+//! level (decisions/2026-12-02-auto-reasoning-is-chosen-per-request.md).
 //!
 //! Signed thinking blocks travel in the turn's opaque state and are sent back
 //! in front of that turn's text and tool calls, as the API requires.
@@ -190,6 +196,18 @@ fn classify_status(status: u16, body: &str) -> (ErrorClass, String) {
     (class, format!("Anthropic returned {status}: {detail}"))
 }
 
+/// Whether a model takes adaptive thinking: every Claude model from 4.6 on.
+/// Older ones (Claude 3, and 4 up to 4.5) reject it and are sent no thinking.
+fn thinks_adaptively(model: &str) -> bool {
+    let older = model.starts_with("claude-3")
+        || ["opus", "sonnet", "haiku"].iter().any(|f| {
+            let Some(rest) = model.strip_prefix(&format!("claude-{f}-4")) else { return false };
+            let minor = rest.strip_prefix('-').and_then(|r| r.split('-').next()).and_then(|m| m.parse::<u32>().ok());
+            minor.is_none_or(|m| m <= 5 || m >= 20_000_000)
+        });
+    !older
+}
+
 /// The request body a turn sends: one builder for the asking and the
 /// measuring, so the estimate can never drift from what goes out.
 fn request_body(model: &str, settings: &Value, system: &str, messages: &[proto::Message], tools: &[proto::ToolSpec], max_tokens: u32) -> Value {
@@ -217,18 +235,33 @@ fn request_body(model: &str, settings: &Value, system: &str, messages: &[proto::
         }
         body["tools"] = Value::Array(tool_vals);
     }
-    const THINKING_BUDGET_LOW_TOKENS: u64 = 2048;
-    const THINKING_BUDGET_MEDIUM_TOKENS: u64 = 8192;
-    const THINKING_BUDGET_HIGH_TOKENS: u64 = 16384;
-    let budget = match settings["reasoning_effort"].as_str() {
-        Some("off") => None,
-        Some("low") => Some(THINKING_BUDGET_LOW_TOKENS),
-        Some("medium") => Some(THINKING_BUDGET_MEDIUM_TOKENS),
-        Some("high") => Some(THINKING_BUDGET_HIGH_TOKENS),
-        _ => settings["thinking_budget"].as_u64(),
-    };
-    if let Some(budget) = budget {
-        body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+    let level = settings["reasoning_effort"].as_str();
+    if thinks_adaptively(model) {
+        // These models reject a fixed budget, and the newest cannot turn
+        // thinking off: "off" asks for the least effort instead.
+        body["thinking"] = json!({ "type": "adaptive" });
+        let effort = match level {
+            Some("off") => Some("low"),
+            Some(l @ ("low" | "medium" | "high")) => Some(l),
+            _ => None,
+        };
+        if let Some(e) = effort {
+            body["output_config"] = json!({ "effort": e });
+        }
+    } else {
+        const THINKING_BUDGET_LOW_TOKENS: u64 = 2048;
+        const THINKING_BUDGET_MEDIUM_TOKENS: u64 = 8192;
+        const THINKING_BUDGET_HIGH_TOKENS: u64 = 16384;
+        let budget = match level {
+            Some("off") => None,
+            Some("low") => Some(THINKING_BUDGET_LOW_TOKENS),
+            Some("medium") => Some(THINKING_BUDGET_MEDIUM_TOKENS),
+            Some("high") => Some(THINKING_BUDGET_HIGH_TOKENS),
+            _ => settings["thinking_budget"].as_u64(),
+        };
+        if let Some(budget) = budget {
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+        }
     }
     body
 }

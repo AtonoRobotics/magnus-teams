@@ -287,6 +287,8 @@ impl Kernel {
                 label: Some(Label { untrusted: run.untrusted, private: run.private }),
                 ids: Some((task_id.clone(), run_id)),
                 model: Some((run.config.adapter.clone(), run.config.model.clone())),
+                // The person's pick holds; on Auto the task has its own chosen (`auto_reasoning`).
+                reasoning: run.config.reasoning.clone(),
                 title: Some(title),
                 // The files of the message that started it, and the thread's project.
                 files: task.files.clone(),

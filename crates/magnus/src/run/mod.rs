@@ -4,6 +4,7 @@
 
 pub(crate) mod admission;
 mod agent_loop;
+pub(crate) mod auto_reasoning;
 pub mod kind;
 mod loop_calls;
 pub mod lost;

@@ -209,6 +209,7 @@ impl State {
             }
             Ev::ContextReset(_)
             | Ev::Escalated { .. }
+            | Ev::ReasoningChosen(_)
             | Ev::ModelCall { .. }
             | Ev::Notice { .. }
             | Ev::Intent(_)

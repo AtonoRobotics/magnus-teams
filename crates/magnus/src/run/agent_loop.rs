@@ -310,6 +310,8 @@ impl Kernel {
         if self.may_ask_model(run_id).await?.is_none() {
             return Ok(Flow::Stop);
         }
+        // A run left on Auto has a level chosen for its request first (`auto_reasoning`).
+        let reasoning = self.reasoning_for(&run).await?;
         // The tools first: asking an app for them is how Magnus learns it
         // refuses, which the context's app index then says.
         let tools = self.tools_for(&run).await;
@@ -387,9 +389,7 @@ impl Kernel {
             let rid = run_id.to_string();
             let out = self
                 .adapters
-                .complete_with_reasoning(&active_adapter, &active_model, &system, messages.clone(), tools.clone(), max_tokens, run.config.reasoning.as_deref(), |t| {
-                    live.send(&rid, t)
-                })
+                .complete_with_reasoning(&active_adapter, &active_model, &system, messages.clone(), tools.clone(), max_tokens, reasoning.as_deref(), |t| live.send(&rid, t))
                 .await;
             live.end(&rid);
             match out {

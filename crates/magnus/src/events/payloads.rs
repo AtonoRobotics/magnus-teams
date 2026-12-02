@@ -595,3 +595,16 @@ pub struct PrefetchRecordedPayload {
     #[serde(default)]
     pub label: Label,
 }
+
+/// The level chosen for a run its person left on Auto (`run::auto_reasoning`),
+/// before its first model call: every call of the run carries it, after a
+/// restart too. None when the choice gave none: the provider's default.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ReasoningChosenPayload {
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    /// Why there is no level, when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}

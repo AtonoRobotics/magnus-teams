@@ -162,6 +162,7 @@ impl Ev {
             | Escalated { run, .. }
             | VerifierReply(VerifierReplyPayload { run, .. })
             | ReviewerReply(ReviewerReplyPayload { run, .. })
+            | ReasoningChosen(ReasoningChosenPayload { run, .. })
             | Suspended { run, .. }
             | Resumed { run }
             | Completed { run, .. }

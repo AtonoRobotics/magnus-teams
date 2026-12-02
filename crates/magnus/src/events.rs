@@ -753,6 +753,8 @@ pub enum Ev {
     NoticedWrong(NoticedWrongPayload),
     /// How the person works, proposed from their calendar and settings (`onboarding::schedule`).
     ScheduleNoticed(ScheduleNoticedPayload),
+    /// The reasoning level chosen for a run left on Auto (`run::auto_reasoning`).
+    ReasoningChosen(ReasoningChosenPayload),
 }
 
 #[path = "events_content.rs"]

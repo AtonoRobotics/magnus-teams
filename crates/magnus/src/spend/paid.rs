@@ -188,11 +188,17 @@ impl Kernel {
     /// usage event and the actor that writes it; None, or a call for no
     /// run, records a `charged` change.
     pub(crate) async fn paid_call(&self, c: Call<'_>, record: impl FnOnce(&TurnOut) -> Option<(&'static str, Ev)>) -> Result<Paid, Refused> {
+        self.paid_call_at(c, None, record).await
+    }
+
+    /// `paid_call` at a reasoning effort (`run::auto_reasoning`'s choice is
+    /// made at low); None leaves the provider's default.
+    pub(crate) async fn paid_call_at(&self, c: Call<'_>, reasoning: Option<&str>, record: impl FnOnce(&TurnOut) -> Option<(&'static str, Ev)>) -> Result<Paid, Refused> {
         let quote = self.quote(&c).await;
         let Call { payer, purpose, adapter, model, system, messages, tools, max_tokens, servers_model, timeout } = c;
         let bill = Bill { payer, purpose, adapter, model, servers_model, timeout };
         let call = async move {
-            let out = self.adapters.complete(adapter, model, system, messages, tools, max_tokens, |_| {}).await;
+            let out = self.adapters.complete_with_reasoning(adapter, model, system, messages, tools, max_tokens, reasoning, |_| {}).await;
             out.map(|out| {
                 let usage = out.usage.clone();
                 (out, usage)

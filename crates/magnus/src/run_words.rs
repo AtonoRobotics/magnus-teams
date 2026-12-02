@@ -108,6 +108,13 @@ impl RunWords {
         self.0.iter().filter(|w| trust.contains(&w.source)).filter(kept).map(|w| w.text.as_str()).collect()
     }
 
+    /// The last `earlier_max` parts of a turn's earlier thread these sources
+    /// wrote, oldest first: the conversation just before the request.
+    pub fn earlier_by(&self, trust: &[Source], earlier_max: usize) -> Vec<&Said> {
+        let earlier: Vec<&Said> = self.0.iter().filter(|w| w.part == Part::Earlier && trust.contains(&w.source)).collect();
+        earlier[earlier.len().saturating_sub(earlier_max)..].to_vec()
+    }
+
     /// The addresses the person wrote themselves, in the request or in the
     /// last `earlier_max` parts of a turn's earlier thread: never a tool's
     /// result, the model's words or a schedule's text.

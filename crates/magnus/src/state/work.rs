@@ -181,6 +181,10 @@ pub struct Run {
     /// A model call of the run carried its person's relationship context
     /// (`ContextRef::personal`), so what it writes for others is theirs.
     pub personal: bool,
+    /// What was chosen for it on Auto (`run::auto_reasoning`): None until
+    /// chosen, then the level, or None inside when the choice gave none. Its
+    /// pinned configuration stays what it started with.
+    pub auto_reasoning: Option<Option<String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -215,6 +219,12 @@ impl Run {
             Some((a, m)) => (a, m),
             None => (&self.config.adapter, &self.config.model),
         }
+    }
+
+    /// The reasoning effort its model calls carry: the person's pick, else
+    /// the level chosen for it on Auto; None for the provider's default.
+    pub fn reasoning(&self) -> Option<&str> {
+        self.config.reasoning.as_deref().or(self.auto_reasoning.as_ref().and_then(Option::as_deref))
     }
 
     /// Tool calls from the latest reply that have no result yet, in order.
@@ -333,6 +343,7 @@ pub(super) fn fold_run(runs: &mut HashMap<String, Run>, e: &Event) {
             r.escalated = Some((adapter.clone(), model.clone()));
             r.lost_since = r.replies.len() as u32;
         }
+        Ev::ReasoningChosen(crate::events::ReasoningChosenPayload { level, .. }) => r.auto_reasoning = Some(level.clone()),
         Ev::ModelCall { context, .. } => {
             r.model_calls += 1;
             r.personal |= context.carried_person();
@@ -568,6 +579,7 @@ pub(super) fn created(tasks: &mut BTreeMap<String, Task>, runs: &mut HashMap<Str
             escalated: None,
             past_grant: false,
             personal: false,
+            auto_reasoning: None,
         },
     );
 }
