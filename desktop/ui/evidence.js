@@ -247,17 +247,32 @@ function answerWork(e) {
   return `<div class="answer-work-line" data-work-state="${state}" data-key="work:${esc(e.id)}">${panelLink}${pageLink}</div>`;
 }
 
+/** Render a running task's plan checklist (Claude-style: done ✓, active spinner, upcoming ○).
+ * @param {string} id */
+function livePlanItems(id) {
+  const t = typeof App !== "undefined" ? (App.tasks || []).find(x => x.task_id === id) : null;
+  const units = t?.plan?.units || [];
+  if (!units.length) return "";
+  return units.map(u => {
+    const st = u.status || "pending";
+    const ic = st === "done" ? `<span class="live-plan-ic" aria-hidden="true">✓</span>`
+      : st === "active" ? `<span class="live-plan-ic" aria-hidden="true"><span class="live-plan-spin"></span></span>`
+      : `<span class="live-plan-ic" aria-hidden="true">◌</span>`;
+    return `<li data-plan-state="${esc(st)}">${ic}<span>${esc(u.goal || "")}</span></li>`;
+  }).join("");
+}
+
 /** @type {Record<string, { steps: Step[], status?: string, waiting?: string }>} */
 const LiveSteps = {};
-/** A working turn's live strip: single plain-English line + chevron dropdown.
- * Shown only while the turn is active.
+/** A working turn's live strip: optional calm plan checklist + single borderless
+ * plain-English line + chevron dropdown. Shown only while the turn is active.
  * @param {string} id @param {Step[]|undefined} steps @param {string} [status] @param {string} [waiting] */
 function liveStepsSlot(id, steps, status = "running", waiting = "") {
   LiveSteps[id] = { steps: steps || [], status, waiting };
   const label = liveWorkHeadline(steps || [], status, waiting);
   const n = (steps || []).length;
   const count = n ? `${n} ${n === 1 ? "step" : "steps"}` : "";
-  return `<details class="live-work" data-live-work="${esc(id)}" data-live-state="${esc(status)}"><summary><span class="live-work-dot" aria-hidden="true"></span><span class="live-work-label" data-live-label="${esc(id)}">${esc(label)}</span><span class="live-work-count" data-live-count="${esc(id)}">${esc(count)}</span><span class="work-chevron" aria-hidden="true"></span></summary><ol class="step-list" data-steps-live="${esc(id)}"></ol></details>`;
+  return `<ol class="live-plan" data-plan-live="${esc(id)}">${livePlanItems(id)}</ol><details class="live-work" data-live-work="${esc(id)}" data-live-state="${esc(status)}"><summary><span class="live-work-dot" aria-hidden="true"></span><span class="live-work-label" data-live-label="${esc(id)}">${esc(label)}</span><span class="live-work-count" data-live-count="${esc(id)}">${esc(count)}</span><span class="work-chevron" aria-hidden="true"></span></summary><ol class="step-list" data-steps-live="${esc(id)}"></ol></details>`;
 }
 
 /** @param {Step[]} steps @param {string} status @param {string} waiting */
@@ -269,6 +284,10 @@ function liveWorkHeadline(steps, status, waiting) {
 
 /** @param {ParentNode|null|undefined} root */
 function liveSteps(root) {
+  for (const el of root?.querySelectorAll?.("[data-plan-live]") || []) {
+    const html = livePlanItems(el.dataset.planLive);
+    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+  }
   for (const el of root?.querySelectorAll?.("[data-steps-live]") || []) {
     const id = el.dataset.stepsLive;
     const entry = LiveSteps[id] || { steps: [], status: "running", waiting: "" };

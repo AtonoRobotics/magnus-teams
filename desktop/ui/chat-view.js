@@ -68,7 +68,7 @@ const ChatView = (() => {
    */
   function layout(o = {}) {
     const id = n => o.side ? "" : ` id="${n}"`;
-    return `<section class="conv${o.side ? " side" : ""}"><header class="conv-head"${id("conv-head")}></header>${o.banners ? `<div id="banners"></div>` : ""}<div${id("thread")} class="thread" aria-live="off"></div><button type="button" class="jump-latest" data-jump-latest hidden>New activity · Jump to latest</button><div class="chat-status small faint" aria-live="polite"></div><div class="sr" data-chat-announce aria-live="polite" aria-atomic="true"></div><div${id("composer")} class="composer-slot"></div></section>`;
+    return `<section class="conv${o.side ? " side" : ""}"><header class="conv-head"${id("conv-head")}></header>${o.banners ? `<div id="banners"></div>` : ""}<div${id("thread")} class="thread" aria-live="off"></div><button type="button" class="jump-latest" data-jump-latest hidden>New activity · Jump to latest</button><div class="chat-approvals" data-chat-approvals></div><div class="chat-status small faint" aria-live="polite"></div><div class="sr" data-chat-announce aria-live="polite" aria-atomic="true"></div><div${id("composer")} class="composer-slot"></div></section>`;
   }
 
   /**

@@ -63,10 +63,11 @@ const slot = sandbox.liveStepsSlot("t3", [{ doing: "Reading a page", state: "run
 assert.match(slot, /class="live-work" data-live-work="t3"/);
 assert.match(slot, /data-steps-live="t3"/);
 const el = { dataset: { stepsLive: "t3" }, innerHTML: "", _html: undefined, closest: () => null };
-sandbox.liveSteps({ querySelectorAll: () => [el] });
+const fakeRoot = { querySelectorAll: sel => sel === "[data-steps-live]" ? [el] : [] };
+sandbox.liveSteps(fakeRoot);
 assert.match(el.innerHTML, /Reading a page/);
 el.innerHTML = "kept";
-sandbox.liveSteps({ querySelectorAll: () => [el] });
+sandbox.liveSteps(fakeRoot);
 assert.equal(el.innerHTML, "kept", "an unchanged slot was redrawn");
 
 // A read-back's reason is in plain words: the server's note names tools.

@@ -20,40 +20,6 @@ const NovaUx = (() => {
     document.body.dataset.novaIntro = onIntro ? "on" : "off";
   }
 
-  function syncTaskReplay() {
-    if (!isNova()) {
-      document.querySelectorAll(".nova-replay").forEach(el => el.remove());
-      return;
-    }
-    const steps = [...document.querySelectorAll("#main .step")];
-    if (steps.length < 2) return;
-    const first = steps[0];
-    const parent = first.parentElement;
-    if (!parent || parent.querySelector(".nova-replay")) return;
-    const bar = document.createElement("div");
-    bar.className = "nova-replay";
-    parent.insertBefore(bar, first);
-    if (typeof TaskReplay !== "undefined" && typeof TaskReplay.mount === "function") {
-      TaskReplay.mount(bar, steps);
-      return;
-    }
-    bar.innerHTML = `<div class="nova-replay-head">
-      <strong class="small">Task Replay</strong>
-      <span class="mono small muted" data-nova-replay-lbl>Step ${steps.length} / ${steps.length}</span>
-    </div>
-    <input type="range" class="nova-replay-range" min="1" max="${steps.length}" value="${steps.length}" aria-label="Scrub task steps">`;
-    const range = /** @type {HTMLInputElement} */ (bar.querySelector(".nova-replay-range"));
-    const lbl = bar.querySelector("[data-nova-replay-lbl]");
-    range.addEventListener("input", () => {
-      const idx = Number(range.value);
-      if (lbl) lbl.textContent = `Step ${idx} / ${steps.length}`;
-      steps.forEach((el, i) => {
-        el.classList.toggle("nova-step-active", i === idx - 1);
-        el.classList.toggle("nova-step-future", i >= idx);
-      });
-    });
-  }
-
   // Apps' segmented pill sits on the title's row, as in the mockup.
   function syncLibraryHead() {
     if (!isNova()) return;
@@ -65,7 +31,6 @@ const NovaUx = (() => {
 
   function sync() {
     syncIntroState();
-    syncTaskReplay();
     syncLibraryHead();
   }
 

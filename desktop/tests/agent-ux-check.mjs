@@ -153,7 +153,9 @@ const stage = read("nova-stage.js") + "\n" + read("nova-stage-view.js");
 const chatCss = read("chat.css");
 
 assert.doesNotMatch(chatCss, /\.chatcard\s+\.rg-main\s+\.sub\s*\{\s*display:\s*none/, "chat.css no longer hides task/sub-agent status subtitles");
-assert.match(app, /<details open data-key="result:/, "inline completed results render expanded by default");
+assert.match(app, /class="msg magnus result" data-result=/, "inline completed results render cleanly without expanded evidence dump");
+assert.match(read("chat-view.js"), /data-chat-approvals/, "ChatView layout includes pinned bottom approval dock");
+assert.match(read("personal-chat.js"), /data-chat-approvals/, "personal-chat populates pinned bottom approval dock");
 assert.match(app, /openPanel\("tasks"\)/, "Tasks opens in the right sidebar");
 assert.doesNotMatch(app, /Panel\.what === `task:\$\{itemId\}` \|\| Panel\.what === `project:\$\{itemId\}`\) closePanel\(\)/, "deleting a task never closes the right sidebar");
 assert.match(app, /if \(Panel\.what === `schedule:\$\{id\}`\) await openPanel\("schedules"\)/, "deleting an open schedule navigates back to Schedules");

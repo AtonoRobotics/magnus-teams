@@ -355,17 +355,18 @@ function entry(e, ui = {}) {
     case "opener": return `<div class="msg magnus" data-opener><div class="small faint">Magnus · ${esc(when(e.at))}</div><div class="small muted">${e.app_title ? `You connected ${esc(e.app_title)}, so I had a look at what I could take over there.` : "You are new here, so I had a look at what I could take over for you."}</div></div>`;
     case "turn": return e.status === "failed" || e.status === "cancelled"
       ? `<div class="msg magnus"><div class="small bad">Could not answer: ${esc(e.text || e.status)}</div></div>`
-      : `<div class="msg magnus">${liveStepsSlot(e.task_id, e.steps, e.status, WAITING[e.waiting_on] || "Paused")}${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}</div>${waitingCard(e.waiting_item, ui)}`;
+      : `<div class="msg magnus">${liveStepsSlot(e.task_id, e.steps, e.status, WAITING[e.waiting_on] || "Paused")}${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}</div>`;
     case "tasks": {
       const done = e.tasks.filter(t => t.status === "completed").length, need = e.tasks.filter(needsYou).length;
       const showHead = e.tasks.length > 1 || need > 0;
       return `<div class="reqgroup chatcard" data-chat-tasks="${esc(e.from_run)}">${showHead ? `<div class="rg-head"><span>From this request</span><span class="small muted num">${done} of ${e.tasks.length} done${need ? ` · ${need} need${need === 1 ? "s" : ""} you` : ""}</span></div>` : ""}
-        <ul class="rg-rows">${e.tasks.map(taskCard).join("")}</ul></div>
-        ${e.tasks.map(t => t.waiting_item && waitingCard(t.waiting_item, ui) ? `<div class="decide" data-for-task="${esc(t.task_id)}">${waitingCard(t.waiting_item, ui)}</div>` : "").join("")}`;
+        <ul class="rg-rows">${e.tasks.map(taskCard).join("")}</ul></div>`;
     }
     case "sub_agents": return subAgentsCard(e, ui);
-    case "result": return `<div class="result" data-result="${esc(e.task_id)}">${ui.movedOn?.has(e.task_id) ? `<blockquote class="asked small"><span class="faint">You asked:</span> ${esc(firstLine(e.text))}</blockquote>` : ""}<details open data-key="result:${esc(e.task_id)}"><summary><span class="ttl">${esc(e.title)}</span> <span class="muted">${esc(firstLine(e.summary))}</span><a class="small see" href="#/task/${enc(e.task_id)}" data-open="task:${esc(e.task_id)}">Outcome</a></summary>
-      <div class="pre">${esc(e.summary || "")}</div>${e.view ? shownFrame(e.id, "The deliverable") : ""}${e.files?.length ? `<div class="previews">${e.files.map(f => filePreview(f, livePages(e))).join("")}</div>` : ""}${evidenceSection(e)}</details></div>`;
+    case "result": {
+      const link = `<div class="answer-work-line" data-work-state="done"><a class="answer-work-main" href="#/task/${enc(e.task_id)}" data-open="task:${esc(e.task_id)}"><span class="step-mark">✓</span><span class="answer-work-summary">${esc(e.title || "Finished task")}</span><span class="answer-work-meta">View in panel</span></a><a class="answer-work-page" href="#/task/${enc(e.task_id)}">Full steps ›</a></div>`;
+      return `<div class="msg magnus result" data-result="${esc(e.task_id)}">${ui.movedOn?.has(e.task_id) ? `<blockquote class="asked small"><span class="faint">You asked:</span> ${esc(firstLine(e.text))}</blockquote>` : ""}<div class="pre">${esc(e.summary || "")}</div>${e.view ? shownFrame(e.id, "The deliverable") : ""}${e.files?.length ? `<div class="previews">${e.files.map(f => filePreview(f, livePages(e))).join("")}</div>` : ""}${link}</div>`;
+    }
     case "connector_card": return appOfferCard(e);
     case "suggestion_card": {
       // Put off ("Not now"), it is kept, to accept or delete later.

@@ -585,9 +585,9 @@ dialog.settings-modal::backdrop {
 }
 
 /* A task's own page (task-page.js): human-readable step-by-step story + future steps beside outcome, files & evidence. */
-.task-page { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 24px; }
+.task-page { width: 100%; max-width: 980px; margin: 0 auto; padding: 0 16px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; }
 .task-page h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
-.tp-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
+.tp-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 .tp-main, .tp-aside { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .tp-back { color: var(--muted); }
 .tp-title { font-size: 22px; font-weight: 600; margin: 6px 0 4px; letter-spacing: -0.015em; overflow-wrap: anywhere; }
@@ -617,7 +617,7 @@ dialog.settings-modal::backdrop {
 .tp-detail > summary { cursor: pointer; color: var(--muted); }
 .tp-detail pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
 .tp-notes { margin: 0; padding-left: 18px; }
-@media (max-width: 900px) {
+@media (max-width: 1040px) {
   .tp-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {

@@ -132,6 +132,12 @@ function personalChat(thread) {
     drawn: (el, entries, view) => {
       bindConnectorActs(el);
       keepHeights(el);
+      const dock = $("[data-chat-approvals]", view.section);
+      if (dock) {
+        const waitIds = [...new Set(entries.flatMap(e => e.kind === "tasks" ? e.tasks.map(t => t.waiting_item) : e.kind === "sub_agents" ? e.agents.map(a => a.waiting_item) : [e.waiting_item]).filter(Boolean))];
+        const cardsHtml = waitIds.map(id => waitingCard(id, view.ui)).filter(Boolean).join("");
+        paint(dock, cardsHtml);
+      }
       for (const [id, text] of Object.entries(view.ui.live)) {
         const liveEl = $(`[data-live="${CSS.escape(id)}"]`, el);
         if (liveEl && text) { patchLive(liveEl, text); loadMarkdownImages(liveEl); }
