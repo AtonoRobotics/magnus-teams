@@ -198,7 +198,11 @@ async fn run(cfg: Config) -> Result<()> {
     crate::reap::reap_inherited();
     // A broken routine catalogue entry stops the server, naming its file.
     crate::routines::load().map_err(anyhow::Error::msg)?;
+    // Fed unchecked while booting; once booted, only while the state lock
+    // and the runtime answer (`crate::watchdog`).
+    let watch = crate::watchdog::start(crate::watchdog::Systemd::from_process(), tokio::runtime::Handle::current());
     let k = crate::kernel::Kernel::boot(cfg).await?;
+    watch.kernel(k.clone());
     let plain = match inherited {
         Some(l) => l,
         None => tokio::net::TcpListener::bind(&listen).await.with_context(|| format!("listen on {listen}"))?,
