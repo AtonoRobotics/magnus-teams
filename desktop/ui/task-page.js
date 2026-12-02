@@ -14,7 +14,7 @@ const TaskPage = (() => {
   /** The longest reason a failed step shows; the whole result is under Details. */
   const MAX_REASON_CHARS = 240;
   /** A plan step's status, as the person reads it and picks it. */
-  const PLAN_SAID = /** @type {Record<string, string>} */ ({ pending: "Not started", active: "Working on it", done: "Done", dropped: "Dropped" });
+  const PLAN_SAID = /** @type {Record<string, string>} */ ({ pending: "Up next", active: "Working on it", done: "Done", dropped: "Dropped" });
   /** How a step went, as a mark and in words. */
   const STEP_MARK = /** @type {Record<string, string>} */ ({ done: "✓", failed: "✗", running: "…", stopped: "–" });
   const STEP_SAID = /** @type {Record<string, string>} */ ({ done: "Done", failed: "Didn't work", running: "Working on it", stopped: "Stopped" });
@@ -34,13 +34,15 @@ const TaskPage = (() => {
     const acts = [
       t.status === "running" ? `<button type="button" data-tp-act="pause">Pause</button>` : "",
       canResume(t) ? `<button type="button" class="primary" data-tp-act="resume">Resume</button>` : "",
-      !ended(t) ? `<button type="button" data-tp-act="stop">Stop</button>` : trashButton(t.task_id, "Delete task", "#/tasks"),
+      !ended(t) ? `<button type="button" data-tp-act="stop">Stop</button>` : trashButton(t.task_id, "Delete task", t.thread ? `#/chat/${enc(t.thread)}` : "#/home"),
     ].join("");
-    const conversation = t.thread ? `<a class="button" href="#/chat/${enc(t.thread)}" data-tp-conversation>Open conversation</a>` : "";
-    return `<a class="small tp-back" href="#/tasks">← Tasks</a>
+    const backHref = t.thread ? `#/chat/${enc(t.thread)}` : "#/home";
+    const backLabel = t.thread ? "← Back to chat" : "← Home";
+    const sideBtn = `<a class="button" href="#/task/${enc(t.task_id)}" data-open="task:${esc(t.task_id)}">Open in side panel</a>`;
+    return `<a class="small tp-back" href="${backHref}" data-tp-conversation>${backLabel}</a>
       <h1 class="tp-title">${esc(t.title || t.text)}</h1>
       <div class="row small tp-state">${pill}${why}</div>
-      <div class="row tp-acts">${acts}${conversation}${moveControl(t.task_id, t.project, App.projects)}</div>`;
+      <div class="row tp-acts">${acts}${sideBtn}${moveControl(t.task_id, t.project, App.projects)}</div>`;
   }
 
   /** What it waits on from the person (the same cards as everywhere), the apps it asked for, and its sub-agents. @param {any} t */
@@ -74,7 +76,7 @@ const TaskPage = (() => {
   /** The plan as a numbered checklist. @param {any} t */
   function planList(t) {
     const units = t.plan?.units || [];
-    if (!units.length) return `<p class="empty">${ended(t) ? "It had no plan." : "No plan yet. Magnus makes one for longer work, and you can add one."}</p>`;
+    if (!units.length) return `<p class="empty">${ended(t) ? "This task did not use a multi-step plan." : "No future steps planned yet. Magnus creates a plan for longer work, or you can add steps."}</p>`;
     return `<ol class="tp-plan">${units.map((/** @type {any} */ u) => {
       const [state, cls, said] = planStatus(u, t);
       return `<li data-unit-status="${esc(state)}"><div class="tp-plan-goal">${esc(u.goal)}${u.done_when ? `<div class="small muted">Done when ${esc(u.done_when)}</div>` : ""}</div><span class="chip ${cls}">${esc(said)}</span></li>`;
@@ -85,14 +87,14 @@ const TaskPage = (() => {
   function planHtml(t) {
     if (S.editing) {
       const units = S.editing.units;
-      return `<h2>Plan</h2>
+      return `<h2>Plan &amp; future steps</h2>
         <ol class="tp-units">${units.map((/** @type {any} */ u, /** @type {number} */ i) => unitEditor(u, i, units.length)).join("")}</ol>
         <div class="row"><button type="button" data-tp-unit="add">Add a step</button></div>
         <p class="small muted">Magnus follows your plan from its next step and keeps it up to date as it works.</p>
         <div class="row"><button type="button" class="primary" data-tp-act="save-plan">Save plan</button><button type="button" data-tp-act="cancel-plan">Cancel</button></div>`;
     }
     const edit = ended(t) ? "" : `<button type="button" class="link small" data-tp-act="edit-plan">${t.plan?.units?.length ? "Edit plan" : "Add a plan"}</button>`;
-    return `<div class="spread"><h2>Plan</h2>${edit}</div>${planList(t)}`;
+    return `<div class="spread"><h2>${ended(t) ? "Plan" : "Plan &amp; future steps"}</h2>${edit}</div>${planList(t)}`;
   }
 
   /** What it delivered, its files, how it was checked and the person's verdict. @param {any} t */
@@ -213,11 +215,17 @@ const TaskPage = (() => {
       <header data-tp="head"></header>
       <section data-tp="waiting" hidden></section>
       <pre class="tp-live" data-tp-live hidden></pre>
-      <form class="tp-composer" data-tp-composer></form>
-      <section data-tp="result" hidden></section>
-      <section data-tp="steps"></section>
-      <section data-tp="plan"></section>
-      <section data-tp="request"></section>
+      <div class="tp-grid">
+        <div class="tp-main">
+          <section data-tp="steps"></section>
+          <section data-tp="plan"></section>
+          <form class="tp-composer" data-tp-composer></form>
+        </div>
+        <div class="tp-aside">
+          <section data-tp="result" hidden></section>
+          <section data-tp="request"></section>
+        </div>
+      </div>
     </article>`);
     const draw = async () => {
       const t = await Server.tasks.get(id);

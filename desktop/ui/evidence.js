@@ -166,36 +166,123 @@ function evidenceSection(t) {
 }
 
 // An answer's steps (`evidence::steps` on the server): each action Magnus
-// took, in plain words, with how it went. A finished answer lists them in its
-// HTML; a turn still working holds a fixed slot that is filled in place, so a
-// new step does not redraw the conversation (see StatusLines above).
+// took, in plain words, with how it went. While a turn is running, it shows
+// an Antigravity-style live work strip (current action + step count + chevron
+// dropdown with grouped operations). Once finished, it collapses into a single
+// scannable line linking to the right-side task panel and the human-readable
+// task page.
 const STEP_SAID = { done: "Done", failed: "Didn't work", running: "Working on it", stopped: "Stopped" };
 const STEP_MARK = { done: "✓", failed: "✗", running: "…", stopped: "–" };
 /** @typedef {{ doing: string, state: string, at?: string }} Step */
-/** @param {Step[]} steps */
-function stepItems(steps) {
-  return steps.map(s => `<li data-step-state="${esc(s.state)}"><span class="step-mark" title="${esc(STEP_SAID[s.state] || s.state)}">${STEP_MARK[s.state] || "·"}</span><span>${esc(s.doing)}</span></li>`).join("");
+/** @typedef {{ doing: string, state: string, items: Step[] }} StepGroup */
+
+/** Group consecutive identical operations so repetitive reads don't flood the list.
+ * @param {Step[]} steps @returns {StepGroup[]} */
+function groupSteps(steps) {
+  /** @type {StepGroup[]} */
+  const groups = [];
+  for (const s of steps || []) {
+    const prev = groups[groups.length - 1];
+    if (prev && prev.doing === s.doing) {
+      prev.items.push(s);
+      if (s.state === "running") prev.state = "running";
+      else if (s.state === "failed" && prev.state !== "running") prev.state = "failed";
+      else if (s.state === "stopped" && prev.state === "done") prev.state = "stopped";
+    } else {
+      groups.push({ doing: s.doing, state: s.state, items: [s] });
+    }
+  }
+  return groups;
 }
-/** A finished answer's steps and what it did, open until the person closes them.
+
+/** Short plain-English headline for a list of steps (up to 2 distinct actions).
+ * @param {Step[]} steps */
+function summarizeSteps(steps) {
+  if (!steps?.length) return "";
+  const seen = [];
+  for (const s of steps) {
+    if (s.doing && !seen.includes(s.doing)) seen.push(s.doing);
+    if (seen.length === 2) break;
+  }
+  const base = seen.join(", ");
+  return seen.length < new Set(steps.map(s => s.doing)).size ? `${base}, and more` : base;
+}
+
+/** Render grouped steps; groups with >1 call expand inline to show each operation.
+ * @param {Step[]} steps */
+function stepItems(steps) {
+  return groupSteps(steps).map(g => {
+    const mark = `<span class="step-mark" title="${esc(STEP_SAID[g.state] || g.state)}">${STEP_MARK[g.state] || "·"}</span>`;
+    if (g.items.length === 1) {
+      return `<li data-step-state="${esc(g.state)}">${mark}<span>${esc(g.doing)}</span></li>`;
+    }
+    const failed = g.items.filter(i => i.state === "failed").length;
+    const sub = g.items.map((i, idx) => `<li data-step-state="${esc(i.state)}"><span class="step-mark" title="${esc(STEP_SAID[i.state] || i.state)}">${STEP_MARK[i.state] || "·"}</span><span>${esc(i.doing)} #${idx + 1}${i.at && typeof when === "function" ? ` <span class="small faint">${esc(when(i.at))}</span>` : ""}</span></li>`).join("");
+    return `<li data-step-state="${esc(g.state)}"><details class="step-group"><summary>${mark}<span>${esc(g.doing)}</span><span class="step-count">${g.items.length}${failed ? ` · ${failed} failed` : ""}</span><span class="work-chevron" aria-hidden="true"></span></summary><ol class="step-sublist">${sub}</ol></details></li>`;
+  }).join("");
+}
+
+/** A finished answer's compact task line: links directly to the right-side
+ * task panel and the full human-readable task page.
  * @param {{ id: string, task_id?: string, steps?: Step[], evidence?: Evidence }} e */
 function answerWork(e) {
   const steps = e.steps || [];
-  if (!steps.length) return "";
-  const failed = steps.filter(s => s.state === "failed").length;
-  const head = `What Magnus did · ${steps.length} ${steps.length === 1 ? "step" : "steps"}${failed ? ` · ${failed} didn't work` : ""}`;
-  return `<details class="answer-work" open data-key="work:${esc(e.id)}"><summary>${esc(head)}</summary><ol class="step-list">${stepItems(steps)}</ol>${evidenceSection({ task_id: e.task_id, title: "", evidence: e.evidence })}</details>`;
+  const receipts = e.evidence?.receipts || [];
+  const notDone = e.evidence?.not_done || [];
+  if (!steps.length && !receipts.length && !notDone.length) return "";
+  const failed = steps.filter(s => s.state === "failed").length + notDone.length;
+  const verified = receipts.some(r => r.read_back?.matches === true);
+  const state = failed ? "failed" : "done";
+  const mark = failed ? "✗" : "✓";
+  const summary = summarizeSteps(steps) || (receipts[0]?.what) || "Completed task";
+  const count = steps.length ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : "";
+  const bits = [count, failed ? `${failed} didn't work` : "", verified ? "Checked" : ""].filter(Boolean).join(" · ");
+  const taskId = e.task_id || "";
+  const panelLink = taskId
+    ? `<a class="answer-work-main" href="#/task/${enc(taskId)}" data-open="task:${esc(taskId)}"><span class="step-mark">${mark}</span><span class="answer-work-summary">${esc(summary)}</span>${bits ? `<span class="answer-work-meta">${esc(bits)}</span>` : ""}</a>`
+    : `<span class="answer-work-main"><span class="step-mark">${mark}</span><span class="answer-work-summary">${esc(summary)}</span>${bits ? `<span class="answer-work-meta">${esc(bits)}</span>` : ""}</span>`;
+  const pageLink = taskId
+    ? `<a class="answer-work-page" href="#/task/${enc(taskId)}">Full steps →</a>`
+    : "";
+  return `<div class="answer-work-line" data-work-state="${state}" data-key="work:${esc(e.id)}">${panelLink}${pageLink}</div>`;
 }
-/** @type {Record<string, Step[]>} */
+
+/** @type {Record<string, { steps: Step[], status?: string, waiting?: string }>} */
 const LiveSteps = {};
-/** A working turn's steps slot. @param {string} id @param {Step[]|undefined} steps */
-function liveStepsSlot(id, steps) {
-  LiveSteps[id] = steps || [];
-  return `<ol class="step-list" data-steps-live="${esc(id)}"></ol>`;
+/** A working turn's live strip: single plain-English line + chevron dropdown.
+ * Shown only while the turn is active.
+ * @param {string} id @param {Step[]|undefined} steps @param {string} [status] @param {string} [waiting] */
+function liveStepsSlot(id, steps, status = "running", waiting = "") {
+  LiveSteps[id] = { steps: steps || [], status, waiting };
+  const label = liveWorkHeadline(steps || [], status, waiting);
+  const n = (steps || []).length;
+  const count = n ? `${n} ${n === 1 ? "step" : "steps"}` : "";
+  return `<details class="live-work" data-live-work="${esc(id)}" data-live-state="${esc(status)}"><summary><span class="live-work-dot" aria-hidden="true"></span><span class="live-work-label" data-live-label="${esc(id)}">${esc(label)}</span><span class="live-work-count" data-live-count="${esc(id)}">${esc(count)}</span><span class="work-chevron" aria-hidden="true"></span></summary><ol class="step-list" data-steps-live="${esc(id)}"></ol></details>`;
 }
+
+/** @param {Step[]} steps @param {string} status @param {string} waiting */
+function liveWorkHeadline(steps, status, waiting) {
+  if (status !== "running") return waiting || "Paused";
+  const active = [...steps].reverse().find(s => s.state === "running") || steps[steps.length - 1];
+  return active?.doing || "Working on it…";
+}
+
 /** @param {ParentNode|null|undefined} root */
 function liveSteps(root) {
   for (const el of root?.querySelectorAll?.("[data-steps-live]") || []) {
-    const html = stepItems(LiveSteps[el.dataset.stepsLive] || []);
+    const id = el.dataset.stepsLive;
+    const entry = LiveSteps[id] || { steps: [], status: "running", waiting: "" };
+    const steps = entry.steps || [];
+    const html = stepItems(steps);
     if (el._html !== html) { el.innerHTML = html; el._html = html; }
+    const box = el.closest("[data-live-work]");
+    if (box) {
+      const lbl = box.querySelector("[data-live-label]");
+      const cnt = box.querySelector("[data-live-count]");
+      const nextLabel = liveWorkHeadline(steps, entry.status || "running", entry.waiting || "");
+      const nextCount = steps.length ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : "";
+      if (lbl && lbl.textContent !== nextLabel) lbl.textContent = nextLabel;
+      if (cnt && cnt.textContent !== nextCount) cnt.textContent = nextCount;
+    }
   }
 }

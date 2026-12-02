@@ -195,7 +195,7 @@ async function boot() {
       else if (t.closest("[data-toggle-inspector]")) {
         e.preventDefault();
         if (Panel.what) closePanel(true);
-        else openPanel(needsMe().length ? "needs" : "activity", { history: true, focus: true });
+        else openPanel(needsMe().length ? "needs" : App.tasks.some(x => !ENDED.includes(x.status)) ? "tasks" : "activity", { history: true, focus: true });
         convHead(App.thread);
       }
       else if (t.closest("[data-panel-back]")) {
@@ -276,8 +276,9 @@ function stop() {
   Panel.rendered=null;Resources.forget("Work");
   Theme.scope(null, null);
   NovaBoxes.scope(null, null);
+  stopPanelLive();
   adminStop();
-  Panel.unwatch?.(); Panel.unwatch=null; Panel.anchors={}; Panel.opener=null; Panel.drawn=null; Panel.what=null; App.draftRecord=null;
+  Panel.unwatch?.(); Panel.unwatch=null; Panel.anchors={}; Panel.layers={}; Panel.opener=null; Panel.drawn=null; Panel.what=null; App.draftRecord=null;
   App.me = null; App.computers = null; App.connectors = null; App.inbox = []; App.staged = []; App.briefing = null; App.tasks = []; App.schedules = []; App.threads = []; App.projects = []; App.workspaces = []; App.thread = null; App.feed = null; App.reported = new Set(); App.reporting = new Set();
   // What one person was typing or filtering by is not the next one's here.
   Panel.lib = { q: "", project: "", kind: "all" };

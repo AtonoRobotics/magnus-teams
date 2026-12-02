@@ -141,10 +141,10 @@ const running = { task_id: "t1", status: "running", title: "Follow up with Edwar
   await ctx.TaskPage.show(main, "t1");
   const head = main.parts.head._html;
   assert.ok(head.includes('data-tp-act="pause"') && head.includes('data-tp-act="stop"') && !head.includes('data-tp-act="resume"'), "a running task cannot be paused and stopped");
-  assert.ok(head.includes('href="#/tasks"'), "the page does not lead back to Tasks");
+  assert.ok(head.includes('href="#/home"'), "a task with no conversation does not lead back to Home");
   assert.match(main.parts.composer._html, />Steer<\/button>/, "a running task has no Steer box");
   assert.match(main.parts.plan._html, /data-tp-act="edit-plan">Edit plan</, "the plan cannot be edited");
-  assert.ok(!head.includes("Open conversation"), "a task with no conversation links to one");
+  assert.ok(head.includes('data-open="task:t1"'), "the task page does not offer Open in side panel");
 
   // Every step, shown at once in plain words.
   const steps = main.parts.steps._html;
@@ -158,7 +158,7 @@ const running = { task_id: "t1", status: "running", title: "Follow up with Edwar
 
   // The plan, in plain words: numbered, with no ids or versions.
   const planRead = main.parts.plan._html;
-  assert.match(planRead, /<ol class="tp-plan"><li data-unit-status="active">[\s\S]*Working on it[\s\S]*Not started/, "the plan's statuses are not plain words");
+  assert.match(planRead, /<ol class="tp-plan"><li data-unit-status="active">[\s\S]*Working on it[\s\S]*Up next/, "the plan's statuses are not plain words");
   assert.ok(!/u1|u2|Version|agent's own account/.test(planRead), "the plan shows its ids or version");
 
   // The plan, edited in place: a step changed, one added, one moved, one removed.
@@ -216,7 +216,7 @@ const running = { task_id: "t1", status: "running", title: "Follow up with Edwar
   const main = fakeMain();
   await ctx.TaskPage.show(main, "t1");
   assert.match(main.parts.head._html, /<span class="chip">completed<\/span>/, "a finished task does not say it finished");
-  assert.match(main.parts.head._html, /data-trash="t1" data-then="#\/tasks"/, "a finished task cannot be deleted");
+  assert.match(main.parts.head._html, /data-trash="t1" data-then="#\/home"/, "a finished task cannot be deleted");
   assert.ok(!main.parts.plan._html.includes("edit-plan"), "a finished task's plan can be edited");
   assert.ok(main.parts.page.attrs.has("data-ended"), "a finished task's result does not lead");
   assert.match(main.parts.plan._html, /<li data-unit-status="not-done">[\s\S]*?Not done<\/span><\/li><li data-unit-status="not-done">/, "a finished task's plan says a step is still being worked on or to come");
@@ -228,34 +228,32 @@ const running = { task_id: "t1", status: "running", title: "Follow up with Edwar
   assert.equal(ctx.location.hash, "#/task/t9", "the new task is not opened");
 }
 
-// A task with a conversation links back to it.
+// A task with a conversation links directly back to it.
 {
   const { ctx } = load({ ...running, thread: "th1" });
   const main = fakeMain();
   await ctx.TaskPage.show(main, "t1");
-  assert.match(main.parts.head._html, /<a class="button" href="#\/chat\/th1" data-tp-conversation>Open conversation<\/a>/, "a task with a conversation does not link back to it");
+  assert.match(main.parts.head._html, /<a class="small tp-back" href="#\/chat\/th1" data-tp-conversation>← Back to chat<\/a>/, "a task with a conversation does not link back to it");
 }
 
-// A row on the Tasks page: where the task stands and its step, in plain words, opening its page.
+// A row in the right-side Tasks tab: where the task stands and its step, in plain words, opening in the side panel.
 {
   const ctx = /** @type {any} */ ({ String, Object, Map, Set, App: { tasks: [], schedules: [] }, ENDED: ["completed", "failed", "cancelled"], WAITING: { question: "waiting for your answer" },
     esc: (/** @type {any} */ s) => String(s ?? ""), enc: encodeURIComponent, when: () => "now", chip: (/** @type {string} */ st) => `<span class="chip">${st}</span>`, icon: () => "" });
   vm.createContext(ctx);
   vm.runInContext(`${read("tasks-schedules.js")}\nthis.taskRow = taskRow;`, ctx);
   const row = ctx.taskRow({ task_id: "t1", title: "Follow up", text: "x", status: "running", recent_steps: [{ doing: "Reading your email", state: "done" }, { doing: "Sending an email", state: "running" }] });
-  assert.match(row, /<a href="#\/task\/t1"><span class="ttl"[^>]*>Follow up<\/span><span class="chip">running<\/span><span class="small muted why">Now: Sending an email<\/span>/, "a running task's row does not say what it is doing");
-  assert.ok(!row.includes("data-open"), "a task's row opens beside a conversation");
+  assert.match(row, /<a href="#\/task\/t1" data-open="task:t1"><span class="ttl"[^>]*>Follow up<\/span><span class="chip">running<\/span><span class="small muted why">Now: Sending an email<\/span>/, "a running task's row does not say what it is doing");
   assert.match(ctx.taskRow({ task_id: "t2", title: "Done one", text: "x", status: "completed", recent_steps: [{ doing: "Sending an email", state: "done" }] }), /Last step: Sending an email/, "a finished task's row does not say its last step");
   assert.match(ctx.taskRow({ task_id: "t3", title: "Asks", text: "x", status: "suspended", waiting_on: "question", needs_you: true }), /<span class="chip warn">Needs you<\/span><span class="small muted why">waiting for your answer</, "a task that needs the person does not say so");
 }
 
-// Wired into the app: every task opens its page, Tasks is a page in the navigation.
+// Wired into the app: #/task/:id opens TaskPage, and Tasks lives in the right-side panel.
 assert.match(app, /route\(\/\^#\\\/task\\\/\(\[\^\/\]\+\)\$\/, \(main, id\) => TaskPage\.show\(main, id\)\);/, "#/task does not draw the task's page");
-assert.match(app, /route\(\/\^#\\\/tasks\$\/, main => showTasks\(main\)\);/, "#/tasks is not a page");
-assert.match(app, /if \(tk\) \{ location\.hash = `#\/task\/\$\{enc\(tk\[1\]\)\}`; return; \}/, "a task still opens beside a conversation");
-assert.match(app, /if \(task\) \{ location\.hash=`#\/task\/\$\{enc\(task\[1\]\)\}`; return; \}/, "a task's row in a conversation does not open its page");
-assert.match(app, /more\("#\/tasks","nav-tasks",/, "Tasks is not in the navigation");
-assert.ok(!/\["tasks", "Tasks"|tasks: \(\) => plain/.test(app), "the panel still has a Tasks tab or a task view");
+assert.match(app, /route\(\/\^#\\\/\(activity\|tasks\|schedules\|files\)\$\/, \(main, k\) => home\(main, k\), true\);/, "#/tasks does not open the right-side Tasks panel");
+assert.match(app, /\["tasks", "Tasks"/, "the right-side panel does not have a Tasks tab");
+assert.match(app, /tasks: \(\) => plain\(tasksView\(\)\)/, "the right-side panel does not have tasksView");
+assert.match(app, /task: taskView/, "the right-side panel does not have taskView");
 assert.ok(index.indexOf('<script src="task-page.js"></script>') > index.indexOf('<script src="tasks-schedules.js"></script>'), "index.html does not load task-page.js");
 assert.match(assets, /\("task-page\.js", "text\/javascript; charset=utf-8", include_bytes!\("\.\.\/\.\.\/\.\.\/\.\.\/desktop\/ui\/task-page\.js"\)\)/, "the server does not serve task-page.js");
 console.log("task page check passed");

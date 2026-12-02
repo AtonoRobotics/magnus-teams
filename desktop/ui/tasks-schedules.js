@@ -45,15 +45,15 @@ function rowLine(t) {
   return last ? `${t.status === "running" ? "Now" : "Last step"}: ${last.doing}` : "";
 }
 
-// A task's row: its title, where it stands, its step, and when. It opens the
-// task's page (#/task/{id}).
+// A task's row: its title, where it stands, its step, and when. Clicking it
+// opens the task in the right-side panel beside the conversation.
 function taskRow(t) {
   const canDelete = typeof ENDED !== "undefined" && ENDED.includes(t.status);
   const delBtn = canDelete
     ? `<button type="button" class="trow-del" data-trash="${esc(t.task_id)}" data-trash-label="Delete task" title="Delete task" aria-label="Delete ${esc(t.title || "task")}">${typeof icon === "function" ? icon("trash") : "×"}</button>`
     : "";
   const pill = t.needs_you ? `<span class="chip warn">Needs you</span>` : chip(t.status);
-  return `<li class="trow" data-state="${STATE(t)}" data-task="${esc(t.task_id)}"><div class="trow-wrap"><a href="#/task/${enc(t.task_id)}"><span class="ttl" title="${esc(t.text)}">${esc(t.title)}</span>${pill}<span class="small muted why">${esc(rowLine(t))}</span><span class="small faint when">${esc(when(t.ended_at || t.created_at))}</span></a>${delBtn}</div></li>`;
+  return `<li class="trow" data-state="${STATE(t)}" data-task="${esc(t.task_id)}"><div class="trow-wrap"><a href="#/task/${enc(t.task_id)}" data-open="task:${esc(t.task_id)}"><span class="ttl" title="${esc(t.text)}">${esc(t.title)}</span>${pill}<span class="small muted why">${esc(rowLine(t))}</span><span class="small faint when">${esc(when(t.ended_at || t.created_at))}</span></a>${delBtn}</div></li>`;
 }
 
 // A group: its request and progress, the tasks that need the person in
@@ -97,51 +97,31 @@ function tasksView() {
     const n = sec.groups.reduce((k, g) => k + g.count[sec.state], 0);
     const cap = LIMIT[sec.state] && !MORE.has(sec.state) ? LIMIT[sec.state] : Infinity;
     const left = sec.groups.length - Math.min(cap, sec.groups.length);
-    return `<section class="tsec" data-section="${sec.state}"><h2>${esc(sec.label)} <span class="count">${n}</span></h2>
+    return `<section class="tsec" data-section="${sec.state}"><h3>${esc(sec.label)} <span class="count">${n}</span></h3>
       ${sec.groups.slice(0, cap).map(g => groupBlock(g, sec.state)).join("")}
       ${left ? `<button class="link small" data-more="${sec.state}">Show ${left} more</button>` : ""}</section>`;
   }).join("")}` : (visibleTasks.length ? `${stopBar}${filterBar}<p class="empty">No tasks match that filter.</p>` : offered("No tasks yet. Ask for something in a conversation."));
 }
 
-// How long the filter waits for typing to pause before it redraws the list.
-const TASK_FILTER_WAIT_MS = 150;
-// The Tasks page (#/tasks, in the navigation): every task, in sections by
-// where it stands, each row opening its page. It redraws as the tasks change.
-async function showTasks(main) {
-  const draw = async () => paint(main, `<article class="tasks-page"><h1>Tasks</h1>
-    <p class="muted">What Magnus is doing and has done for you. Open a task to see its steps, its result and how it was checked.</p>
-    <div data-tasks-list>${tasksView()}</div></article>`);
-  let typing = 0;
-  main.addEventListener("click", async e => {
-    const t = /** @type {HTMLElement} */ (e.target);
-    const m = t.closest?.("[data-more]");
-    if (m) { MORE.add(/** @type {HTMLElement} */ (m).dataset.more); return draw(); }
-    const tf = t.closest?.("[data-task-filter]");
-    if (tf) { TaskFilter.state = /** @type {HTMLElement} */ (tf).dataset.taskFilter || "all"; return draw(); }
-    if (!t.closest?.("[data-clear-ended-tasks]")) return;
-    const ended = App.tasks.filter(x => ENDED.includes(x.status));
-    if (!ended.length || !await ask(`Move ${ended.length} ended task${ended.length === 1 ? "" : "s"} to the trash? You can restore them from Trash.`, "Clear ended tasks")) return;
-    try {
-      await Promise.all(ended.map(x => Server.trash.add(x.task_id)));
-      toast(`Cleared ${ended.length} ended task${ended.length === 1 ? "" : "s"}.`);
-      await refresh();
-    } catch (err) { toast(/** @type {Error} */ (err).message); }
-  });
-  main.addEventListener("input", e => {
-    const inp = /** @type {HTMLInputElement} */ (e.target);
-    if (inp.id !== "tasks-q") return;
-    const pos = [inp.selectionStart ?? inp.value.length, inp.selectionEnd ?? inp.value.length];
-    TaskFilter.q = inp.value;
-    clearTimeout(typing);
-    typing = setTimeout(async () => {
-      await draw();
-      const next = /** @type {HTMLInputElement | null} */ (main.querySelector("#tasks-q"));
-      if (next) { next.focus(); try { next.setSelectionRange(pos[0], pos[1]); } catch { /* not a text field */ } }
-    }, TASK_FILTER_WAIT_MS);
-  });
-  App.redraw = draw;
-  onLeave(() => { if (App.redraw === draw) App.redraw = null; clearTimeout(typing); });
-  await draw();
+// Plain-English plan and steps for the right-side task panel.
+function plan(t) {
+  const units = t.plan?.units || [];
+  if (!units.length) return `<p class="empty">No plan yet. Magnus adds one for longer work.</p>`;
+  const ended = ["completed", "failed", "cancelled"].includes(t.status);
+  const said = { done: ["ok", "Done"], active: ["run", "Working on it"], dropped: ["", "Dropped"], pending: ["", "Up next"] };
+  return `<ol class="tp-plan">${units.map(u => {
+    const st = u.status || "pending";
+    const [cls, label] = ended && (st === "active" || st === "pending") ? ["", "Not done"] : (said[st] || ["", "Up next"]);
+    return `<li data-unit-status="${esc(st)}"><div class="tp-plan-goal">${esc(u.goal)}${u.done_when ? `<div class="small muted">Done when ${esc(u.done_when)}</div>` : ""}</div><span class="chip ${cls}">${esc(label)}</span></li>`;
+  }).join("")}</ol>`;
+}
+
+function trace(tl) {
+  const steps = (tl.steps || []).filter(s => s.calls?.length || String(s.text || "").trim()).map(s => `<div class="step">
+    ${s.text ? `<p class="small">${esc(s.text)}</p>` : ""}
+    <ol class="step-list">${stepItems((s.calls || []).map(c => ({ doing: c.doing || c.tool, state: c.is_error ? "failed" : c.result != null ? "done" : "running" })))}</ol>
+  </div>`).join("");
+  return steps || `<p class="empty">No steps yet.</p>`;
 }
 
 // An empty Tasks or Schedules: what Magnus offered to take over (its ideas

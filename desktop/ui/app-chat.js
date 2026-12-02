@@ -107,11 +107,10 @@ route(/^#\/(?:home|chat)?$/, main => home(main), true);
 route(/^#\/draft\/([^/]+)$/, () => { location.replace("#/chat/new"); }, true);
 route(/^#\/chat\/new$/, m => showNewChat(m), true);
 route(/^#\/chat\/new\/([^/]+)$/, (m, project) => showNewChat(m, project), true);
-// Where the views over schedules, files and decisions used to be pages:
-// each opens beside the latest conversation. Tasks is a page of its own.
+// Where the views over tasks, schedules, files and decisions open beside the
+// latest conversation.
 route(/^#\/inbox$/, main => home(main, "needs"), true);
-route(/^#\/(activity|schedules|files)$/, (main, k) => home(main, k), true);
-route(/^#\/tasks$/, main => showTasks(main));
+route(/^#\/(activity|tasks|schedules|files)$/, (main, k) => home(main, k), true);
 route(/^#\/projects$/, main => Projects.showList(main));
 route(/^#\/briefing$/, main => NovaPages.showBriefing(main));
 route(/^#\/approve(?:\?(.*))?$/, (main, qs) => MobileApprove.show(main, qs));
@@ -356,7 +355,7 @@ function entry(e, ui = {}) {
     case "opener": return `<div class="msg magnus" data-opener><div class="small faint">Magnus · ${esc(when(e.at))}</div><div class="small muted">${e.app_title ? `You connected ${esc(e.app_title)}, so I had a look at what I could take over there.` : "You are new here, so I had a look at what I could take over for you."}</div></div>`;
     case "turn": return e.status === "failed" || e.status === "cancelled"
       ? `<div class="msg magnus"><div class="small bad">Could not answer: ${esc(e.text || e.status)}</div></div>`
-      : `<div class="msg magnus"><div class="small faint">${e.status === "running" ? "Working on it…" : esc(WAITING[e.waiting_on] || "paused")}</div>${liveStepsSlot(e.task_id, e.steps)}${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}</div>${waitingCard(e.waiting_item, ui)}`;
+      : `<div class="msg magnus">${liveStepsSlot(e.task_id, e.steps, e.status, WAITING[e.waiting_on] || "Paused")}${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}</div>${waitingCard(e.waiting_item, ui)}`;
     case "tasks": {
       const done = e.tasks.filter(t => t.status === "completed").length, need = e.tasks.filter(needsYou).length;
       const showHead = e.tasks.length > 1 || need > 0;

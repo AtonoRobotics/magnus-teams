@@ -154,11 +154,10 @@ const chatCss = read("chat.css");
 
 assert.doesNotMatch(chatCss, /\.chatcard\s+\.rg-main\s+\.sub\s*\{\s*display:\s*none/, "chat.css no longer hides task/sub-agent status subtitles");
 assert.match(app, /<details open data-key="result:/, "inline completed results render expanded by default");
-assert.doesNotMatch(app, /openPanel\("tasks"\)/, "Tasks still opens in the right sidebar");
+assert.match(app, /openPanel\("tasks"\)/, "Tasks opens in the right sidebar");
 assert.doesNotMatch(app, /Panel\.what === `task:\$\{itemId\}` \|\| Panel\.what === `project:\$\{itemId\}`\) closePanel\(\)/, "deleting a task never closes the right sidebar");
 assert.match(app, /if \(Panel\.what === `schedule:\$\{id\}`\) await openPanel\("schedules"\)/, "deleting an open schedule navigates back to Schedules");
-assert.ok(!app.includes('["tasks", "Tasks"'), "the right sidebar still has a Tasks tab");
-for (const tab of ['["activity", "Activity"', '["schedules", "Routines"', '["needs", "Approvals"', '["files", "Files"', '["apps", "Apps"']) {
+for (const tab of ['["activity", "Activity"', '["tasks", "Tasks"', '["schedules", "Routines"', '["needs", "Approvals"', '["files", "Files"', '["apps", "Apps"']) {
   assert.ok(app.includes(tab), `right sidebar top bar includes tab ${tab}`);
 }
 assert.match(app, /NovaStage\.shell\(\{ kind, title, head, backBtn, tabsHtml, body[,} ]/, "Nova right sidebar receives top-bar tabsHtml");

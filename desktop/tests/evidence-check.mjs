@@ -11,7 +11,7 @@ import vm from "node:vm";
 const here = dirname(fileURLToPath(import.meta.url));
 const ui = name => readFileSync(join(here, "../ui", name), "utf8");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const sandbox = { esc, when: t => String(t) };
+const sandbox = { esc, enc: encodeURIComponent, when: t => String(t) };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(ui("evidence.js"), sandbox);
 
@@ -36,23 +36,33 @@ assert.equal(sandbox.evidenceSection({ evidence: { receipts: [], sources: [], no
 assert.match(ui("index.html"), /<script src="evidence\.js"><\/script>/, "the page does not load evidence.js");
 console.log("evidence-check: ok");
 
-// An answer lists its steps in plain words, open, with what it did after
-// them; a step's words are escaped, and an answer that took no step lists none.
+// A finished answer leaves a single compact line linking to the right-side
+// task panel and the full human-readable task page; its words are escaped.
 const work = sandbox.answerWork({ id: "a:t1", task_id: "t1", steps: [
-  { doing: "Search messages in Microsoft Outlook", state: "done" },
+  { doing: "Search messages in Microsoft", state: "done" },
   { doing: "Move <b>message</b>", state: "failed" },
 ], evidence: { receipts: [sent], not_done: [], sources: [] } });
-assert.match(work, /<details class="answer-work" open data-key="work:a:t1"><summary>What Magnus did · 2 steps · 1 didn&#39;t work<\/summary>/);
-assert.match(work, /data-step-state="done"[\s\S]*Search messages in Microsoft Outlook[\s\S]*data-step-state="failed"/);
+assert.match(work, /class="answer-work-line" data-work-state="failed" data-key="work:a:t1"/);
+assert.match(work, /data-open="task:t1"[\s\S]*Search messages in Microsoft[\s\S]*2 steps · 1 didn&#39;t work · Checked/);
+assert.match(work, /class="answer-work-page" href="#\/task\/t1">Full steps →<\/a>/);
 assert.ok(!work.includes("<b>message</b>"), "a step's words are not escaped");
-assert.match(work, /data-receipts/, "what it did is not under its steps");
 assert.ok(!work.includes("mail__send"), "a tool's name shows");
 assert.equal(sandbox.answerWork({ id: "a:t2", steps: [] }), "");
 
-// A working turn's slot is filled in place, and only when its steps changed.
+// Repeated consecutive operations collapse into an expandable group.
+const grouped = sandbox.stepItems([
+  { doing: "Read message in Google", state: "done" },
+  { doing: "Read message in Google", state: "done" },
+  { doing: "Update page in Notion", state: "running" },
+]);
+assert.match(grouped, /class="step-group"[\s\S]*Read message in Google[\s\S]*class="step-count">2<\/span>/);
+assert.match(grouped, /Update page in Notion/);
+
+// A working turn's live strip updates in place and only redraws when changed.
 const slot = sandbox.liveStepsSlot("t3", [{ doing: "Reading a page", state: "running" }]);
+assert.match(slot, /class="live-work" data-live-work="t3"/);
 assert.match(slot, /data-steps-live="t3"/);
-const el = { dataset: { stepsLive: "t3" }, innerHTML: "", _html: undefined };
+const el = { dataset: { stepsLive: "t3" }, innerHTML: "", _html: undefined, closest: () => null };
 sandbox.liveSteps({ querySelectorAll: () => [el] });
 assert.match(el.innerHTML, /Reading a page/);
 el.innerHTML = "kept";
