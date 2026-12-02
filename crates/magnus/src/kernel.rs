@@ -2,6 +2,8 @@
 //! runs moving. Every change goes through `emit`: append to the log first,
 //! then apply to the projection.
 
+#[cfg(test)]
+pub(crate) mod read_nesting;
 mod types;
 use crate::adapters::Adapters;
 use crate::apps::{AppTool, Mcp};
@@ -301,6 +303,8 @@ impl Kernel {
     }
 
     pub fn read<T>(&self, f: impl FnOnce(&State) -> T) -> T {
+        #[cfg(test)]
+        let _held = read_nesting::Held::enter();
         f(&self.writer.state.read().unwrap_or_else(|e| e.into_inner()))
     }
 

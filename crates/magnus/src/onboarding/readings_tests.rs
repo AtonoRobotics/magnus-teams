@@ -326,3 +326,38 @@ fn a_members_reading_proposes_no_company_facts_from_linear_or_notion() {
         s.done().await;
     });
 }
+
+/// Deciding a follow-up reading takes no state read inside another. Its
+/// check of the tools a reading already called looks up each tool's app,
+/// which reads the state; done under the decision's own read, it
+/// deadlocked production once a commit waited between the two
+/// (2026-12-01).
+#[test]
+fn deciding_a_follow_up_takes_no_read_inside_another() {
+    on_big_stacks(async {
+        let s = boot().await;
+        let connected = |app: &str| Ev::AppConnected { app: app.into(), person: "mo".into(), account: None };
+        app(&s, "google", &["search"]).await;
+        s.k.emit("person:mo", connected("google")).await.unwrap();
+        app(&s, "asana", &["get_my_tasks"]).await;
+        app(&s, "notion", &["search"]).await;
+        let first = discovery_of(&s, "mo").await;
+        let intent = crate::events::IntentPayload {
+            run: first.clone(),
+            call_id: "c1".into(),
+            step_id: "s1.0".into(),
+            key: "k1".into(),
+            tool: "asana__get_my_tasks".into(),
+            input: json!({}),
+            issuer: "model".into(),
+        };
+        s.k.emit("kernel", Ev::Intent(intent)).await.unwrap();
+        end(&s, &first).await;
+        s.k.emit("person:mo", connected("notion")).await.unwrap();
+        crate::kernel::read_nesting::take_nested();
+        let due = s.k.follow_up_due("mo", super::readings::Trigger::Connected("notion"));
+        assert_eq!(crate::kernel::read_nesting::take_nested(), 0, "a state read was taken inside another");
+        assert_eq!(due.map(|(app, _)| app).as_deref(), Some("notion"), "Notion's reading was not due");
+        s.done().await;
+    });
+}

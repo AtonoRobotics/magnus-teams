@@ -18,6 +18,7 @@ use crate::config::Connector;
 use crate::kernel::Kernel;
 use crate::state::State;
 use chrono::Utc;
+use std::collections::BTreeSet;
 
 /// How long after the person's first reading an app they connect gets a
 /// reading of its own: the first week, while they set Magnus up.
@@ -76,13 +77,16 @@ impl Kernel {
         !self.work_apps(person).is_empty()
     }
 
-    /// Whether a reading of the person's already called a tool of `app`.
-    fn read_already(&self, s: &State, person: &str, app: &str) -> bool {
-        s.runs
-            .values()
-            .filter(|r| r.person == person && is_discovery(r))
-            .flat_map(|r| r.intents.values())
-            .any(|i| crate::boundary::facts(self, &i.tool).is_some_and(|f| f.app == app))
+    /// The apps whose tools a reading of the person's already called. The
+    /// tools are gathered under the state lock and their apps looked up
+    /// after it is let go: `boundary::facts` reads the state itself, and a
+    /// read taken under another read deadlocks the server once a commit
+    /// waits between them (std's lock queues new readers behind a waiting
+    /// writer).
+    fn read_already(&self, person: &str) -> BTreeSet<String> {
+        let tools: BTreeSet<String> =
+            self.read(|s| s.runs.values().filter(|r| r.person == person && is_discovery(r)).flat_map(|r| r.intents.values().map(|i| i.tool.clone())).collect());
+        tools.iter().filter_map(|t| crate::boundary::facts(self, t)).map(|f| f.app).collect()
     }
 
     /// The app a follow-up reading is due for, if one is: the person's
@@ -101,15 +105,14 @@ impl Kernel {
         };
         let mut apps = self.work_apps(person);
         apps.sort_by_key(|(app, _)| Some(app.as_str()) != preferred);
+        let read = self.read_already(person);
         self.read(|s| {
             let first = s.tasks.get(&discovery_ids(person).0)?;
             if Utc::now() - first.created_at > chrono::Duration::days(FOLLOW_UP_WINDOW_DAYS) || reading_now(s, person) {
                 return None;
             }
             apps.into_iter().find(|(app, _)| {
-                s.onboarding.first_connected(person, app).is_some_and(|seq| seq > first.seq)
-                    && !s.tasks.contains_key(&follow_up_ids(person, app).0)
-                    && !self.read_already(s, person, app)
+                s.onboarding.first_connected(person, app).is_some_and(|seq| seq > first.seq) && !s.tasks.contains_key(&follow_up_ids(person, app).0) && !read.contains(app.as_str())
             })
         })
     }
