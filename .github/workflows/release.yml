@@ -137,7 +137,7 @@ jobs:
           image=$(sandbox/image.sh)
           brokered="$RUNNER_TEMP/brokered"
           rm -rf "$brokered" && mkdir -p "$brokered"
-          while read -r p; do brokered/build.sh "$p" "$brokered" > /dev/null; done < release/brokered-images
+          while read -r p; do echo "$p $(brokered/build.sh "$p" "$brokered")"; done < release/brokered-images
           sh release/hand-over.sh "${{ github.run_id }}" "$image" "$brokered"
 
   publish:
