@@ -24,6 +24,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub(crate) use tool::chat_answer;
 pub use tool::router;
 pub(crate) use turn::{turn_reply_shows, turn_thread};
 pub(crate) use wake::{due_to_wake, is_reply, news, of_reason, reason, same_app};

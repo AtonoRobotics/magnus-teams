@@ -8,7 +8,7 @@ use crate::events::Ev;
 use crate::extract::Caller;
 use crate::kernel::Kernel;
 use crate::run::kind::RunKind;
-use crate::state::Run;
+use crate::state::{Reply, Run};
 use crate::tools::{Label, Risk};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -29,6 +29,26 @@ const MAX_LISTED: usize = 12;
 /// The runs already asked to say where their work stands: a second ending
 /// without saying ends the run as before.
 static ASKED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// How the ask that a run say where its work stands begins: it is a
+/// notice, and `chat_answer` finds it by these words.
+const NUDGE: &str = "This run has not recorded where its work stands with work_status (done; waiting: what for, what reply on which thread or from whom, by when, and what you will do then; needs_you; or handed_back).";
+
+/// A chat turn's answer. The ask for where its work stands comes after
+/// the turn has answered, so the answer it followed stays, and what the
+/// turn wrote after it is added below: the ask never replaces an answer.
+pub(crate) fn chat_answer(run: &Run, last: String) -> String {
+    answer_after_ask(&run.notices, &run.replies, last)
+}
+
+fn answer_after_ask(notices: &[(u32, i64, String)], replies: &[Reply], last: String) -> String {
+    let Some(step) = notices.iter().find(|(_, _, t)| t.starts_with(NUDGE)).map(|(s, _, _)| *s as usize) else { return last };
+    let texts: Vec<String> = replies.iter().skip(step.saturating_sub(1)).map(|r| r.text().trim().to_string()).filter(|t| !t.is_empty()).collect();
+    if texts.is_empty() {
+        return last;
+    }
+    texts.join("\n\n")
+}
 
 fn few_words(v: &Value) -> Option<String> {
     let t: String = v.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -218,7 +238,11 @@ impl Kernel {
         let here: Vec<String> = self.read(|s| s.open_work.open_of(&run.person).filter(|i| i.concerns(&run.id, &run.task, thread.as_deref())).map(|i| i.id.clone()).collect());
         let changed =
             kind != RunKind::Scheduled && run.intents.values().any(|i| crate::boundary::facts(self, &i.tool).is_some_and(|f| f.connector.is_some() && f.risk != Risk::Read));
-        if here.is_empty() && !changed {
+        // A person's chat turn that changed nothing answered them: an item
+        // merely open in its thread is no reason to ask (owner, 2026-12-02:
+        // answers vanished behind a status line).
+        let asked_here = !here.is_empty() && kind != RunKind::ChatTurn;
+        if !asked_here && !changed {
             return None;
         }
         let first = ASKED.lock().map(|mut a| a.insert(run.id.clone())).unwrap_or(false);
@@ -229,10 +253,8 @@ impl Kernel {
             return None;
         }
         let open = if here.is_empty() { String::new() } else { format!(" Open here: {}.", here.join(", ")) };
-        let again = if kind.is_chat_turn() { " The person sees only this turn's last reply." } else { "" };
-        Some(format!(
-            "This run has not recorded where its work stands with work_status (done; waiting: what for, what reply on which thread or from whom, by when, and what you will do then; needs_you; or handed_back).{open}{again}"
-        ))
+        let again = if kind.is_chat_turn() { " Your answer above is what the person sees; text you write after this is added below it." } else { "" };
+        Some(format!("{NUDGE}{open}{again}"))
     }
 
     /// The section a run's system context carries: the person's open items
@@ -300,5 +322,31 @@ async fn drop_one(State(k): State<Arc<Kernel>>, Caller(p): Caller, Path(id): Pat
         Ok(true) => Json(json!({ "dropped": id })).into_response(),
         Ok(false) => err(StatusCode::NOT_FOUND, "no such open work"),
         Err(e) => internal(e),
+    }
+}
+
+#[cfg(test)]
+mod answer_tests {
+    use super::*;
+    use magnus_adapter_proto::Block;
+
+    fn reply(step: u32, text: &str) -> Reply {
+        Reply { step, seq: step as i64, blocks: vec![Block::Text { text: text.into() }], state: None }
+    }
+
+    /// Production, 2026-12-02: a turn answered, was asked where its work
+    /// stood, called work_status, and its one-line status replaced the
+    /// answer the person had watched arrive.
+    #[test]
+    fn the_status_ask_never_replaces_a_chat_answer() {
+        let answer = "Magnus needs a shared file preview pipeline.";
+        let status = "The Sentry pilot is still waiting on GitHub branch approval.";
+        let replies = vec![reply(0, answer), reply(1, ""), reply(2, status)];
+        let notices = vec![(1, 10, format!("{NUDGE} Open here: work_1."))];
+        let kept = answer_after_ask(&notices, &replies, status.into());
+        assert!(kept.starts_with(answer), "the answer was replaced: {kept}");
+        assert!(kept.ends_with(status), "what came after was dropped: {kept}");
+        let unasked = answer_after_ask(&[], &replies, status.into());
+        assert_eq!(unasked, status, "a turn never asked ends with its last reply");
     }
 }

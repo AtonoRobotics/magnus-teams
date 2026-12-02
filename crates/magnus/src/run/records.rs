@@ -243,6 +243,7 @@ impl Kernel {
     pub(crate) async fn end_chat_turn(self: &Arc<Self>, run: &Run, answer: String) -> Result<()> {
         let rid = run.id.as_str();
         let run = self.read(|s| s.runs.get(rid).cloned()).unwrap_or_else(|| run.clone());
+        let answer = crate::open_work::chat_answer(&run, answer);
         // What the person asked for and did not happen is in the inbox too (K24), in the same write as the turn's end.
         // In an outcome or work turn they asked nothing: what did not happen is what the answer reports.
         let unfinished = self.unfinished_chat_actions(&run);
