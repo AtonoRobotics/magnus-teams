@@ -130,10 +130,15 @@ impl Kernel {
         Ok(level)
     }
 
-    /// One choice call on the run's own model, charged to it: the level it
-    /// names, or why there is none.
+    /// One choice call on the fast worker model when configured (otherwise the
+    /// run's own model), charged to the run: the level it names, or why there
+    /// is none.
     async fn choose_reasoning(&self, run: &Run, words: &RunWords) -> std::result::Result<String, String> {
-        let (adapter, model) = run.model();
+        let worker = self.cfg.model.worker_model();
+        let (adapter, model) = match &worker {
+            Some((a, m)) => (a.as_str(), m.as_str()),
+            None => run.model(),
+        };
         let messages = vec![Message { role: Role::User, content: vec![Block::Text { text: request_doc(words) }], state: None }];
         let call = Call {
             payer: Payer::Run(run, Spender::Extra),
@@ -144,7 +149,7 @@ impl Kernel {
             messages,
             tools: vec![choice_tool()],
             max_tokens: CHOICE_MAX_TOKENS,
-            servers_model: false,
+            servers_model: worker.is_some(),
             timeout: Some(CHOICE_TIMEOUT_SECS),
         };
         let record = |out: &TurnOut| {

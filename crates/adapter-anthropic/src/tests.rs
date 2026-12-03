@@ -116,8 +116,11 @@ fn thinking_is_adaptive_where_the_model_takes_it() {
         assert_eq!(request_body(m, &level("low"), "", &[], &[], 10)["thinking"]["type"], "adaptive", "{m}");
     }
     for m in ["claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-1", "claude-sonnet-4", "claude-sonnet-4-20250514", "claude-3-7-sonnet-latest"] {
-        let b = request_body(m, &level("medium"), "", &[], &[], 10);
+        let b = request_body(m, &level("medium"), "", &[], &[], 16000);
         assert_eq!(b["thinking"], json!({ "type": "enabled", "budget_tokens": 8192 }), "{m}");
-        assert!(request_body(m, &json!({}), "", &[], &[], 10).get("thinking").is_none(), "{m} thought with no level and no budget");
+        let high = request_body(m, &level("high"), "", &[], &[], 16000);
+        assert_eq!(high["thinking"], json!({ "type": "enabled", "budget_tokens": 14976 }), "{m} high budget exceeded default max_tokens");
+        assert!(request_body(m, &level("low"), "", &[], &[], 1024).get("thinking").is_none(), "{m} sent thinking budget >= max_tokens=1024");
+        assert!(request_body(m, &json!({}), "", &[], &[], 16000).get("thinking").is_none(), "{m} thought with no level and no budget");
     }
 }

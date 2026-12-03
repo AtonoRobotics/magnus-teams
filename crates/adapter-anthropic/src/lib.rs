@@ -252,14 +252,21 @@ fn request_body(model: &str, settings: &Value, system: &str, messages: &[proto::
         const THINKING_BUDGET_LOW_TOKENS: u64 = 2048;
         const THINKING_BUDGET_MEDIUM_TOKENS: u64 = 8192;
         const THINKING_BUDGET_HIGH_TOKENS: u64 = 16384;
-        let budget = match level {
+        const MIN_THINKING_BUDGET_TOKENS: u64 = 1024;
+        const MIN_OUTPUT_HEADROOM_TOKENS: u64 = 1024;
+        let requested = match level {
             Some("off") => None,
             Some("low") => Some(THINKING_BUDGET_LOW_TOKENS),
             Some("medium") => Some(THINKING_BUDGET_MEDIUM_TOKENS),
             Some("high") => Some(THINKING_BUDGET_HIGH_TOKENS),
             _ => settings["thinking_budget"].as_u64(),
         };
-        if let Some(budget) = budget {
+        // Anthropic rejects requests where `thinking.budget_tokens >= max_tokens`
+        // or `budget_tokens < 1024`. Clamp to leave output headroom, and omit
+        // thinking when `max_tokens` is too small (e.g. short classifiers or
+        // budget-clamped calls).
+        let max_budget = u64::from(max_tokens).saturating_sub(MIN_OUTPUT_HEADROOM_TOKENS);
+        if let Some(budget) = requested.map(|b| b.min(max_budget)).filter(|&b| b >= MIN_THINKING_BUDGET_TOKENS) {
             body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
         }
     }
