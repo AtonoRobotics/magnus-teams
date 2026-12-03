@@ -203,6 +203,7 @@ impl Kernel {
             destinations: Default::default(),
             sent: None,
             read_back: Default::default(),
+            after: Default::default(),
             watch: vec![],
         };
         self.emit(actor, Ev::ConnectorAdded { connector: c }).await.map_err(failed)?;

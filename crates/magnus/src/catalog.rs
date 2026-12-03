@@ -122,6 +122,10 @@ pub struct Manifest {
     /// How the world is read back after a tool's action (spec rev 147).
     #[serde(default)]
     pub read_back: BTreeMap<String, crate::read_back::ReadBack>,
+    /// What the server finishes after a tool's action: a job waited out,
+    /// and what it made shown in the chat (`app_jobs`).
+    #[serde(default)]
+    pub after: BTreeMap<String, crate::app_jobs::After>,
     /// The reads that tell Magnus of something new in the app, polled on
     /// their interval once a person connects it (`watch_reads`).
     #[serde(default)]
@@ -233,6 +237,7 @@ pub fn connector(m: &Manifest) -> Connector {
         destinations: m.destinations.clone(),
         sent: m.sent.clone(),
         read_back: m.read_back.clone(),
+        after: m.after.clone(),
         watch: m.watch.clone(),
     }
 }
@@ -410,6 +415,10 @@ mod tests {
             assert_eq!(rb.fault(t, |t| m.tools.get(t).cloned()), None, "{}", m.id);
         }
         assert_eq!(crate::read_back::unread_send(&m.tools, &m.read_back), None, "{}", m.id);
+        for (t, after) in &m.after {
+            assert!(m.tools.contains_key(t), "{}: after {t}, which it does not have", m.id);
+            assert_eq!(after.fault(t, |t| m.tools.get(t).cloned()), None, "{}", m.id);
+        }
         assert_eq!(crate::watch_reads::fault(&m.id, &m.watch, |t| m.tools.get(t).cloned()), None);
         assert!(m.watch.iter().all(|w| !w.items.is_empty()), "{}: an app's answer is an object: its items are in it", m.id);
         // What the Library shows: a category chip, abilities, a plain line

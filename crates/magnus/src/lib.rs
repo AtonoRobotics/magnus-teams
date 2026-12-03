@@ -18,6 +18,7 @@ pub mod anonymize;
 pub mod api;
 pub mod api_bodies;
 pub mod api_error;
+pub mod app_jobs;
 pub mod app_tools;
 pub mod apps;
 pub mod asks;

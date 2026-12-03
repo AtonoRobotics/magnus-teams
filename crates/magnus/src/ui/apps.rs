@@ -31,6 +31,18 @@ pub fn router() -> Router<Arc<Kernel>> {
     Router::new().route("/v1/ui/apps/{id}", get(view)).route("/v1/ui/apps/{id}/request", post(requested))
 }
 
+/// Whether a view can be drawn in its frame, whose policy
+/// (`docs::HTML_CSP`) runs only scripts and styles written in the page: a
+/// view that loads a script or a stylesheet from anywhere draws nothing
+/// there (Canva's loads its app from static.canva.com).
+pub(crate) fn drawable(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    let tags = |name: &'static str| lower.match_indices(name).filter_map(|(i, _)| lower[i..].find('>').map(|end| &lower[i..i + end])).collect::<Vec<_>>();
+    let loads_script = tags("<script").iter().any(|t| t.contains(" src="));
+    let loads_style = tags("<link").iter().any(|t| t.contains("stylesheet") || t.contains("modulepreload") || t.contains("as=\"script\""));
+    !loads_script && !loads_style && !lower.contains("@import")
+}
+
 fn mine(k: &Kernel, person: &str, id: &str) -> bool {
     split_id(id).is_some_and(|(run, _)| k.read(|s| s.runs.get(run).is_some_and(|r| r.person == person)))
 }
@@ -77,6 +89,7 @@ impl Kernel {
         if let Some(uri) = uri {
             let id = format!("{}.{}", a.run, new_id("view"));
             match t.read_view(bearer, &uri).await {
+                Ok(html) if !drawable(&html) => tracing::info!("the view of {tool} loads scripts or styles from elsewhere, which its frame does not: it is not offered"),
                 Ok(html) if html.len() <= MAX_VIEW_BYTES => {
                     let kept = json!({ "html": html, "tool": tool, "input": a.input, "text": text, "structured": structured });
                     match self.keep_view(&id, &kept).await {
@@ -98,5 +111,20 @@ impl Kernel {
         }
         tokio::fs::write(file, serde_json::to_vec(view)?).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A view written whole in its page is drawn; one that loads its
+    /// scripts or styles from elsewhere (Canva's, from static.canva.com)
+    /// draws nothing in its frame, so it is not offered.
+    #[test]
+    fn only_a_view_written_whole_in_its_page_is_offered() {
+        assert!(super::drawable("<html><style>p{}</style><script>window.parent.postMessage({}, '*')</script><p>hi</p></html>"));
+        let canva = r#"<head><link href="https://static.canva.com/web/a.css" rel="stylesheet"><link href="https://static.canva.com/web/b.js" rel="preload" as="script"></head><body><div id="root"></div><script crossorigin="anonymous" src="https://static.canva.com/web/c.js" defer></script></body>"#;
+        assert!(!super::drawable(canva));
+        assert!(!super::drawable("<script SRC='app.js'></script>"));
+        assert!(!super::drawable("<style>@import url(https://x.example/a.css)</style>"));
     }
 }

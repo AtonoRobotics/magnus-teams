@@ -57,73 +57,116 @@ scopes = [
 ]
 
 [tools]
-# Designs & discovery
+# Canva's own list (https://www.canva.dev/docs/apps/mcp/tools/, 2026-12-02).
+# Designs
 search-designs = "read"
 get-design = "read"
 get-design-pages = "read"
 get-design-content = "read"
 get-presenter-notes = "read"
-get-design-thumbnail = "read"
-get-design-generation-job = "read"
-get-design-import-from-url-status = "read"
-search = "read"
-fetch = "read"
-resolve-shortlink = "read"
-help = "read"
+get-export-formats = "read"
+get-create-design-async-job = "read"
 generate-design = "reversible_write"
+create-design-from-candidate = "reversible_write"
 create-design = "reversible_write"
 copy-design = "reversible_write"
 merge-designs = "reversible_write"
-resize-design = "reversible_write"
 import-design-from-url = "reversible_write"
+resolve-shortlink = "read"
+resize-design = "reversible_write"
+# Exports
+export-design = "reversible_write"
 # Editing transactions: start/perform/cancel stay uncommitted until commit.
 start-editing-transaction = "reversible_write"
 perform-editing-operations = "reversible_write"
 cancel-editing-transaction = "reversible_write"
 commit-editing-transaction = "irreversible"
-# Exports
-get-export-formats = "read"
-get-design-export-status = "read"
-export-design = "reversible_write"
+get-design-thumbnail = "read"
+# Images
+generate-image = "reversible_write"
+get-generate-image-job = "read"
+remove-background = "reversible_write"
+separate-image-layers = "reversible_write"
+get-separate-image-layers-job = "read"
 # Assets & folders
 get-assets = "read"
-list-folder-items = "read"
 upload-asset-from-url = "reversible_write"
-generate-image = "reversible_write"
-remove-background = "reversible_write"
+create-upload-url = "reversible_write"
+list-folder-items = "read"
+search-folders = "read"
 create-folder = "reversible_write"
 move-item-to-folder = "reversible_write"
-# Brand kits & templates
+# Brand kits, templates & autofill
 list-brand-kits = "read"
 search-brand-templates = "read"
 get-brand-template-dataset = "read"
+get-design-dataset = "read"
 create-design-from-brand-template = "reversible_write"
 autofill-design = "reversible_write"
+create-brand-template-draft = "reversible_write"
+# Publishing a brand template puts it in front of the whole team.
+publish-brand-template = "irreversible"
 # Comments (visible to collaborators and send notifications)
 list-comments = "read"
 list-replies = "read"
 comment-on-design = "irreversible"
-add-comment-thread-to-design = "irreversible"
 reply-to-comment = "irreversible"
+help = "read"
 
 [reach]
 generate-design = "self"
+create-design-from-candidate = "self"
 create-design = "self"
 copy-design = "self"
 merge-designs = "self"
-resize-design = "self"
 import-design-from-url = "self"
+resize-design = "self"
+export-design = "self"
 start-editing-transaction = "self"
 perform-editing-operations = "self"
 cancel-editing-transaction = "self"
-export-design = "self"
-upload-asset-from-url = "self"
 generate-image = "self"
 remove-background = "self"
+separate-image-layers = "self"
+upload-asset-from-url = "self"
+create-upload-url = "self"
 create-folder = "self"
 move-item-to-folder = "self"
 create-design-from-brand-template = "self"
 autofill-design = "self"
+create-brand-template-draft = "self"
+
+# create-design answers with a job; the design comes from
+# get-create-design-async-job, polled with the job id and the latest
+# continuation token, as often as each answer's polling_policy says. The
+# finished design's pages are read, and their pictures put in the chat.
+[after.create-design.follow]
+read = "get-create-design-async-job"
+input = { job_id = "/job_id", continuation_token = "/continuation_token" }
+status = "/status"
+running = ["pending", "in_progress", "polled_too_early"]
+wait = "/polling_policy/wait_seconds"
+
+[after.create-design.show]
+read = "get-design-pages"
+input = { design_id = "/design/id", user_intent = "Show the person the design just made." }
+items = "/items"
+image = "/thumbnail/url"
+name = "Canva design"
+
+[after.get-create-design-async-job.show]
+read = "get-design-pages"
+input = { design_id = "/design/id", user_intent = "Show the person the design just made." }
+items = "/items"
+image = "/thumbnail/url"
+name = "Canva design"
+
+[after.create-design-from-candidate.show]
+read = "get-design-pages"
+input = { design_id = "/design_summary/id", user_intent = "Show the person the design just made." }
+items = "/items"
+image = "/thumbnail/url"
+name = "Canva design"
 
 [[watch]]
 tool = "search-designs"

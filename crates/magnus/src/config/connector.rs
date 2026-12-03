@@ -98,6 +98,10 @@ pub struct Connector {
     /// How the world is read back after a tool's action (spec rev 147), by tool.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub read_back: BTreeMap<String, crate::read_back::ReadBack>,
+    /// What the server finishes after a tool's action, by tool: a job
+    /// waited out, and what it made shown in the chat (`app_jobs`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub after: BTreeMap<String, crate::app_jobs::After>,
     /// Watched reads (#369): when any run's call of `tool` answers,
     /// the items at `items` (a JSON pointer into the answer, `""` for
     /// the answer itself) are diffed by their `id` field against what

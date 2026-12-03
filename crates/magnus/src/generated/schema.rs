@@ -229,6 +229,7 @@ pub(super) fn connector_of_scoped(owner: Option<&str>, name: String, d: &Definit
         destinations: Default::default(),
         sent: Default::default(),
         read_back: d.read_back.clone(),
+        after: Default::default(),
         watch: vec![],
     })
 }

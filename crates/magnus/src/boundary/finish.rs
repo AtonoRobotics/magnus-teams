@@ -35,6 +35,21 @@ impl Kernel {
     /// Finish an answer and record it as the action's result.
     pub(super) async fn finish(self: &Arc<Self>, a: &Action, f: &Facts, shown: Option<&Shown>, secret: Option<&str>, key: String, answer: Answer) -> Result<Verdict> {
         let Answer { text, is_error, data, taint } = answer;
+        // A job the action started is waited out, and what it made is shown
+        // in the chat (`app_jobs`): only after the model's own action.
+        let after = crate::app_jobs::after_of(f).filter(|_| a.issuer == super::Issuer::Model && !is_error);
+        let (text, data) = match after.and_then(|x| x.follow.as_ref()) {
+            Some(follow) => self.follow_job(a, f, follow, text, data).await,
+            None => (text, data),
+        };
+        let made = match after.and_then(|x| x.show.as_ref()) {
+            Some(show) => self.show_made(a, f, show, &text, data.as_ref()).await,
+            None => None,
+        };
+        let text = match made {
+            Some(note) => format!("{text}\n\n{note}"),
+            None => text,
+        };
         let (label, sources) = match taint {
             Some(t) => t,
             None => self.answer_taint(a, f, data.as_ref()),
