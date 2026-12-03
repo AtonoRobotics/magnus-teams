@@ -39,9 +39,12 @@ pub(crate) const MAX_RESULT_IN_CONTEXT: usize = 16_000;
 /// end the model still sees: where a mail's footer and its unsubscribe and
 /// preference links are, and where a log ends.
 const RESULT_TAIL_BYTES: usize = 4_000;
-/// Maximum number of tool/browser screenshots retained in model context across
-/// turns (`msgs[1..]`); user-attached images in the first message are always kept.
+/// Maximum number of tool/browser screenshots retained after a batch prune;
+/// pruning moves only in steps of `IMAGE_PRUNE_BATCH_COUNT` so screenshots
+/// between boundaries never mutate earlier messages and bust prompt caches.
 const MAX_IMAGES_IN_CONTEXT: usize = 2;
+/// How many older screenshots accumulate before the prune line advances.
+const IMAGE_PRUNE_BATCH_COUNT: usize = 4;
 /// A contract change once work has started: the criteria stand (spec rev 140: checking is internal, never asked).
 /// What a call of the retired task_contract, or an answer to a contract
 /// change asked before rev 147, tells the agent.
@@ -172,33 +175,48 @@ fn clip(s: &str) -> String {
     format!("{}\n[{} of {} characters left out here; the end follows]\n{}", &s[..head], tail - head, s.len(), &s[tail..])
 }
 
-/// Keeps at most `keep` recent screenshots/frames in `msgs[1..]` (tool results
-/// and computer frames), replacing older images with a compact placeholder so
-/// long browser/computer runs do not re-send every historical screenshot on
-/// every turn. User-attached images in `msgs[0]` are never removed.
-fn prune_old_images(msgs: &mut [Message], keep: usize) {
-    if msgs.len() <= 1 {
+/// Prunes older screenshots/frames in `msgs[1..]` in coarse steps of `batch`
+/// so intermediate browser/computer turns never mutate earlier messages and
+/// bust provider prompt caches. When `total` images accumulate in `msgs[1..]`,
+/// the oldest `((total - keep) / batch) * batch` images are replaced with a
+/// compact placeholder. User-attached images in `msgs[0]` are never removed.
+fn prune_old_images(msgs: &mut [Message], keep: usize, batch: usize) {
+    if msgs.len() <= 1 || batch == 0 {
         return;
     }
-    let mut kept = 0usize;
-    for msg in msgs[1..].iter_mut().rev() {
-        for block in msg.content.iter_mut().rev() {
+    let mut total = 0usize;
+    for msg in &msgs[1..] {
+        for block in &msg.content {
+            match block {
+                Block::Image { .. } => total += 1,
+                Block::ToolResult { content, .. } => total += content.iter().filter(|b| matches!(b, Block::Image { .. })).count(),
+                _ => {}
+            }
+        }
+    }
+    let to_drop = (total.saturating_sub(keep) / batch) * batch;
+    if to_drop == 0 {
+        return;
+    }
+    let mut dropped = 0usize;
+    for msg in &mut msgs[1..] {
+        for block in &mut msg.content {
+            if dropped >= to_drop {
+                return;
+            }
             match block {
                 Block::Image { .. } => {
-                    if kept < keep {
-                        kept += 1;
-                    } else {
-                        *block = Block::Text { text: "[earlier screenshot omitted]".into() };
-                    }
+                    *block = Block::Text { text: "[earlier screenshot omitted]".into() };
+                    dropped += 1;
                 }
                 Block::ToolResult { content, .. } => {
-                    for inner in content.iter_mut().rev() {
+                    for inner in content.iter_mut() {
+                        if dropped >= to_drop {
+                            break;
+                        }
                         if matches!(inner, Block::Image { .. }) {
-                            if kept < keep {
-                                kept += 1;
-                            } else {
-                                *inner = Block::Text { text: "[earlier screenshot omitted]".into() };
-                            }
+                            *inner = Block::Text { text: "[earlier screenshot omitted]".into() };
+                            dropped += 1;
                         }
                     }
                 }
@@ -347,8 +365,19 @@ impl Kernel {
         first.extend(notes(0));
         msgs.push(Message { role: Role::User, content: first, state: None });
         // A long run's older results keep only their start (`compaction`).
-        let read: Vec<usize> =
-            run.replies.iter().map(|r| r.calls().iter().filter_map(|(id, _, _)| run.results.get(id)).map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum()).collect();
+        // Replies already removed by a lost-reset cut and `find_tools` results
+        // (which carry inline tool schemas needed by `use_tool`) are exempt.
+        let read: Vec<usize> = run
+            .replies
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                if cut(i) {
+                    return 0;
+                }
+                r.calls().iter().filter(|(_, name, _)| name != "find_tools").filter_map(|(id, _, _)| run.results.get(id)).map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum()
+            })
+            .collect();
         let compacted = compaction::compacted_before(&read);
         for (i, reply) in run.replies.iter().enumerate() {
             if cut(i) {
@@ -365,9 +394,9 @@ impl Kernel {
             }
             msgs.push(Message { role: Role::Assistant, content: reply.blocks.clone(), state: reply.state.clone() });
             let mut user = vec![];
-            for (id, _, _) in reply.calls() {
+            for (id, name, _) in reply.calls() {
                 if let Some(r) = run.results.get(&id) {
-                    let old = i < compacted;
+                    let old = i < compacted && name != "find_tools";
                     let mut content = vec![Block::Text { text: if old { compaction::compact(&clip(&r.text)) } else { clip(&r.text) } }];
                     if let Some(img) = r.data.as_ref().and_then(|d| d["image_b64"].as_str()).filter(|_| !old) {
                         content.push(Block::Image { media_type: crate::attachment::image_media(img).into(), data_b64: img.to_string() });
@@ -391,7 +420,7 @@ impl Kernel {
                 _ => msgs.push(Message { role: Role::User, content: trailing, state: None }),
             }
         }
-        prune_old_images(&mut msgs, MAX_IMAGES_IN_CONTEXT);
+        prune_old_images(&mut msgs, MAX_IMAGES_IN_CONTEXT, IMAGE_PRUNE_BATCH_COUNT);
         let system = self.run_kind(&run.id).prompt().text();
         let harness = self.harness_context(run);
         // The company's context, the same for everyone here: not the person's.
@@ -689,7 +718,7 @@ mod tests {
             Message { role: Role::User, content: vec![img("shot-2")], state: None },
             Message { role: Role::User, content: vec![Block::ToolResult { call_id: "c3".into(), content: vec![img("shot-3")], is_error: false }], state: None },
         ];
-        prune_old_images(&mut msgs, 2);
+        prune_old_images(&mut msgs, 2, 1);
         assert!(matches!(&msgs[0].content[0], Block::Image { data_b64, .. } if data_b64 == "user-upload"));
         match &msgs[1].content[0] {
             Block::ToolResult { content, .. } => assert!(matches!(&content[0], Block::Text { text } if text.contains("omitted"))),
@@ -700,5 +729,36 @@ mod tests {
             Block::ToolResult { content, .. } => assert!(matches!(&content[0], Block::Image { data_b64, .. } if data_b64 == "shot-3")),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn prune_old_images_moves_in_cache_preserving_batches() {
+        use super::{prune_old_images, Block, Message, Role};
+        let img = |id: &str| Block::Image { media_type: "image/png".into(), data_b64: id.into() };
+        let make = |n: usize| {
+            let mut v = vec![Message { role: Role::User, content: vec![img("user-upload")], state: None }];
+            for i in 1..=n {
+                v.push(Message { role: Role::User, content: vec![img(&format!("shot-{i}"))], state: None });
+            }
+            v
+        };
+        let is_img = |m: &Message| matches!(&m.content[0], Block::Image { .. });
+
+        // Up to 5 screenshots (keep=2, batch=4): zero pruning, prefix stays untouched.
+        let mut five = make(5);
+        prune_old_images(&mut five, 2, 4);
+        assert!(five[1..].iter().all(is_img), "pruned before reaching batch boundary");
+
+        // At 6 screenshots: drops 1..=4, keeps 5..=6.
+        let mut six = make(6);
+        prune_old_images(&mut six, 2, 4);
+        assert!(six[1..=4].iter().all(|m| !is_img(m)));
+        assert!(six[5..=6].iter().all(is_img));
+
+        // At 7 screenshots: STILL drops only 1..=4 (step 5 stays untouched -> cache hit!).
+        let mut seven = make(7);
+        prune_old_images(&mut seven, 2, 4);
+        assert!(seven[1..=4].iter().all(|m| !is_img(m)));
+        assert!(seven[5..=7].iter().all(is_img));
     }
 }

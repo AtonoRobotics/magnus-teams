@@ -187,3 +187,33 @@ fn a_task_is_offered_the_schedule_actions_it_may_take() {
         assert_eq!(schedules.input_schema["properties"]["action"]["enum"], json!(["create", "list"]));
     })
 }
+
+/// `find_tools` carries inline schemas needed by `use_tool` for the rest of
+/// the run, so compaction must keep `find_tools` results whole even when
+/// ordinary read results around them are compacted.
+#[test]
+fn compaction_preserves_find_tools_schemas() {
+    on_big_stacks(async {
+        let s = booted().await;
+        run_of_mos(&s, "r_find_keep").await;
+        let find_body = format!("{{\"tools\":[{{\"name\":\"gmail__list\",\"schema\":\"{}\"}}]}}", "s".repeat(6_000));
+        let usage = json!({ "input_tokens": 1, "output_tokens": 1, "cost_usd": 0.0 });
+        let blocks = json!([{ "type": "tool_call", "id": "c0", "name": "find_tools", "input": { "query": "gmail" } }]);
+        emit(&s, "model", json!({ "kind": "model_reply", "run": "r_find_keep", "step": 0, "blocks": blocks, "usage": usage, "served_model": "m", "stop": "tool_use" })).await;
+        emit(&s, "kernel", json!({ "kind": "intent", "run": "r_find_keep", "call_id": "c0", "step_id": "c0", "key": "c0", "tool": "find_tools", "input": {}, "issuer": "model" }))
+            .await;
+        emit(
+            &s,
+            "kernel",
+            json!({ "kind": "tool_result", "run": "r_find_keep", "call_id": "c0", "key": "c0", "status": "done", "text": find_body, "is_error": false, "label": { "untrusted": false, "private": false } }),
+        )
+        .await;
+        for step in 1..=LONG_RUN_REPLIES {
+            reads(&s, "r_find_keep", step, &format!("mail {step}: {}", "x".repeat(RESULT_BYTES))).await;
+        }
+        let (_, msgs) = context(&s, "r_find_keep").await;
+        let found = result_of(&msgs, "c0");
+        assert_eq!(found, find_body, "find_tools schema was compacted away");
+        assert!(result_of(&msgs, "c1").contains("left your context"), "ordinary early read was not compacted");
+    })
+}

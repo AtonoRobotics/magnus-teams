@@ -42,7 +42,16 @@ pub(crate) fn group(name: &str) -> Option<&'static str> {
 }
 
 fn words_of(query: &str) -> Vec<String> {
-    query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(String::from).collect()
+    query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() >= 2).map(String::from).collect()
+}
+
+/// Built-in group explicitly named by a query word, if any.
+fn named_group(word: &str) -> Option<&'static str> {
+    match word {
+        "browser" | "webpage" | "website" => Some("browser"),
+        "computer" | "sandbox" | "desktop" | "shell" | "terminal" => Some("computer"),
+        _ => None,
+    }
 }
 
 /// How many of `words` the tool's name or description holds.
@@ -85,9 +94,9 @@ impl Kernel {
 
     /// `find_tools`: the run's tools whose name or description holds the
     /// words asked for, each with its full definition, to call with
-    /// `use_tool`: every tool of a browser or computer group one of whose
-    /// tools matches as well as the best app tool does, and the connected
-    /// apps' best first, at most eight, within `MAX_FOUND_BYTES`.
+    /// `use_tool`: every tool of a browser or computer group explicitly named
+    /// or matching as well as the best app tool, and the connected apps' best
+    /// first, at most eight, within `MAX_FOUND_BYTES`.
     pub async fn find_tools(&self, run: &Run, query: &str) -> Value {
         let words = words_of(query);
         let mut hits: Vec<(usize, ToolSpec)> = self.app_tool_specs(run).await.into_iter().map(|t| (score(&words, &t), t)).filter(|(n, _)| *n > 0).collect();
@@ -95,7 +104,12 @@ impl Kernel {
         hits.truncate(MAX_APP_HITS);
         let best = hits.first().map(|h| h.0).unwrap_or(1);
         let builtins: Vec<ToolSpec> = self.server_builtins().into_iter().filter(|t| group(&t.name).is_some()).collect();
-        let groups: std::collections::BTreeSet<&str> = builtins.iter().filter(|t| score(&words, t) >= best).filter_map(|t| group(&t.name)).collect();
+        let mut groups: std::collections::BTreeSet<&str> = builtins.iter().filter(|t| score(&words, t) >= best).filter_map(|t| group(&t.name)).collect();
+        for g in words.iter().filter_map(|w| named_group(w)) {
+            if builtins.iter().any(|t| group(&t.name) == Some(g)) {
+                groups.insert(g);
+            }
+        }
         let size = |t: &ToolSpec| serde_json::to_string(t).map(|j| j.len()).unwrap_or(0);
         let mut found = crate::tool_registry::actions::merge(self.admitted(run, builtins.into_iter().filter(|t| group(&t.name).is_some_and(|g| groups.contains(g))).collect()));
         let mut bytes: usize = found.iter().map(size).sum();
@@ -139,5 +153,14 @@ mod tests {
         let on_demand: Vec<&ToolSpec> = all.iter().filter(|t| group(&t.name).is_some()).collect();
         assert!(on_demand.len() >= 25, "{} on demand", on_demand.len());
         assert!(bytes(&on_demand) > 8_000, "{} bytes on demand", bytes(&on_demand));
+    }
+
+    #[test]
+    fn words_and_named_groups_handle_short_and_mixed_queries() {
+        assert_eq!(words_of("ui vm db a"), vec!["ui", "vm", "db"]);
+        assert_eq!(named_group("browser"), Some("browser"));
+        assert_eq!(named_group("sandbox"), Some("computer"));
+        assert_eq!(named_group("computer"), Some("computer"));
+        assert_eq!(named_group("gmail"), None);
     }
 }
