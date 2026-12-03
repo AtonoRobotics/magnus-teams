@@ -329,7 +329,7 @@ fn a_one_click_that_redirects_is_finished_on_its_page() {
         approved(&s, &r).await;
         let v = s.k.execute(unsubscribe(&r, 1)).await.unwrap();
         let Verdict::Done { text, is_error: false, data } = v else { panic!("the unsubscribe did not answer: {:?}", decisions(&s, &r, "c1")) };
-        assert!(text.contains("HTTP 302") && text.contains(&url) && text.contains("browser_navigate"), "{text}");
+        assert!(text.contains("HTTP 302") && text.contains(&url) && text.contains("browser's navigate"), "{text}");
         let data = data.unwrap();
         assert_eq!((data["outcome"].as_str(), data["page"].as_str()), (Some("page"), Some(url.as_str())), "{data}");
         assert_eq!(seen.lock().unwrap().len(), 1, "the one-click address was not posted to once");

@@ -16,6 +16,7 @@ use magnus_adapter_proto::ToolSpec;
 use serde_json::Value;
 use std::sync::LazyLock;
 
+pub(crate) mod actions;
 mod chat_tools;
 mod run_tools;
 mod shared_tools;
@@ -28,11 +29,15 @@ pub const USE_TOOL: &str = "use_tool";
 /// it, so the prompt that replays it stays the same; everything that reads
 /// what was called (the boundary, records, the timeline) reads the named
 /// tool. A `use_tool` call without a name stays one, and says what it takes.
+///
+/// A call of a tool of several actions is the call of the action's own tool
+/// (`actions::resolve`), however it was made.
 pub fn called(name: &str, input: &Value) -> (String, Value) {
-    match (name == USE_TOOL, input["name"].as_str()) {
+    let (name, input) = match (name == USE_TOOL, input["name"].as_str()) {
         (true, Some(named)) if !named.is_empty() && named != USE_TOOL => (named.to_string(), input.get("input").cloned().unwrap_or_else(|| serde_json::json!({}))),
         _ => (name.to_string(), input.clone()),
-    }
+    };
+    actions::resolve(&name, &input).unwrap_or((name, input))
 }
 
 #[cfg(test)]
@@ -62,6 +67,9 @@ pub(crate) enum Offer {
     FindTools,
     /// `shared::specs`.
     Shared,
+    /// Never on its own: it is offered in place of its actions' tools
+    /// (`actions::merge`).
+    Merged,
 }
 
 /// What carries a tool out.

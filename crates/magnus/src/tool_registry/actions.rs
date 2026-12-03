@@ -1,0 +1,178 @@
+//! Tools of several actions (decisions/2026-12-03-one-tool-per-kind-of-work.md).
+//! The model is offered one tool for a kind of work (the person's tasks,
+//! their schedules, a browser, the computer's screen) and names what to do
+//! in `action`. Each action is a tool declared on its own, with its own
+//! risk, label, executor and card words: `called` reads a call as the
+//! action's tool, so the boundary judges and records it as before.
+//!
+//! What a run is offered is worked out over the actions' tools, by the one
+//! rule of what it may use, and then `merge`d: a run offers the actions it
+//! may use, and none it may not.
+use super::Describe;
+use magnus_adapter_proto::ToolSpec;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
+
+/// One tool of several actions.
+pub(crate) struct Merged {
+    pub name: &'static str,
+    /// Each action, and the declared tool it is.
+    pub actions: &'static [(&'static str, &'static str)],
+    /// The actions taken as one of the person's signed-in identities, when
+    /// the call names one in `identity`.
+    pub signed_in: &'static [(&'static str, &'static str)],
+}
+
+/// The field a call names its action in.
+const ACTION: &str = "action";
+/// The field a call names a signed-in identity in.
+const IDENTITY: &str = "identity";
+
+pub(crate) static MERGED: &[Merged] = &[
+    Merged { name: "tasks", actions: &[("create", "create_task"), ("list", "list_tasks"), ("get", "get_task"), ("cancel", "cancel_task")], signed_in: &[] },
+    Merged {
+        name: "schedules",
+        actions: &[
+            ("create", "create_schedule"),
+            ("list", "list_schedules"),
+            ("get", "get_schedule"),
+            ("edit", "edit_schedule"),
+            ("pause", "pause_schedule"),
+            ("resume", "resume_schedule"),
+            ("cancel", "cancel_schedule"),
+        ],
+        signed_in: &[],
+    },
+    Merged {
+        name: "browser",
+        actions: &[
+            ("navigate", "browser_navigate"),
+            ("snapshot", "browser_snapshot"),
+            ("click", "browser_click"),
+            ("type", "browser_type"),
+            ("select", "browser_select"),
+            ("back", "browser_back"),
+            ("screenshot", "browser_screenshot"),
+        ],
+        signed_in: &[
+            ("navigate", "browser_as_navigate"),
+            ("snapshot", "browser_as_snapshot"),
+            ("click", "browser_as_click"),
+            ("type", "browser_as_type"),
+            ("select", "browser_as_select"),
+            ("back", "browser_as_back"),
+            ("screenshot", "browser_as_screenshot"),
+            ("sign_in", "browser_sign_in"),
+        ],
+    },
+    Merged {
+        name: "computer",
+        actions: &[("screenshot", "computer_screenshot"), ("click", "computer_click"), ("type", "computer_type"), ("key", "computer_key"), ("scroll", "computer_scroll")],
+        signed_in: &[],
+    },
+];
+
+/// A tool of several actions' declared input: what it is offered with is
+/// its actions' (`merge`).
+pub(super) fn schema(_: &Describe) -> Value {
+    crate::tools::obj(json!({ ACTION: { "type": "string" } }), &[ACTION])
+}
+
+/// The tool of several actions by this name.
+pub(crate) fn merged(name: &str) -> Option<&'static Merged> {
+    MERGED.iter().find(|m| m.name == name)
+}
+
+/// The tool of several actions `tool` is one action of.
+pub(crate) fn merged_of(tool: &str) -> Option<&'static Merged> {
+    MERGED.iter().find(|m| m.members().any(|(_, t, _)| t == tool))
+}
+
+/// The action's tool a call of a tool of several actions is, and its own
+/// input: the call's without `action`. None when it names no action the
+/// tool has.
+pub(crate) fn resolve(name: &str, input: &Value) -> Option<(String, Value)> {
+    let m = merged(name)?;
+    let action = input[ACTION].as_str()?;
+    let signed_in = input[IDENTITY].as_str().is_some_and(|i| !i.is_empty()) && !m.signed_in.is_empty();
+    let table = if signed_in { m.signed_in } else { m.actions };
+    let (_, tool) = table.iter().find(|(a, _)| *a == action)?;
+    let mut own = input.clone();
+    if let Some(o) = own.as_object_mut() {
+        o.remove(ACTION);
+    }
+    Some((tool.to_string(), own))
+}
+
+/// What a call that names no action is told.
+pub(crate) fn takes(name: &str) -> String {
+    let Some(m) = merged(name) else { return format!("{name} is not a tool of several actions.") };
+    let words = |t: &[(&str, &str)]| t.iter().map(|(a, _)| *a).collect::<Vec<_>>().join(", ");
+    let mut said = format!("{name} takes {ACTION}, one of: {}, and that action's own fields.", words(m.actions));
+    if !m.signed_in.is_empty() {
+        said.push_str(&format!(" With {IDENTITY}, a signed-in identity's id, it acts as that identity: {}.", words(m.signed_in)));
+    }
+    said
+}
+
+impl Merged {
+    /// Every action: its word, its tool, and whether it acts as a signed-in identity.
+    fn members(&self) -> impl Iterator<Item = (&'static str, &'static str, bool)> + '_ {
+        self.actions.iter().map(|&(a, t)| (a, t, false)).chain(self.signed_in.iter().map(|&(a, t)| (a, t, true)))
+    }
+
+    /// The tool, offering the actions whose tools' specs are in `of`: its
+    /// description lists each with the fields it needs and its own
+    /// description, and its input is every field any of them takes.
+    fn spec(&self, of: &[ToolSpec], d: &Describe) -> Option<ToolSpec> {
+        let mut words: Vec<&str> = vec![];
+        let mut fields = Map::new();
+        let mut lines = vec![d(self.name)];
+        for (action, tool, as_identity) in self.members() {
+            let Some(t) = of.iter().find(|t| t.name == tool) else { continue };
+            if !words.contains(&action) {
+                words.push(action);
+            }
+            if let Some(p) = t.input_schema["properties"].as_object() {
+                for (k, v) in p {
+                    fields.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+            let needs: Vec<&str> = t.input_schema["required"].as_array().map(|r| r.iter().filter_map(Value::as_str).filter(|k| *k != IDENTITY).collect()).unwrap_or_default();
+            let with = if as_identity { format!(", with {IDENTITY}") } else { String::new() };
+            let needs = if needs.is_empty() { String::new() } else { format!(" ({})", needs.join(", ")) };
+            lines.push(format!("- {action}{with}{needs}: {}", t.description));
+        }
+        if words.is_empty() {
+            return None;
+        }
+        let mut props = Map::new();
+        props.insert(ACTION.into(), json!({ "type": "string", "enum": words }));
+        props.extend(fields);
+        Some(ToolSpec { name: self.name.into(), description: lines.join("\n"), input_schema: crate::tools::obj(Value::Object(props), &[ACTION]) })
+    }
+}
+
+/// `specs`, with the tools that are actions of one tool offered as that
+/// tool, in the place of the first of them, with only those actions.
+pub(crate) fn merge(specs: Vec<ToolSpec>) -> Vec<ToolSpec> {
+    let desc = super::descriptions();
+    let d = |n: &str| desc[n].as_str().unwrap_or_default().to_string();
+    let mut done: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::with_capacity(specs.len());
+    for t in &specs {
+        match merged_of(&t.name) {
+            None => out.push(t.clone()),
+            Some(m) => {
+                if done.insert(m.name) {
+                    out.extend(m.spec(&specs, &d));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "actions_tests.rs"]
+mod tests;

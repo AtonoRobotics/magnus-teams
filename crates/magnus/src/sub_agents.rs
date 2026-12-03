@@ -150,12 +150,14 @@ impl Ledger {
     }
 
     /// Why a sub-agent may not use this tool, if so: its own limit and every
-    /// limit above it.
+    /// limit above it. A sub-agent given a tool of several actions is given
+    /// each of its actions' tools.
     pub fn refusal(&self, run: &str, tool: &str) -> Option<String> {
         let mut at = run;
         for _ in 0..=MAX_DEPTH {
             let s = self.children.get(at)?;
-            if !s.tools.is_empty() && !s.tools.iter().any(|t| t == tool) {
+            let merged = crate::tool_registry::actions::merged_of(tool).map(|m| m.name);
+            if !s.tools.is_empty() && !s.tools.iter().any(|t| t == tool || Some(t.as_str()) == merged) {
                 return Some(format!("this sub-agent was not given {tool}"));
             }
             at = &s.parent;

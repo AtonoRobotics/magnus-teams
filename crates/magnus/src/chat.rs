@@ -246,13 +246,13 @@ impl Kernel {
         };
         let title = a.input["title"].as_str().map(str::trim).unwrap_or_default().to_string();
         if title.is_empty() {
-            return Ok(("create_task needs a short title. A retry without one will not help.".into(), true, None));
+            return Ok(("A task needs a short title. A retry without one will not help.".into(), true, None));
         }
         let Some((task, run)) = self.read(|s| s.runs.get(&a.run).and_then(|r| s.tasks.get(&r.task).map(|t| (t.clone(), r.clone())))) else {
             anyhow::bail!("unknown run {}", a.run)
         };
         if !task.is_chat_turn() {
-            return Ok(("create_task is for chat.".into(), true, None));
+            return Ok(("Starting a task is for chat.".into(), true, None));
         }
         // The person's authority, a grant of theirs (#235), or a retry's (outcomes.rs).
         let more = match self.task_authority(&run, &task, &a.input, key).await {

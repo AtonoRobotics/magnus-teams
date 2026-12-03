@@ -1,0 +1,91 @@
+use super::*;
+use crate::tool_registry::called;
+use serde_json::json;
+
+fn every_spec() -> Vec<ToolSpec> {
+    let mut v = crate::tools::builtin_specs(true, true, true, true);
+    v.extend(crate::tools::chat_specs());
+    v
+}
+
+fn actions_of(t: &ToolSpec) -> Vec<String> {
+    t.input_schema["properties"][ACTION]["enum"].as_array().map(|a| a.iter().filter_map(|w| w.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// Production, 14 days to 2026-12-03: of 89 built-ins, 35 were never
+/// called; the schedules took 7 tools, a browser 15 and the computer's
+/// screen 5. Each kind of work is one tool now, offered in place of its
+/// actions' tools.
+#[test]
+fn each_kind_of_work_is_one_tool_in_place_of_its_actions() {
+    let all = every_spec();
+    let merged = merge(all.clone());
+    let names: Vec<&str> = merged.iter().map(|t| t.name.as_str()).collect();
+    for m in MERGED {
+        assert_eq!(names.iter().filter(|n| **n == m.name).count(), 1, "{} is not offered once: {names:?}", m.name);
+        for (_, tool, _) in m.members() {
+            assert!(!names.contains(&tool), "{tool} is still offered beside {}", m.name);
+        }
+    }
+    let removed = all.len() - merged.len();
+    assert!(removed >= 25, "only {removed} fewer tools");
+    let browser = merged.iter().find(|t| t.name == "browser").map(actions_of).unwrap_or_default();
+    assert_eq!(browser, ["navigate", "snapshot", "click", "type", "select", "back", "screenshot", "sign_in"]);
+    let before = |v: &[ToolSpec], name: &str| v.iter().position(|t| t.name == name).and_then(|i| i.checked_sub(1)).map(|i| v[i].name.clone());
+    assert_eq!(before(&merged, "tasks"), before(&all, "create_task"), "tasks is not where create_task was");
+}
+
+/// A run is offered only the actions whose tools it was offered: a
+/// server with no computer offers no signed-in identity.
+#[test]
+fn a_tool_offers_only_the_actions_it_was_given() {
+    let browser_only = merge(crate::tools::builtin_specs(false, false, true, false));
+    let b = browser_only.iter().find(|t| t.name == "browser").cloned();
+    let Some(b) = b else { panic!("no browser: {:?}", browser_only.iter().map(|t| &t.name).collect::<Vec<_>>()) };
+    assert_eq!(actions_of(&b), ["navigate", "snapshot", "click", "type", "select", "back", "screenshot"]);
+    assert!(b.input_schema["properties"].get(IDENTITY).is_none(), "an identity is offered with no computer");
+    assert!(!b.description.contains(", with identity"), "{}", b.description);
+    let some: Vec<ToolSpec> = crate::tools::chat_specs().into_iter().filter(|t| t.name == "list_schedules" || t.name == "create_schedule").collect();
+    let only = merge(some);
+    assert_eq!(only.len(), 1);
+    assert_eq!(actions_of(&only[0]), ["create", "list"]);
+    assert!(only[0].description.contains("- create (title, goal): "), "{}", only[0].description);
+    assert!(!only[0].description.contains("- pause"), "{}", only[0].description);
+    assert!(merge(vec![]).is_empty());
+}
+
+/// Everything that reads what was called reads the action's own tool and
+/// input, so the boundary judges a call by the action it names.
+#[test]
+fn a_call_is_the_call_of_its_actions_tool() {
+    assert_eq!(called("schedules", &json!({ "action": "pause", "id": "s1" })), ("pause_schedule".to_string(), json!({ "id": "s1" })));
+    assert_eq!(called("browser", &json!({ "action": "click", "target": "e3" })), ("browser_click".to_string(), json!({ "target": "e3" })));
+    assert_eq!(
+        called("browser", &json!({ "action": "click", "target": "e3", "identity": "id_1" })),
+        ("browser_as_click".to_string(), json!({ "target": "e3", "identity": "id_1" })),
+        "a signed-in identity's browser is not its own tool"
+    );
+    assert_eq!(called("browser", &json!({ "action": "click", "target": "e3", "identity": "" })).0, "browser_click");
+    let found = json!({ "name": "browser", "input": { "action": "navigate", "url": "https://example.com" } });
+    assert_eq!(called("use_tool", &found), ("browser_navigate".to_string(), json!({ "url": "https://example.com" })), "a found tool's action is not read");
+    for bad in [json!({}), json!({ "action": "fly" }), json!({ "action": "sign_in", "password_field": "e2" })] {
+        assert_eq!(called("browser", &bad).0, "browser", "{bad}");
+    }
+    assert_eq!(called("computer", &json!({ "action": "key", "keys": "ctrl+s", "identity": "id_1" })).0, "computer_key", "an identity changed a tool that has none");
+    assert_eq!(called("memory_search", &json!({ "action": "list" })).0, "memory_search", "a tool of one action was read as several");
+}
+
+/// A call that names no action of the tool is told what it takes.
+#[test]
+fn a_call_with_no_action_is_told_the_actions() {
+    let said = takes("browser");
+    assert!(said.contains("navigate, snapshot") && said.contains("sign_in") && said.contains(IDENTITY), "{said}");
+    assert!(takes("tasks").contains("create, list, get, cancel"), "{}", takes("tasks"));
+    for m in MERGED {
+        assert_eq!(crate::tools_core::op(m.name), Some(crate::tools_core::Op::Actions), "{}", m.name);
+        for (_, tool, _) in m.members() {
+            assert!(super::super::decl(tool).is_some_and(|d| d.offer != super::super::Offer::Merged), "{tool} is not an action's tool");
+            assert_eq!(merged_of(tool).map(|m| m.name), Some(m.name));
+        }
+    }
+}

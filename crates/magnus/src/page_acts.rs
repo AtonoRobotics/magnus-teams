@@ -48,14 +48,14 @@ pub(crate) fn page_steps(s: &State, run: &str) -> usize {
 }
 
 /// Why an act on a page the run has not opened is refused.
-pub(crate) const NO_PAGE: &str = "an act goes only to a page this work opened with browser_navigate";
+pub(crate) const NO_PAGE: &str = "an act goes only to a page this work opened with the browser's navigate";
 
 /// Why typed text that is not the person's is refused.
 pub(crate) const NOT_GIVEN: &str = "this text is not something the person wrote or their own email address, and this work has read private data and untrusted content, so typing it into a public page could send their data out. What the person writes in the chat can be typed";
 
 /// Why another act on a public page is refused: only clicks, choices and
 /// typing are acts this rule knows.
-pub(crate) const UNKNOWN_ACT: &str = "this act on a public page is not one that can be checked for what it sends after the work read private data and untrusted content; the acts it checks are browser_click, browser_select and browser_type";
+pub(crate) const UNKNOWN_ACT: &str = "this act on a public page is not one that can be checked for what it sends after the work read private data and untrusted content; the acts it checks are the browser's click, select and type";
 
 /// Whether `text` is the person's own: in their words as a whole phrase
 /// (not part of a longer word), or their own email address.

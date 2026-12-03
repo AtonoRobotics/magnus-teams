@@ -454,8 +454,10 @@ impl Kernel {
         self.offered(run, true).await
     }
 
+    /// The catalog's tools the run may use, each kind of work with several
+    /// actions as one tool of the actions it may take (`actions::merge`).
     async fn offered(&self, run: &Run, every: bool) -> Vec<ToolSpec> {
-        self.admitted(run, self.tool_catalog(run, every).await)
+        crate::tool_registry::actions::merge(self.admitted(run, self.tool_catalog(run, every).await))
     }
 
     /// Every tool there is for this run on this server, before the one rule

@@ -21,7 +21,8 @@ fn denied(r: Result<(), Refusal>) -> String {
 
 /// For a run of every kind the server starts, the tools offered are
 /// exactly the tools of its catalog that the boundary's policy stage
-/// admits, in the catalog's order.
+/// admits, in the catalog's order, each kind of work with several actions
+/// as one tool of the actions admitted (`actions::merge`).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_is_offered_a_tool_exactly_when_its_call_would_be_admitted() {
     let s = server_with("", |_| Router::new()).await;
@@ -41,7 +42,8 @@ async fn a_run_is_offered_a_tool_exactly_when_its_call_would_be_admitted() {
         let run = s.k.read(|st| st.runs.get(id).cloned()).unwrap();
         let catalog = s.k.tool_catalog(&run, true).await;
         let offered: Vec<String> = s.k.every_tool_for(&run).await.into_iter().map(|t| t.name).collect();
-        let admitted: Vec<String> = catalog.iter().filter(|t| s.k.admits(&run, &t.name).is_ok()).map(|t| t.name.clone()).collect();
+        let admitted: Vec<_> = catalog.into_iter().filter(|t| s.k.admits(&run, &t.name).is_ok()).collect();
+        let admitted: Vec<String> = crate::tool_registry::actions::merge(admitted).into_iter().map(|t| t.name).collect();
         assert_eq!(offered, admitted, "{id}: offered is not what the boundary admits");
         assert!(!offered.is_empty(), "{id} was offered nothing");
     }

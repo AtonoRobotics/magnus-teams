@@ -1,7 +1,8 @@
 //! The tools a chat turn may call besides reads, in the order
 //! `tools::chat_specs` offers them: show an answer, start a task, propose a
 //! schedule the person confirms in the thread, and control their tasks and
-//! schedules; then `find_tools` and `use_tool`.
+//! schedules, each kind offered as one tool of several actions; then
+//! `find_tools` and `use_tool`.
 use super::run_tools::component;
 use super::{Class, Decl, Describe, Exec, Offer, Taint};
 use crate::tools::{obj, Audience, Label, Risk};
@@ -37,6 +38,8 @@ pub(super) static DECLS: &[Decl] = &[
     // Start a task, or set up a schedule, at the person's request (spec rev
     // 140: asking grants the work). Both carry the turn's taint. No budget is
     // the model's to set: a task's comes from the server (spec rev 133).
+    Decl::tool("tasks", CHAT_READ, Exec::Core(Op::Actions), Offer::Merged, super::actions::schema).doing("Managing tasks"),
+    Decl::tool("schedules", CHAT_READ, Exec::Core(Op::Actions), Offer::Merged, super::actions::schema).doing("Managing schedules"),
     Decl::tool("create_task", CHAT_WRITE, Exec::Core(Op::CreateTask), CHAT, |_| {
         obj(json!({ "goal": { "type": "string" }, "title": { "type": "string" }, "grant": { "type": "string" } }), &["goal", "title"])
     }),

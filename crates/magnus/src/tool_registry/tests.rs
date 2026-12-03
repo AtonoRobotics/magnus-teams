@@ -90,7 +90,8 @@ fn dispatch_does_not_match_a_tool_by_name() {
         ("knowledge.rs", include_str!("../knowledge.rs")),
         ("shared/agent.rs", include_str!("../shared/agent.rs")),
     ];
-    let names: BTreeSet<String> = all().map(|t| format!("\"{}\"", t.name)).collect();
+    // A tool named as its app (`browser`) is matched there as the app.
+    let names: BTreeSet<String> = all().filter(|t| t.class.is_none_or(|c| c.app != t.name)).map(|t| format!("\"{}\"", t.name)).collect();
     for (file, src) in files {
         let code = src.split("#[cfg(test)]").next().unwrap_or_default();
         for (n, line) in code.lines().enumerate() {

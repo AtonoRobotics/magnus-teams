@@ -294,7 +294,7 @@ impl Kernel {
             return Ok(String::new());
         }
         let w = self.words(gs.iter().map(|g| (run.person.clone(), g.seq))).await?;
-        let mut s = "\n\n# Work this person lets you do on your own\n\nTheir grants, each a standing authority over a kind of their own work. A task create_task starts with a grant's id as grant runs under it: in that task, what their organisation's policy would ask about in the grant's apps goes ahead without asking, except what still asks. A grant covers only the work it describes, and the kernel refuses a task under a grant whose budget for the period is spent. They change them in Settings, and revoke one by telling you (revoke_grant).\n\n".to_string();
+        let mut s = "\n\n# Work this person lets you do on your own\n\nTheir grants, each a standing authority over a kind of their own work. A task tasks' create starts with a grant's id as grant runs under it: in that task, what their organisation's policy would ask about in the grant's apps goes ahead without asking, except what still asks. A grant covers only the work it describes, and the kernel refuses a task under a grant whose budget for the period is spent. They change them in Settings, and revoke one by telling you (revoke_grant).\n\n".to_string();
         for g in &gs {
             let title = if g.label.untrusted || g.label.private {
                 "(its title is not shown: it came from a run that read content from outside the conversation)".to_string()

@@ -68,7 +68,8 @@ impl Kernel {
         }
         let named: std::collections::BTreeSet<String> = self.read(|s| s.sub_agents.get(&run.id).map(|sa| sa.tools.iter().cloned().collect()).unwrap_or_default());
         let offered = specs.len();
-        specs.retain(|t| group(&t.name).is_none() || named.contains(&t.name));
+        let given = |t: &str| named.contains(t) || crate::tool_registry::actions::merged_of(t).is_some_and(|m| named.contains(m.name));
+        specs.retain(|t| group(&t.name).is_none() || given(&t.name));
         let mut finding = specs.len() < offered;
         if apps.len() > tools::LOAD_ALL {
             specs.extend(apps.into_iter().filter(|t| named.contains(&t.name)));
@@ -96,7 +97,7 @@ impl Kernel {
         let builtins: Vec<ToolSpec> = self.server_builtins().into_iter().filter(|t| group(&t.name).is_some()).collect();
         let groups: std::collections::BTreeSet<&str> = builtins.iter().filter(|t| score(&words, t) >= best).filter_map(|t| group(&t.name)).collect();
         let size = |t: &ToolSpec| serde_json::to_string(t).map(|j| j.len()).unwrap_or(0);
-        let mut found = self.admitted(run, builtins.into_iter().filter(|t| group(&t.name).is_some_and(|g| groups.contains(g))).collect());
+        let mut found = crate::tool_registry::actions::merge(self.admitted(run, builtins.into_iter().filter(|t| group(&t.name).is_some_and(|g| groups.contains(g))).collect()));
         let mut bytes: usize = found.iter().map(size).sum();
         for t in self.admitted(run, hits.into_iter().map(|(_, t)| t).collect()) {
             if !found.is_empty() && bytes + size(&t) > MAX_FOUND_BYTES {

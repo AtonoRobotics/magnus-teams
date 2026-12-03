@@ -168,3 +168,22 @@ fn a_use_tool_call_is_the_call_of_the_tool_it_names() {
     let reply = crate::state::Reply { step: 0, seq: 0, blocks: vec![magnus_adapter_proto::Block::ToolCall { id: "c1".into(), name: "use_tool".into(), input }], state: None };
     assert_eq!(reply.calls(), vec![("c1".to_string(), "google__gmail_search_threads".to_string(), json!({ "query": "from:bank" }))]);
 }
+
+/// A run is offered each kind of work as one tool, with the actions the one
+/// rule of what it may use admits: a task sets up and reads schedules but
+/// controls none, and has no tasks tool, since starting and cancelling
+/// tasks is chat's.
+#[test]
+fn a_task_is_offered_the_schedule_actions_it_may_take() {
+    on_big_stacks(async {
+        let s = booted().await;
+        run_of_mos(&s, "r_kinds").await;
+        let r = s.k.read(|st| st.runs["r_kinds"].clone());
+        let offered = s.k.tools_for(&r).await;
+        let names: Vec<&str> = offered.iter().map(|t| t.name.as_str()).collect();
+        assert!(!names.iter().any(|n| crate::tool_registry::actions::merged_of(n).is_some()), "an action's tool is offered: {names:?}");
+        assert!(!names.contains(&"tasks"), "a task is offered tasks: {names:?}");
+        let Some(schedules) = offered.iter().find(|t| t.name == "schedules") else { panic!("no schedules: {names:?}") };
+        assert_eq!(schedules.input_schema["properties"]["action"]["enum"], json!(["create", "list"]));
+    })
+}

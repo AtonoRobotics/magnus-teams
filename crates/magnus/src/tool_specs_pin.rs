@@ -21,6 +21,12 @@ fn lists() -> Vec<(String, Vec<ToolSpec>)> {
     v.push(("chat".into(), crate::tools::chat_specs()));
     v.push(("find_tools".into(), crate::tools::finding_specs()));
     v.push(("team".into(), crate::shared::specs()));
+    // Each tool of several actions, as it is offered with all of them: a
+    // run offered fewer is offered fewer of the actions pinned above.
+    let mut all = crate::tools::builtin_specs(true, true, true, true);
+    all.extend(crate::tools::chat_specs());
+    let merged = crate::tool_registry::actions::merge(all);
+    v.push(("merged".into(), merged.into_iter().filter(|t| crate::tool_registry::actions::merged(&t.name).is_some()).collect()));
     v
 }
 

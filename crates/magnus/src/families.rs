@@ -61,6 +61,9 @@ impl Family {
                 let mut v = crate::tools::builtin_specs(true, true, true, true);
                 v.extend(crate::tools::chat_specs());
                 v.extend(crate::tools::finding_specs());
+                // Each tool of several actions, as it offers all of them.
+                let merged = crate::tool_registry::actions::merge(v.clone());
+                v.extend(merged.into_iter().filter(|t| crate::tool_registry::actions::merged(&t.name).is_some()));
                 v
             }
             Family::Local => crate::local::specs(),

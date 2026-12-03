@@ -195,7 +195,7 @@ fn said(id: &str, message: &Value, plan: &Plan) -> (String, bool, Option<Value>)
         }
         Plan::Page { url, host } => (
             format!(
-                "{from}'s list at {host} unsubscribes on its own page, not in one step: {url}, exactly the address the sender gave. browser_navigate opens it (web_fetch only reads it), browser_click presses its unsubscribe or confirm button, and the person's own address may be typed where it asks for one."
+                "{from}'s list at {host} unsubscribes on its own page, not in one step: {url}, exactly the address the sender gave. browser's navigate opens it (web_fetch only reads it), its click presses its unsubscribe or confirm button, and the person's own address may be typed where it asks for one."
             ),
             false,
             Some(json!({ "sender": from, "list": host, "outcome": "page", "page": url })),
@@ -278,7 +278,7 @@ impl Kernel {
 fn on_its_page(from: &str, url: &str, host: &str, what: &str, status: Option<u16>) -> (String, bool, Option<Value>) {
     (
         format!(
-            "{host} {what}, so it is not confirmed. The sender's own unsubscribe page is exactly {url}: browser_navigate opens it and browser_click presses its unsubscribe or confirm button. The person can also use the link in the message themselves."
+            "{host} {what}, so it is not confirmed. The sender's own unsubscribe page is exactly {url}: browser's navigate opens it and its click presses its unsubscribe or confirm button. The person can also use the link in the message themselves."
         ),
         false,
         Some(json!({ "sender": from, "list": host, "outcome": "page", "page": url, "one_click_status": status })),

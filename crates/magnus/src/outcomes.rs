@@ -288,12 +288,12 @@ pub fn turn_text(task: &str, status: Status, attempt: u32, max: u32) -> String {
     // work (owner, 2026-11-16): the result is already there, and this
     // turn's reply shows only when it starts nothing after a failure.
     let next = match status {
-        Status::Completed => "The person already sees the result, and this reply is not shown to them. If the goal is not met yet, create_task can start a task toward it: it runs with the authority and budget this task had, with no new approval.".to_string(),
+        Status::Completed => "The person already sees the result, and this reply is not shown to them. If the goal is not met yet, tasks' create can start a task toward it: it runs with the authority and budget this task had, with no new approval.".to_string(),
         _ if attempt >= max => format!(
             "It has been retried {attempt} times, the limit set for this server, so no further retry of it can start. This reply is shown to the person."
         ),
         _ => format!(
-            "create_task can start another attempt at the goal: it runs with the grants, rules and budget this task had, never more, and needs no new approval. The same steps repeated meet the same failure. That would be retry {} of {max}. If a task starts, this reply and the retry are not shown to the person until it finishes; if nothing starts, this reply is shown to them.",
+            "tasks' create can start another attempt at the goal: it runs with the grants, rules and budget this task had, never more, and needs no new approval. The same steps repeated meet the same failure. That would be retry {} of {max}. If a task starts, this reply and the retry are not shown to the person until it finishes; if nothing starts, this reply is shown to them.",
             attempt + 1
         ),
     };
@@ -650,7 +650,7 @@ mod tests {
         task(&mut s, "chat:r_o2", "t3", json!({ "thread": "th", "turn": false, "from_run": "r_o2" }), on);
         assert_eq!(attempt(&s, "t3"), 2);
         let left = turn_text("t1", Status::Failed, 0, 2);
-        assert!(left.contains("retry 1 of 2") && left.contains("create_task") && left.contains("not a message from the person"), "{left}");
+        assert!(left.contains("retry 1 of 2") && left.contains("tasks' create") && left.contains("not a message from the person"), "{left}");
         let spent = turn_text("t3", Status::Failed, 2, 2);
         assert!(spent.contains("no further retry of it can start") && spent.contains("shown to the person"), "{spent}");
         let done = turn_text("t3", Status::Completed, 2, 2);
