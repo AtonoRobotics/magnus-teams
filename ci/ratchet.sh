@@ -85,6 +85,57 @@ retired() {
        END { exit bad }' ci/retired-baseline "$out"
 }
 
+# Always-offered tool specs + base prompt byte budget against ci/token-budget-baseline.
+# Fails fast CI if new tool specs or prompt prose silently inflate the per-call token floor.
+tokens() {
+  baseline="ci/token-budget-baseline"
+  [ -f "$baseline" ] || { echo "missing $baseline" >&2; exit 1; }
+  python3 - "$baseline" <<'PY'
+import json, pathlib, sys
+
+baseline_path = pathlib.Path(sys.argv[1])
+limits = {}
+for line in baseline_path.read_text().splitlines():
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    k, v = line.split()
+    limits[k] = int(v)
+
+snap = json.loads(pathlib.Path("crates/magnus/src/tool_specs.snapshot.json").read_text())
+always = (
+    snap["lists"]["builtin sandbox=false search=true browser=false computer=false"]
+    + snap["lists"]["chat"]
+    + snap["lists"]["find_tools"]
+)
+measured = {
+    "always_tools_bytes": sum(len(snap["specs"][k].encode("utf-8")) for k in always if k in snap["specs"]),
+    "chat_prompt_bytes": sum(pathlib.Path(p).stat().st_size for p in [
+        "crates/magnus/instructions/chat.md",
+        "crates/magnus/instructions/character.md",
+    ]),
+    "agent_prompt_bytes": sum(pathlib.Path(p).stat().st_size for p in [
+        "crates/magnus/instructions/agent.md",
+        "crates/magnus/instructions/character.md",
+    ]),
+}
+
+bad = False
+for k, val in measured.items():
+    lim = limits.get(k)
+    if lim is None:
+        print(f"token budget {k}: {val} bytes (missing from {baseline_path})", file=sys.stderr)
+        bad = True
+    elif val > lim:
+        print(f"token budget {k} grew to {val} bytes (baseline {lim}): trim tools/prompt or explicitly update {baseline_path}", file=sys.stderr)
+        bad = True
+    else:
+        print(f"token budget {k}: {val} bytes (baseline {lim})")
+
+sys.exit(1 if bad else 0)
+PY
+}
+
 case "${1:-}" in
 size)
   limit=800
@@ -109,8 +160,11 @@ clippy-desktop)
 retired)
   retired
   ;;
+tokens)
+  tokens
+  ;;
 *)
-  echo "usage: ci/ratchet.sh size|clippy|clippy-desktop|retired" >&2
+  echo "usage: ci/ratchet.sh size|clippy|clippy-desktop|retired|tokens" >&2
   exit 2
   ;;
 esac
