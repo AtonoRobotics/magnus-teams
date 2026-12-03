@@ -71,6 +71,7 @@ const UI: &[(&str, &str, &[u8])] = &[
     ("shared.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/shared.js")),
     ("message-controls.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/message-controls.js")),
     ("chat-view.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/chat-view.js")),
+    ("microphone.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/microphone.js")),
     ("chat-composer.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/chat-composer.js")),
     ("voice-player.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/voice-player.js")),
     ("voice-talk.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/voice-talk.js")),

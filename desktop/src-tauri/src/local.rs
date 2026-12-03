@@ -94,13 +94,56 @@ fn check(c: &Connection) -> Res<()> {
     }
 }
 
-/// Beside the app when installed, otherwise on the PATH.
+/// Beside the app when installed (`magnus-local.exe` on Windows), otherwise on the PATH.
 fn binary() -> PathBuf {
-    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(BINARY))).filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from(BINARY))
+    let file = format!("{BINARY}{}", std::env::consts::EXE_SUFFIX);
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&file))).filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from(file))
 }
 
 pub fn launch(mut command: Command) -> Res<Agent> {
+    // A console program started from a windowed one opens a console window.
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     command.spawn().map(Agent).map_err(|e| format!("The local agent could not start: {e}"))
+}
+
+/// A folder as the page offers it: `~/Documents` is this person's
+/// Documents folder wherever the system keeps it (OneDrive's, on Windows),
+/// and any other `~/` path is under their home folder.
+fn expand(folder: &str, home: Option<PathBuf>, known: &dyn Fn(&str) -> Option<PathBuf>) -> String {
+    let Some(rest) = folder.strip_prefix("~/").or_else(|| folder.strip_prefix("~\\")).or_else(|| (folder == "~").then_some("")) else { return folder.to_string() };
+    known(rest).or_else(|| home.map(|h| if rest.is_empty() { h } else { h.join(rest) })).map_or_else(|| folder.to_string(), |p| p.display().to_string())
+}
+
+fn known_folder(name: &str) -> Option<PathBuf> {
+    match name {
+        "Documents" => dirs::document_dir(),
+        "Desktop" => dirs::desktop_dir(),
+        "Downloads" => dirs::download_dir(),
+        _ => None,
+    }
+}
+
+/// What the system calls this computer, as a name to start from.
+fn computer_name() -> String {
+    ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|h| h.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// A folder the person picks with the system's own dialog.
+#[tauri::command]
+pub async fn pick_folder(app: tauri::AppHandle) -> Res<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder()).await.map_err(|e| e.to_string())?;
+    Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
 fn spawn(app: &App, c: &Connection) -> Res<Agent> {
@@ -145,12 +188,12 @@ pub fn local_state(app: State<'_, App>) -> Res<Value> {
     }
     let paused = dir.join(PAUSE_FILE).exists();
     let name = running(&mut slot).map(|c| c.name.clone());
-    let suggested = std::env::var("HOSTNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok()).map(|h| h.trim().to_string()).unwrap_or_default();
-    Ok(json!({ "running": name.is_some(), "name": name, "paused": paused, "suggested_name": suggested }))
+    Ok(json!({ "running": name.is_some(), "name": name, "paused": paused, "suggested_name": computer_name() }))
 }
 
 #[tauri::command]
 pub fn local_start(app: State<'_, App>, name: String, mode: String, folders: Vec<String>) -> Res<()> {
+    let folders = folders.iter().map(|f| expand(f.trim(), dirs::home_dir(), &known_folder)).collect();
     let c = Connection { name: name.trim().to_string(), mode, folders };
     check(&c)?;
     let key = Session::key_of(&app.store).ok_or("signed out")?;
@@ -228,6 +271,17 @@ mod tests {
         let d = std::env::temp_dir().join(format!("magnus-local-test-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_folder_under_home_is_the_persons_own() {
+        let home = Some(PathBuf::from("/home/ana"));
+        let known = |n: &str| (n == "Documents").then(|| PathBuf::from("/home/ana/OneDrive/Documents"));
+        assert_eq!(expand("~/Documents", home.clone(), &known), "/home/ana/OneDrive/Documents");
+        assert_eq!(expand("~/Projects", home.clone(), &known), Path::new("/home/ana").join("Projects").display().to_string());
+        assert_eq!(expand("~", home.clone(), &known), "/home/ana");
+        assert_eq!(expand("/srv/data", home, &known), "/srv/data");
+        assert_eq!(expand("~/Projects", None, &|_| None), "~/Projects", "with no home it stays as typed, and is refused as not a folder");
     }
 
     #[test]

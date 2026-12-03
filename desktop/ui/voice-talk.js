@@ -261,8 +261,8 @@ const VoiceTalk = (() => {
     if (s || !host) return;
     /** @type {MediaStream} */
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch { toast("Magnus cannot hear you: allow the microphone for this app, then try again."); return; }
+    try { stream = await Microphone.open({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }); }
+    catch (err) { toast(/** @type {Error} */ (err).message); return; }
     if (s) { stream.getTracks().forEach(t => t.stop()); return; }
     if (typeof hush === "function") hush();
     VoicePlayer.unlock();

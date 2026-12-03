@@ -18,6 +18,7 @@ mod look;
 mod loopback;
 mod macos_bridge;
 mod methods;
+mod microphone;
 mod pin;
 mod programs;
 mod session;
@@ -689,8 +690,11 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .on_permission_request(microphone::decide)
         .manage(update::Updates::default())
         .setup(|app| {
+            microphone::turn_on(app);
             let _ = VERSION.set(app.package_info().version.to_string());
             update::start(app.handle().clone());
             update::watch_page(app.handle().clone());
@@ -722,6 +726,7 @@ pub fn run() {
             local::local_start,
             local::local_pause,
             local::local_stop,
+            local::pick_folder,
             bridge::desktop_device,
             bridge::desktop_refresh,
             restore,

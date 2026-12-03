@@ -5,6 +5,7 @@ use serde_json::json;
 fn every_spec() -> Vec<ToolSpec> {
     let mut v = crate::tools::builtin_specs(true, true, true, true);
     v.extend(crate::tools::chat_specs());
+    v.extend(crate::local::specs());
     v
 }
 
@@ -75,6 +76,16 @@ fn a_call_is_the_call_of_its_actions_tool() {
     assert_eq!(called("memory_search", &json!({ "action": "list" })).0, "memory_search", "a tool of one action was read as several");
 }
 
+/// The person's computer is one tool, its actions its own tools.
+#[test]
+fn the_persons_computer_is_one_tool() {
+    let merged = merge(crate::local::specs());
+    assert_eq!(merged.len(), 1, "{:?}", merged.iter().map(|t| &t.name).collect::<Vec<_>>());
+    assert_eq!(actions_of(&merged[0]), ["read", "write", "edit", "delete", "run", "capture", "click", "type", "key", "scroll"]);
+    assert_eq!(called("their_computer", &json!({ "action": "click", "x": 3, "y": 4 })), ("local_click".to_string(), json!({ "x": 3, "y": 4 })));
+    assert_eq!(called("their_computer", &json!({ "action": "run", "command": "ls" })).0, "local_exec");
+}
+
 /// A call that names no action of the tool is told what it takes.
 #[test]
 fn a_call_with_no_action_is_told_the_actions() {
@@ -84,7 +95,9 @@ fn a_call_with_no_action_is_told_the_actions() {
     for m in MERGED {
         assert_eq!(crate::tools_core::op(m.name), Some(crate::tools_core::Op::Actions), "{}", m.name);
         for (_, tool, _) in m.members() {
-            assert!(super::super::decl(tool).is_some_and(|d| d.offer != super::super::Offer::Merged), "{tool} is not an action's tool");
+            // A core action is a declared tool; the person's computer's are its family's.
+            let core = super::super::decl(tool).is_some_and(|d| d.offer != super::super::Offer::Merged);
+            assert!(core || crate::families::Family::of(tool) == Some(crate::families::Family::Local), "{tool} is not an action's tool");
             assert_eq!(merged_of(tool).map(|m| m.name), Some(m.name));
         }
     }

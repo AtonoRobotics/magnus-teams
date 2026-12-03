@@ -429,8 +429,8 @@ function wireVoice(form, box) {
     if (rec) { stopRecording(); return; }
     /** @type {MediaStream} */
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { toast("Magnus cannot hear you: allow the microphone for this app, then try again."); return; }
+    try { stream = await Microphone.open(); }
+    catch (err) { toast(/** @type {Error} */ (err).message); return; }
     /** @type {Blob[]} */
     const parts = [];
     const r = new MediaRecorder(stream);

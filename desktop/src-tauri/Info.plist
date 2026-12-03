@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the app's own by Tauri. macOS asks the person with this
+     text the first time they talk to Magnus, and refuses the microphone
+     to an app that gives none. -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Magnus listens while you talk to it or record a message.</string>
+</dict>
+</plist>

@@ -37,8 +37,13 @@ url = "2"
 dirs = "5"
 keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
 tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 uuid = { version = "1", features = ["v4"] }
+
+# The webview itself, to turn on its microphone (src/microphone.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"
 
 # As the main workspace's: unwrap and expect warn, and ci/ratchet.sh
 # clippy-desktop counts them against ci/clippy-baseline-desktop.

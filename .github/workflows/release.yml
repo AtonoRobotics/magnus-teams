@@ -123,6 +123,11 @@ jobs:
           # Each update loads its own interface, not the one the webview kept.
           release/stamp-ui.sh "$MAGNUS_VERSION"
           (cd desktop/src-tauri && cargo tauri build --bundles deb,appimage --config "$c")
+          # The local agent goes beside the app on Windows, as on Linux
+          # (tauri.windows.conf.json, externalBin).
+          cargo build --release --offline -p magnus-local --target x86_64-pc-windows-gnu
+          mkdir -p desktop/src-tauri/binaries
+          cp target/x86_64-pc-windows-gnu/release/magnus-local.exe desktop/src-tauri/binaries/magnus-local-x86_64-pc-windows-gnu.exe
           (cd desktop/src-tauri && cargo tauri build --runner cargo --target x86_64-pc-windows-gnu --bundles nsis --config "$c")
           rm -rf dist && mkdir -p dist
           # Built as "Magnus Teams" (its own app, not magnus-claude's "Magnus");

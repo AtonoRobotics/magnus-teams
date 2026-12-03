@@ -77,7 +77,7 @@ async function thisComputerSection() {
         ${here ? `<form class="local-connect"><label>When Magnus wants to work here<select id="lc-mode">${modes(here.mode)}</select></label>
           <label>Folders it may use, one per line<textarea id="lc-folders" rows="3">${esc(here.folders.join("\n"))}</textarea></label>${quickFolders}
           <div class="row"><button type="button" data-act="local-change" data-name="${esc(running.name)}">Save</button></div></form>` : ""}</div>`
-    : `<form class="card flat local-connect"><h3>Connect this computer</h3><p class="small muted">Magnus works here only inside the folders you name, only while this app is open, and pauses while you use the mouse or keyboard.</p>
+    : `<form class="card flat local-connect"><h3>Connect this computer</h3><p class="small muted">Magnus works here only inside the folders you name, only while this app is open, and pauses while you use the mouse or keyboard. It can also look at this screen and use its mouse and keyboard, and asks you first unless you allow it.</p>
         <label>Name<input id="lc-name" value="${esc(running.suggested_name || "")}"></label>
         <label>Folders, one per line<textarea id="lc-folders" rows="3" placeholder="/home/me/Projects"></textarea></label>${quickFolders}
         <label>When Magnus wants to work here<select id="lc-mode">${modes("ask")}</select></label>

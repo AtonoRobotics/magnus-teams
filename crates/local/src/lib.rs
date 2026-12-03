@@ -5,6 +5,7 @@ pub mod tls;
 pub use tls::Trust;
 mod capture;
 mod confine;
+mod control;
 mod presence;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -117,6 +118,7 @@ async fn job_result(job: &Value, folders: &Folders, bwrap: &Path) -> Result<Stri
             exec(job["command"].as_str().context("a command is required")?, &cwd, folders, bwrap, job["network"].as_bool().unwrap_or(false)).await
         }
         "capture" => capture::capture(job["kind"].as_str().context("a kind is required")?, job["seconds"].as_u64(), folders).await,
+        op @ ("click" | "type" | "key" | "scroll") => control::act(op, job).await,
         other => bail!("unknown job {other}"),
     }
 }

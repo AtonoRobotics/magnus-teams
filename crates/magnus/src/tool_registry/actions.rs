@@ -1,7 +1,8 @@
 //! Tools of several actions (decisions/2026-12-03-one-tool-per-kind-of-work.md).
 //! The model is offered one tool for a kind of work (the person's tasks,
 //! their schedules, a browser, the computer's screen) and names what to do
-//! in `action`. Each action is a tool declared on its own, with its own
+//! in `action`, and the person's own computer is one tool too. Each action
+//! is a tool declared on its own, with its own
 //! risk, label, executor and card words: `called` reads a call as the
 //! action's tool, so the boundary judges and records it as before.
 //!
@@ -68,6 +69,23 @@ pub(crate) static MERGED: &[Merged] = &[
     Merged {
         name: "computer",
         actions: &[("screenshot", "computer_screenshot"), ("click", "computer_click"), ("type", "computer_type"), ("key", "computer_key"), ("scroll", "computer_scroll")],
+        signed_in: &[],
+    },
+    // The person's own computer, offered once one is connected (`local.rs`).
+    Merged {
+        name: "their_computer",
+        actions: &[
+            ("read", "local_read_file"),
+            ("write", "local_write_file"),
+            ("edit", "local_edit_file"),
+            ("delete", "local_delete"),
+            ("run", "local_exec"),
+            ("capture", "local_capture"),
+            ("click", "local_click"),
+            ("type", "local_type"),
+            ("key", "local_key"),
+            ("scroll", "local_scroll"),
+        ],
         signed_in: &[],
     },
 ];

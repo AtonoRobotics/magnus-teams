@@ -51,6 +51,10 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "local_delete", app: "local", risk: Risk::Irreversible, label: Label::PRINCIPAL, audience: Audience::Private },
     Builtin { name: "local_exec", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
     Builtin { name: "local_capture", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
+    Builtin { name: "local_click", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
+    Builtin { name: "local_type", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
+    Builtin { name: "local_key", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
+    Builtin { name: "local_scroll", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
 ];
 
 /// Stricter comes first, so the lower of two modes is the one that holds.
@@ -203,9 +207,11 @@ fn chosen(mine: &[Computer], input: &Value) -> std::result::Result<Computer, Str
 }
 
 /// Whether an action could carry data away. A local write stays on the
-/// person's machine unless the command has the network.
+/// person's machine unless the command has the network. Typed text goes
+/// into whatever program has the keyboard, which may be a browser that
+/// sends it on.
 pub(crate) fn may_send(a: &Action, f: &Facts) -> bool {
-    (f.app != "local" || a.input["network"] == json!(true)) && !crate::boundary::is_chat_tool(f)
+    (f.app != "local" || a.input["network"] == json!(true) || a.tool == "local_type") && !crate::boundary::is_chat_tool(f)
 }
 
 /// The folder an action touches, when it names one.
@@ -296,10 +302,12 @@ impl Kernel {
             }
         }
         Ok(match result {
-            Some((true, text)) if a.tool == "local_capture" => match text.strip_prefix(IMAGE) {
-                Some(image) => ("The capture is attached.".to_string(), false, Some(json!({ "image_b64": image }))),
-                None => (text, false, None),
-            },
+            // A picture comes after what it is: the screen's size, or nothing.
+            Some((true, text)) if text.contains(IMAGE) => {
+                let (words, image) = text.split_once(IMAGE).unwrap_or_default();
+                let words = if words.trim().is_empty() { "The capture is attached." } else { words.trim() };
+                (words.to_string(), false, Some(json!({ "image_b64": image })))
+            }
             Some((ok, text)) => (text, !ok, None),
             None if never_ran => (format!("{} was in use, so nothing ran. The person can tell you to go ahead.", computer.name), true, None),
             None => (format!("{} did not answer, so this may or may not have happened", computer.name), true, None),
@@ -320,6 +328,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
     let path = json!({ "type": "string", "description": "an absolute path inside a granted folder" });
     let text = json!({ "type": "string" });
     let on = json!({ "type": "string", "description": "which computer, when there is more than one" });
+    let xy = json!({ "type": "integer", "description": "pixels in the last picture of the screen" });
     vec![
         tool("local_read_file", "Read a file on the person's own computer, inside a folder they granted.", json!({ "path": path, "computer": on }), &["path"]),
         tool(
@@ -351,6 +360,25 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             "See the screen or the camera, or record the microphone to a granted folder. The computer asks its owner for access the first time.",
             json!({ "kind": { "type": "string", "enum": ["screen", "camera", "microphone"] }, "seconds": { "type": "integer" }, "computer": on }),
             &["kind"],
+        ),
+        tool(
+            "local_click",
+            "Click at a point in the last picture of the screen. Answers with the screen after.",
+            json!({ "x": xy, "y": xy, "button": { "type": "string", "enum": ["left", "right", "middle"] }, "double": { "type": "boolean" }, "computer": on }),
+            &["x", "y"],
+        ),
+        tool("local_type", "Type text into whatever has the keyboard. Answers with the screen after.", json!({ "text": text, "computer": on }), &["text"]),
+        tool(
+            "local_key",
+            "Press keys, as ctrl+s, Return or alt+Tab; several apart by spaces. Answers with the screen after.",
+            json!({ "keys": text, "computer": on }),
+            &["keys"],
+        ),
+        tool(
+            "local_scroll",
+            "Scroll at a point in the last picture of the screen, down by notches (negative for up). Answers with the screen after.",
+            json!({ "x": xy, "y": xy, "down": { "type": "integer" }, "computer": on }),
+            &["x", "y", "down"],
         ),
     ]
 }

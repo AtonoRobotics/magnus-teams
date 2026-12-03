@@ -1,5 +1,6 @@
 //! The screen, camera and microphone, reached only when a task asks. Each is
 //! run on its own so the operating system asks the person at that moment.
+//! The screen is the picture the mouse and keyboard aim in (`control`).
 use crate::Folders;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
@@ -12,19 +13,13 @@ const MAX_RECORD_SECONDS: u64 = 30;
 const DEFAULT_RECORD_SECONDS: u64 = 5;
 /// Prefixed to an image's base64, which the server turns back into an image.
 pub const IMAGE: &str = "IMAGE:";
-const MAX_IMAGE_BYTES: usize = 384 * 1024;
-
-fn linux_screen(out: &str) -> Vec<Vec<String>> {
-    [vec!["grim", out], vec!["gnome-screenshot", "-f", out], vec!["import", "-window", "root", out]].iter().map(|c| c.iter().map(|s| s.to_string()).collect()).collect()
-}
+pub(crate) const MAX_IMAGE_BYTES: usize = 384 * 1024;
 
 /// The commands to try, in order, for one kind of capture on one system.
 fn commands(kind: &str, os: &str, out: &str, seconds: u64) -> Vec<Vec<String>> {
     let v = |c: &[&str]| vec![c.iter().map(|s| s.to_string()).collect::<Vec<String>>()];
     let t = seconds.to_string();
     match (kind, os) {
-        ("screen", "macos") => v(&["screencapture", "-x", "-t", "jpg", out]),
-        ("screen", "linux") => linux_screen(out),
         ("camera", "macos") => v(&["ffmpeg", "-y", "-loglevel", "error", "-f", "avfoundation", "-framerate", "30", "-i", "0", "-frames:v", "1", out]),
         ("camera", "linux") => v(&["ffmpeg", "-y", "-loglevel", "error", "-f", "v4l2", "-i", "/dev/video0", "-frames:v", "1", out]),
         ("microphone", "macos") => v(&["ffmpeg", "-y", "-loglevel", "error", "-f", "avfoundation", "-i", ":0", "-t", &t, out]),
@@ -51,6 +46,9 @@ async fn first_that_works(tried: Vec<Vec<String>>) -> Result<()> {
 /// An image comes back to the agent. A recording stays on this computer, in
 /// the first granted folder, because the agent cannot listen to it.
 pub async fn capture(kind: &str, seconds: Option<u64>, folders: &Folders) -> Result<String> {
+    if kind == "screen" {
+        return crate::control::look().await;
+    }
     let os = std::env::consts::OS;
     let seconds = seconds.unwrap_or(DEFAULT_RECORD_SECONDS).clamp(1, MAX_RECORD_SECONDS);
     if kind == "microphone" {
@@ -80,7 +78,7 @@ mod tests {
     #[test]
     fn each_kind_has_commands_on_each_system_and_nothing_else_does() {
         for os in ["linux", "macos"] {
-            for kind in ["screen", "camera", "microphone"] {
+            for kind in ["camera", "microphone"] {
                 assert!(!commands(kind, os, "/tmp/o", 5).is_empty(), "{kind} on {os}");
             }
         }

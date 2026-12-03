@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = ["voice-player.js", "voice-talk.js"].map(f => readFileSync(join(here, "../ui", f), "utf8")).join("\n");
+const source = ["microphone.js", "voice-player.js", "voice-talk.js"].map(f => readFileSync(join(here, "../ui", f), "utf8")).join("\n");
 
 // --- Time, run by hand.
 let now = 0;

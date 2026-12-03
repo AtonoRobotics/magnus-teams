@@ -61,8 +61,9 @@ impl Family {
                 let mut v = crate::tools::builtin_specs(true, true, true, true);
                 v.extend(crate::tools::chat_specs());
                 v.extend(crate::tools::finding_specs());
-                // Each tool of several actions, as it offers all of them.
-                let merged = crate::tool_registry::actions::merge(v.clone());
+                // Each tool of several actions, as it offers all of them:
+                // the person's computer's are the local family's tools.
+                let merged = crate::tool_registry::actions::merge(v.iter().cloned().chain(crate::local::specs()).collect());
                 v.extend(merged.into_iter().filter(|t| crate::tool_registry::actions::merged(&t.name).is_some()));
                 v
             }

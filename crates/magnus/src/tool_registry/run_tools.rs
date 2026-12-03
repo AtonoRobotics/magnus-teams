@@ -355,6 +355,8 @@ pub(super) static DECLS: &[Decl] = &[
     .taint(Taint::Returned),
     Decl::tool("browser", BROWSE, Exec::Core(Op::Actions), Offer::Merged, super::actions::schema).doing(BROWSING),
     Decl::tool("computer", ON_COMPUTER, Exec::Core(Op::Actions), Offer::Merged, super::actions::schema).doing(COMPUTER_WORDS),
+    // Its actions are the person's computer's own tools, judged as each.
+    Decl::tool("their_computer", mine("chat", Risk::Read), Exec::Core(Op::Actions), Offer::Merged, super::actions::schema).doing("Working on your computer"),
     Decl::tool("browser_navigate", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "url": { "type": "string" } }), &["url"])).doing(PAGE_WORDS).web(WebRead::OpensUrl),
     Decl::tool("browser_snapshot", BROWSE, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({}), &[])).doing(PAGE_WORDS).web(WebRead::OpenPage),
     Decl::tool("browser_click", BROWSE_ACT, Exec::Core(Op::Browser), BROWSER, |_| obj(json!({ "target": target() }), &["target"])).doing(BROWSING),
