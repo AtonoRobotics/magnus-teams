@@ -59,7 +59,7 @@ impl Kernel {
         files: Vec<String>,
         project: Option<String>,
     ) -> Result<Option<(String, String)>> {
-        self.chat_say_with_reasoning(person, text, thread, model, None, experiment, files, project).await
+        self.chat_say_with_reasoning(person, text, thread, model, None, experiment, files, project, false).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -73,6 +73,7 @@ impl Kernel {
         experiment: Option<crate::events::ExperimentTag>,
         files: Vec<String>,
         project: Option<String>,
+        spoken: bool,
     ) -> Result<Option<(String, String)>> {
         let (thread, project) = match thread {
             Some(t) if self.thread_gone(&t) || (self.thread(person, &t).is_empty() && !self.read(|s| s.thread_extras.branches().get(&t).is_some_and(|b| b.person == person))) => {
@@ -89,7 +90,7 @@ impl Kernel {
         // runs that wrote it, as their tasks would (I2).
         let label = self.thread_label(person, &thread, None);
         let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None }),
+            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken }),
             label: (label != Label::PRINCIPAL).then_some(label),
             model,
             reasoning,
@@ -283,7 +284,7 @@ impl Kernel {
             let said: Vec<String> = run.replies.iter().map(|r| r.text()).filter(|t| !t.is_empty()).collect();
             let conversation = crate::task_goal::carried(chat.conversation.clone(), asked, &said.join("\n\n"));
             let o = NewRun {
-                chat: Some(ChatOrigin { thread: chat.thread.clone(), turn: false, from_run: Some(run.id.clone()), conversation, opener: None }),
+                chat: Some(ChatOrigin { thread: chat.thread.clone(), turn: false, from_run: Some(run.id.clone()), conversation, opener: None, spoken: false }),
                 label: Some(Label { untrusted: run.untrusted, private: run.private }),
                 ids: Some((task_id.clone(), run_id)),
                 model: Some((run.config.adapter.clone(), run.config.model.clone())),

@@ -559,10 +559,9 @@ async fn composed_answers_stream_text_first_and_reach_no_network_in_the_installe
 /// made on the server, not the system's. A stand-in voice speaks each
 /// sentence for a second, so the test hears how long the app played.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver, xvfb-run and ffmpeg"]
+#[ignore = "needs the built desktop app, tauri-driver, WebKitWebDriver and xvfb-run"]
 async fn the_installed_app_reads_aloud_in_the_servers_voice() {
     use magnus_invariants::{complete, plan, script, FakeWeb, Reply};
-    use std::os::unix::fs::PermissionsExt;
     const SCRIPT: &str = "Revenue went up every quarter. The third was the best, at forty one point seven million. Nothing needs you today.";
     let s = script(|c| async move {
         let system = c.body["system"].to_string();
@@ -578,21 +577,12 @@ async fn the_installed_app_reads_aloud_in_the_servers_voice() {
         }
     });
     let mut f = Flow::start_with(FakeWeb::start(&[]).await, s).await;
-    let dir = f.app.dir.path().to_path_buf();
-    let (speak, log) = (dir.join("speak"), dir.join("spoken.log"));
+    let log = f.app.dir.path().join("spoken.log");
     let seconds = 1;
-    std::fs::write(&speak, format!("#!/bin/sh\n{{ cat; echo; }} >> {}\nexec ffmpeg -loglevel error -f lavfi -i anullsrc=r=24000:cl=mono -t {seconds} -f mp3 -\n", log.display()))
-        .unwrap();
-    std::fs::set_permissions(&speak, std::fs::Permissions::from_mode(0o755)).unwrap();
-    magnus_scratch::reconfigure(&mut f.app, |c| {
-        let mut r = toml::Table::new();
-        r.insert("speak".into(), speak.display().to_string().into());
-        for (k, v) in [("model", "kokoro.onnx"), ("voices", "voices.bin"), ("voice", "af_heart")] {
-            r.insert(k.into(), v.into());
-        }
-        c.insert("read_aloud".into(), r.into());
-    })
-    .await;
+    // A second of silence: 16-bit mono samples at the stand-in's rate.
+    let silence = vec![0u8; magnus_scratch::FakeVoice::RATE * 2 * seconds];
+    let voice = magnus_scratch::FakeVoice::logged(&silence, std::time::Duration::ZERO, &log).await;
+    magnus_scratch::reconfigure(&mut f.app, |c| voice.config(c, None)).await;
     let _kc = keycloak(&mut f.app).await;
     let (url, fingerprint) = f.with_tls().await;
     let d = Driver::start().await;

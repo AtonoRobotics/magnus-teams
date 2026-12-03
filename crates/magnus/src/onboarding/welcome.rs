@@ -51,7 +51,7 @@ impl Kernel {
     /// the welcome turn and its mark, in one write.
     pub(crate) async fn open_welcome(self: &Arc<Self>, person: &str, task: String, run: String) -> anyhow::Result<()> {
         let thread = crate::chat::derived("thread", &cold_start_key(person));
-        let chat = ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation: vec![], opener: Some(Box::new(Opener::default())) };
+        let chat = ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation: vec![], opener: Some(Box::new(Opener::default())), spoken: false };
         let o = NewRun { chat: Some(chat), ids: Some((task, run)), ..Default::default() };
         let reads = self.reads_work(person);
         let text = crate::run::WELCOME_INSTRUCTION.replace("{closing}", &closing(reads));

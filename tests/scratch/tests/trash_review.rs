@@ -2,14 +2,12 @@
 //! - a removed task takes its verdict's note and the person's answers to its
 //!   cards with it, and leaves no copy in the backups kept;
 //! - a removed memory takes the call and reply that wrote it with it;
-//! - a restore racing a removal never brings back an item with no content;
-//! - read-aloud has a length, a number of pieces at once, and a time.
+//! - a restore racing a removal never brings back an item with no content.
 
 use magnus_invariants::model::Script;
 use magnus_invariants::server::bin;
 use magnus_invariants::*;
-use serde_json::{json, Value};
-use std::os::unix::fs::PermissionsExt;
+use serde_json::json;
 
 const CHAT: &str = "talking with the person you work for in a chat";
 const PASS: &str = "You keep the person's long-term memory";
@@ -116,43 +114,4 @@ async fn a_restore_racing_a_removal_never_brings_back_an_empty_item() {
             assert_eq!(task["text"].as_str(), Some(format!("Say {words}.").as_str()), "a restored task came back without its content: {task}");
         }
     }
-}
-
-/// A stand-in for Kokoro that takes `secs` to speak.
-fn slow_speak(dir: &std::path::Path, secs: u32) -> std::path::PathBuf {
-    let prog = dir.join(format!("speak-{secs}"));
-    std::fs::write(&prog, format!("#!/bin/sh\ncat > /dev/null\nsleep {secs}\nprintf 'ID3'\n")).unwrap();
-    std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-    prog
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn read_aloud_has_a_length_a_number_at_once_and_a_time() {
-    let m = FakeModel::start(steps(vec![])).await;
-    let mut app = TestServer::start(Spec::default(), &m).await;
-    let prog = slow_speak(app.dir.path(), 2);
-    magnus_scratch::reconfigure(&mut app, |c| {
-        let mut r = toml::Table::new();
-        r.insert("speak".into(), prog.display().to_string().into());
-        r.insert("model".into(), "/voice/kokoro.onnx".into());
-        r.insert("voices".into(), "/voice/voices.bin".into());
-        r.insert("voice".into(), "af_heart".into());
-        r.insert("timeout_s".into(), 1.into());
-        c.insert("read_aloud".into(), r.into());
-    })
-    .await;
-    let alice = app.api("alice");
-    assert_eq!(alice.post("/v1/speak", json!({ "text": "word ".repeat(1000) })).await.0, 413, "a whole book was read aloud at once");
-    let start = std::time::Instant::now();
-    let (st, _) = alice.post("/v1/speak", json!({ "text": "Hello." })).await;
-    assert_eq!(st, 504, "a piece that takes too long was not stopped");
-    assert!(start.elapsed() < std::time::Duration::from_millis(1900), "it was not stopped in time");
-    // Three at once: the voice makes two, the third is told to wait.
-    let codes: Vec<u16> = futures::future::join_all((0..3).map(|_| {
-        let a = app.api("alice");
-        async move { a.post("/v1/speak", json!({ "text": "Hello." })).await.0.as_u16() }
-    }))
-    .await;
-    assert!(codes.contains(&429), "every piece was made at once: {codes:?}");
-    let _: Value = json!(codes);
 }

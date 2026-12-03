@@ -47,7 +47,7 @@ pub async fn hand(k: &Arc<Kernel>, channel: &str, p: &Person, text: String) -> R
     let conversation = k.conversation(&p.id, &thread).await?;
     let label = k.thread_label(&p.id, &thread, None).join(Label::UNTRUSTED);
     let o = NewRun {
-        chat: Some(crate::events::ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None }),
+        chat: Some(crate::events::ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken: false }),
         label: Some(label),
         ..Default::default()
     };

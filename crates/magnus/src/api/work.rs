@@ -297,7 +297,9 @@ pub(super) async fn chat_post(State(k): K, Caller(p): Caller, Body(b): Body<Valu
     let said = say.check(&k, &p).await?;
     let project = crate::library::chosen_project(&k, &p, &b)?;
     let (model, reasoning) = (said.pick.model, said.pick.reasoning);
-    Ok(match k.chat_say_with_reasoning(&p.id, text.clone(), b["thread"].as_str().map(String::from), model, reasoning, None, said.files, project).await {
+    // Said aloud in a voice conversation: the answer is heard as it is written.
+    let spoken = b["voice"].as_bool().unwrap_or(false);
+    Ok(match k.chat_say_with_reasoning(&p.id, text.clone(), b["thread"].as_str().map(String::from), model, reasoning, None, said.files, project, spoken).await {
         Ok(Some((thread, task))) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task, "hidden": crate::typed_secrets::mask(&text).hidden }))).into_response(),
         Ok(None) => err(StatusCode::NOT_FOUND, "no such thread"),
         Err(e) => internal(e),

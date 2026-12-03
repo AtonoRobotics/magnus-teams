@@ -19,6 +19,10 @@ pub struct ChatOrigin {
     /// person's message. Absent in logs from before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opener: Option<Box<Opener>>,
+    /// A turn the person said aloud in a voice conversation, whose answer
+    /// they hear as it is written. Absent in logs from before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spoken: bool,
 }
 
 /// Why Magnus opened a conversation itself: the person's cold start (no app), or their first connection of `app`.

@@ -7,10 +7,10 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const enc = encodeURIComponent;
 
-// Read aloud in the server's own voice, a sentence at a time, so the first
-// is heard while the next is made. With no voice on the server, the
-// system's own voice reads it.
-const voice = { run: 0, audio: null, done: null, entry: null };
+// Read aloud in the server's own voice, played as it is made, a sentence
+// at a time (voice-player.js). With no voice on the server, the system's
+// own voice reads it.
+const voice = { run: 0, speaker: null, entry: null };
 function speechEntry(id) {
   voice.entry=id;
   for(const button of document.querySelectorAll("button[data-voice-entry]")) {
@@ -22,14 +22,14 @@ function speechEntry(id) {
 }
 function hush() {
   voice.run++;
-  if (voice.audio) voice.audio.pause();
-  if (voice.done) voice.done();
-  voice.audio = voice.done = null;
+  voice.speaker?.stop();
+  voice.speaker = null;
   speechEntry(null);
   return Magnus.stopSpeaking();
 }
 async function readAloud(source, entryId) {
   const textReady=Promise.resolve(source);textReady.catch(()=>{});
+  VoicePlayer.unlock();
   const stopped=hush(), run=voice.run;
   speechEntry(entryId);
   // Own startup before awaiting the host or the spoken-script request.
@@ -39,29 +39,14 @@ async function readAloud(source, entryId) {
     if(typeof text!=="string")throw new Error("No spoken text is available.");
     const pieces = s => { const out = []; let cur = ""; for (const w of s.split(/\s+/)) { if (cur && (cur + " " + w).length > 1500) { out.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w; } if (cur) out.push(cur); return out; };
     const parts=text.split(/(?<=[.!?])\s+/).filter(s=>s.trim()).flatMap(pieces);
-    const ask=async(s,tries=8)=>{
-      if(run!==voice.run)return null;
-      try{return await Server.speak(s);}catch(e){
-        if(e.status!==429 || tries<=1 || run!==voice.run)throw e;
-        await new Promise(r=>setTimeout(r,400));return ask(s,tries-1);
-      }
-    };
-    const make=s=>{const p=ask(s);p.catch(()=>{});return p;};
-    let next=parts.length ? make(parts[0]) : null;
-    for(let i=0;i<parts.length;i++) {
-      let r;
-      try{r=await next;}catch(e){if(e.status===503 && i===0 && run===voice.run){for(const part of parts){if(run!==voice.run)return;await Magnus.speak(part);}return;}throw e;}
-      if(run!==voice.run || !r)return;
-      next=i+1<parts.length ? make(parts[i+1]) : null;
-      const src=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.audio_b64),c=>c.charCodeAt(0))],{type:r.media_type}));
-      await new Promise((done,fail)=>{
-        const audio=voice.audio=new Audio(src);voice.done=done;
-        audio.onended=done;audio.onerror=()=>fail(new Error("Could not play the audio."));audio.play().catch(fail);
-      }).finally(()=>URL.revokeObjectURL(src));
-      if(run!==voice.run)return;
+    const speaker=voice.speaker=VoicePlayer.speaker();
+    for(const part of parts)speaker.say(part);
+    try{await speaker.idle();}catch(e){
+      if(e.status!==503 || speaker.started() || run!==voice.run)throw e;
+      for(const part of parts){if(run!==voice.run)return;await Magnus.speak(part);}
     }
   } finally {
-    if(run===voice.run){voice.audio=voice.done=null;speechEntry(null);}
+    if(run===voice.run){voice.speaker=null;speechEntry(null);}
   }
 }
 

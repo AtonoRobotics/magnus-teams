@@ -32,6 +32,35 @@ function errorOf(status, body) {
 
 const tauri = window.__TAURI__;
 
+/** Speech from the server's voice as it arrives: 16-bit mono samples at
+ * `rate`, read in order (`read` gives null at the end, with `error` set
+ * when it broke off), and `stop` to have the server stop making it. */
+class SoundStream {
+  /** @param {() => void} stop */
+  constructor(stop) {
+    this.rate = 0;
+    /** @type {?string} */
+    this.error = null;
+    this._stop = stop;
+    /** @type {Uint8Array[]} */
+    this._parts = [];
+    this._ended = false;
+    /** @type {?() => void} */
+    this._wake = null;
+  }
+  /** @param {Uint8Array} bytes */
+  push(bytes) { if (!this._ended) { this._parts.push(bytes); this._woken(); } }
+  /** @param {?string} [error] */
+  end(error) { if (this._ended) return; this._ended = true; this.error = error || null; this._woken(); }
+  _woken() { const w = this._wake; this._wake = null; w?.(); }
+  /** @returns {Promise<?Uint8Array>} */
+  async read() {
+    while (!this._parts.length && !this._ended) await new Promise(r => { this._wake = r; });
+    return this._parts.shift() || null;
+  }
+  stop() { if (!this._ended) { this._parts = []; this.end(); this._stop(); } }
+}
+
 /** Base64 to bytes with a plain loop: Uint8Array.from with a mapping
  * function calls it once per byte, which a screen's chunks feel. */
 function bytesOfB64(b64) {
@@ -135,6 +164,18 @@ const appBridge = tauri && {
   async askToNotify() { return "granted"; },
   async speak(text) { return this.invoke("speak", { text }); },
   async stopSpeaking() { return this.invoke("stop_speaking").catch(() => {}); },
+  // Magnus's voice as the server makes it, over a channel: a command's
+  // answer cannot stream (desktop/src-tauri/src/voice.rs).
+  async voice(text) {
+    const id = crypto.randomUUID();
+    const sound = new SoundStream(() => { this.invoke("voice_stop", { id }).catch(() => {}); });
+    const channel = new tauri.core.Channel();
+    channel.onmessage = m => (m instanceof ArrayBuffer ? sound.push(new Uint8Array(m)) : sound.end(m?.error));
+    const r = await this.invoke("voice_start", { id, text, sound: channel });
+    if (r.status !== 200) throw errorOf(r.status, r.error);
+    sound.rate = r.rate;
+    return sound;
+  },
   async download(path, name) { return this.invoke("download", { path, name }); },
   async openExternal(url) { return this.invoke("open_url", { url }); },
   // App sign-ins come back to a loopback address on this computer.
@@ -281,6 +322,21 @@ const webBridge = {
     });
   },
   async stopSpeaking() { if ("speechSynthesis" in window) speechSynthesis.cancel(); this._speakingDone?.(); this._speakingDone = null; },
+  async voice(text) {
+    const stop = new AbortController();
+    const r = await fetch("/v1/speak", { method: "POST", credentials: "same-origin", signal: stop.signal, headers: { "x-magnus-client": "web", "content-type": "application/json" }, body: JSON.stringify({ text }) });
+    if (!r.ok) { const t = await r.text(); let body = t; try { body = JSON.parse(t); } catch { /* plain text */ } throw errorOf(r.status, body); }
+    const rate = Number(/rate=(\d+)/.exec(r.headers.get("content-type") || "")?.[1]);
+    if (!rate || !r.body) { stop.abort(); throw new Error("The server's voice did not say its rate."); }
+    const sound = new SoundStream(() => stop.abort());
+    sound.rate = rate;
+    const reader = r.body.getReader();
+    (async () => {
+      try { for (;;) { const { done, value } = await reader.read(); if (done) break; sound.push(value); } sound.end(); }
+      catch (e) { sound.end(stop.signal.aborted ? null : String(/** @type {any} */ (e)?.message || e)); }
+    })();
+    return sound;
+  },
   async download(path, name) {
     const a = document.createElement("a");
     a.href = path; a.download = name; document.body.append(a); a.click(); a.remove();

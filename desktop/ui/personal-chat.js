@@ -20,11 +20,14 @@ function personalComposer() {
       toast("Steered Magnus.");
       await refresh();
     },
-    send: async ({ text, files, form, record }) => {
-      const body = { text, model: chosenModel(form), files: files.map(f => f.id) };
+    talk: true,
+    send: async ({ text, files, form, record, voice }) => {
+      const body = { text, model: chosenModel(form), files: files.map(f => f.id), ...(voice ? { voice: true } : {}) };
       if (record.thread) body.thread = record.thread; else if (record.project) body.project = record.project;
       const response = await Server.chat.send(body);
       const startedId = response?.task_id || response?.task || null;
+      // The turn a voice conversation speaks the answer of.
+      if (voice) record.spokenTask = startedId;
       if (startedId) {
         record.runningIds = [...new Set([...(record.runningIds || []), startedId])];
         if (record.cancelRequested) {

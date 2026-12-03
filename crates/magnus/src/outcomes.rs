@@ -372,7 +372,7 @@ impl Kernel {
         // carries the taint of the runs that wrote it (I2).
         let label = self.thread_label(&t.person, &thread, None);
         let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None }),
+            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken: false }),
             label: (label != Label::PRINCIPAL).then_some(label),
             ids: Some((task, run)),
             model: Some((r.config.adapter.clone(), r.config.model.clone())),
@@ -464,10 +464,10 @@ mod tests {
     fn an_ended_task_returns_to_its_thread_once() {
         let mut s = State::default();
         let mut modules = BTreeMap::new();
-        mark(&mut modules, Some(&ChatOrigin { thread: "th".into(), turn: false, from_run: Some("r_turn".into()), conversation: vec![], opener: None }));
+        mark(&mut modules, Some(&ChatOrigin { thread: "th".into(), turn: false, from_run: Some("r_turn".into()), conversation: vec![], opener: None, spoken: false }));
         assert_eq!(modules.get(MODULE), Some(&true), "a task from chat is not marked to return its outcome");
         let mut turn_modules = BTreeMap::new();
-        mark(&mut turn_modules, Some(&ChatOrigin { thread: "th".into(), turn: true, from_run: None, conversation: vec![], opener: None }));
+        mark(&mut turn_modules, Some(&ChatOrigin { thread: "th".into(), turn: true, from_run: None, conversation: vec![], opener: None, spoken: false }));
         assert!(turn_modules.is_empty(), "a chat turn would return its own outcome");
         let on = json!({ MODULE: true });
         task(&mut s, "person:carol", "turn", json!({ "thread": "th", "turn": true }), json!({}));

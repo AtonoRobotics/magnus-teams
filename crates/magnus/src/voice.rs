@@ -1,0 +1,94 @@
+//! The voice service (`voice/` in this repository): speech to text and
+//! Magnus's answers spoken, on this server or a GPU machine beside it
+//! (`[voice] url`). Audio and text go only to that service, which is the
+//! server owner's own machine, never to an outside provider.
+
+use crate::config::Voice;
+use anyhow::{anyhow, Context, Result};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+/// The most text one request speaks: the app asks a sentence at a time.
+pub const MAX_SPEAK: usize = 2000;
+/// Pieces of speech asked of the service at once, from everyone: a voice
+/// conversation asks for the next sentence while the last one plays.
+const SPEAKING: usize = 4;
+
+fn client() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(reqwest::Client::new)
+}
+
+fn at(cfg: &Voice, path: &str) -> Result<url::Url> {
+    cfg.url.join(path).with_context(|| format!("the voice service's {path} address"))
+}
+
+/// The words in `audio` (any format ffmpeg reads), written down by the
+/// voice service.
+pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>) -> Result<String> {
+    let cfg = voice.ok_or_else(|| anyhow!("voice is not installed on this server"))?;
+    let r = client()
+        .post(at(cfg, "transcribe")?)
+        .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+        .timeout(Duration::from_secs(cfg.timeout_s))
+        .body(audio)
+        .send()
+        .await
+        .context("reach the voice service")?;
+    let status = r.status();
+    anyhow::ensure!(status.is_success(), "speech to text failed: {status} {}", r.text().await.unwrap_or_default());
+    let v: serde_json::Value = r.json().await.context("the voice service's answer")?;
+    Ok(v["text"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Why a piece was not spoken.
+#[derive(Debug)]
+pub enum SpeakError {
+    TooLong,
+    Busy,
+    TimedOut,
+    Failed(anyhow::Error),
+}
+
+/// Speech on its way: 16-bit mono samples as the voice makes them, at the
+/// rate its media type names (`audio/L16; rate=...`).
+pub struct Speech {
+    pub media_type: String,
+    pub body: axum::body::Body,
+}
+
+/// `text` spoken in the server's voice, streamed as it is made, at most
+/// `SPEAKING` pieces at a time and each within `[voice] timeout_s`. A
+/// listener who stops listening drops the stream, and the voice stops.
+pub async fn speak(cfg: &Voice, text: &str) -> std::result::Result<Speech, SpeakError> {
+    use futures::StreamExt;
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(SPEAKING);
+    if text.chars().count() > MAX_SPEAK {
+        return Err(SpeakError::TooLong);
+    }
+    let Ok(slot) = SLOTS.try_acquire() else { return Err(SpeakError::Busy) };
+    let url = at(cfg, "speak").map_err(SpeakError::Failed)?;
+    let sent = client().post(url).timeout(Duration::from_secs(cfg.timeout_s)).json(&serde_json::json!({ "text": text })).send().await;
+    let r = match sent {
+        Ok(r) => r,
+        Err(e) if e.is_timeout() => return Err(SpeakError::TimedOut),
+        Err(e) => return Err(SpeakError::Failed(anyhow::Error::new(e).context("reach the voice service"))),
+    };
+    let status = r.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(SpeakError::Busy);
+    }
+    if !status.is_success() {
+        return Err(SpeakError::Failed(anyhow!("the voice service answered {status}: {}", r.text().await.unwrap_or_default())));
+    }
+    let media_type = r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    if !media_type.starts_with("audio/L16") {
+        return Err(SpeakError::Failed(anyhow!("the voice service gave {media_type:?}, not audio/L16")));
+    }
+    // The slot is held until the last of the sound has gone.
+    let body = axum::body::Body::from_stream(r.bytes_stream().map(move |chunk| {
+        let _held = &slot;
+        chunk
+    }));
+    Ok(Speech { media_type, body })
+}

@@ -62,6 +62,9 @@ pub fn instructions_version() -> String {
 /// separately, so alpha feedback traces to the character that produced it
 /// even as the per-person context varies the sent instructions (#269).
 pub const CHARACTER: &str = include_str!("../../instructions/character.md");
+/// A turn said aloud in a voice conversation (`ChatOrigin::spoken`).
+pub(crate) const SPOKEN_TURN: &str =
+    "The person said this aloud in a voice conversation. Your reply is spoken to them sentence by sentence as you write it: they hear it rather than read it, and formatting, tables and links are not heard.";
 
 pub fn character_version() -> String {
     version_of("character.md", CHARACTER)
@@ -287,6 +290,9 @@ impl Kernel {
         // every turn's system context differ, and no turn could read the
         // last one's from the provider's cache.
         first.push(Block::Text { text: self.time_line(run) });
+        if chat.as_ref().is_some_and(|c| c.spoken) {
+            first.push(Block::Text { text: SPOKEN_TURN.into() });
+        }
         // A schedule's run keeps to the scope the person confirmed for it;
         // a one-off task from an accepted card was approved, not scheduled.
         if let Some(scope) = scope {

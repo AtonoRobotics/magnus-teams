@@ -88,7 +88,7 @@ async function boot() {
   NovaBoxes.scope(App.server, App.me.id);
   MessageDrafts.open(App.server, App.me.id);
   const host = await Magnus.systemLook().catch(() => ({}));
-  const canRead = () => { App.canReadAloud = !!App.me?.read_aloud || !!host.native_speech || ("speechSynthesis" in window && speechSynthesis.getVoices().length > 0); };
+  const canRead = () => { App.canReadAloud = !!App.me?.voice || !!host.native_speech || ("speechSynthesis" in window && speechSynthesis.getVoices().length > 0); };
   canRead();
   if ("speechSynthesis" in window) speechSynthesis.addEventListener("voiceschanged", () => { canRead(); App.redraw?.(); });
   shell();

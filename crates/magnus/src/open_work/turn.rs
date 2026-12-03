@@ -64,7 +64,7 @@ impl Kernel {
         };
         let label = self.thread_label(person, &thread, None).join(label);
         let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None }),
+            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken: false }),
             label: (label != Label::PRINCIPAL).then_some(label),
             ids: Some((task, run)),
             budget: Some(crate::task_budget::for_wake(&self.cfg.budget)),

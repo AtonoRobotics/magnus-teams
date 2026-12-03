@@ -197,6 +197,7 @@ impl Kernel {
                         from_run: None,
                         conversation: vec![],
                         opener: None,
+                        spoken: false,
                     }),
                     // A confirmed schedule runs on its own: the verifier judges the criteria
                     // no code checks, and only what it cannot judge goes to its person
@@ -248,6 +249,7 @@ impl Kernel {
                 from_run: None,
                 conversation: vec![],
                 opener: None,
+                spoken: false,
             }),
             modules,
             ..Default::default()

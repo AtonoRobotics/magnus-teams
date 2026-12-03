@@ -272,7 +272,7 @@ async fn config_tokens_on_this_machine(State(k): State<Arc<Kernel>>, req: Reques
 
 async fn me(State(k): K, h: HeaderMap) -> ApiResult {
     Ok(match who(&k, &h).await {
-        Ok(p) => Json(json!({ "id": p.id, "name": p.name, "groups": p.groups, "roles": p.roles, "voice": k.cfg.speech.is_some(), "read_aloud": k.cfg.read_aloud.is_some(), "approve_url": k.cfg.server.public_url.as_ref().map(|u| u.approve(None)) }))
+        Ok(p) => Json(json!({ "id": p.id, "name": p.name, "groups": p.groups, "roles": p.roles, "voice": k.cfg.voice.is_some(), "approve_url": k.cfg.server.public_url.as_ref().map(|u| u.approve(None)) }))
             .into_response(),
         Err(r) => *r,
     })
@@ -620,24 +620,28 @@ async fn health(State(k): K) -> ApiResult {
     Ok(if log { body.into_response() } else { (StatusCode::SERVICE_UNAVAILABLE, body).into_response() })
 }
 
-/// Speech to text on the server. The person reviews the text before sending it.
+/// Speech to text by the voice service: dictation, which the person reads
+/// before sending, or a turn of a voice conversation.
 async fn transcribe(State(k): K, _: Caller, Body(b): Body<req::Transcribe>) -> ApiResult {
     let Some(data) = b.data_b64.as_deref() else { return refuse(StatusCode::BAD_REQUEST, "no audio") };
-    Ok(match crate::speech::transcribe(k.cfg.speech.as_ref(), &k.cfg.server.state_dir, data).await {
+    let Ok(audio) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data) else { return refuse(StatusCode::BAD_REQUEST, "the audio is not base64") };
+    Ok(match crate::voice::transcribe(k.cfg.voice.as_ref(), audio).await {
         Ok(text) => Json(json!({ "text": text })).into_response(),
         Err(e) => err(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")),
     })
 }
 
-/// Text to speech on the server, so every app and browser hears the same
-/// voice. 503 when no voice is installed: the app then uses its system's own.
+/// Text spoken by the voice service, so every app and browser hears the
+/// same voice: 16-bit samples streamed as they are made (`audio/L16`), so
+/// the first words play while the rest is still being made. 503 when there
+/// is no voice: the app then uses its system's own.
 async fn speak(State(k): K, _: Caller, Body(b): Body<req::Speak>) -> ApiResult {
-    let Some(cfg) = &k.cfg.read_aloud else { return refuse(StatusCode::SERVICE_UNAVAILABLE, "no read-aloud voice is installed on this server") };
+    let Some(cfg) = &k.cfg.voice else { return refuse(StatusCode::SERVICE_UNAVAILABLE, "no voice is installed on this server") };
     let Some(text) = b.text.as_deref().filter(|t| !t.trim().is_empty()) else { return refuse(StatusCode::BAD_REQUEST, "no text") };
-    use crate::speech::SpeakError;
-    Ok(match crate::speech::speak_limited(cfg, text).await {
-        Ok(mp3) => Json(json!({ "media_type": "audio/mpeg", "audio_b64": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, mp3) })).into_response(),
-        Err(SpeakError::TooLong) => err(StatusCode::PAYLOAD_TOO_LARGE, format!("read aloud takes at most {} characters at a time", crate::speech::MAX_SPEAK)),
+    use crate::voice::SpeakError;
+    Ok(match crate::voice::speak(cfg, text).await {
+        Ok(speech) => ([(axum::http::header::CONTENT_TYPE, speech.media_type)], speech.body).into_response(),
+        Err(SpeakError::TooLong) => err(StatusCode::PAYLOAD_TOO_LARGE, format!("read aloud takes at most {} characters at a time", crate::voice::MAX_SPEAK)),
         Err(SpeakError::Busy) => err(StatusCode::TOO_MANY_REQUESTS, "the voice is busy; try again in a moment"),
         Err(SpeakError::TimedOut) => err(StatusCode::GATEWAY_TIMEOUT, "reading this aloud took too long"),
         Err(SpeakError::Failed(e)) => {

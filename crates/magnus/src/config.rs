@@ -84,12 +84,10 @@ pub struct Config {
     pub computer: Option<crate::computer::Settings>,
     #[serde(default)]
     pub payments: Option<crate::payments::Settings>,
-    /// Local speech to text for voice input (`config/install-whisper.sh`).
+    /// The voice service (`voice/`): what is said written down, and
+    /// Magnus's answers spoken, on this server or a GPU machine beside it.
     #[serde(default)]
-    pub speech: Option<Speech>,
-    /// The read-aloud voice, run on the server (`config/install-voice.sh`).
-    #[serde(default)]
-    pub read_aloud: Option<ReadAloud>,
+    pub voice: Option<Voice>,
     #[serde(default)]
     pub knowledge: Knowledge,
     #[serde(default)]
@@ -326,30 +324,34 @@ pub struct Web {
 
 pub use crate::browser::Settings as Browser;
 
+/// The voice service, reached over the network: `POST /transcribe` takes
+/// audio and gives its words, `POST /speak` takes text and gives speech.
 #[derive(Deserialize, Clone, Debug)]
-pub struct Speech {
-    /// whisper.cpp's `whisper-cli`.
-    pub whisper: PathBuf,
-    /// A ggml model file.
-    pub model: PathBuf,
-}
-
-#[derive(Deserialize, Clone, Debug)]
-pub struct ReadAloud {
-    /// The `speak` program: text on stdin, MP3 on stdout.
-    pub speak: PathBuf,
-    /// Kokoro's model and voices files.
-    pub model: PathBuf,
-    pub voices: PathBuf,
-    /// One of Kokoro's voices, such as `af_heart`.
-    pub voice: String,
-    /// Seconds one piece may take before it is stopped.
-    #[serde(default = "speak_timeout")]
+pub struct Voice {
+    /// Where it answers, such as `http://10.0.1.11:8790`.
+    #[serde(deserialize_with = "voice_url")]
+    pub url: url::Url,
+    /// Seconds one piece of speech, either way, may take before it is stopped.
+    #[serde(default = "voice_timeout")]
     pub timeout_s: u64,
 }
 
-fn speak_timeout() -> u64 {
-    60
+/// Seconds a piece of speech may take when `[voice] timeout_s` is unset:
+/// the longest piece the app asks for is spoken in under two minutes.
+const VOICE_TIMEOUT_S: u64 = 120;
+
+fn voice_timeout() -> u64 {
+    VOICE_TIMEOUT_S
+}
+
+/// The voice service's address, checked at startup: http or https only.
+fn voice_url<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<url::Url, D::Error> {
+    let raw = String::deserialize(d)?;
+    let url = url::Url::parse(&raw).map_err(|e| serde::de::Error::custom(format!("[voice] url {raw:?}: {e}")))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(serde::de::Error::custom(format!("[voice] url {raw:?} is not http or https")));
+    }
+    Ok(url)
 }
 
 #[derive(Deserialize, Clone, Debug)]

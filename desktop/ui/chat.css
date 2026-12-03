@@ -597,3 +597,14 @@ button.hello-chip:hover {
 }
 .ask-answers button[data-offer="allow_always"]:hover { color: var(--fg); }
 .voice-in.recording { color: var(--bad); background: var(--bad-soft); }
+.voice-talk[aria-pressed="true"] { color: var(--accent-fg); background: var(--accent); }
+.talk-strip { order: -1; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; font-size: 14px; color: var(--muted); }
+.talk-orb { width: 18px; height: 18px; flex: none; border-radius: 50%; background: var(--accent); opacity: .85; transform: scale(calc(.7 + var(--talk-level, 0) * .9)); transition: transform 80ms linear; }
+.talk-strip[data-state="thinking"] .talk-orb, .talk-strip[data-state="writing"] .talk-orb { animation: talk-wait 1.2s ease-in-out infinite; }
+.talk-strip[data-state="speaking"] .talk-orb { animation: talk-speak .7s ease-in-out infinite alternate; }
+.talk-state { flex: 1; min-width: 0; }
+.talk-end { min-height: 32px; padding: 0 12px; }
+@keyframes talk-wait { 50% { opacity: .35; } }
+@keyframes talk-speak { to { transform: scale(1.25); } }
+@media (pointer: coarse) { .talk-end { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .talk-orb { transition: none; animation: none !important; } }

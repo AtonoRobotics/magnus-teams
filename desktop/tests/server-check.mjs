@@ -41,7 +41,6 @@ const table = [
   ["version", [], "GET", "/v1/version", undefined],
   ["briefing", [], "GET", "/v1/briefing", undefined],
   ["search", ["a b&c"], "GET", "/v1/search?q=a%20b%26c", undefined],
-  ["speak", ["Hello."], "POST", "/v1/speak", { text: "Hello." }],
   ["transcribe", ["c291bmQ="], "POST", "/v1/transcribe", { data_b64: "c291bmQ=" }],
   ["homeOpened", [], "POST", "/v1/home/opened", {}],
   ["explore.scan", [], "POST", "/v1/explore/scan", {}],

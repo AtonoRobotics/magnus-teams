@@ -50,7 +50,7 @@ impl Kernel {
         let shown: Vec<Entry> = entries.iter().filter(|e| !(e.has_id() && gone.contains(&e.id))).cloned().collect();
         let label = self.label_of(&shown);
         let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.into(), turn: true, from_run: None, conversation: Self::transcript_of(&shown), opener: None }),
+            chat: Some(ChatOrigin { thread: thread.into(), turn: true, from_run: None, conversation: Self::transcript_of(&shown), opener: None, spoken: false }),
             label: (label != Label::PRINCIPAL).then_some(label),
             model: again.model,
             files: again.files,

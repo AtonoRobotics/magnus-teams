@@ -10,11 +10,12 @@
  * What the composer needs from its conversation.
  * @typedef {Object} ComposerConversation
  * @property {(file: File, record: any) => Promise<{ id: string, name: string, media_type?: string, size?: number }>} upload
- * @property {(o: { text: string, files: any[], form: HTMLFormElement, record: any }) => Promise<?(() => Promise<any>)>} send what comes back runs once the box is cleared
+ * @property {(o: { text: string, files: any[], form: HTMLFormElement, record: any, voice?: boolean }) => Promise<?(() => Promise<any>)>} send what comes back runs once the box is cleared; `voice`: said aloud in a voice conversation (voice-talk.js)
  * @property {() => Promise<any>} refresh after a send whose outcome is unknown
  * @property {(partial: string) => Array<{ name: string, agent?: boolean }>} [mentions]
  * @property {() => void} [typed] someone is typing here
  * @property {(f: any) => Promise<any>} [verify] whether an attached file is still there
+ * @property {boolean} [talk] it can hold a voice conversation (voice-talk.js)
  */
 
 /**
@@ -27,7 +28,7 @@ function composer(placeholder, bar, o = {}) {
     : `<label for="msg" class="sr">Message</label><textarea id="msg" rows="1" placeholder="${esc(placeholder)}"></textarea>`;
   return `<form${id("say")} class="say"><div class="composer-chips" data-composer-chips hidden></div>${label}<div class="say-mentions" role="listbox" aria-label="Commands and context" hidden></div>
     <div class="row small pending"${id("pending")}></div>
-    <div class="say-bar">${bar}<span class="chip run" data-steer-pill hidden>Steering active task</span><span class="grow"></span>${attachButton("Attach files", true)}<button type="button" class="icon-btn voice-in" data-voice-in aria-label="Voice input" title="Speak message" aria-pressed="false">${icon("mic")}</button><button type="button" class="icon-btn say-stop" data-say-stop aria-label="Stop" title="Stop" hidden>${icon("stop")}</button><button class="send"${id("send")} aria-label="Send message" title="Send message">${icon("send")}<span class="sr">Send message</span></button></div></form>`;
+    <div class="say-bar">${bar}<span class="chip run" data-steer-pill hidden>Steering active task</span><span class="grow"></span>${attachButton("Attach files", true)}<button type="button" class="icon-btn voice-in" data-voice-in aria-label="Voice input" title="Speak message" aria-pressed="false">${icon("mic")}</button><button type="button" class="icon-btn voice-talk" data-voice-talk aria-label="Talk with Magnus" title="Talk with Magnus" aria-pressed="false" hidden>${icon("talk")}</button><button type="button" class="icon-btn say-stop" data-say-stop aria-label="Stop" title="Stop" hidden>${icon("stop")}</button><button class="send"${id("send")} aria-label="Send message" title="Send message">${icon("send")}<span class="sr">Send message</span></button></div></form>`;
 }
 
 /** The @word being typed at the caret, if any. @param {string} text @param {number} caret */
@@ -348,7 +349,8 @@ function wireComposer(form, record, conv) {
     } finally { record.sending = false; MessageDrafts.changed(); }
   };
   const stopVoice = wireVoice(form, box);
-  onLeave(() => { stopVoice(); if (active) { read(false); active = false; unsubscribe(); } });
+  const leaveTalk = typeof VoiceTalk !== "undefined" ? VoiceTalk.mount(form, record, conv) : () => {};
+  onLeave(() => { stopVoice(); leaveTalk(); if (active) { read(false); active = false; unsubscribe(); } });
   // Only a missing/expired reference is marked unavailable. A connection
   // failure does not silently turn a valid attachment into a missing one.
   if (conv.verify) for (const f of record.files.filter(f => f.state === "ready")) conv.verify(f).catch(err => {

@@ -187,12 +187,11 @@ async fn said(k: &Arc<Kernel>, tg: &Telegram, b: &Binding, m: &Message) -> Resul
 
 /// The voice note as text: None when this server has no speech to text.
 async fn heard(k: &Kernel, tg: &Telegram, voice: &FileRef) -> Result<Option<String>> {
-    if k.cfg.speech.is_none() {
+    if k.cfg.voice.is_none() {
         return Ok(None);
     }
-    use base64::Engine;
     let audio = tg.bot.download(voice, VOICE_MAX_BYTES).await?;
-    let text = crate::speech::transcribe(k.cfg.speech.as_ref(), &k.cfg.server.state_dir, &base64::engine::general_purpose::STANDARD.encode(audio)).await?;
+    let text = crate::voice::transcribe(k.cfg.voice.as_ref(), audio).await?;
     anyhow::ensure!(!text.trim().is_empty(), "nothing was heard");
     Ok(Some(text))
 }

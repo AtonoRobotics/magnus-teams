@@ -64,7 +64,7 @@ pub async fn take(k: &crate::kernel::Kernel, web: &Web, install: &Install, p: &P
         if f["size"].as_u64().is_some_and(|n| n > limit) {
             return Ok(Err(TOO_BIG));
         }
-        if is_clip(&f) && k.cfg.speech.is_none() {
+        if is_clip(&f) && k.cfg.voice.is_none() {
             return Ok(Err(NO_VOICE));
         }
         let address = [s(&f, "/url_private_download"), s(&f, "/url_private")].into_iter().find(|a| !a.is_empty()).unwrap_or_default();
@@ -76,10 +76,8 @@ pub async fn take(k: &crate::kernel::Kernel, web: &Web, install: &Install, p: &P
                 return Ok(Err(if e.to_string().contains(" MB") { TOO_BIG } else { NOT_FETCHED }));
             }
         };
-        use base64::Engine;
-        let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
         if is_clip(&f) {
-            match crate::speech::transcribe(k.cfg.speech.as_ref(), &k.cfg.server.state_dir, &data).await {
+            match crate::voice::transcribe(k.cfg.voice.as_ref(), bytes).await {
                 Ok(t) if !t.trim().is_empty() => taken.heard.push(t.trim().to_string()),
                 Ok(_) => return Ok(Err(UNHEARD)),
                 Err(e) => {
@@ -91,7 +89,8 @@ pub async fn take(k: &crate::kernel::Kernel, web: &Web, install: &Install, p: &P
         }
         let name = [s(&f, "/name"), s(&f, "/title")].into_iter().map(str::trim).find(|n| !n.is_empty()).unwrap_or("file").to_string();
         let media_type = Some(s(&f, "/mimetype")).filter(|m| !m.is_empty()).unwrap_or("application/octet-stream");
-        let body = json!({ "name": name, "media_type": media_type, "data_b64": data });
+        use base64::Engine;
+        let body = json!({ "name": name, "media_type": media_type, "data_b64": base64::engine::general_purpose::STANDARD.encode(&bytes) });
         match crate::library::add_file(k, p, &body, thread.clone()).await? {
             Ok(id) => {
                 taken.files.push(id);

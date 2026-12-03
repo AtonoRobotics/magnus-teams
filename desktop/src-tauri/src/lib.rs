@@ -24,6 +24,7 @@ mod session;
 mod speech;
 mod store;
 mod update;
+mod voice;
 
 use address::normalize;
 use base64::Engine;
@@ -744,6 +745,8 @@ pub fn run() {
             notify,
             speak,
             stop_speaking,
+            voice::voice_start,
+            voice::voice_stop,
             open_url,
             loopback_open,
             loopback_wait,
