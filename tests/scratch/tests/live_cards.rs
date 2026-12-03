@@ -24,7 +24,12 @@ async fn tasks_and_schedules_are_live_cards_in_their_conversation() {
             let body = c.body.to_string();
             if c.body["system"].to_string().contains(CHAT) {
                 let first = c.messages().first().cloned().unwrap_or_default();
-                let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+                let said = first["content"]
+                    .as_array()
+                    .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                    .and_then(|b| b["text"].as_str())
+                    .unwrap_or_default()
+                    .to_string();
                 return match (said.as_str(), c.turn()) {
                     (s, 0) if s.contains("offsite") => tool("create_task", json!({ "title": "Offsite plan", "goal": PLAN })),
                     (s, 0) if s.contains("parking") => tool("create_task", json!({ "title": "Parking memo", "goal": MEMO })),

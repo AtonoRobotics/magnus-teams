@@ -18,7 +18,12 @@ async fn sweeping() -> (FakeModel, TestServer) {
     let m = FakeModel::start(script(|c| async move {
         if c.body["system"].to_string().contains(CHAT) {
             let first = c.messages().first().cloned().unwrap_or_default();
-            let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+            let said = first["content"]
+                .as_array()
+                .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or_default()
+                .to_string();
             return match (said.contains("invoices"), c.turn()) {
                 (true, 0) => tool("create_schedule", json!({ "title": "Invoice sweep", "goal": SWEEP, "every_minutes": 1 })),
                 _ => Reply::Text("Noted.".into()),

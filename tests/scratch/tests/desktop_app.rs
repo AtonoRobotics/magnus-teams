@@ -402,7 +402,12 @@ async fn every_message_action_works_in_the_installed_app() {
     let s = script(|c| async move {
         if c.body["system"].to_string().contains("in a chat") {
             let first = c.messages().first().cloned().unwrap_or_default();
-            let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+            let said = first["content"]
+                .as_array()
+                .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or_default()
+                .to_string();
             return Reply::Text(format!("Answer to: {said}"));
         }
         match c.turn() {
@@ -440,7 +445,12 @@ async fn a_conversation_goes_to_the_trash_comes_back_and_is_removed_in_the_insta
     let s = script(|c| async move {
         if c.body["system"].to_string().contains("in a chat") {
             let first = c.messages().first().cloned().unwrap_or_default();
-            let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+            let said = first["content"]
+                .as_array()
+                .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or_default()
+                .to_string();
             return Reply::Text(format!("Answer to: {said}"));
         }
         match c.turn() {
@@ -487,7 +497,12 @@ async fn composed_answers_stream_text_first_and_reach_no_network_in_the_installe
         async move {
             if c.body["system"].to_string().contains("in a chat") {
                 let first = c.messages().first().cloned().unwrap_or_default();
-                let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+                let said = first["content"]
+                    .as_array()
+                    .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                    .and_then(|b| b["text"].as_str())
+                    .unwrap_or_default()
+                    .to_string();
                 return match said.as_str() {
                     QUESTION => tools(vec![
                         magnus_scratch::say(ANSWER),

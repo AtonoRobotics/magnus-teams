@@ -23,9 +23,11 @@ fn model(calls: Arc<Mutex<Vec<(String, String, Value)>>>) -> Script {
             if !c.body["system"].to_string().contains(CHAT) {
                 return tool("ask_principal", json!({ "question": "Which quarter?" }));
             }
+            // The person's words, wherever they are in the first message: the
+            // run's local time follows them.
             let first = c.messages().first().cloned().unwrap_or_default();
-            let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
-            let found = calls.lock().unwrap().iter().find(|(s, _, _)| *s == said).cloned();
+            let texts: Vec<String> = first["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str().map(String::from)).collect();
+            let found = calls.lock().unwrap().iter().rev().find(|(s, _, _)| texts.iter().any(|t| t.contains(s.as_str()))).cloned();
             match (found, c.turn()) {
                 (Some((_, t, input)), 0) => tool(&t, input),
                 _ => Reply::Text(c.last_results().first().map(|r| r.text.clone()).unwrap_or_else(|| "Done.".into())),
@@ -356,7 +358,12 @@ async fn get_task_reports_what_the_run_did_so_far() {
                     };
                 }
                 let first = c.messages().first().cloned().unwrap_or_default();
-                let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+                let said = first["content"]
+                    .as_array()
+                    .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                    .and_then(|b| b["text"].as_str())
+                    .unwrap_or_default()
+                    .to_string();
                 let found = calls.lock().unwrap().iter().find(|(s, _, _)| *s == said).cloned();
                 match (found, c.turn()) {
                     (Some((_, t, input)), 0) => tool(&t, input),

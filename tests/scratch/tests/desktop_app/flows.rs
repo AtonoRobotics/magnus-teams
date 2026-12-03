@@ -234,7 +234,12 @@ async fn research_approval_result_file_and_schedule_happen_in_one_conversation_i
                 return task(c).await;
             }
             let first = c.messages().first().cloned().unwrap_or_default();
-            let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+            let said = first["content"]
+                .as_array()
+                .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or_default()
+                .to_string();
             match (said.as_str(), c.turn()) {
                 (RESEARCH, 0) => tool("create_task", json!({ "title": "Q3 revenue summary", "goal": TASK })),
                 (SCHEDULE, 0) => tool("create_schedule", json!({ "title": "Morning finance check", "goal": "Read the finance page and note Q3 revenue.", "daily_at": "09:00" })),
@@ -398,7 +403,11 @@ async fn completed_work_links_remain_operable_while_native_content_resizes() {
     let model = script(|c| async move {
         if c.body["system"].to_string().contains("in a chat") {
             let first = c.messages().first().cloned().unwrap_or_default();
-            let text = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default();
+            let text = first["content"]
+                .as_array()
+                .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or_default();
             if text == "Create anchor work" && c.turn() == 0 {
                 return tool("create_task", json!({"title":"Anchor work","goal":"Show a readable result"}));
             }

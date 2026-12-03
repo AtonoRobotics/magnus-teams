@@ -20,7 +20,12 @@ fn model() -> Script {
         let said = c.messages().first().map(|m| m.to_string()).unwrap_or_default();
         if system.contains(CHAT) {
             let first = c.messages().first().cloned().unwrap_or_default();
-            let words = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+            let words = first["content"]
+                .as_array()
+                .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or_default()
+                .to_string();
             return Reply::Text(format!("Answer to: {words}"));
         }
         if !said.contains("Remember") || system.contains("long-term memory") {

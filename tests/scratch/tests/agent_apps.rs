@@ -33,7 +33,12 @@ fn model(plan: Plan, seen: Seen) -> Script {
             }
             seen.lock().unwrap().push((c.body.clone(), c.last_results().iter().map(|r| r.text.clone()).collect()));
             let first = c.messages().first().cloned().unwrap_or_default();
-            let said = first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string();
+            let said = first["content"]
+                .as_array()
+                .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or_default()
+                .to_string();
             let steps = plan.lock().unwrap().iter().find(|(s, _)| *s == said).map(|(_, t)| t.clone()).unwrap_or_default();
             match steps.get(c.turn()) {
                 Some((t, input)) => tool(t, input.clone()),

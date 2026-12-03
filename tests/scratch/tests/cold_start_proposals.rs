@@ -35,7 +35,12 @@ const GOAL: &str = "Each Monday, lay out the week.";
 
 fn said(c: &Conversation) -> String {
     let first = c.messages().first().cloned().unwrap_or_default();
-    first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string()
+    first["content"]
+        .as_array()
+        .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+        .and_then(|b| b["text"].as_str())
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn system(c: &Conversation) -> String {

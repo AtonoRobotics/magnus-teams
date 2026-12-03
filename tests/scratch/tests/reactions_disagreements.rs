@@ -24,7 +24,12 @@ const OPEN: &str = "Disagreements with this person still open";
 
 fn said(c: &Conversation) -> String {
     let first = c.messages().first().cloned().unwrap_or_default();
-    first["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str()).unwrap_or_default().to_string()
+    first["content"]
+        .as_array()
+        .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+        .and_then(|b| b["text"].as_str())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// The system context as text, whether sent as a string or as blocks.

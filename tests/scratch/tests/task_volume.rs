@@ -104,7 +104,16 @@ async fn a_batch_of_requests_prioritises_actionable_tasks_without_page_scrolling
         let (starts, page) = (starts.clone(), page.clone());
         async move {
             if c.body["system"].to_string().contains(CHAT) {
-                let said = c.messages().first().and_then(|m| m["content"].as_array().and_then(|b| b.last()).and_then(|b| b["text"].as_str().map(String::from))).unwrap_or_default();
+                let said = c
+                    .messages()
+                    .first()
+                    .and_then(|m| {
+                        m["content"]
+                            .as_array()
+                            .and_then(|b| b.iter().rev().find(|b| !b["text"].as_str().is_some_and(|t| t.starts_with("Current local time for "))))
+                            .and_then(|b| b["text"].as_str().map(String::from))
+                    })
+                    .unwrap_or_default();
                 if c.turn() > 0 {
                     return Reply::Text("Started.".into());
                 }
