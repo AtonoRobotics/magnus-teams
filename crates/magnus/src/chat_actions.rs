@@ -272,7 +272,11 @@ impl Kernel {
         use magnus_adapter_proto::{Block, Message, Role};
         let shown = e.view().filter(|v| v.is_array()).map(|v| format!("\n\nShown below the answer: {v}")).unwrap_or_default();
         let msg = Message { role: Role::User, content: vec![Block::Text { text: format!("{}{shown}", e.text()) }], state: None };
-        let (adapter, model) = run.model();
+        let worker = self.cfg.model.worker_model();
+        let (adapter, model) = match &worker {
+            Some((a, m)) => (a.as_str(), m.as_str()),
+            None => run.model(),
+        };
         let system = format!("{LISTENING}\n{}", crate::run::CHARACTER);
         let script = |blocks: &[Block]| -> String {
             let s = blocks.iter().filter_map(|b| if let Block::Text { text } = b { Some(text.as_str()) } else { None }).collect::<Vec<_>>().join("\n");
@@ -287,7 +291,7 @@ impl Kernel {
             messages: vec![msg],
             tools: vec![],
             max_tokens: run.config.max_tokens,
-            servers_model: false,
+            servers_model: worker.is_some(),
             timeout: None,
         };
         let spoken = |out: &crate::adapters::TurnOut| {

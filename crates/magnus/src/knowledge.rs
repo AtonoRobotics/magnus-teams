@@ -364,7 +364,11 @@ impl Kernel {
             state: None,
         };
         // A paid call: only within the run's allowance for an extra (#286).
-        let (adapter, model) = run.model();
+        let worker = self.cfg.model.worker_model();
+        let (adapter, model) = match &worker {
+            Some((a, m)) => (a.as_str(), m.as_str()),
+            None => run.model(),
+        };
         let text = |blocks: &[magnus_adapter_proto::Block]| -> String {
             let parts = blocks.iter().filter_map(|b| if let magnus_adapter_proto::Block::Text { text } = b { Some(text.as_str()) } else { None });
             parts.collect::<Vec<_>>().join("").trim().to_string()
@@ -378,7 +382,7 @@ impl Kernel {
             messages: vec![msg],
             tools: vec![],
             max_tokens: run.config.max_tokens,
-            servers_model: false,
+            servers_model: worker.is_some(),
             timeout: None,
         };
         let record = |out: &crate::adapters::TurnOut| {

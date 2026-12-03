@@ -203,7 +203,7 @@ impl Kernel {
         }
         let doc = json!({ "action": { "tool": "credential_use", "destination": destination, "content": null }, "what_the_person_asked": asked, "their_rules": rules, "standing": standing })
             .to_string();
-        let (adapter, model) = self.default_model();
+        let (adapter, model) = self.cfg.model.worker_model().unwrap_or_else(|| self.default_model());
         let messages = vec![Message { role: Role::User, content: vec![Block::Text { text: doc }], state: None }];
         // Through the one paid call, charged to the computer's person: one
         // it cannot make keeps the credential home, as no answer does.
