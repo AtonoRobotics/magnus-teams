@@ -19,6 +19,22 @@ use std::sync::LazyLock;
 mod chat_tools;
 mod run_tools;
 mod shared_tools;
+
+/// The tool through which a found tool is called.
+pub const USE_TOOL: &str = "use_tool";
+
+/// The tool a model's call is of and its input: a `use_tool` call is the
+/// call of the tool it names. The model's reply keeps `use_tool` as it said
+/// it, so the prompt that replays it stays the same; everything that reads
+/// what was called (the boundary, records, the timeline) reads the named
+/// tool. A `use_tool` call without a name stays one, and says what it takes.
+pub fn called(name: &str, input: &Value) -> (String, Value) {
+    match (name == USE_TOOL, input["name"].as_str()) {
+        (true, Some(named)) if !named.is_empty() && named != USE_TOOL => (named.to_string(), input.get("input").cloned().unwrap_or_else(|| serde_json::json!({}))),
+        _ => (name.to_string(), input.clone()),
+    }
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -42,7 +58,7 @@ pub(crate) enum Offer {
     Run(Need),
     /// `tools::chat_specs`.
     Chat,
-    /// `tools::find_tools_spec`, past `LOAD_ALL` app tools.
+    /// `tools::finding_specs`, while a run has tools left to find.
     FindTools,
     /// `shared::specs`.
     Shared,

@@ -1,9 +1,10 @@
 //! Tools searched across connectors, full schemas loaded on demand
 //! (connectors spec, How the agent uses connectors). Past `LOAD_ALL` tools
-//! across the person's connected apps, a run is offered none of them at
-//! first, only `find_tools`; what it finds is offered, with its definition,
-//! from its next step, and the call goes through. With fewer, every tool
-//! is offered as before, and `find_tools` is not.
+//! across the person's connected apps, a run is offered none of them, only
+//! `find_tools` and `use_tool`; what it finds comes back with its
+//! definition, the run calls it through `use_tool`, and the call goes
+//! through. The tool list never changes, so the provider's cache holds.
+//! With fewer, every tool is offered as before, and `find_tools` is not.
 
 use magnus_invariants::mcp::{ok, FakeMcp};
 use magnus_invariants::*;
@@ -31,6 +32,7 @@ async fn run_with(app_tools: usize) -> (Vec<Value>, FakeMcp) {
             match c.turn() {
                 0 => plan("list the events"),
                 1 => tool("find_tools", json!({ "query": "calendar events" })),
+                2 if app_tools > 40 => tool("use_tool", json!({ "name": "ops__list_events", "input": {} })),
                 2 => tool("ops__list_events", json!({})),
                 _ => complete("listed"),
             }
@@ -53,23 +55,28 @@ async fn run_with(app_tools: usize) -> (Vec<Value>, FakeMcp) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn past_the_limit_a_run_is_offered_the_tools_it_finds_and_they_go_through() {
+async fn past_the_limit_a_run_finds_tools_calls_them_through_use_tool_and_its_tool_list_stays() {
     let (bodies, ops) = run_with(45).await;
-    // The step that searches: no app tool is offered yet, and find_tools is.
-    let before = offered(&bodies[1]);
-    assert!(before.iter().any(|t| t == "find_tools"), "{before:?}");
-    assert!(before.iter().all(|t| !t.starts_with("ops__")), "app tools were all offered past the limit: {before:?}");
-    // What it found, as the model reads it.
-    let result = bodies[2].to_string();
-    assert!(result.contains("ops__list_events"), "find_tools did not find the calendar's tool: {result}");
-    // From the next step, the found tool is offered with its definition; the rest are not.
-    let after: Vec<Value> = bodies[2]["tools"].as_array().cloned().unwrap_or_default();
-    let found = after.iter().find(|t| t["name"] == "ops__list_events").unwrap_or_else(|| panic!("the found tool is not offered: {:?}", offered(&bodies[2])));
-    assert!(found["input_schema"].is_object() && found["description"].is_string(), "{found}");
-    assert!(after.iter().all(|t| !t["name"].as_str().unwrap_or_default().starts_with("ops__report_")), "tools it did not find are offered: {:?}", offered(&bodies[2]));
-    // Still offered at the step after, and the call went through.
-    assert!(offered(&bodies[3]).iter().any(|t| t == "ops__list_events"), "{:?}", offered(&bodies[3]));
-    assert_eq!(ops.calls_to("list_events").len(), 1, "the found tool's call did not go through");
+    // The run's own calls: those offered find_tools (other calls, such as a
+    // check or a choice of reasoning, are offered other tools).
+    let runs: Vec<&Value> = bodies.iter().filter(|b| offered(b).iter().any(|t| t == "find_tools")).collect();
+    let first = offered(runs[0]);
+    assert!(first.iter().any(|t| t == "use_tool"), "{first:?}");
+    assert!(first.iter().all(|t| !t.starts_with("ops__")), "app tools were all offered past the limit: {first:?}");
+    // What it found, as the model reads it: the tool with its definition.
+    assert!(
+        runs.iter().any(|b| {
+            let m = b["messages"].to_string();
+            m.contains("ops__list_events") && m.contains("input_schema")
+        }),
+        "find_tools did not give the calendar tool's definition"
+    );
+    // The tool list is the same at every step: finding changes nothing in it.
+    assert!(runs.len() >= 3, "{} calls of the run", runs.len());
+    for b in &runs {
+        assert_eq!(b["tools"], runs[0]["tools"], "the tool list changed after a find");
+    }
+    assert_eq!(ops.calls_to("list_events").len(), 1, "the found tool's call through use_tool did not go through");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -77,7 +84,7 @@ async fn within_the_limit_every_tool_is_offered_and_there_is_nothing_to_find() {
     let (bodies, ops) = run_with(5).await;
     let first = offered(&bodies[1]);
     assert!(first.iter().any(|t| t == "ops__list_events") && first.iter().any(|t| t == "ops__report_4"), "{first:?}");
-    assert!(first.iter().all(|t| t != "find_tools"), "find_tools is offered with every tool already there: {first:?}");
+    // find_tools may still be offered, for the browser's and the computer's tools.
     assert_eq!(ops.calls_to("list_events").len(), 1);
 }
 

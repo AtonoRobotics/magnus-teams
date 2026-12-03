@@ -62,7 +62,10 @@ impl Reply {
         self.blocks
             .iter()
             .filter_map(|b| match b {
-                Block::ToolCall { id, name, input } => Some((id.clone(), name.clone(), input.clone())),
+                Block::ToolCall { id, name, input } => {
+                    let (name, input) = crate::tool_registry::called(name, input);
+                    Some((id.clone(), name, input))
+                }
                 _ => None,
             })
             .collect()

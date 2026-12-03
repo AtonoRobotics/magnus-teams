@@ -175,10 +175,10 @@ pub fn chat_specs() -> Vec<ToolSpec> {
 /// all of them; past it, those it finds with `find_tools`.
 pub const LOAD_ALL: usize = 40;
 
-/// `find_tools`, offered only when a run's apps have more tools than `LOAD_ALL`.
-pub fn find_tools_spec() -> ToolSpec {
-    let mut v = crate::tool_registry::specs(|o| o == Offer::FindTools);
-    v.pop().unwrap_or_else(|| ToolSpec { name: String::new(), description: String::new(), input_schema: Value::Null })
+/// `find_tools` and `use_tool`, offered while a run has tools left to find:
+/// on-demand built-ins, or more app tools than `LOAD_ALL`.
+pub fn finding_specs() -> Vec<ToolSpec> {
+    crate::tool_registry::specs(|o| o == Offer::FindTools)
 }
 
 /// The run's built-in tools and records, for what this server has.

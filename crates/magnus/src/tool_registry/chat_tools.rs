@@ -1,7 +1,7 @@
 //! The tools a chat turn may call besides reads, in the order
 //! `tools::chat_specs` offers them: show an answer, start a task, propose a
 //! schedule the person confirms in the thread, and control their tasks and
-//! schedules; then `find_tools`.
+//! schedules; then `find_tools` and `use_tool`.
 use super::run_tools::component;
 use super::{Class, Decl, Describe, Exec, Offer, Taint};
 use crate::tools::{obj, Audience, Label, Risk};
@@ -83,5 +83,14 @@ pub(super) static DECLS: &[Decl] = &[
         Exec::Core(Op::FindTools),
         Offer::FindTools,
         |_| json!({ "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] }),
+    ),
+    // A found tool is called through this, so the tool list a run started
+    // with stays the same and the provider's cache of it holds.
+    Decl::tool(
+        super::USE_TOOL,
+        Class::new("apps", Risk::Read, Label::PRINCIPAL, Audience::Private),
+        Exec::Core(Op::UseTool),
+        Offer::FindTools,
+        |_| json!({ "type": "object", "properties": { "name": { "type": "string" }, "input": { "type": "object" } }, "required": ["name", "input"] }),
     ),
 ];

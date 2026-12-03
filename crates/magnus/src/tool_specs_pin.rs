@@ -19,7 +19,7 @@ fn lists() -> Vec<(String, Vec<ToolSpec>)> {
         v.push((format!("builtin sandbox={sandbox} search={search} browser={browser} computer={computer}"), crate::tools::builtin_specs(sandbox, search, browser, computer)));
     }
     v.push(("chat".into(), crate::tools::chat_specs()));
-    v.push(("find_tools".into(), vec![crate::tools::find_tools_spec()]));
+    v.push(("find_tools".into(), crate::tools::finding_specs()));
     v.push(("team".into(), crate::shared::specs()));
     v
 }

@@ -134,10 +134,10 @@ fn harness_text(who: &str, search: bool, sandbox: bool, browser: bool, watched: 
         s.push_str("\nYou cannot search the web; web_fetch still reads a page at a given address, and research_web browses the public web in an isolated worker.\n");
     }
     if sandbox {
-        s.push_str("\nYou have a sandbox, a fresh VM from the sandbox image with /workspace, where tests and demos run. Its tools, and your computer's, are offered once find_tools finds them, as a search for \"computer\" does.\n");
+        s.push_str("\nYou have a sandbox, a fresh VM from the sandbox image with /workspace, where tests and demos run. Its tools, and your computer's, are called with use_tool once find_tools finds them, as a search for \"computer\" does.\n");
     }
     if browser {
-        s.push_str("\nYou can drive a web browser with the browser tools, offered once find_tools finds them, as a search for \"browser\" does; research_web browses the public web without this run's private data.\n");
+        s.push_str("\nYou can drive a web browser with the browser tools, called with use_tool once find_tools finds them, as a search for \"browser\" does; research_web browses the public web without this run's private data.\n");
     }
     s
 }
@@ -479,25 +479,6 @@ impl Kernel {
         let mut specs = self.with_found(run, specs, apps, every);
         specs.extend(crate::shared::specs());
         specs
-    }
-
-    /// The tools found by this run's `find_tools` calls, and for a
-    /// sub-agent, the tools its parent named when it started it: the
-    /// parent found them already, and a sub-agent limited to them is not
-    /// given `find_tools` to find them again.
-    pub fn found_tools(&self, run: &Run) -> std::collections::BTreeSet<String> {
-        self.read(|s| {
-            let Some(r) = s.runs.get(&run.id) else { return Default::default() };
-            let named = s.sub_agents.get(&run.id).map(|sa| sa.tools.clone()).unwrap_or_default();
-            r.intents
-                .values()
-                .filter(|i| i.tool == "find_tools")
-                .filter_map(|i| i.result.as_ref().filter(|res| !res.is_error).and_then(|res| res.data.as_ref()).and_then(|d| d["found"].as_array().cloned()))
-                .flatten()
-                .filter_map(|n| n.as_str().map(String::from))
-                .chain(named)
-                .collect()
-        })
     }
 
     /// Every tool of the person's connected apps this run may use, with its

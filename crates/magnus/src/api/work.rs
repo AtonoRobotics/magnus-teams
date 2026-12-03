@@ -398,6 +398,8 @@ pub(crate) fn timeline_of(run: &Run, redact_private: bool) -> Value {
             match b {
                 magnus_adapter_proto::Block::Text { text } => said.push_str(text),
                 magnus_adapter_proto::Block::ToolCall { id, name, input } => {
+                    let (name, input) = crate::tool_registry::called(name, input);
+                    let (name, input) = (name.as_str(), &input);
                     let r = run.results.get(id);
                     let decisions: Vec<Value> = run.decisions.iter().filter(|d| &d.call_id == id).map(|d| json!({ "stage": d.stage, "outcome": d.outcome })).collect();
                     let hidden = redact_private && crate::tools::person_only_tool(name);

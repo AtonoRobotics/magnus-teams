@@ -116,11 +116,17 @@ fn a_long_runs_older_results_are_compacted_and_its_newest_kept_whole() {
 }
 
 /// Every call carried the 27 tools that drive a browser or a computer,
-/// though most work opens neither. Now a run is offered them once it finds
-/// them, a whole group at once, and `every` (what a sub-agent may be given,
-/// what the verifier may call) still holds them all.
+/// though most work opens neither. They are found on demand now, and `every`
+/// (what a sub-agent may be given, what the verifier may call) still holds
+/// them all.
+///
+/// Production, 2026-12-02: each find changed the tool list mid-run, so the
+/// provider read the whole prompt again uncached, 30% of all uncached input;
+/// starting runs with what their person found most did not help. Now what a
+/// run finds never changes its tool list: found tools are called through
+/// `use_tool`.
 #[test]
-fn the_browser_and_computer_tools_are_offered_once_found() {
+fn the_tool_list_stays_the_same_when_a_run_finds_tools() {
     on_big_stacks(async {
         let s = booted().await;
         run_of_mos(&s, "r_find").await;
@@ -128,9 +134,12 @@ fn the_browser_and_computer_tools_are_offered_once_found() {
         let names = |v: Vec<magnus_adapter_proto::ToolSpec>| v.into_iter().map(|t| t.name).collect::<Vec<_>>();
         let all = crate::tools::builtin_specs(true, true, true, true);
         let browser: Vec<String> = all.iter().filter(|t| group(&t.name) == Some("browser")).map(|t| t.name.clone()).collect();
-        let offered = names(s.k.with_found(&r, all.clone(), vec![], false));
-        assert!(!offered.iter().any(|t| group(t).is_some()), "an on-demand tool is offered unfound: {offered:?}");
-        assert!(offered.contains(&"find_tools".to_string()) && offered.contains(&"deliver_file".to_string()) && offered.contains(&"task_complete".to_string()));
+        let before = s.k.with_found(&r, all.clone(), vec![], false);
+        let offered = names(before.clone());
+        assert!(!offered.iter().any(|t| group(t).is_some()), "an on-demand tool is offered: {offered:?}");
+        for t in ["find_tools", "use_tool", "deliver_file", "task_complete"] {
+            assert!(offered.contains(&t.to_string()), "{t} is not offered");
+        }
         assert_eq!(names(s.k.with_found(&r, all.clone(), vec![], true)).len(), all.len(), "every tool is not every tool");
 
         let intent =
@@ -140,38 +149,22 @@ fn the_browser_and_computer_tools_are_offered_once_found() {
             emit(&s, "kernel", e).await;
         }
         let r = s.k.read(|st| st.runs["r_find"].clone());
-        let offered = names(s.k.with_found(&r, all, vec![], false));
-        for t in &browser {
-            assert!(offered.contains(t), "{t} is not offered once found");
-        }
-        assert!(!offered.iter().any(|t| group(t) == Some("computer")), "the computer's tools came with the browser's");
-        assert!(offered.contains(&"find_tools".to_string()), "find_tools left while the computer's tools are still to find");
+        let after = s.k.with_found(&r, all, vec![], false);
+        assert_eq!(serde_json::to_string(&after).ok(), serde_json::to_string(&before).ok(), "finding tools changed the tool list");
     })
 }
 
-/// Production, 2026-12-02: 200 of one person's 320 runs found tools, mostly
-/// the same ones, and each find changed the tool list mid-run, so the
-/// provider read the whole prompt again uncached. A run now starts with
-/// what its person's runs found in the week before it.
+/// A found tool is called through `use_tool`: everything that reads what
+/// was called reads the named tool and its input, and a `use_tool` call
+/// that names nothing stays one, to be told what it takes.
 #[test]
-fn a_run_starts_with_the_tools_its_persons_runs_found() {
-    on_big_stacks(async {
-        let s = booted().await;
-        run_of_mos(&s, "r_found_first").await;
-        let all = crate::tools::builtin_specs(true, true, true, true);
-        let browser: Vec<String> = all.iter().filter(|t| group(&t.name) == Some("browser")).map(|t| t.name.clone()).collect();
-        let intent = json!({ "kind": "intent", "run": "r_found_first", "call_id": "f1", "step_id": "f1", "key": "f1", "tool": "find_tools", "input": { "query": "browser" }, "issuer": "model" });
-        let res = json!({ "kind": "tool_result", "run": "r_found_first", "call_id": "f1", "key": "f1", "status": "done", "text": "found", "is_error": false, "data": { "found": browser }, "label": { "untrusted": false, "private": false } });
-        for e in [intent, res] {
-            emit(&s, "kernel", e).await;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        run_of_mos(&s, "r_found_later").await;
-        let later = s.k.read(|st| st.runs["r_found_later"].clone());
-        let offered: Vec<String> = s.k.with_found(&later, all, vec![], false).into_iter().map(|t| t.name).collect();
-        for t in &browser {
-            assert!(offered.contains(t), "{t}, found by the run before, is not offered from the start");
-        }
-        assert!(!offered.iter().any(|t| group(t) == Some("computer")), "a tool no run found is offered");
-    })
+fn a_use_tool_call_is_the_call_of_the_tool_it_names() {
+    let input = json!({ "name": "google__gmail_search_threads", "input": { "query": "from:bank" } });
+    assert_eq!(crate::tool_registry::called("use_tool", &input), ("google__gmail_search_threads".to_string(), json!({ "query": "from:bank" })));
+    assert_eq!(crate::tool_registry::called("memory_search", &input), ("memory_search".to_string(), input.clone()), "only use_tool is unwrapped");
+    for bad in [json!({}), json!({ "name": "" }), json!({ "name": "use_tool", "input": {} })] {
+        assert_eq!(crate::tool_registry::called("use_tool", &bad).0, "use_tool", "{bad}");
+    }
+    let reply = crate::state::Reply { step: 0, seq: 0, blocks: vec![magnus_adapter_proto::Block::ToolCall { id: "c1".into(), name: "use_tool".into(), input }], state: None };
+    assert_eq!(reply.calls(), vec![("c1".to_string(), "google__gmail_search_threads".to_string(), json!({ "query": "from:bank" }))]);
 }

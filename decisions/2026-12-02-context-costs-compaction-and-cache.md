@@ -66,7 +66,8 @@ Every model call resends the whole run. Three things made that expensive:
   repository tools. A run is now offered from its first call the tools its
   person's runs found in the 7 days before it started, the 40 most found,
   and finds mid-run only what is new. A sub-agent still has only what its
-  parent named.
+  parent named. (Replaced the same day: it did not help, see
+  `2026-12-02-found-tools-never-change-the-tool-list.md`.)
 
 C1 ("the context only grows at its end") now holds between compaction and
 window steps rather than always. A compaction step happens once a run has

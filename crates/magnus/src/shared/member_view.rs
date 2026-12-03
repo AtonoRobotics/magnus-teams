@@ -50,7 +50,7 @@ impl Runs for crate::state::State {
         let t = self.tasks.get(task)?;
         let run = self.runs.get(&t.run_id)?;
         let doing = run.replies.iter().rev().flat_map(|r| r.blocks.iter().rev()).find_map(|b| match b {
-            magnus_adapter_proto::Block::ToolCall { name, .. } => Some(name.clone()),
+            magnus_adapter_proto::Block::ToolCall { name, input, .. } => Some(crate::tool_registry::called(name, input).0),
             _ => None,
         });
         Some(Outcome {

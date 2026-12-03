@@ -194,7 +194,7 @@ const RETIRED_TOOLS: &[&str] = &["task_contract", "propose_grant"];
 /// a list that names one of these still starts, without it: the finding is
 /// the parent's (production, 2026-12-01: two sub-agents were refused for
 /// naming `find_tools` beside the tool they needed).
-const FINDING_TOOLS: &[&str] = &["find_tools"];
+const FINDING_TOOLS: &[&str] = &["find_tools", crate::tool_registry::USE_TOOL];
 
 /// The tools a sub-agent is limited to: the ones the parent named, each one
 /// the parent holds and within its own limit; none named, the parent's own

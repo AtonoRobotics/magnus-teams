@@ -60,7 +60,7 @@ impl Family {
             Family::Core => {
                 let mut v = crate::tools::builtin_specs(true, true, true, true);
                 v.extend(crate::tools::chat_specs());
-                v.push(crate::tools::find_tools_spec());
+                v.extend(crate::tools::finding_specs());
                 v
             }
             Family::Local => crate::local::specs(),
