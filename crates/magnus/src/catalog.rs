@@ -107,6 +107,12 @@ pub struct Manifest {
     /// public https address. The desktop listens here.
     #[serde(default)]
     pub handoff: Option<String>,
+    /// The provider sends a sign-in back only to a loopback address, or
+    /// to hosts on its own list, though it registers any (Canva). It is
+    /// connected from the desktop app alone: a browser is told so rather
+    /// than sent to the provider's refusal.
+    #[serde(default)]
+    pub loopback_only: bool,
     /// Where a tool's action goes, read from what it acts on.
     #[serde(default)]
     pub destinations: BTreeMap<String, crate::gate_reads::Destination>,

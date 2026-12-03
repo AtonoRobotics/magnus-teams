@@ -27,9 +27,11 @@ pub const RETURN_PATH: &str = "/connected";
 /// address, or the provider sends it to this server's callback, which
 /// hands it on there (`client_metadata`; a store's sign-in, `store`). A fixed redirect, a client
 /// registered beforehand, or a client id given in the config each mean a
-/// list of addresses set elsewhere.
+/// list of addresses set elsewhere. A catalog app whose provider returns
+/// only to loopback (`loopback_only`) takes none.
 pub(crate) fn takes_a_named_return(c: &Connector) -> bool {
-    c.cimd || c.store_domain.is_some() || (c.redirect_uri.is_none() && c.registration.is_none() && c.client_id.is_none())
+    let loopback_only = crate::catalog::manifest(&c.name).filter(|_| c.catalog).is_some_and(|m| m.loopback_only);
+    !loopback_only && (c.cimd || c.store_domain.is_some() || (c.redirect_uri.is_none() && c.registration.is_none() && c.client_id.is_none()))
 }
 
 /// The catalog registration a browser's sign-in to `c` goes through when
@@ -123,6 +125,26 @@ mod tests {
             // Another server's return address is not listed.
             let other = PublicUrl::parse("https://other.example/").unwrap();
             assert_eq!(return_for(Some(&other), &c), None, "{provider} on another server");
+        }
+    }
+
+    /// Canva registers any address but sends a sign-in back only to
+    /// loopback or its own list of hosts ("Invalid redirect URI." for a
+    /// server's): its card says to connect it from the desktop app, and a
+    /// browser's return address is refused before Canva is asked.
+    #[test]
+    fn canva_returns_only_to_the_desktop_app() {
+        let public = PublicUrl::parse("https://teams.pyrallon.ai/").unwrap();
+        let canva = crate::catalog::connector(crate::catalog::manifest("canva").unwrap());
+        assert!(!takes_a_named_return(&canva));
+        assert_eq!(return_for(Some(&public), &canva), None);
+        // The same app added by the owner, not from the catalog, still does.
+        let own = Connector { catalog: false, ..canva };
+        assert_eq!(return_for(Some(&public), &own).as_deref(), Some("https://teams.pyrallon.ai/connected"));
+        // Every other dynamically registered catalog app comes back to the server.
+        for id in ["notion", "linear", "sentry", "gitlab"] {
+            let c = crate::catalog::connector(crate::catalog::manifest(id).unwrap());
+            assert!(return_for(Some(&public), &c).is_some(), "{id}");
         }
     }
 

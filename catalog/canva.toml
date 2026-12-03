@@ -35,6 +35,11 @@ endpoint = "https://mcp.canva.com/mcp"
 audience = "public"
 label = "private+untrusted"
 registration = "dcr"
+# Canva registers any redirect but its /authorize answers "Invalid redirect
+# URI." for an https address not on its own list (this server's included,
+# as a registered client or a client ID metadata document): only the
+# desktop app's loopback address comes back.
+loopback_only = true
 remove_access = "https://www.canva.com/settings/apps"
 scopes = [
   "design:meta:read",
