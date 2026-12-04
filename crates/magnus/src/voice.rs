@@ -63,10 +63,15 @@ fn at(cfg: &Voice, path: &str) -> Result<url::Url> {
     cfg.url.join(path).with_context(|| format!("the voice service's {path} address"))
 }
 
+/// Concurrent transcriptions allowed at once, matching `SPEAKING`.
+const TRANSCRIBING: usize = 4;
+
 /// The words in `audio` (any format ffmpeg reads), written down by the
 /// voice service.
 pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>) -> Result<String> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(TRANSCRIBING);
     let cfg = voice.ok_or_else(|| anyhow!("voice is not installed on this server"))?;
+    let _slot = SLOTS.try_acquire().map_err(|_| anyhow!("speech to text is busy; try again in a moment"))?;
     let r = client()
         .post(at(cfg, "transcribe")?)
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")

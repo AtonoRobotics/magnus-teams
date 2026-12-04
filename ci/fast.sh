@@ -82,6 +82,7 @@ check sh ci/strix-beta-host-check.sh
 check sh ci/no-scripts.sh
 check python3 -I sandbox/desktop/test_desktop.py
 check python3 -I sandbox/test_images.py
+check python3 -I voice/test_voice.py
 for f in desktop/tests/*-check.mjs; do
   check node "$f"
 done

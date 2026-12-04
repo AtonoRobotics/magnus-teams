@@ -8,15 +8,19 @@ from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 DEFAULT_MODEL = "openai/whisper-large-v3-turbo"
 # Whisper hears 16 kHz mono.
 RATE = 16000
+# At most ten minutes decoded per request (prevents compressed silence bombs).
+MAX_DECODE_SECS = 600
+FFMPEG_TIMEOUT_SECS = 30
 
 
 def decode(audio: bytes) -> np.ndarray:
     """Any audio ffmpeg reads, as 16 kHz mono float samples."""
     out = subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", "-", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-"],
+        ["ffmpeg", "-loglevel", "error", "-i", "-", "-t", str(MAX_DECODE_SECS), "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-"],
         input=audio,
         capture_output=True,
         check=True,
+        timeout=FFMPEG_TIMEOUT_SECS,
     )
     return np.frombuffer(out.stdout, dtype=np.float32).copy()
 

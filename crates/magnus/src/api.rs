@@ -623,11 +623,15 @@ async fn health(State(k): K) -> ApiResult {
 /// Speech to text by the voice service: dictation, which the person reads
 /// before sending, or a turn of a voice conversation.
 async fn transcribe(State(k): K, _: Caller, Body(b): Body<req::Transcribe>) -> ApiResult {
+    let Some(cfg) = k.cfg.voice.as_ref() else { return refuse(StatusCode::SERVICE_UNAVAILABLE, "voice is not installed on this server") };
     let Some(data) = b.data_b64.as_deref() else { return refuse(StatusCode::BAD_REQUEST, "no audio") };
     let Ok(audio) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data) else { return refuse(StatusCode::BAD_REQUEST, "the audio is not base64") };
-    Ok(match crate::voice::transcribe(k.cfg.voice.as_ref(), audio).await {
+    Ok(match crate::voice::transcribe(Some(cfg), audio).await {
         Ok(text) => Json(json!({ "text": text })).into_response(),
-        Err(e) => err(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")),
+        Err(e) => {
+            tracing::warn!("transcribe: {e:#}");
+            err(StatusCode::SERVICE_UNAVAILABLE, "speech to text failed")
+        }
     })
 }
 

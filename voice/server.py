@@ -19,8 +19,10 @@ Text and audio stay on these machines; nothing is sent to anyone else.
 `voice/install.sh` installs it as a service.
 """
 import argparse
+import hmac
 import ipaddress
 import json
+import os
 import subprocess
 import threading
 import time
@@ -40,6 +42,7 @@ MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 class Voice(BaseHTTPRequestHandler):
     allowed: list = []
+    token: str = ""
     speaker = None
     listener = None
     # One model call on the GPU at a time each way: concurrent calls only
@@ -49,7 +52,14 @@ class Voice(BaseHTTPRequestHandler):
 
     def allowed_here(self) -> bool:
         address = ipaddress.ip_address(self.client_address[0])
-        return any(address in net for net in self.allowed)
+        if not any(address in net for net in self.allowed):
+            return False
+        if self.token:
+            auth = self.headers.get("Authorization") or ""
+            want = f"Bearer {self.token}"
+            if not hmac.compare_digest(auth, want):
+                return False
+        return True
 
     def answer(self, status: int, body: bytes, media_type: str = "application/json"):
         self.send_response(status)
@@ -62,7 +72,15 @@ class Voice(BaseHTTPRequestHandler):
         self.answer(status, json.dumps({"error": why}).encode())
 
     def body(self, limit: int) -> bytes | None:
-        size = int(self.headers.get("Content-Length") or 0)
+        raw_len = self.headers.get("Content-Length")
+        try:
+            size = int(raw_len) if raw_len is not None else 0
+        except ValueError:
+            self.refuse(400, "invalid Content-Length")
+            return None
+        if size < 0:
+            self.refuse(400, "invalid Content-Length")
+            return None
         if size > limit:
             self.refuse(413, f"at most {limit} bytes")
             return None
@@ -103,21 +121,31 @@ class Voice(BaseHTTPRequestHandler):
         speed = asked.get("speed", pace.NORMAL)
         if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not pace.SLOWEST <= speed <= pace.FASTEST:
             return self.refuse(400, f"speed is a number from {pace.SLOWEST} to {pace.FASTEST}")
-        # Speech as it is made. A listener who hangs up (the person spoke
-        # over Magnus) stops it, and the GPU is free for the next.
+        # Acquire the GPU lock and pull the first chunk before sending 200 OK
+        # so synthesis failures return a real 500 instead of truncated 200 PCM.
         started = time.monotonic()
-        self.send_response(200)
-        self.send_header("Content-Type", f"audio/L16; rate={self.speaker.rate}; channels=1")
-        self.send_header("Connection", "close")
-        self.end_headers()
         sent = 0
         with self.speaking:
+            stream = pace.paced(self.speaker.stream(text, voice), float(speed))
             try:
-                for samples in pace.paced(self.speaker.stream(text, voice), float(speed)):
+                first = next(stream, None)
+            except Exception as e:
+                self.log_message("speak failed before first audio: %s", e)
+                return self.refuse(500, "speech synthesis failed")
+            if first is None:
+                return self.refuse(500, "speech synthesis produced no audio")
+            self.send_response(200)
+            self.send_header("Content-Type", f"audio/L16; rate={self.speaker.rate}; channels=1")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                self.wfile.write((np.clip(first, -1.0, 1.0) * 32767).astype("<i2").tobytes())
+                self.wfile.flush()
+                self.log_message("first audio of %d chars in %.2fs", len(text), time.monotonic() - started)
+                sent += len(first)
+                for samples in stream:
                     self.wfile.write((np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes())
                     self.wfile.flush()
-                    if not sent:
-                        self.log_message("first audio of %d chars in %.2fs", len(text), time.monotonic() - started)
                     sent += len(samples)
             except (BrokenPipeError, ConnectionResetError):
                 self.log_message("stopped after %.1fs of audio: the listener hung up", sent / self.speaker.rate)
@@ -133,6 +161,8 @@ class Voice(BaseHTTPRequestHandler):
             return self.refuse(400, "no audio")
         try:
             samples = listen.decode(audio)
+        except subprocess.TimeoutExpired:
+            return self.refuse(504, "audio decode timed out")
         except subprocess.CalledProcessError as e:
             return self.refuse(400, f"could not read the audio: {e.stderr.decode(errors='replace')[-300:]}")
         started = time.monotonic()
@@ -147,9 +177,11 @@ def main():
     p.add_argument("--host", required=True, help="the address to answer on, such as 10.0.1.11")
     p.add_argument("--port", type=int, default=8790)
     p.add_argument("--allow", required=True, help="addresses or networks served, comma-separated, such as 10.0.1.2,127.0.0.1")
+    p.add_argument("--token", default=os.environ.get("MAGNUS_VOICE_TOKEN", ""), help="optional bearer token required alongside --allow")
     p.add_argument("--listen-model", default=listen.DEFAULT_MODEL)
     a = p.parse_args()
     Voice.allowed = [ipaddress.ip_network(x.strip(), strict=False) for x in a.allow.split(",") if x.strip()]
+    Voice.token = a.token
     Voice.speaker = speak.Speaker()
     Voice.listener = listen.Listener(a.listen_model)
     # Warm both, so the first person heard is not the one who waits.
