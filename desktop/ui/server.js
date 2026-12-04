@@ -243,6 +243,9 @@ const Server = (() => {
       set: (/** @type {Record<string, any>} */ changes) => put("/v1/preferences", changes),
     },
 
+    /** The voices Magnus may speak in, and whether this server has one. */
+    voices: () => get("/v1/voices"),
+
     /** What the agent keeps about the person, and what they asked it to forget. */
     memory: {
       list: () => get("/v1/memory"),

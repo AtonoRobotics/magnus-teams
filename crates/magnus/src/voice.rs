@@ -14,6 +14,30 @@ pub const MAX_SPEAK: usize = 2000;
 /// conversation asks for the next sentence while the last one plays.
 const SPEAKING: usize = 4;
 
+/// A voice a person may choose in Settings: the service's name for it, and
+/// how it is shown.
+#[derive(serde::Serialize)]
+pub struct Choice {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub about: &'static str,
+}
+
+/// The voice service's English voices (Ming-3.0-tts's built-in ones).
+pub const VOICES: [Choice; 3] = [
+    Choice { id: "US_Emma", name: "Emma", about: "American English, a woman's voice" },
+    Choice { id: "UK_Charlotte", name: "Charlotte", about: "British English, a woman's voice" },
+    Choice { id: "UK_George", name: "George", about: "British English, a man's voice" },
+];
+
+/// The voice of anyone who has not chosen one.
+pub const DEFAULT_VOICE: &str = "US_Emma";
+
+/// Whether `id` names one of `VOICES`.
+pub fn known(id: &str) -> bool {
+    VOICES.iter().any(|v| v.id == id)
+}
+
 fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(reqwest::Client::new)
@@ -57,10 +81,10 @@ pub struct Speech {
     pub body: axum::body::Body,
 }
 
-/// `text` spoken in the server's voice, streamed as it is made, at most
-/// `SPEAKING` pieces at a time and each within `[voice] timeout_s`. A
+/// `text` spoken in `voice` (one of `VOICES`), streamed as it is made, at
+/// most `SPEAKING` pieces at a time and each within `[voice] timeout_s`. A
 /// listener who stops listening drops the stream, and the voice stops.
-pub async fn speak(cfg: &Voice, text: &str) -> std::result::Result<Speech, SpeakError> {
+pub async fn speak(cfg: &Voice, text: &str, voice: &str) -> std::result::Result<Speech, SpeakError> {
     use futures::StreamExt;
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(SPEAKING);
     if text.chars().count() > MAX_SPEAK {
@@ -68,7 +92,7 @@ pub async fn speak(cfg: &Voice, text: &str) -> std::result::Result<Speech, Speak
     }
     let Ok(slot) = SLOTS.try_acquire() else { return Err(SpeakError::Busy) };
     let url = at(cfg, "speak").map_err(SpeakError::Failed)?;
-    let sent = client().post(url).timeout(Duration::from_secs(cfg.timeout_s)).json(&serde_json::json!({ "text": text })).send().await;
+    let sent = client().post(url).timeout(Duration::from_secs(cfg.timeout_s)).json(&serde_json::json!({ "text": text, "voice": voice })).send().await;
     let r = match sent {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return Err(SpeakError::TimedOut),

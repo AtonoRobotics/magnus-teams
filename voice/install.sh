@@ -7,7 +7,6 @@
 # --allow      the Magnus server's address (comma-separated; this machine's
 #              own --host and 127.0.0.1 are added)
 # --port       8790 by default
-# --voice      US_Emma by default; UK_Charlotte and UK_George are the others
 # --torch-index  the PyTorch wheels for this GPU; AMD's gfx1151 (Radeon 8060S,
 #              Strix Halo) by default. An NVIDIA machine passes
 #              https://download.pytorch.org/whl/cu128 or the like.
@@ -18,19 +17,18 @@
 # until it answers, and prints the line for magnus.toml.
 set -euo pipefail
 
-host="" allow="" port=8790 voice="US_Emma"
+host="" allow="" port=8790
 torch_index="https://repo.amd.com/rocm/whl/gfx1151/"
 while [ $# -gt 0 ]; do
   case $1 in
     --host) host=$2; shift 2 ;;
     --allow) allow=$2; shift 2 ;;
     --port) port=$2; shift 2 ;;
-    --voice) voice=$2; shift 2 ;;
     --torch-index) torch_index=$2; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
-[ -n "$host" ] && [ -n "$allow" ] || { sed -n '2,13p' "$0"; exit 2; }
+[ -n "$host" ] && [ -n "$allow" ] || { sed -n '2,12p' "$0"; exit 2; }
 
 # Pinned: the voice's code and weights, and the listener's weights.
 ming_repo=https://github.com/inclusionAI/Ming-3.0-tts
@@ -85,7 +83,7 @@ Environment=HF_HUB_OFFLINE=1
 # belongs in the journal (what people hear is theirs).
 Environment=LOGURU_LEVEL=WARNING
 Environment=TQDM_DISABLE=1
-ExecStart=$dest/venv/bin/python $dest/service/server.py --host $host --port $port --allow $allow,$host,127.0.0.1 --voice $voice --listen-model $dest/whisper-large-v3-turbo
+ExecStart=$dest/venv/bin/python $dest/service/server.py --host $host --port $port --allow $allow,$host,127.0.0.1 --listen-model $dest/whisper-large-v3-turbo
 Restart=always
 RestartSec=5
 

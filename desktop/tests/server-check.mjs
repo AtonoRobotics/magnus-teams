@@ -90,6 +90,7 @@ const table = [
   ["onboarding.wrong", ["n 1"], "POST", "/v1/memory/noticed/n%201/wrong", {}],
   ["preferences.get", [], "GET", "/v1/preferences", undefined],
   ["preferences.set", [{ notify: true }], "PUT", "/v1/preferences", { notify: true }],
+  ["voices", [], "GET", "/v1/voices", undefined],
   ["memory.list", [], "GET", "/v1/memory", undefined],
   ["memory.add", [{ fact: "Prefers brief replies", topic: "style" }], "POST", "/v1/memory", { fact: "Prefers brief replies", topic: "style" }],
   ["memory.forget", ["m 1"], "DELETE", "/v1/memory/m%201", undefined],

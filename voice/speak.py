@@ -19,7 +19,10 @@ import torch
 HOME = os.environ.get("MAGNUS_VOICE_HOME", os.path.expanduser("~/.magnus-voice"))
 CODE = os.path.join(HOME, "Ming-3.0-tts")
 WEIGHTS = os.path.join(HOME, "Ming-3.0-tts-0.5B")
-# Its recommended English voice; UK_Charlotte and UK_George are the others.
+# Its English voices, one of which each person chooses in Settings
+# (crates/magnus/src/voice.rs lists the same), and the one asked for when
+# a request names none.
+VOICES = ("US_Emma", "UK_Charlotte", "UK_George")
 DEFAULT_VOICE = "US_Emma"
 # Steps the model makes before the first chunk is decoded (about 0.3 s of audio).
 FIRST_CHUNK_STEPS = 4
@@ -38,22 +41,22 @@ import tts_tasks  # noqa: E402
 
 
 class Speaker:
-    def __init__(self, voice: str | None):
-        self.voice = voice or DEFAULT_VOICE
+    def __init__(self):
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
         self.tts = MingTTS(WEIGHTS, device=device)
         self.rate = int(self.tts.sample_rate)
-        self.name = f"Ming-3.0-tts-0.5B {self.voice} on {device}"
+        self.name = f"Ming-3.0-tts-0.5B on {device}"
 
-    def stream(self, text: str):
-        """`text` spoken, as float samples (mono, `self.rate`) in chunks as
-        they are made. Closing it early stops the making."""
+    def stream(self, text: str, voice: str = DEFAULT_VOICE):
+        """`text` spoken in `voice` (one of `VOICES`), as float samples (mono,
+        `self.rate`) in chunks as they are made. Closing it early stops the
+        making."""
         chunks: queue.Queue = queue.Queue()
         stop = threading.Event()
 
         def make():
             try:
-                self._make(text, chunks.put, stop)
+                self._make(text, voice, chunks.put, stop)
             except Exception as e:  # handed to the reader, which raises it
                 chunks.put(e)
             finally:
@@ -73,10 +76,10 @@ class Speaker:
             worker.join()
 
     @torch.inference_mode()
-    def _make(self, text: str, put, stop: threading.Event):
+    def _make(self, text: str, voice: str, put, stop: threading.Event):
         m = self.tts.model
         req = tts_tasks.build_task_generation_kwargs(
-            "IP", text=text, controls={"ip": self.voice}, use_zero_spk_emb=True, cfg=2.0, sigma=0.25, temperature=0.0
+            "IP", text=text, controls={"ip": voice}, use_zero_spk_emb=True, cfg=2.0, sigma=0.25, temperature=0.0
         )
         cuda = torch.cuda.is_available()
 

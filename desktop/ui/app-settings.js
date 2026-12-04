@@ -70,6 +70,7 @@ async function openSettingsModal(which) {
     ["memory", "Memory & Promises", memorySection, "memory facts forget playbook lessons promises commitments relationship notes"],
     ["appearance", "Appearance", appearanceSection, "appearance theme style dark light accent color motion density font sidebar"],
     ["notifications", "Notifications", notificationsSection, "notifications alerts sounds desktop badges"],
+    ["voice", "Voice", voiceSection, "voice speak speech read aloud talk conversation"],
     ["updates", "Updates", updatesSection, "updates version check restart release"],
   ];
   const ADMIN_LABELS = { models: "Models & Providers" };

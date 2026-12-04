@@ -2,13 +2,14 @@
 //! read-aloud and speech to text go to it and come back to anyone signed in;
 //! with no voice service, 503, so the app uses its system's own. Speech is
 //! passed on as it is made, so the first words play before the last are
-//! ready. A piece has a length, a number at once and a time. A message said aloud in a voice
+//! ready. Each person hears the voice they chose in Settings. A piece has a
+//! length, a number at once and a time. A message said aloud in a voice
 //! conversation tells its turn that the answer is heard.
 
 use base64::Engine;
 use magnus_invariants::*;
 use magnus_scratch::FakeVoice;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const TEXT: &str = "Revenue went up every quarter; nothing needs you today.";
@@ -49,7 +50,7 @@ async fn the_server_speaks_and_writes_down_through_its_voice_service() {
         got.extend_from_slice(&more);
     }
     assert_eq!(got, SOUND);
-    assert_eq!(voice.spoken(), [json!({ "text": TEXT })]);
+    assert_eq!(voice.spoken(), [json!({ "text": TEXT, "voice": "US_Emma" })], "someone who chose no voice is not heard in the default one");
 
     let voice = FakeVoice::start(SOUND, "book the hotel", Duration::ZERO).await;
     magnus_scratch::reconfigure(&mut app, |c| voice.config(c, None)).await;
@@ -60,6 +61,35 @@ async fn the_server_speaks_and_writes_down_through_its_voice_service() {
     assert_eq!(v["text"], "book the hotel");
     assert_eq!(voice.heard(), [clip.to_vec()], "the audio did not reach the voice service as it was");
     assert_eq!(alice.post("/v1/transcribe", json!({ "data_b64": "not base64!" })).await.0, 400);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_person_hears_the_voice_they_chose() {
+    let m = FakeModel::start(steps(vec![])).await;
+    let mut app = TestServer::start(Spec::default(), &m).await;
+    let voice = FakeVoice::start(SOUND, "", Duration::ZERO).await;
+    magnus_scratch::reconfigure(&mut app, |c| voice.config(c, None)).await;
+    let (alice, bob) = (app.api("alice"), app.api("bob"));
+
+    let (st, v) = alice.get("/v1/voices").await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["installed"], true);
+    let ids: Vec<&str> = v["voices"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["US_Emma", "UK_Charlotte", "UK_George"]);
+    assert!(v["voices"].as_array().unwrap().iter().all(|c| c["name"].is_string() && c["about"].is_string()), "{v}");
+    assert_eq!(alice.get("/v1/preferences").await.1["voice"], "US_Emma");
+
+    let (st, v) = alice.put("/v1/preferences", json!({ "voice": "UK_George" })).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["voice"], "UK_George");
+    for wrong in [json!("Darth"), json!(""), json!(3)] {
+        assert_eq!(alice.put("/v1/preferences", json!({ "voice": wrong })).await.0, 400, "{wrong} became a voice");
+    }
+
+    assert_eq!(speak(&alice, TEXT).await.status(), 200);
+    assert_eq!(speak(&bob, TEXT).await.status(), 200);
+    let heard: Vec<Value> = voice.spoken().into_iter().map(|b| b["voice"].clone()).collect();
+    assert_eq!(heard, ["UK_George", "US_Emma"], "one person's choice changed another's voice, or was not sent");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -4,7 +4,9 @@ Run on a machine with a GPU beside the Magnus server (or on the server
 itself), and set `[voice] url` in magnus.toml to its address. It keeps both
 models loaded, so a sentence is spoken in well under a second.
 
-    POST /speak       {"text": "..."}  ->  speech, streamed as it is made:
+    POST /speak       {"text": "...", "voice": "US_Emma"}  ->  speech, in that
+                      voice (one of speak.VOICES; US_Emma when none is named),
+                      streamed as it is made:
                       16-bit mono samples at the rate its Content-Type
                       names (audio/L16; rate=...), until the connection closes
     POST /transcribe  audio bytes, any format ffmpeg reads  ->  {"text": "..."}
@@ -68,7 +70,7 @@ class Voice(BaseHTTPRequestHandler):
             return self.refuse(403, "not an allowed address")
         if self.path != "/health":
             return self.refuse(404, "no such path")
-        self.answer(200, json.dumps({"ok": True, "voice": self.speaker.name, "listening": self.listener.name}).encode())
+        self.answer(200, json.dumps({"ok": True, "voice": self.speaker.name, "voices": speak.VOICES, "listening": self.listener.name}).encode())
 
     def do_POST(self):
         if not self.allowed_here():
@@ -92,6 +94,9 @@ class Voice(BaseHTTPRequestHandler):
             return self.refuse(400, "no text")
         if len(text) > MAX_SPEAK_CHARS:
             return self.refuse(413, f"at most {MAX_SPEAK_CHARS} characters")
+        voice = asked.get("voice") or speak.DEFAULT_VOICE
+        if voice not in speak.VOICES:
+            return self.refuse(400, f"no voice {voice!r}; the voices are {', '.join(speak.VOICES)}")
         # Speech as it is made. A listener who hangs up (the person spoke
         # over Magnus) stops it, and the GPU is free for the next.
         started = time.monotonic()
@@ -102,7 +107,7 @@ class Voice(BaseHTTPRequestHandler):
         sent = 0
         with self.speaking:
             try:
-                for samples in self.speaker.stream(text):
+                for samples in self.speaker.stream(text, voice):
                     self.wfile.write((np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes())
                     self.wfile.flush()
                     if not sent:
@@ -136,15 +141,15 @@ def main():
     p.add_argument("--host", required=True, help="the address to answer on, such as 10.0.1.11")
     p.add_argument("--port", type=int, default=8790)
     p.add_argument("--allow", required=True, help="addresses or networks served, comma-separated, such as 10.0.1.2,127.0.0.1")
-    p.add_argument("--voice", default=None, help="the speaker's voice; its default when unset")
     p.add_argument("--listen-model", default=listen.DEFAULT_MODEL)
     a = p.parse_args()
     Voice.allowed = [ipaddress.ip_network(x.strip(), strict=False) for x in a.allow.split(",") if x.strip()]
-    Voice.speaker = speak.Speaker(a.voice)
+    Voice.speaker = speak.Speaker()
     Voice.listener = listen.Listener(a.listen_model)
     # Warm both, so the first person heard is not the one who waits.
-    for _ in Voice.speaker.stream("Ready."):
-        pass
+    for voice in speak.VOICES:
+        for _ in Voice.speaker.stream("Ready.", voice):
+            pass
     Voice.listener.hear(np.zeros(listen.RATE, dtype=np.float32))
     server = ThreadingHTTPServer((a.host, a.port), Voice)
     print(f"voice service on {a.host}:{a.port}: {Voice.speaker.name}, {Voice.listener.name}", flush=True)
