@@ -1,6 +1,7 @@
-// Settings › Voice (desktop/ui/voice-settings.js): the voices the server
-// offers, the person's own one chosen, a choice saved as their preference
-// and heard at once; with no voice on the server, only why there is none.
+// Settings › Voice (desktop/ui/voice-settings.js): the voices and paces the
+// server offers, the person's own chosen, a choice saved as their
+// preference and heard at once; with no voice on the server, only why there
+// is none.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,7 +23,7 @@ async function section(installed, prefs) {
   const ctx = vm.createContext({
     App: {},
     Server: {
-      voices: async () => ({ installed, voices: VOICES, default: "US_Emma" }),
+      voices: async () => ({ installed, voices: VOICES, default: "US_Emma", speeds: { slowest: 0.75, fastest: 1.3, normal: 1 } }),
       preferences: { get: async () => ({ ...prefs }), set: async c => { seen.set.push(c); Object.assign(prefs, c); return { ...prefs }; } },
     },
     VoicePlayer: { unlock() {}, speaker: () => ({ say: t => seen.said.push(t), idle: async () => {}, stop() {} }) },
@@ -48,8 +49,22 @@ async function section(installed, prefs) {
   assert.equal(seen.said.length, 1, "the chosen voice was not heard");
   assert.deepEqual(seen.toasts, ["Saved."]);
 
-  el.onclick({ target: { closest: s => (s === '[data-act="hear"]' ? {} : null) } });
+  const button = act => ({ target: { closest: s => (s === "[data-act]" ? { getAttribute: a => ({ "data-act": act, "data-value": "1" })[a] } : null) } });
+  el.onclick(button("hear"));
   assert.equal(seen.said.length, 2, "Hear it played nothing");
+
+  assert.match(el.html, /data-voice-speed min="0.75" max="1.3" step="0.05" value="1"/, "the speed is not offered from slowest to fastest at the person's own");
+  assert.doesNotMatch(el.html, /normal-speed/, "Normal speed was offered at normal speed");
+  const slider = { value: "1.2" };
+  await el.onchange({ target: { closest: s => (s === "input[data-voice-speed]" ? slider : null) } });
+  assert.equal(JSON.stringify(seen.set.at(-1)), JSON.stringify({ voice_speed: 1.2 }), "the speed was not saved as a number");
+  assert.equal(seen.said.length, 3, "the new speed was not heard");
+  assert.match(el.html, /value="1.2"/);
+  assert.match(el.html, /1\.2×/);
+  assert.match(el.html, /data-act="normal-speed"/, "a changed speed cannot go back to normal");
+  await el.onclick(button("normal-speed"));
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(JSON.stringify(seen.set.at(-1)), JSON.stringify({ voice_speed: 1 }));
 }
 {
   const { el } = await section(true, {});

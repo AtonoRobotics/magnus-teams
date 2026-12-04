@@ -25,3 +25,23 @@ The list of voices is defined once in Rust (`voice::VOICES`, served at
 `GET /v1/voices`). The service lists the same names (`voice/speak.py`). A
 server with no voice service shows why there is no choice: the app then
 speaks in its system's own voice.
+
+## Speed
+
+The owner: "add a speaking speed setting too." Settings › Voice has a
+speed from 0.75× to 1.3× of the voice's own pace (`voice_speed`), sent
+with the voice on every piece (`"speed"`). Changing it plays the sample.
+
+Ming's own speed control (`慢速` / `快速`) is trained for cloned voices.
+On its named voices it hardly moves: measured on Emma, fast was 6% quicker
+and slow 3% slower. The service therefore stretches the speech in time
+without changing its pitch (WSOLA, audiotsm 0.1.2, MIT; `voice/pace.py`),
+chunk by chunk as it is made. The first sound still comes in 0.3 s, and
+Whisper writes down stretched speech word for word at both ends.
+
+1.3× is the top because the voice is made in 0.7 of its playing time:
+at 1.3× a sentence of 4.6 s took 4.3 s to make, and any faster it would
+be heard before the next was ready, with gaps between sentences.
+
+A yes or no now fits only a setting that is one. Before, any setting
+took `true` or `false`, so a speed or a voice could have been stored as one.

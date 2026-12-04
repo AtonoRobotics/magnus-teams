@@ -121,10 +121,13 @@ async fn two_owners_demoting_each_other_at_once_leave_one() {
 async fn preferences_are_each_persons_own() {
     let (_m, app) = start().await;
     let carol = app.api("carol");
-    let (_, p) = carol.get("/v1/preferences").await;
+    let (_, mut p) = carol.get("/v1/preferences").await;
+    // Without a zone of their own, theirs is the server's, which is its host's.
+    let zone = p.as_object_mut().unwrap().remove("timezone").unwrap();
+    assert!(zone.as_str().is_some_and(|z| z.contains("/") || z == "UTC"), "{zone}");
     assert_eq!(
         p,
-        json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": "UTC", "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": 60, "interruptions_per_day": 3 })
+        json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": 60, "interruptions_per_day": 3, "morning_brief_channel": "none", "scheduling": null, "voice": "US_Emma", "voice_speed": 1.0 })
     );
     let (st, p) = carol.send(reqwest::Method::PUT, "/v1/preferences", Some(json!({ "notify_batched": true, "feedback_consent": true }))).await;
     assert!(st.is_success(), "{p}");
@@ -132,6 +135,7 @@ async fn preferences_are_each_persons_own() {
     assert_eq!(app.api("bob").get("/v1/preferences").await.1["feedback_consent"], false, "carol's choice reached bob");
     assert_eq!(carol.send(reqwest::Method::PUT, "/v1/preferences", Some(json!({ "theme": true }))).await.0, 400);
     assert_eq!(carol.send(reqwest::Method::PUT, "/v1/preferences", Some(json!({ "notify_batched": "yes" }))).await.0, 400);
+    assert_eq!(carol.send(reqwest::Method::PUT, "/v1/preferences", Some(json!({ "timezone": true }))).await.0, 400, "a yes or no became a zone");
 }
 
 /// The proactive loop's settings are changeable per person, and only in

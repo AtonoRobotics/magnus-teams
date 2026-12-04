@@ -22,7 +22,7 @@ type K = State<Arc<Kernel>>;
 /// wait; problem reports leave the server only with consent.
 /// Without a zone of their own, theirs is the server's (`cadence::zone_of`).
 pub fn preferences(k: &Kernel, person: &str) -> Value {
-    let mut p = json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": k.cfg.server_zone, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": k.cfg.proactive.review_every_minutes, "interruptions_per_day": k.cfg.proactive.interruptions_per_day, "morning_brief_channel": "none", "scheduling": null, "voice": crate::voice::DEFAULT_VOICE });
+    let mut p = json!({ "notify_blocking": true, "notify_batched": false, "notify_agent_changes": true, "feedback_consent": false, "timezone": k.cfg.server_zone, "working_hours": { "start": "09:00", "end": "17:00" }, "quiet_hours": { "start": "22:00", "end": "07:00" }, "review_every_minutes": k.cfg.proactive.review_every_minutes, "interruptions_per_day": k.cfg.proactive.interruptions_per_day, "morning_brief_channel": "none", "scheduling": null, "voice": crate::voice::DEFAULT_VOICE, "voice_speed": crate::voice::NORMAL_SPEED });
     if let Some(set) = k.read(|s| s.identity.preferences_of(person).cloned()) {
         for (key, v) in set.as_object().into_iter().flatten() {
             p[key] = v.clone();
@@ -32,7 +32,7 @@ pub fn preferences(k: &Kernel, person: &str) -> Value {
 }
 
 /// Whether a setting that is not a yes or no holds what its user can use:
-/// the proactive loop's (#237), and the voice Magnus speaks in.
+/// the proactive loop's (#237), and the voice Magnus speaks in and its pace.
 fn shape_ok(key: &str, v: &Value) -> bool {
     let hhmm = |s: &str| s.split_once(':').is_some_and(|(h, m)| h.parse::<u32>().is_ok_and(|h| h < 24) && m.parse::<u32>().is_ok_and(|m| m < 60));
     match key {
@@ -41,6 +41,7 @@ fn shape_ok(key: &str, v: &Value) -> bool {
         "review_every_minutes" | "interruptions_per_day" => v.as_u64().is_some_and(|n| n > 0),
         "morning_brief_channel" => v.as_str().is_some_and(|c| crate::morning_brief::CHOICES.contains(&c)),
         "voice" => v.as_str().is_some_and(crate::voice::known),
+        "voice_speed" => v.as_f64().is_some_and(crate::voice::speed_ok),
         _ => false,
     }
 }
@@ -188,15 +189,18 @@ async fn get_preferences(State(k): K, h: HeaderMap) -> ApiResult {
     })
 }
 
-/// The voices a person may choose for Magnus, and whether this server has
+/// The voices and paces a person may choose for Magnus, and whether this server has
 /// a voice at all (without one, the app speaks in its system's own).
 async fn voices(State(k): K, _: Caller) -> ApiResult {
-    Ok(Json(json!({ "installed": k.cfg.voice.is_some(), "voices": crate::voice::VOICES, "default": crate::voice::DEFAULT_VOICE })).into_response())
+    use crate::voice::{DEFAULT_VOICE, FASTEST_SPEED, NORMAL_SPEED, SLOWEST_SPEED, VOICES};
+    Ok(Json(json!({ "installed": k.cfg.voice.is_some(), "voices": VOICES, "default": DEFAULT_VOICE, "speeds": { "slowest": SLOWEST_SPEED, "fastest": FASTEST_SPEED, "normal": NORMAL_SPEED } }))
+        .into_response())
 }
 
 /// Why `b` may not change the person's settings, if it may not: each must
-/// be a known one, a yes or no or, for the others, what uses it can use
-/// (`shape_ok`), and `scheduling` its typed value or null (`scheduling.rs`).
+/// be a known one, a yes or no where it is one or, for the others, what
+/// uses it can use (`shape_ok`), and `scheduling` its typed value or null
+/// (`scheduling.rs`).
 pub(crate) fn check(k: &Kernel, person: &str, b: &Value) -> Result<(), String> {
     let known = preferences(k, person);
     let Some(set) = b.as_object().filter(|o| !o.is_empty()) else { return Err("give the settings to change".into()) };
@@ -210,7 +214,8 @@ pub(crate) fn check(k: &Kernel, person: &str, b: &Value) -> Result<(), String> {
             }
             continue;
         }
-        if !v.is_boolean() && !shape_ok(key, v) {
+        let fits = if known[key].is_boolean() { v.is_boolean() } else { shape_ok(key, v) };
+        if !fits {
             return Err(format!("{key} holds the wrong shape"));
         }
     }

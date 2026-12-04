@@ -4,9 +4,11 @@ Run on a machine with a GPU beside the Magnus server (or on the server
 itself), and set `[voice] url` in magnus.toml to its address. It keeps both
 models loaded, so a sentence is spoken in well under a second.
 
-    POST /speak       {"text": "...", "voice": "US_Emma"}  ->  speech, in that
-                      voice (one of speak.VOICES; US_Emma when none is named),
-                      streamed as it is made:
+    POST /speak       {"text": "...", "voice": "US_Emma", "speed": 1.0}  ->
+                      speech, in that voice (one of speak.VOICES; US_Emma
+                      when none is named) at that pace (pace.SLOWEST to
+                      pace.FASTEST; 1.0 when none is named), streamed as it
+                      is made:
                       16-bit mono samples at the rate its Content-Type
                       names (audio/L16; rate=...), until the connection closes
     POST /transcribe  audio bytes, any format ffmpeg reads  ->  {"text": "..."}
@@ -27,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 import listen
+import pace
 import speak
 
 # The most text one request speaks (the server asks a sentence at a time).
@@ -97,6 +100,9 @@ class Voice(BaseHTTPRequestHandler):
         voice = asked.get("voice") or speak.DEFAULT_VOICE
         if voice not in speak.VOICES:
             return self.refuse(400, f"no voice {voice!r}; the voices are {', '.join(speak.VOICES)}")
+        speed = asked.get("speed", pace.NORMAL)
+        if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not pace.SLOWEST <= speed <= pace.FASTEST:
+            return self.refuse(400, f"speed is a number from {pace.SLOWEST} to {pace.FASTEST}")
         # Speech as it is made. A listener who hangs up (the person spoke
         # over Magnus) stops it, and the GPU is free for the next.
         started = time.monotonic()
@@ -107,7 +113,7 @@ class Voice(BaseHTTPRequestHandler):
         sent = 0
         with self.speaking:
             try:
-                for samples in self.speaker.stream(text, voice):
+                for samples in pace.paced(self.speaker.stream(text, voice), float(speed)):
                     self.wfile.write((np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes())
                     self.wfile.flush()
                     if not sent:

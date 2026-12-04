@@ -55,7 +55,7 @@ echo "Python, PyTorch for this GPU, and the model's own packages"
 export VIRTUAL_ENV="$dest/venv"
 uv pip install -q --index-url "$torch_index" torch torchaudio
 grep -viE '^\s*(torch|torchaudio|flash)' "$dest/Ming-3.0-tts/requirements.txt" > "$dest/requirements.txt"
-uv pip install -q -r "$dest/requirements.txt" pynini==2.1.6
+uv pip install -q -r "$dest/requirements.txt" pynini==2.1.6 audiotsm==0.1.2
 
 echo "The weights: $ming_weights@$ming_revision, $whisper@$whisper_revision"
 "$dest/venv/bin/python" - "$dest" "$ming_weights" "$ming_revision" "$whisper" "$whisper_revision" <<'PY'
@@ -66,7 +66,7 @@ snapshot_download(ming, revision=ming_rev, local_dir=f"{dest}/Ming-3.0-tts-0.5B"
 snapshot_download(whisper, revision=whisper_rev, local_dir=f"{dest}/whisper-large-v3-turbo")
 PY
 
-cp "$here/server.py" "$here/speak.py" "$here/listen.py" "$dest/service/"
+cp "$here/server.py" "$here/speak.py" "$here/listen.py" "$here/pace.py" "$dest/service/"
 echo "$ming_commit $ming_revision $whisper_revision" > "$dest/VERSION"
 
 unit="$HOME/.config/systemd/user/magnus-voice.service"

@@ -634,14 +634,16 @@ async fn transcribe(State(k): K, _: Caller, Body(b): Body<req::Transcribe>) -> A
 /// Text spoken by the voice service, so every app and browser hears the
 /// same voice: 16-bit samples streamed as they are made (`audio/L16`), so
 /// the first words play while the rest is still being made. 503 when there
-/// is no voice: the app then uses its system's own. Spoken in the voice the
-/// person chose in Settings.
+/// is no voice: the app then uses its system's own. Spoken in the voice and
+/// at the pace the person chose in Settings.
 async fn speak(State(k): K, Caller(p): Caller, Body(b): Body<req::Speak>) -> ApiResult {
     let Some(cfg) = &k.cfg.voice else { return refuse(StatusCode::SERVICE_UNAVAILABLE, "no voice is installed on this server") };
     let Some(text) = b.text.as_deref().filter(|t| !t.trim().is_empty()) else { return refuse(StatusCode::BAD_REQUEST, "no text") };
-    let chosen = crate::settings::preferences(&k, &p.id)["voice"].as_str().filter(|v| crate::voice::known(v)).unwrap_or(crate::voice::DEFAULT_VOICE).to_string();
+    let prefs = crate::settings::preferences(&k, &p.id);
+    let chosen = prefs["voice"].as_str().filter(|v| crate::voice::known(v)).unwrap_or(crate::voice::DEFAULT_VOICE);
+    let speed = prefs["voice_speed"].as_f64().filter(|s| crate::voice::speed_ok(*s)).unwrap_or(crate::voice::NORMAL_SPEED);
     use crate::voice::SpeakError;
-    Ok(match crate::voice::speak(cfg, text, &chosen).await {
+    Ok(match crate::voice::speak(cfg, text, chosen, speed).await {
         Ok(speech) => ([(axum::http::header::CONTENT_TYPE, speech.media_type)], speech.body).into_response(),
         Err(SpeakError::TooLong) => err(StatusCode::PAYLOAD_TOO_LARGE, format!("read aloud takes at most {} characters at a time", crate::voice::MAX_SPEAK)),
         Err(SpeakError::Busy) => err(StatusCode::TOO_MANY_REQUESTS, "the voice is busy; try again in a moment"),

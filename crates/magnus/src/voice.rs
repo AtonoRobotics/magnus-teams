@@ -33,6 +33,19 @@ pub const VOICES: [Choice; 3] = [
 /// The voice of anyone who has not chosen one.
 pub const DEFAULT_VOICE: &str = "US_Emma";
 
+/// How much slower or faster than its own pace a person may hear the
+/// voice. The service makes speech in 0.7 of its playing time, so faster
+/// than this it would leave gaps between sentences (`voice/pace.py`).
+pub const SLOWEST_SPEED: f64 = 0.75;
+pub const FASTEST_SPEED: f64 = 1.3;
+/// The pace of anyone who has not chosen one: the voice's own.
+pub const NORMAL_SPEED: f64 = 1.0;
+
+/// Whether `speed` is a pace a person may choose.
+pub fn speed_ok(speed: f64) -> bool {
+    (SLOWEST_SPEED..=FASTEST_SPEED).contains(&speed)
+}
+
 /// Whether `id` names one of `VOICES`.
 pub fn known(id: &str) -> bool {
     VOICES.iter().any(|v| v.id == id)
@@ -81,10 +94,11 @@ pub struct Speech {
     pub body: axum::body::Body,
 }
 
-/// `text` spoken in `voice` (one of `VOICES`), streamed as it is made, at
-/// most `SPEAKING` pieces at a time and each within `[voice] timeout_s`. A
-/// listener who stops listening drops the stream, and the voice stops.
-pub async fn speak(cfg: &Voice, text: &str, voice: &str) -> std::result::Result<Speech, SpeakError> {
+/// `text` spoken in `voice` (one of `VOICES`) at `speed` times its pace,
+/// streamed as it is made, at most `SPEAKING` pieces at a time and each
+/// within `[voice] timeout_s`. A listener who stops listening drops the
+/// stream, and the voice stops.
+pub async fn speak(cfg: &Voice, text: &str, voice: &str, speed: f64) -> std::result::Result<Speech, SpeakError> {
     use futures::StreamExt;
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(SPEAKING);
     if text.chars().count() > MAX_SPEAK {
@@ -92,7 +106,7 @@ pub async fn speak(cfg: &Voice, text: &str, voice: &str) -> std::result::Result<
     }
     let Ok(slot) = SLOTS.try_acquire() else { return Err(SpeakError::Busy) };
     let url = at(cfg, "speak").map_err(SpeakError::Failed)?;
-    let sent = client().post(url).timeout(Duration::from_secs(cfg.timeout_s)).json(&serde_json::json!({ "text": text, "voice": voice })).send().await;
+    let sent = client().post(url).timeout(Duration::from_secs(cfg.timeout_s)).json(&serde_json::json!({ "text": text, "voice": voice, "speed": speed })).send().await;
     let r = match sent {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return Err(SpeakError::TimedOut),
