@@ -96,3 +96,12 @@ fn xdotool_is_told_screen_pixels_and_ydotool_only_what_it_can_do() {
     assert!(linux::ydotool(&keys, (1, 1)).is_err());
     assert_eq!(linux::ydotool(&click, (100, 100)).unwrap()[0], vec!["mousemove", "--absolute", "-x", "50", "-y", "25"]);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn run_bounded_kills_hung_subprocess_on_timeout() {
+    let mut cmd = std::process::Command::new("sleep");
+    cmd.arg("10");
+    let err = run_bounded(&mut cmd, Duration::from_millis(100)).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+}

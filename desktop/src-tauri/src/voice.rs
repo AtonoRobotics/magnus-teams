@@ -67,7 +67,9 @@ pub(crate) async fn voice_start(app: State<'_, App>, id: String, text: String, s
         }
     });
     // Held across the spawn, so a stream that ends at once is still removed.
-    list.get_or_insert_with(HashMap::new).insert(id, job.abort_handle());
+    if let Some(prev) = list.get_or_insert_with(HashMap::new).insert(id, job.abort_handle()) {
+        prev.abort();
+    }
     Ok(Started { status: 200, rate: Some(rate), error: None })
 }
 

@@ -179,13 +179,49 @@ fn perform(_: &Act, _: (u32, u32)) -> Result<()> {
     bail!("this system's mouse and keyboard cannot be used")
 }
 
+/// Maximum time a screen capture or OS input subprocess may run before being killed.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) const CONTROL_TIMEOUT_SECS: Duration = Duration::from_secs(20);
+/// Poll interval while waiting for a bounded OS control subprocess.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const SUBPROCESS_POLL_MS: Duration = Duration::from_millis(25);
+
+/// Runs `cmd` with stdin closed and kills + reaps it if it runs past `timeout`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn run_bounded(cmd: &mut std::process::Command, timeout: Duration) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            if let Some(mut s) = child.stdout.take() {
+                let _ = s.read_to_end(&mut stdout);
+            }
+            if let Some(mut s) = child.stderr.take() {
+                let _ = s.read_to_end(&mut stderr);
+            }
+            return Ok(std::process::Output { status, stdout, stderr });
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("timed out after {}s", timeout.as_secs())));
+        }
+        std::thread::sleep(SUBPROCESS_POLL_MS);
+    }
+}
+
 /// A program's picture of the screen, as a PNG file it wrote.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn grab_with(commands: &[Vec<String>], out: &std::path::Path) -> Result<Picture> {
     let mut why = String::from("this computer has no program that takes a picture of the screen");
     for c in commands {
         let Some((program, args)) = c.split_first() else { continue };
-        match std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).output() {
+        let mut cmd = std::process::Command::new(program);
+        cmd.args(args);
+        match run_bounded(&mut cmd, CONTROL_TIMEOUT_SECS) {
             Ok(o) if o.status.success() => return Picture::from_png(&std::fs::read(out).context("the picture was not written")?),
             Ok(o) => why = format!("{program}: {}", String::from_utf8_lossy(&o.stderr).trim()),
             Err(e) => why = format!("{program}: {e}"),

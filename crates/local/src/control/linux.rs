@@ -5,7 +5,7 @@ use super::keys::{Chord, Key, Modifier, Named};
 use super::picture::Picture;
 use super::{Act, Button};
 use anyhow::{bail, Context, Result};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 pub(crate) fn grab() -> Result<Picture> {
     let dir = tempfile::tempdir()?;
@@ -133,7 +133,9 @@ pub(crate) fn ydotool(act: &Act, screen: (u32, u32)) -> Result<Vec<Vec<String>>>
 
 fn run(program: &str, commands: &[Vec<String>]) -> std::io::Result<Result<()>> {
     for c in commands {
-        let out = Command::new(program).args(c).stdin(Stdio::null()).output()?;
+        let mut cmd = Command::new(program);
+        cmd.args(c);
+        let out = super::run_bounded(&mut cmd, super::CONTROL_TIMEOUT_SECS)?;
         if !out.status.success() {
             return Ok(Err(anyhow::anyhow!("{program}: {}", String::from_utf8_lossy(&out.stderr).trim())));
         }

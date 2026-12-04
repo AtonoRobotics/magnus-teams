@@ -8,7 +8,7 @@ use super::picture::Picture;
 use super::{Act, Button};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 const OSASCRIPT: &str = "/usr/bin/osascript";
 const SCREENCAPTURE: &str = "/usr/sbin/screencapture";
@@ -124,7 +124,9 @@ pub(crate) fn perform(act: &Act) -> Result<()> {
         Act::Keys(chords) => json!({ "op": "key", "keys": chords.iter().map(chord).collect::<Vec<_>>() }),
         Act::Scroll { at, down } => json!({ "op": "scroll", "x": at.0, "y": at.1, "down": down }),
     };
-    let out = Command::new(OSASCRIPT).args(["-l", "JavaScript", "-e", SCRIPT]).env(ARGS_ENV, args.to_string()).stdin(Stdio::null()).output().context("osascript did not start")?;
+    let mut cmd = Command::new(OSASCRIPT);
+    cmd.args(["-l", "JavaScript", "-e", SCRIPT]).env(ARGS_ENV, args.to_string());
+    let out = super::run_bounded(&mut cmd, super::CONTROL_TIMEOUT_SECS).context("osascript did not finish")?;
     if !out.status.success() {
         bail!("macOS refused: {}. Allow Magnus under System Settings, Privacy & Security, Accessibility.", String::from_utf8_lossy(&out.stderr).trim());
     }

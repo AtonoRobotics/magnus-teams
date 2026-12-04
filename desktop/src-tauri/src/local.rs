@@ -94,10 +94,22 @@ fn check(c: &Connection) -> Res<()> {
     }
 }
 
-/// Beside the app when installed (`magnus-local.exe` on Windows), otherwise on the PATH.
-fn binary() -> PathBuf {
+/// Beside the app when installed (`magnus-local.exe` on Windows); in debug
+/// builds only, falls back to PATH. Release builds never resolve from PATH
+/// because the child receives the session token and device mTLS private key.
+fn binary() -> Res<PathBuf> {
     let file = format!("{BINARY}{}", std::env::consts::EXE_SUFFIX);
-    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&file))).filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from(file))
+    if let Some(sibling) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&file))).filter(|p| p.exists()) {
+        return Ok(sibling);
+    }
+    #[cfg(debug_assertions)]
+    {
+        Ok(PathBuf::from(file))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        Err(format!("{file} is missing beside the Magnus app"))
+    }
 }
 
 pub fn launch(mut command: Command) -> Res<Agent> {
@@ -148,7 +160,7 @@ pub async fn pick_folder(app: tauri::AppHandle) -> Res<Option<String>> {
 
 fn spawn(app: &App, c: &Connection) -> Res<Agent> {
     let (url, token, pin, device) = app.local_session()?;
-    let mut command = Command::new(binary());
+    let mut command = Command::new(binary()?);
     command.arg("--server").arg(&url).arg("--name").arg(&c.name).arg("--mode").arg(&c.mode).arg("--pause-file").arg(dir()?.join(PAUSE_FILE));
     for f in &c.folders {
         command.arg("--folder").arg(f);
