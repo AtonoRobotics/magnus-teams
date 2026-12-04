@@ -23,11 +23,14 @@ pub struct Choice {
     pub about: &'static str,
 }
 
-/// The voice service's English voices (Ming-3.0-tts's built-in ones).
-pub const VOICES: [Choice; 3] = [
+/// The voice service's English voices: Ming-3.0-tts's own, and the ones
+/// made for Magnus with its voice design (Daniel and Olivia).
+pub const VOICES: [Choice; 5] = [
     Choice { id: "US_Emma", name: "Emma", about: "American English, a woman's voice" },
+    Choice { id: "US_Daniel", name: "Daniel", about: "American English, a man's voice" },
     Choice { id: "UK_Charlotte", name: "Charlotte", about: "British English, a woman's voice" },
     Choice { id: "UK_George", name: "George", about: "British English, a man's voice" },
+    Choice { id: "AU_Olivia", name: "Olivia", about: "Australian English, a woman's voice" },
 ];
 
 /// The voice of anyone who has not chosen one.
@@ -129,4 +132,29 @@ pub async fn speak(cfg: &Voice, text: &str, voice: &str, speed: f64) -> std::res
         chunk
     }));
     Ok(Speech { media_type, body })
+}
+
+#[cfg(test)]
+mod tests {
+    /// The voice service (`voice/speak.py`) offers exactly the voices
+    /// Settings lists, and each voice made for Magnus has its recording.
+    #[test]
+    fn the_service_speaks_every_voice_settings_offers() {
+        let speak = include_str!("../../../voice/speak.py");
+        let listed = |name: &str| -> Vec<String> {
+            let line = speak.lines().find(|l| l.starts_with(&format!("{name} = ("))).unwrap_or_default();
+            line.split('"').skip(1).step_by(2).map(str::to_string).collect()
+        };
+        let (named, made) = (listed("NAMED"), listed("MADE"));
+        let mut service: Vec<String> = named.iter().chain(&made).cloned().collect();
+        let mut offered: Vec<String> = super::VOICES.iter().map(|v| v.id.to_string()).collect();
+        service.sort();
+        offered.sort();
+        assert_eq!(service, offered, "Settings offers a voice the service does not speak, or the other way round");
+        assert!(super::known(super::DEFAULT_VOICE));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../voice/voices");
+        for voice in &made {
+            assert!(dir.join(format!("{voice}.wav")).is_file(), "{voice} has no recording in voice/voices");
+        }
+    }
 }

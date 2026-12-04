@@ -7,23 +7,40 @@ a sentence arrives (decisions/2026-12-03-voice-conversations.md).
 
 Its audio is decoded in chunks as it is made, so a sentence starts playing
 while the rest of it is still being made.
+
+Besides Ming's own named voices there are voices made for Magnus: each was
+designed once from a description with Ming's voice design, and every
+sentence is cloned from that recording (`voices/`), so it stays one voice.
 """
 import os
 import queue
 import sys
 import threading
 
+import soundfile
 import torch
 
 # Where install.sh puts the model's code and weights.
 HOME = os.environ.get("MAGNUS_VOICE_HOME", os.path.expanduser("~/.magnus-voice"))
 CODE = os.path.join(HOME, "Ming-3.0-tts")
 WEIGHTS = os.path.join(HOME, "Ming-3.0-tts-0.5B")
-# Its English voices, one of which each person chooses in Settings
-# (crates/magnus/src/voice.rs lists the same), and the one asked for when
-# a request names none.
-VOICES = ("US_Emma", "UK_Charlotte", "UK_George")
+# Ming's English voices, called by name.
+NAMED = ("US_Emma", "UK_Charlotte", "UK_George")
+# Voices made for Magnus: a recording of each in `voices/` and what it says.
+# Designed on 2026-12-03 from "A warm, calm American man in his thirties with
+# a clear, friendly, natural conversational voice." and "A cheerful
+# Australian woman in her thirties with a bright, clear voice and a natural
+# Australian accent."
+MADE_SAYS = "Good morning. I went through your inbox and there are two things that need you today."
+MADE = ("US_Daniel", "AU_Olivia")
+MADE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices")
+# The voices a person chooses from in Settings (crates/magnus/src/voice.rs
+# lists the same), and the one asked for when a request names none.
+VOICES = NAMED + MADE
 DEFAULT_VOICE = "US_Emma"
+# Encoding a recording draws noise; a fixed draw keeps a voice the same
+# from one start of the service to the next.
+MADE_SEED = 0
 # Steps the model makes before the first chunk is decoded (about 0.3 s of audio).
 FIRST_CHUNK_STEPS = 4
 # Steps decoded together after the first chunk.
@@ -46,6 +63,21 @@ class Speaker:
         self.tts = MingTTS(WEIGHTS, device=device)
         self.rate = int(self.tts.sample_rate)
         self.name = f"Ming-3.0-tts-0.5B on {device}"
+        self.made = {voice: self._prepare(voice) for voice in MADE}
+
+    @torch.inference_mode()
+    def _prepare(self, voice: str):
+        """A made voice's recording as the model takes it: its latents and its
+        speaker embedding, encoded once."""
+        path = os.path.join(MADE_DIR, f"{voice}.wav")
+        samples, rate = soundfile.read(path, dtype="float32", always_2d=True)
+        if rate != self.rate:
+            raise ValueError(f"{path} is at {rate} Hz, not the voice's {self.rate}")
+        torch.manual_seed(MADE_SEED)
+        # The model's own loader needs torchcodec; this is the same encoding
+        # it gives a recording it made itself.
+        latent, spk_emb = self.tts._prepare_generated_prompt(torch.from_numpy(samples.mean(axis=1)))
+        return path, latent, spk_emb
 
     def stream(self, text: str, voice: str = DEFAULT_VOICE):
         """`text` spoken in `voice` (one of `VOICES`), as float samples (mono,
@@ -78,9 +110,17 @@ class Speaker:
     @torch.inference_mode()
     def _make(self, text: str, voice: str, put, stop: threading.Event):
         m = self.tts.model
-        req = tts_tasks.build_task_generation_kwargs(
-            "IP", text=text, controls={"ip": voice}, use_zero_spk_emb=True, cfg=2.0, sigma=0.25, temperature=0.0
-        )
+        if voice in self.made:
+            path, latent, spk_emb = self.made[voice]
+            req = tts_tasks.build_task_generation_kwargs(
+                "TTS", text=text, prompt_wav_path=path, prompt_text=MADE_SAYS, use_spk_emb=True, cfg=2.0, sigma=0.25, temperature=0.0
+            )
+            said, zero = MADE_SAYS, False
+        else:
+            req = tts_tasks.build_task_generation_kwargs(
+                "IP", text=text, controls={"ip": voice}, use_zero_spk_emb=True, cfg=2.0, sigma=0.25, temperature=0.0
+            )
+            latent, spk_emb, said, zero = None, [torch.zeros(1, 192)], None, True
         cuda = torch.cuda.is_available()
 
         def decode(pending, past, state, last):
@@ -96,15 +136,15 @@ class Speaker:
                 for latent, done in m.sample(
                     prompt=req["prompt"],
                     text=fragment,
-                    spk_emb=[torch.zeros(1, 192)],
+                    spk_emb=[e.clone() for e in spk_emb],
                     instruction=req["instruction"],
-                    prompt_latent=None,
-                    prompt_text=None,
+                    prompt_latent=latent,
+                    prompt_text=said,
                     max_decode_steps=1000,
                     cfg=req["cfg"],
                     sigma=req["sigma"],
                     temperature=req["temperature"],
-                    use_zero_spk_emb=True,
+                    use_zero_spk_emb=zero,
                 ):
                     if stop.is_set():
                         return

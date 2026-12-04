@@ -75,15 +75,15 @@ async fn each_person_hears_the_voice_they_chose() {
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["installed"], true);
     let ids: Vec<&str> = v["voices"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["US_Emma", "UK_Charlotte", "UK_George"]);
+    assert_eq!(ids, ["US_Emma", "US_Daniel", "UK_Charlotte", "UK_George", "AU_Olivia"]);
     assert!(v["voices"].as_array().unwrap().iter().all(|c| c["name"].is_string() && c["about"].is_string()), "{v}");
     assert_eq!(v["speeds"], json!({ "slowest": 0.75, "fastest": 1.3, "normal": 1.0 }));
     assert_eq!(alice.get("/v1/preferences").await.1["voice"], "US_Emma");
     assert_eq!(alice.get("/v1/preferences").await.1["voice_speed"], 1.0);
 
-    let (st, v) = alice.put("/v1/preferences", json!({ "voice": "UK_George" })).await;
+    let (st, v) = alice.put("/v1/preferences", json!({ "voice": "AU_Olivia" })).await;
     assert_eq!(st, 200, "{v}");
-    assert_eq!(v["voice"], "UK_George");
+    assert_eq!(v["voice"], "AU_Olivia");
     for wrong in [json!("Darth"), json!(""), json!(3)] {
         assert_eq!(alice.put("/v1/preferences", json!({ "voice": wrong })).await.0, 400, "{wrong} became a voice");
     }
@@ -95,7 +95,7 @@ async fn each_person_hears_the_voice_they_chose() {
     assert_eq!(speak(&alice, TEXT).await.status(), 200);
     assert_eq!(speak(&bob, TEXT).await.status(), 200);
     let heard: Vec<Value> = voice.spoken().into_iter().map(|b| json!([b["voice"], b["speed"]])).collect();
-    assert_eq!(heard, [json!(["UK_George", 1.2]), json!(["US_Emma", 1.0])], "one person's choice changed another's voice, or was not sent");
+    assert_eq!(heard, [json!(["AU_Olivia", 1.2]), json!(["US_Emma", 1.0])], "one person's choice changed another's voice, or was not sent");
 }
 
 #[tokio::test(flavor = "multi_thread")]

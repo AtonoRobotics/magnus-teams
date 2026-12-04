@@ -67,6 +67,8 @@ snapshot_download(whisper, revision=whisper_rev, local_dir=f"{dest}/whisper-larg
 PY
 
 cp "$here/server.py" "$here/speak.py" "$here/listen.py" "$here/pace.py" "$dest/service/"
+mkdir -p "$dest/service/voices"
+cp "$here"/voices/*.wav "$dest/service/voices/"
 echo "$ming_commit $ming_revision $whisper_revision" > "$dest/VERSION"
 
 unit="$HOME/.config/systemd/user/magnus-voice.service"

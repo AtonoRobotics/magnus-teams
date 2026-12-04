@@ -45,3 +45,25 @@ be heard before the next was ready, with gaps between sentences.
 
 A yes or no now fits only a setting that is one. Before, any setting
 took `true` or `false`, so a speed or a voice could have been stored as one.
+
+## Two voices made for Magnus
+
+Ming has only three English voices of its own. It can also make a voice
+from a description, and then copy a recording's voice for each sentence.
+The owner heard four voices made that way and chose two: Daniel ("a warm,
+calm American man in his thirties with a clear, friendly, natural
+conversational voice") and Olivia ("a cheerful Australian woman in her
+thirties with a bright, clear voice and a natural Australian accent").
+
+Each was made once from its description. That recording is kept
+(`voice/voices/`), and every sentence copies its voice. A description
+alone would come out a little different each time, so these voices stay
+the same from one sentence to the next and from one install to the next.
+The service encodes each recording once, when it starts, with a fixed
+draw of the encoder's noise. On Strix Beta, at normal speed, they start
+in 0.3 s and are made in about 0.75 of their playing time, against Emma's
+0.7. Whisper writes them down word for word.
+
+The voices are listed in Rust (`voice::VOICES`) and in the service
+(`voice/speak.py`). A test holds the two lists the same and checks that
+every voice made for Magnus has its recording.
