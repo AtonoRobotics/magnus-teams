@@ -127,7 +127,7 @@ pub async fn sweep(k: &Arc<Kernel>, slack: &Slack, now: chrono::DateTime<chrono:
 async fn answer(k: &Arc<Kernel>, slack: &Slack, task: &str, a: &crate::channels::AskedIn, run: &crate::state::Run, now: chrono::DateTime<chrono::Utc>) -> Result<()> {
     let replied = |posted: bool, why: Option<String>| Change::Replied { person: a.person.clone(), channel: CHANNEL.into(), task: task.into(), posted, why };
     let binding = k.read(|s| s.channels.binding_of(&a.person, CHANNEL).cloned());
-    let (Some(install), Some(b)) = (slack.installs.get(&a.workspace), binding) else {
+    let (Some(_), Some(b)) = (slack.installs.get(&a.workspace), binding) else {
         // Magnus left the workspace, or the person unlinked: nowhere to answer.
         return k.emit(&format!("channel:{CHANNEL}"), Ev::Channel(replied(false, Some("no longer linked in Slack".into())))).await.map(|_| ());
     };
