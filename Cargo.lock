@@ -1598,6 +1598,7 @@ dependencies = [
  "magnus-adapter-proto",
  "magnus-brokered-kit",
  "magnus-computerd-proto",
+ "magnus-local-proto",
  "miette",
  "minisign",
  "minisign-verify",
@@ -1781,6 +1782,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "jpeg-encoder",
+ "magnus-local-proto",
  "png",
  "reqwest",
  "rustls",
@@ -1790,6 +1792,10 @@ dependencies = [
  "tokio",
  "uuid",
 ]
+
+[[package]]
+name = "magnus-local-proto"
+version = "0.2.5"
 
 [[package]]
 name = "magnus-microsoft-365"

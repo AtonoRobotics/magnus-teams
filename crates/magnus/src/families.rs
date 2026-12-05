@@ -42,7 +42,7 @@ impl Family {
     pub fn builtins(self) -> &'static [Builtin] {
         match self {
             Family::Core => crate::tools::BUILTINS.as_slice(),
-            Family::Local => crate::local::BUILTINS,
+            Family::Local => crate::their_computer::BUILTINS,
             Family::Desktop => crate::desktop::BUILTINS,
             Family::Shared => crate::shared::BUILTINS.as_slice(),
             Family::Images => crate::tools_ui::BUILTINS,
@@ -63,11 +63,11 @@ impl Family {
                 v.extend(crate::tools::finding_specs());
                 // Each tool of several actions, as it offers all of them:
                 // the person's computer's are the local family's tools.
-                let merged = crate::tool_registry::actions::merge(v.iter().cloned().chain(crate::local::specs()).collect());
+                let merged = crate::tool_registry::actions::merge(v.iter().cloned().chain(crate::their_computer::specs()).collect());
                 v.extend(merged.into_iter().filter(|t| crate::tool_registry::actions::merged(&t.name).is_some()));
                 v
             }
-            Family::Local => crate::local::specs(),
+            Family::Local => crate::their_computer::specs(),
             Family::Desktop => vec![crate::desktop::programs_spec()],
             Family::Shared => crate::shared::specs(),
             Family::Images => crate::tools_ui::specs(),

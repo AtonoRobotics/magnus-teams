@@ -36,7 +36,7 @@ pub(crate) fn group(name: &str) -> Option<&'static str> {
     }
     match decl(name)?.offer {
         Offer::Run(Need::Browser) => Some("browser"),
-        Offer::Run(Need::Sandbox | Need::Computer) => Some("computer"),
+        Offer::Run(Need::Sandbox | Need::Computer | Need::Screen) => Some("computer"),
         _ => None,
     }
 }

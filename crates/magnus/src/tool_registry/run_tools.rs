@@ -10,6 +10,7 @@ const SEARCH: Offer = Offer::Run(Need::Search);
 const SANDBOX: Offer = Offer::Run(Need::Sandbox);
 const BROWSER: Offer = Offer::Run(Need::Browser);
 const COMPUTER: Offer = Offer::Run(Need::Computer);
+const SCREEN: Offer = Offer::Run(Need::Screen);
 
 /// An attachment's `name`: a reference tells apart two that share a name
 /// (`attachment_ref`).
@@ -23,8 +24,9 @@ const fn mine(app: &'static str, risk: Risk) -> Class {
 }
 const IN_SANDBOX: Class = mine("sandbox", Risk::Sandbox);
 /// On the person's computer, which reaches registries, app hosts and pages
-/// opened: what comes back may be anyone's words.
-const ON_COMPUTER: Class = Class::new("sandbox", Risk::Sandbox, Label::UNTRUSTED, Audience::Private);
+/// opened: what comes back may be anyone's words. Its screen shows what is
+/// theirs, the pages they are signed in to included.
+const ON_COMPUTER: Class = Class::new("sandbox", Risk::Sandbox, Label { untrusted: true, private: true }, Audience::Private);
 const WEB: Class = Class::new("web", Risk::Read, Label::UNTRUSTED, Audience::Public);
 const BROWSE: Class = Class::new("browser", Risk::Read, Label::UNTRUSTED, Audience::Public);
 const BROWSE_ACT: Class = Class::new("browser", Risk::ReversibleWrite, Label::UNTRUSTED, Audience::Public);
@@ -388,14 +390,14 @@ pub(super) static DECLS: &[Decl] = &[
     Decl::tool("add_computer_destination", Class::new("computer", Risk::ReversibleWrite, Label::PRINCIPAL, Audience::Public), Exec::Core(Op::Side), COMPUTER, |_| {
         obj(json!({ "host": { "type": "string" } }), &["host"])
     }),
-    Decl::tool("computer_screenshot", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({}), &[])).doing(COMPUTER_WORDS),
-    Decl::tool("computer_click", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| {
+    Decl::tool("computer_screenshot", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| obj(json!({}), &[])).doing(COMPUTER_WORDS),
+    Decl::tool("computer_click", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| {
         obj(json!({ "x": xy(), "y": xy(), "button": { "type": "string", "enum": ["left", "right", "middle"] }, "double": { "type": "boolean" } }), &["x", "y"])
     })
     .doing(COMPUTER_WORDS),
-    Decl::tool("computer_type", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "text": { "type": "string" } }), &["text"])).doing(COMPUTER_WORDS),
-    Decl::tool("computer_key", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "keys": { "type": "string" } }), &["keys"])).doing(COMPUTER_WORDS),
-    Decl::tool("computer_scroll", ON_COMPUTER, Exec::Core(Op::Computer), SANDBOX, |_| obj(json!({ "x": xy(), "y": xy(), "down": { "type": "integer" } }), &["x", "y", "down"])).doing(COMPUTER_WORDS),
+    Decl::tool("computer_type", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| obj(json!({ "text": { "type": "string" } }), &["text"])).doing(COMPUTER_WORDS),
+    Decl::tool("computer_key", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| obj(json!({ "keys": { "type": "string" } }), &["keys"])).doing(COMPUTER_WORDS),
+    Decl::tool("computer_scroll", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| obj(json!({ "x": xy(), "y": xy(), "down": { "type": "integer" } }), &["x", "y", "down"])).doing(COMPUTER_WORDS),
     Decl::tool("deliver_file", IN_SANDBOX, Exec::Core(Op::DeliverFile), SANDBOX, |_| {
         obj(json!({ "path": { "type": "string" }, "name": { "type": "string" }, "from": { "type": "string", "enum": ["computer", "sandbox"] } }), &["path"])
     }),

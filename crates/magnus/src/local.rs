@@ -1,15 +1,13 @@
 //! The person's own computer. It connects from their machine and takes jobs
-//! over a long poll, so with no connection there is nothing to run on. The
-//! server refuses what it can tell is out of bounds; the machine refuses the
-//! rest, because only the machine can see its symlinks.
+//! over a long poll, so with no connection there is nothing to run on. What
+//! may run there, and what its answers may carry, is `their_computer`'s.
 use crate::api::err;
 use crate::boundary::{Action, Facts};
-use crate::config::Person;
 use crate::extract::Caller;
 use crate::kernel::Kernel;
-use crate::tools::{obj, Audience, Builtin, Label, Risk};
+use crate::their_computer::Os;
 use anyhow::{Context, Result};
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -18,7 +16,6 @@ use magnus_adapter_proto::ToolSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Component, Path as FilePath};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, Notify};
@@ -30,32 +27,14 @@ const ACTIVE_POLL_WAIT_SECS: Duration = Duration::from_secs(2);
 const YIELD_WAIT_SECS: Duration = Duration::from_secs(15 * 60);
 /// After "go ahead", the agent ignores the person being at the machine for this long.
 const RESUME_WINDOW_SECS: Duration = Duration::from_secs(10 * 60);
-/// What the machine prefixes to an image.
-const IMAGE: &str = "IMAGE:";
 /// A job is given up on after this; the machine limits a command to less.
 const JOB_WAIT_SECS: Duration = Duration::from_secs(150);
 /// The gap between two polls, within which a computer still counts as online.
 const ONLINE_GRACE_SECS: Duration = Duration::from_secs(5);
-const MAX_RESULT_BYTES: usize = 512 * 1024;
 const MAX_NAME_CHARS: usize = 80;
 const MAX_FOLDERS: usize = 32;
-/// Set on an ask that only a person can answer, one action at a time.
-const BOTH: Label = Label { untrusted: true, private: true };
 /// Marks a job the person asked for themselves.
 pub(crate) const BY_PERSON: &str = "by_person";
-
-pub const BUILTINS: &[Builtin] = &[
-    Builtin { name: "local_read_file", app: "local", risk: Risk::Read, label: BOTH, audience: Audience::Private },
-    Builtin { name: "local_write_file", app: "local", risk: Risk::ReversibleWrite, label: Label::PRINCIPAL, audience: Audience::Private },
-    Builtin { name: "local_edit_file", app: "local", risk: Risk::Irreversible, label: Label::PRINCIPAL, audience: Audience::Private },
-    Builtin { name: "local_delete", app: "local", risk: Risk::Irreversible, label: Label::PRINCIPAL, audience: Audience::Private },
-    Builtin { name: "local_exec", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
-    Builtin { name: "local_capture", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
-    Builtin { name: "local_click", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
-    Builtin { name: "local_type", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
-    Builtin { name: "local_key", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
-    Builtin { name: "local_scroll", app: "local", risk: Risk::Irreversible, label: BOTH, audience: Audience::Private },
-];
 
 /// Stricter comes first, so the lower of two modes is the one that holds.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -99,6 +78,9 @@ pub struct Computer {
     pub mode: Mode,
     #[serde(default)]
     pub removed: bool,
+    /// How its paths are written. A computer from before is a Unix.
+    #[serde(default)]
+    pub os: Os,
 }
 
 #[derive(Default, Clone, Debug)]
@@ -130,7 +112,7 @@ impl Ledger {
         }
     }
 
-    fn of(&self, person: &str) -> Vec<Computer> {
+    pub(crate) fn of(&self, person: &str) -> Vec<Computer> {
         self.computers.values().filter(|c| c.person == person).cloned().collect()
     }
 }
@@ -190,14 +172,7 @@ impl Drop for Polling {
     }
 }
 
-/// Whether `path` is under a granted folder, written plainly. The machine
-/// makes the check that matters.
-fn within(folders: &[String], path: &str) -> bool {
-    let p = FilePath::new(path);
-    p.is_absolute() && !p.components().any(|c| matches!(c, Component::ParentDir)) && folders.iter().any(|f| p.starts_with(f))
-}
-
-fn chosen(mine: &[Computer], input: &Value) -> std::result::Result<Computer, String> {
+pub(crate) fn chosen(mine: &[Computer], input: &Value) -> std::result::Result<Computer, String> {
     match (input["computer"].as_str(), mine) {
         (_, []) => Err("no computer is connected, so nothing can run on one".to_string()),
         (Some(name), _) => mine.iter().find(|c| c.name == name).cloned().ok_or_else(|| format!("no connected computer is called {name}")),
@@ -212,11 +187,6 @@ fn chosen(mine: &[Computer], input: &Value) -> std::result::Result<Computer, Str
 /// sends it on.
 pub(crate) fn may_send(a: &Action, f: &Facts) -> bool {
     (f.app != "local" || a.input["network"] == json!(true) || a.tool == "local_type") && !crate::boundary::is_chat_tool(f)
-}
-
-/// The folder an action touches, when it names one.
-fn touched(a: &Action) -> Option<&str> {
-    a.input["path"].as_str().or_else(|| a.input["cwd"].as_str())
 }
 
 /// Hands a job to the machine and waits for its answer. With no answer,
@@ -251,34 +221,6 @@ pub(crate) async fn run_on(computer: &str, mut job: Value) -> (Option<(bool, Str
 }
 
 impl Kernel {
-    /// What the person's computer says about this action: `None` for no
-    /// objection, an error to refuse it, or a reason to ask a person.
-    pub(crate) fn local_gate(&self, a: &Action, f: &Facts, person: &Person) -> Option<std::result::Result<(String, Option<String>), String>> {
-        if f.connector.is_none() && crate::desktop::program_of_app(&f.app).is_some() {
-            return self.desktop_gate(a, f, person);
-        }
-        if f.app != "local" || f.connector.is_some() {
-            return None;
-        }
-        let mine = self.read(|s| s.local.of(&person.id));
-        let computer = match chosen(&mine, &a.input) {
-            Ok(c) => c,
-            Err(why) => return Some(Err(why)),
-        };
-        if !online(&computer.id) {
-            return Some(Err(format!("{} is not online, so nothing can run on it now", computer.name)));
-        }
-        if touched(a).is_some_and(|p| !within(&computer.folders, p)) {
-            return Some(Err(format!("that path is outside the folders {} granted", computer.name)));
-        }
-        match in_force(computer.mode, self.local_ceiling(&person.id)) {
-            Mode::Never => Some(Err(format!("{} is set to never", computer.name))),
-            // The person's own setting: ask first, case 4 of the four asks.
-            Mode::Ask => Some(Ok((format!("{} asks before every action", computer.name), Some(crate::asks::LOCAL_ASK_FIRST.to_string())))),
-            Mode::Allow => None,
-        }
-    }
-
     /// The strictest mode the admin and the person's shared projects allow them.
     pub(crate) fn local_ceiling(&self, person: &str) -> Mode {
         let workspaces = self.read(|s| s.shared.local_ceiling(person)).unwrap_or(Mode::Allow);
@@ -302,13 +244,7 @@ impl Kernel {
             }
         }
         Ok(match result {
-            // A picture comes after what it is: the screen's size, or nothing.
-            Some((true, text)) if text.contains(IMAGE) => {
-                let (words, image) = text.split_once(IMAGE).unwrap_or_default();
-                let words = if words.trim().is_empty() { "The capture is attached." } else { words.trim() };
-                (words.to_string(), false, Some(json!({ "image_b64": image })))
-            }
-            Some((ok, text)) => (text, !ok, None),
+            Some((ok, text)) => crate::their_computer::answer(&a.tool, ok, &text),
             None if never_ran => (format!("{} was in use, so nothing ran. The person can tell you to go ahead.", computer.name), true, None),
             None => (format!("{} did not answer, so this may or may not have happened", computer.name), true, None),
         })
@@ -318,69 +254,8 @@ impl Kernel {
         if self.read(|s| s.local.of(person)).is_empty() {
             return vec![];
         }
-        specs()
+        crate::their_computer::specs()
     }
-}
-
-/// The tools of the person's own computer, offered once one is connected.
-pub(crate) fn specs() -> Vec<ToolSpec> {
-    let tool = |name: &str, description: &str, props: Value, needs: &[&str]| ToolSpec { name: name.into(), description: description.into(), input_schema: obj(props, needs) };
-    let path = json!({ "type": "string", "description": "an absolute path inside a granted folder" });
-    let text = json!({ "type": "string" });
-    let on = json!({ "type": "string", "description": "which computer, when there is more than one" });
-    let xy = json!({ "type": "integer", "description": "pixels in the last picture of the screen" });
-    vec![
-        tool("local_read_file", "Read a file on the person's own computer, inside a folder they granted.", json!({ "path": path, "computer": on }), &["path"]),
-        tool(
-            "local_write_file",
-            "Create a new file on the person's own computer. It never overwrites.",
-            json!({ "path": path, "content": text, "computer": on }),
-            &["path", "content"],
-        ),
-        tool(
-            "local_edit_file",
-            "Replace a file on the person's own computer. The person is asked unless a rule allows it.",
-            json!({ "path": path, "content": text, "computer": on }),
-            &["path", "content"],
-        ),
-        tool(
-            "local_delete",
-            "Delete a file or empty folder on the person's own computer. The person is asked unless a rule allows it.",
-            json!({ "path": path, "computer": on }),
-            &["path"],
-        ),
-        tool(
-            "local_exec",
-            "Run a command on the person's own computer. It sees the granted folders and has no network unless you set network, which installs need. The person is asked unless a rule allows it.",
-            json!({ "command": text, "cwd": path, "computer": on, "network": { "type": "boolean" } }),
-            &["command"],
-        ),
-        tool(
-            "local_capture",
-            "See the screen or the camera, or record the microphone to a granted folder. The computer asks its owner for access the first time.",
-            json!({ "kind": { "type": "string", "enum": ["screen", "camera", "microphone"] }, "seconds": { "type": "integer" }, "computer": on }),
-            &["kind"],
-        ),
-        tool(
-            "local_click",
-            "Click at a point in the last picture of the screen. Answers with the screen after.",
-            json!({ "x": xy, "y": xy, "button": { "type": "string", "enum": ["left", "right", "middle"] }, "double": { "type": "boolean" }, "computer": on }),
-            &["x", "y"],
-        ),
-        tool("local_type", "Type text into whatever has the keyboard. Answers with the screen after.", json!({ "text": text, "computer": on }), &["text"]),
-        tool(
-            "local_key",
-            "Press keys, as ctrl+s, Return or alt+Tab; several apart by spaces. Answers with the screen after.",
-            json!({ "keys": text, "computer": on }),
-            &["keys"],
-        ),
-        tool(
-            "local_scroll",
-            "Scroll at a point in the last picture of the screen, down by notches (negative for up). Answers with the screen after.",
-            json!({ "x": xy, "y": xy, "down": { "type": "integer" }, "computer": on }),
-            &["x", "y", "down"],
-        ),
-    ]
 }
 
 pub fn router() -> Router<Arc<Kernel>> {
@@ -388,7 +263,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/local/computers", get(list).post(connect))
         .route("/v1/local/computers/{id}", delete(disconnect))
         .route("/v1/local/computers/{id}/next", get(next))
-        .route("/v1/local/computers/{id}/result", post(result))
+        .route("/v1/local/computers/{id}/result", post(result).layer(DefaultBodyLimit::max(magnus_local_proto::MAX_ANSWER_BODY_BYTES)))
         .route("/v1/local/computers/{id}/resume", post(resume))
         .merge(crate::local_files::router())
         .merge(crate::desktop_routes::router())
@@ -401,6 +276,9 @@ struct Connect {
     name: String,
     folders: Vec<String>,
     mode: Mode,
+    /// The system it runs, as Rust names it. An agent from before names none.
+    #[serde(default)]
+    os: Option<String>,
 }
 
 pub(crate) fn mine(k: &Kernel, person: &str, id: &str) -> Option<Computer> {
@@ -423,12 +301,13 @@ async fn connect(State(k): K, Caller(p): Caller, Json(b): Json<Connect>) -> Resp
     if b.name.trim().is_empty() || b.name.chars().count() > MAX_NAME_CHARS {
         return err(StatusCode::BAD_REQUEST, "a computer needs a short name");
     }
-    if b.folders.is_empty() || b.folders.len() > MAX_FOLDERS || b.folders.iter().any(|f| !FilePath::new(f).is_absolute()) {
+    let os = Os::named(b.os.as_deref());
+    if b.folders.is_empty() || b.folders.len() > MAX_FOLDERS || b.folders.iter().any(|f| !os.plain_absolute(f)) {
         return err(StatusCode::BAD_REQUEST, "grant between one and 32 absolute folders");
     }
     let known = k.read(|s| s.local.of(&p.id)).into_iter().find(|c| c.name == b.name).map(|c| c.id);
     let id = known.unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
-    let c = Computer { id: id.clone(), person: p.id.clone(), name: b.name, folders: b.folders, mode: b.mode, removed: false };
+    let c = Computer { id: id.clone(), person: p.id.clone(), name: b.name, folders: b.folders, mode: b.mode, removed: false, os };
     match k.emit(&format!("person:{}", p.id), crate::events::Ev::LocalComputer(c)).await {
         Ok(_) => Json(json!({ "id": id })).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
@@ -499,10 +378,10 @@ async fn result(State(k): K, Caller(p): Caller, Path(id): Path<String>, Json(b):
         return Json(json!({ "ok": true })).into_response();
     }
     line(&id, |l| l.out.remove(&b.job));
-    let text: String = b.text.chars().take(MAX_RESULT_BYTES).collect();
+    // Its words and picture are judged as the model is given them (`their_computer::answer`).
     if let Some(waiter) = line(&id, |l| l.waiting.remove(&b.job)) {
         // The run may have stopped waiting; then there is no one to tell.
-        let _ = waiter.send((b.ok, text));
+        let _ = waiter.send((b.ok, b.text));
     }
     Json(json!({ "ok": true })).into_response()
 }
@@ -525,7 +404,7 @@ mod tests {
     use super::*;
 
     fn c(name: &str) -> Computer {
-        Computer { id: name.into(), person: "a".into(), name: name.into(), folders: vec!["/home/a/work".into()], mode: Mode::Allow, removed: false }
+        Computer { id: name.into(), person: "a".into(), name: name.into(), folders: vec!["/home/a/work".into()], mode: Mode::Allow, removed: false, os: Os::Unix }
     }
 
     #[test]
@@ -542,15 +421,6 @@ mod tests {
         assert_eq!(in_force(Mode::Never, Mode::Allow), Mode::Never, "a looser ceiling loosened the person's own choice");
         assert_eq!(in_force(Mode::Ask, Mode::Ask), Mode::Ask);
         assert_eq!(json!(in_force(Mode::Allow, Mode::Never)), json!("never"), "the list does not say it as the page reads it");
-    }
-
-    #[test]
-    fn a_plain_path_outside_is_caught_here() {
-        let f = c("x").folders;
-        assert!(within(&f, "/home/a/work/notes.txt"));
-        for p in ["/home/a/workshop/x", "/home/a/work/../other", "/etc/passwd", "relative"] {
-            assert!(!within(&f, p), "{p}");
-        }
     }
 
     #[test]

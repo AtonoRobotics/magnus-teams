@@ -255,7 +255,7 @@ fn the_card_is_one_sentence_three_answers_and_no_reasoning() {
     bare.details["ask_destinations"] = json!([]);
     bare.details["input"] = json!({ "record": "42", "stage": "closed" });
     assert_eq!(card(&s, &alice, &bare)["offers"], json!(["allow", "allow_always", "dont_allow"]), "an action with no destination offered no Allow always");
-    let program = card(&s, &alice, &item(crate::desktop::ASK_RULE, "irreversible", "alice"));
+    let program = card(&s, &alice, &item(crate::their_computer::POLICY_ASK, "irreversible", "alice"));
     assert_eq!(program["offers"], json!(["allow", "allow_always", "dont_allow"]), "a program's code on the person's computer offered no Allow always");
     for own in [LOCAL_ASK_FIRST, &format!("{}r1", crate::rule_effects::PERSON_RULE)] {
         assert_eq!(card(&s, &alice, &item(own, "irreversible", "alice"))["offers"], json!(["allow", "dont_allow"]), "Allow always beat the person's own {own}");

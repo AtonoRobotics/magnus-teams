@@ -54,6 +54,9 @@ pub(crate) enum Need {
     Sandbox,
     Browser,
     Computer,
+    /// A desktop to look at and use: the person's own computer on a server
+    /// with computers, else the run's sandbox.
+    Screen,
 }
 
 /// Which list of specs a tool is offered in.
