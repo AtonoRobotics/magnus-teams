@@ -188,11 +188,8 @@ pub(crate) async fn add_file(k: &Kernel, p: &Person, b: &Value, thread: Option<S
     };
     use base64::Engine;
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else { return Ok(Err(err(StatusCode::BAD_REQUEST, "data_b64 is not base64"))) };
-    if bytes.is_empty() {
-        return Ok(Err(err(StatusCode::BAD_REQUEST, "the file is empty")));
-    }
-    if bytes.len() > MAX_FILE {
-        return Ok(Err(err(StatusCode::PAYLOAD_TOO_LARGE, format!("files are limited to {} MB each", MAX_FILE / 1024 / 1024))));
+    if let Some((code, why)) = refusal(&bytes) {
+        return Ok(Err(err(code, why)));
     }
     let id = new_id("file");
     k.emit(
@@ -208,6 +205,43 @@ pub(crate) async fn add_file(k: &Kernel, p: &Person, b: &Value, thread: Option<S
     )
     .await?;
     Ok(Ok(id))
+}
+
+/// Why a file's bytes cannot be kept, if they cannot: the one rule for a
+/// file added in the app and one sent on a channel.
+fn refusal(bytes: &[u8]) -> Option<(StatusCode, String)> {
+    if bytes.is_empty() {
+        return Some((StatusCode::BAD_REQUEST, "the file is empty".into()));
+    }
+    (bytes.len() > MAX_FILE).then(|| (StatusCode::PAYLOAD_TOO_LARGE, format!("files are limited to {} MB each", MAX_FILE / 1024 / 1024)))
+}
+
+/// A file arriving with a message, before it is kept.
+#[derive(Clone, Debug)]
+pub struct Upload {
+    pub name: String,
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
+impl Upload {
+    /// Why it cannot be kept, if it cannot.
+    pub fn refusal(&self) -> Option<String> {
+        refusal(&self.bytes).map(|(_, why)| why)
+    }
+
+    /// It kept as `id`, `person`'s file in `thread`.
+    pub fn event(self, id: &str, person: &str, thread: &str) -> Ev {
+        use base64::Engine;
+        Ev::FileUploaded(crate::events::FileUploadedPayload {
+            id: id.into(),
+            person: person.into(),
+            name: self.name,
+            media_type: self.media_type,
+            data_b64: base64::engine::general_purpose::STANDARD.encode(&self.bytes),
+            thread: Some(thread.into()),
+        })
+    }
 }
 
 /// The person's files (uploaded or delivered) named in a request (`files`),

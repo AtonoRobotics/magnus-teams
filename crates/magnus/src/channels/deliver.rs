@@ -10,6 +10,7 @@
 //! goes out) waits until then. An ask made before the account was linked
 //! stays in the app.
 
+use super::outbox::{self, Sent};
 use super::{Ask, Binding, Change, Outbound};
 use crate::chat_thread::Kind;
 use crate::events::Ev;
@@ -36,17 +37,19 @@ pub async fn sweep(k: &Arc<Kernel>, out: &dyn Outbound, seen: &mut Seen, now: Da
     for b in k.read(|s| s.channels.bindings(out.id())) {
         let seq = k.seq_for_person(&b.person);
         if seen.0.get(&b.person) != Some(&seq) {
-            match replies(k, out, &b).await {
-                Ok(()) => {
+            match replies(k, out, &b, now).await {
+                // All out, or given up: nothing to look at until it changes.
+                Ok(false) => {
                     seen.0.insert(b.person.clone(), seq);
                 }
+                Ok(true) => {}
                 Err(e) => tracing::warn!("{}: what Magnus said to {} was not sent: {e:#}", out.id(), b.person),
             }
         }
         if let Err(e) = asks(k, out, &b, now).await {
             tracing::warn!("{}: an ask for {} was not sent: {e:#}", out.id(), b.person);
         }
-        if let Err(e) = settle(k, out, &b).await {
+        if let Err(e) = settle(k, out, &b, now).await {
             tracing::warn!("{}: a decided ask for {} was not shown: {e:#}", out.id(), b.person);
         }
         if let Err(e) = crate::morning_brief::maybe_deliver(k, out, &b, now).await {
@@ -57,22 +60,28 @@ pub async fn sweep(k: &Arc<Kernel>, out: &dyn Outbound, seen: &mut Seen, now: Da
 
 /// Magnus's messages in the person's channel conversation since they
 /// linked: each answer once its turn ended, and each result of work it
-/// started. Sent once each.
-async fn replies(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding) -> Result<()> {
-    let Some(thread) = k.read(|s| s.channels.thread_of(&b.person, out.id()).map(String::from)) else { return Ok(()) };
-    let Some(entries) = k.thread_entries(&b.person, &thread).await? else { return Ok(()) };
+/// started, through the outbox, in order: one not out yet holds back those
+/// after it. Whether one is still waiting for its next try.
+async fn replies(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now: DateTime<Utc>) -> Result<bool> {
+    let Some(thread) = k.read(|s| s.channels.thread_of(&b.person, out.id()).map(String::from)) else { return Ok(false) };
+    let Some(entries) = k.thread_entries(&b.person, &thread).await? else { return Ok(false) };
+    let title = super::title(out.id());
     for e in entries.iter().filter(|e| matches!(e.kind, Kind::Answer | Kind::Turn | Kind::Result) && e.at.is_some_and(|at| at >= b.at)) {
-        if k.read(|s| s.channels.was_delivered(&b.person, out.id(), &e.id)) {
+        let key = outbox::entry_key(&e.id);
+        if k.read(|s| s.channels.was_delivered(&b.person, out.id(), &e.id) || s.channels.outbox.gave_up(out.id(), &key)) {
             continue;
         }
-        let text = e.text();
-        if !text.trim().is_empty() {
-            out.say(b, &text).await?;
+        let tell = outbox::Tell { summary: format!("Magnus could not send you a message on {title}. It is in your {title} conversation in the app."), task: None };
+        match outbox::send(k, out, b, None, &key, &e.text(), now, Some(tell)).await? {
+            Sent::Done => {
+                let c = Change::Delivered { person: b.person.clone(), channel: out.id().into(), entry: e.id.clone() };
+                k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;
+            }
+            Sent::Waiting => return Ok(true),
+            Sent::GaveUp(_) => {}
         }
-        let c = Change::Delivered { person: b.person.clone(), channel: out.id().into(), entry: e.id.clone() };
-        k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;
     }
-    Ok(())
+    Ok(false)
 }
 
 /// Whether an item is an ask a channel carries: an approval, an
@@ -95,6 +104,7 @@ pub fn due(s: &State, proactive: &crate::config::Proactive, channel: &str, b: &B
         .items()
         .values()
         .filter(|i| i.person == b.person && i.resolution.is_none() && i.created_at >= b.at && s.channels.ask(channel, &i.id).is_none())
+        .filter(|i| !s.channels.outbox.gave_up(channel, &outbox::ask_key(&i.id)))
         .filter(|i| carried(s, i) && !held(i))
         .cloned()
         .collect();
@@ -120,9 +130,20 @@ pub fn ask_of(k: &Kernel, i: &Item) -> Ask {
 
 async fn asks(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now: DateTime<Utc>) -> Result<()> {
     for i in k.read(|s| due(s, &k.cfg.proactive, out.id(), b, now)) {
-        let message = out.ask(b, &ask_of(k, &i)).await?;
-        let c = Change::AskSent { person: b.person.clone(), channel: out.id().into(), item: i.id.clone(), chat: b.chat.clone(), message };
-        k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;
+        let key = outbox::ask_key(&i.id);
+        if !outbox::due(k, out.id(), &key, now) {
+            continue;
+        }
+        // An ask given up stays in the app, where it was all along.
+        match out.ask(b, &ask_of(k, &i)).await {
+            Ok(message) => {
+                let c = Change::AskSent { person: b.person.clone(), channel: out.id().into(), item: i.id.clone(), chat: b.chat.clone(), message };
+                k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;
+            }
+            Err(e) => {
+                outbox::failed(k, out.id(), &b.person, &key, format!("{e:#}"), now, None).await?;
+            }
+        }
     }
     Ok(())
 }
@@ -158,10 +179,16 @@ pub async fn settle_one(k: &Arc<Kernel>, out: &dyn Outbound, to: &Binding, item:
     Ok(())
 }
 
-async fn settle(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding) -> Result<()> {
+async fn settle(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now: DateTime<Utc>) -> Result<()> {
     for (item, sent) in k.read(|s| s.channels.unsettled(&b.person, out.id())) {
+        let key = outbox::settle_key(&item);
+        if !outbox::due(k, out.id(), &key, now) {
+            continue;
+        }
         let to = Binding { chat: sent.chat.clone(), ..b.clone() };
-        settle_one(k, out, &to, &item, &sent.message).await?;
+        if let Err(e) = settle_one(k, out, &to, &item, &sent.message).await {
+            outbox::failed(k, out.id(), &b.person, &key, format!("{e:#}"), now, None).await?;
+        }
     }
     Ok(())
 }

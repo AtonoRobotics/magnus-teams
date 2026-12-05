@@ -9,6 +9,7 @@
 
 use super::api::Install;
 use super::{account, Slack, APPROVE_ACTION, CHANNEL, LINK_ACTION, REJECT_ACTION, SHORTCUT_CALLBACK};
+use crate::channels::intake::{self, Incoming};
 use crate::channels::{deliver, turn, Account, Binding, Change, Holder};
 use crate::events::Ev;
 use crate::kernel::Kernel;
@@ -22,10 +23,6 @@ pub const OFFER: &str =
     "Magnus doesn't know which Magnus account is yours yet. Press the button to link it: it opens Magnus, where you sign in once. The link works once, for 10 minutes.";
 /// Said in the DM once a Slack user is bound by their email.
 pub const LINKED_BY_EMAIL: &str = "You're linked: this Slack account is your Magnus account, found by your email. Write here as you would in the app.";
-/// A message Magnus could not take.
-pub const NOT_TAKEN: &str = "Magnus couldn't take that message. Try again, or write to Magnus in the app.";
-/// An empty message.
-const EMPTY: &str = "Write what you need, or send a file, and Magnus starts on it.";
 /// Said when the shortcut handed a message over.
 pub const SENT: &str = "Magnus has it: it's a new task in your Slack conversation with Magnus.";
 
@@ -138,27 +135,23 @@ pub async fn link(k: &Arc<Kernel>, person: &str, a: Account) -> Result<Option<Bi
     Ok(k.read(|s| s.channels.bound(CHANNEL, &a.account).cloned()))
 }
 
-/// A DM to Magnus: the person's own chat message, in their Slack conversation.
+/// A DM to Magnus: the person's own chat message, in their Slack
+/// conversation, handed to the intake as every channel's is.
 async fn direct(k: &Arc<Kernel>, slack: &Slack, install: &Install, e: &Value) -> Result<()> {
     let user = s(e, "/user");
     let Some(b) = who(k, slack, install, user, Offer::Direct).await? else { return Ok(()) };
     let Some(p) = k.person(&b.person) else { return Ok(()) };
     let channel = s(e, "/channel");
-    let thread = turn::conversation(k, CHANNEL, &p.id);
-    let taken = match super::files::take(k, &slack.web, install, &p, thread, e).await? {
-        Ok(t) => t,
+    let got = match super::files::fetch(k, &slack.web, install, e).await? {
+        Ok(got) => got,
         Err(why) => {
             slack.web.say(&install.bot_token, channel, None, why, None).await?;
             return Ok(());
         }
     };
-    let text = super::files::words(s(e, "/text"), &taken);
-    if text.is_empty() {
-        slack.web.say(&install.bot_token, channel, None, EMPTY, None).await?;
-        return Ok(());
-    }
-    if !turn::say(k, CHANNEL, &p, text, taken.files).await? {
-        slack.web.say(&install.bot_token, channel, None, NOT_TAKEN, None).await?;
+    let text = super::files::words(s(e, "/text"), &got);
+    if let Err(refused) = intake::take(k, CHANNEL, &p, Incoming { text, from_others: false, uploads: got.uploads }).await? {
+        slack.web.say(&install.bot_token, channel, None, &refused.words(), None).await?;
     }
     Ok(())
 }
