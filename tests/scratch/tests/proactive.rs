@@ -383,42 +383,37 @@ async fn a_review_that_decides_nothing_needs_no_review_whatever_its_contract() {
     .await;
 }
 
-/// Background work asks when Auto Review says ask (spec rev 142: "It asks
-/// only when Auto Review says ask"): a review whose send needs the person
-/// puts the ask in front of them and waits on it. Nothing is sent until they
-/// allow it; then it goes and the review finishes.
+/// Background work does not wait on the person: a review's send that needs
+/// them is held for them to send, and the review goes on and finishes
+/// (decisions/2026-12-01-non-blocking-staging-and-envelope-fixes.md).
+/// Nothing goes out until they send it; the sweep leaves it for them; then
+/// it goes, once.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_review_that_needs_approval_asks_its_person_and_waits() {
+async fn a_review_holds_a_send_that_needs_its_person_and_finishes() {
     let mail = mcp::mail().start().await;
-    let calls = Arc::new(Mutex::new(vec![
-        (
-            "task_contract".to_string(),
-            json!({ "goal": "Tell Bob the backups are late", "assumptions": [], "irreversible_actions": ["mail__send"], "criteria": [{ "id": "c1", "description": "Bob was told" }] }),
-        ),
-        ("mail__send".to_string(), json!({ "to": "bob@corp.example", "subject": "Backups", "body": "The backups are late." })),
-    ]));
+    let calls = Arc::new(Mutex::new(vec![("mail__send".to_string(), json!({ "to": "bob@corp.example", "subject": "Backups", "body": "The backups are late." }))]));
     let m = FakeModel::start(model(calls)).await;
     let app = TestServer::start(Spec::default().proactive(json!({ "on": true })).app("mail", &mail, "public", "private", &[("send", "irreversible")]), &m).await;
     let bob = app.api("bob");
     trigger_review(&bob, json!({ "working_hours": { "start": "00:00", "end": "00:00" }, "quiet_hours": away_from_now() })).await;
 
     let me = bob.clone();
-    let ask = eventually("the review's ask reached the person", Duration::from_secs(60), || {
+    let held = eventually("the review's send was held for the person", Duration::from_secs(60), || {
         let me = me.clone();
-        async move { me.inbox().await.into_iter().find(|i| i["kind"] == "approval") }
+        async move { me.get("/v1/staged").await.1["items"].as_array().cloned().unwrap_or_default().into_iter().find(|i| i["tool"] == "mail__send") }
     })
     .await;
-    let review = ask["task_id"].as_str().unwrap().to_string();
-    assert_eq!(bob.task(&review).await["review"], true, "the ask is not the review's: {ask}");
-    // It waits on the person: the sweep does not end it or put its ask away.
+    let review = held["task"].as_str().unwrap_or_else(|| panic!("{held}")).to_string();
+    assert_eq!(bob.task(&review).await["review"], true, "the held send is not the review's: {held}");
+    assert_eq!(bob.wait_settled(&review).await["status"], "completed", "the review waited on the person");
+    // The sweep leaves it for the person, and nothing went out.
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(bob.task(&review).await["status"], "suspended", "the review stopped waiting on its ask");
-    assert!(bob.inbox().await.iter().any(|i| i["id"] == ask["id"] && i["status"] == "open"), "the review's ask was put away");
-    assert_eq!(mail.effects("send"), 0, "background work sent without approval");
+    assert!(bob.get("/v1/staged").await.1["items"].as_array().is_some_and(|a| a.iter().any(|i| i["id"] == held["id"])), "the held send was put away");
+    assert_eq!(mail.effects("send"), 0, "background work sent without the person");
 
-    assert!(bob.respond(ask["id"].as_str().unwrap(), json!({ "decision": "approve", "scope": "once" })).await.is_success());
-    assert_eq!(bob.wait_settled(&review).await["status"], "completed");
-    assert_eq!(mail.effects("send"), 1, "the allowed send did not go");
+    let (st, v) = bob.post(&format!("/v1/staged/{}", held["id"].as_str().unwrap()), json!({ "outcome": "sent", "scope": "once" })).await;
+    assert!(st.is_success(), "{st} {v}");
+    eventually("the send the person sent went", Duration::from_secs(30), || async { (mail.effects("send") == 1).then_some(()) }).await;
 }
 
 /// Background work that stops on its budget ends quietly, and the next
