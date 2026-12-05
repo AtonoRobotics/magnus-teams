@@ -195,6 +195,7 @@ pub mod unattended;
 pub(crate) mod unsubscribe;
 pub mod update;
 pub mod vault;
+pub mod view_origin;
 pub mod voice;
 pub mod wake_budget;
 pub mod watch_reads;
