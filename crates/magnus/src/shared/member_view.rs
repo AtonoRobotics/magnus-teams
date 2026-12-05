@@ -49,10 +49,7 @@ impl Runs for crate::state::State {
     fn outcome(&self, task: &str) -> Option<Outcome> {
         let t = self.tasks.get(task)?;
         let run = self.runs.get(&t.run_id)?;
-        let doing = run.replies.iter().rev().flat_map(|r| r.blocks.iter().rev()).find_map(|b| match b {
-            magnus_adapter_proto::Block::ToolCall { name, input, .. } => Some(crate::tool_registry::called(name, input).0),
-            _ => None,
-        });
+        let doing = run.replies.iter().rev().flat_map(|r| r.blocks.iter().rev()).find_map(crate::tool_registry::Call::of).map(|c| c.shown().to_string());
         Some(Outcome {
             status: run.status,
             summary: run.summary.clone(),

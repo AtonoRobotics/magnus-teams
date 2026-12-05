@@ -49,12 +49,14 @@ fn a_tool_is_declared_once() {
     }
 }
 
-/// A record never passes the boundary, and everything else does, with what
-/// carries it out.
+/// A record never passes the boundary, nor does a tool whose calls name
+/// the tool they are (`use_tool`, a tool of several actions); everything
+/// else does, with what carries it out.
 #[test]
 fn a_record_has_no_class_and_a_tool_has_one() {
     for t in all() {
-        assert_eq!(t.class.is_none(), t.exec == Exec::Record, "{}", t.name);
+        assert_eq!(t.class.is_none(), matches!(t.exec, Exec::Record | Exec::Names), "{}", t.name);
+        assert_eq!(t.exec == Exec::Names, t.offer == Offer::Merged || t.name == super::USE_TOOL, "{}", t.name);
         assert!(!(t.exec == Exec::Record && t.offer == Offer::Shared), "{} is a record of a shared thread", t.name);
         if let Exec::Shared(_) = t.exec {
             assert_eq!(t.offer, Offer::Shared, "{} is the workspace's but offered elsewhere", t.name);
@@ -91,7 +93,8 @@ fn dispatch_does_not_match_a_tool_by_name() {
         ("shared/agent.rs", include_str!("../shared/agent.rs")),
     ];
     // A tool named as its app (`browser`) is matched there as the app.
-    let names: BTreeSet<String> = all().filter(|t| t.class.is_none_or(|c| c.app != t.name)).map(|t| format!("\"{}\"", t.name)).collect();
+    let apps: BTreeSet<&str> = all().filter_map(|t| t.class.map(|c| c.app)).collect();
+    let names: BTreeSet<String> = all().filter(|t| !apps.contains(t.name)).map(|t| format!("\"{}\"", t.name)).collect();
     for (file, src) in files {
         let code = src.split("#[cfg(test)]").next().unwrap_or_default();
         for (n, line) in code.lines().enumerate() {

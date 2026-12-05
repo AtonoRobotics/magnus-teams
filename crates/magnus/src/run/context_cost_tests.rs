@@ -154,19 +154,14 @@ fn the_tool_list_stays_the_same_when_a_run_finds_tools() {
     })
 }
 
-/// A found tool is called through `use_tool`: everything that reads what
-/// was called reads the named tool and its input, and a `use_tool` call
-/// that names nothing stays one, to be told what it takes.
+/// A found tool is called through `use_tool`: a reply's calls are read as
+/// the tool each names, and its input (`tool_registry::Call`).
 #[test]
 fn a_use_tool_call_is_the_call_of_the_tool_it_names() {
     let input = json!({ "name": "google__gmail_search_threads", "input": { "query": "from:bank" } });
-    assert_eq!(crate::tool_registry::called("use_tool", &input), ("google__gmail_search_threads".to_string(), json!({ "query": "from:bank" })));
-    assert_eq!(crate::tool_registry::called("memory_search", &input), ("memory_search".to_string(), input.clone()), "only use_tool is unwrapped");
-    for bad in [json!({}), json!({ "name": "" }), json!({ "name": "use_tool", "input": {} })] {
-        assert_eq!(crate::tool_registry::called("use_tool", &bad).0, "use_tool", "{bad}");
-    }
-    let reply = crate::state::Reply { step: 0, seq: 0, blocks: vec![magnus_adapter_proto::Block::ToolCall { id: "c1".into(), name: "use_tool".into(), input }], state: None };
-    assert_eq!(reply.calls(), vec![("c1".to_string(), "google__gmail_search_threads".to_string(), json!({ "query": "from:bank" }))]);
+    let reply = crate::state::Reply { step: 0, seq: 0, blocks: vec![Block::ToolCall { id: "c1".into(), name: "use_tool".into(), input }], state: None };
+    let calls: Vec<_> = reply.calls().into_iter().filter_map(crate::tool_registry::Call::into_tool).collect();
+    assert_eq!(calls, vec![("c1".to_string(), "google__gmail_search_threads".to_string(), json!({ "query": "from:bank" }))]);
 }
 
 /// A run is offered each kind of work as one tool, with the actions the one

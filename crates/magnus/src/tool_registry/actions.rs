@@ -3,7 +3,7 @@
 //! their schedules, a browser, the computer's screen) and names what to do
 //! in `action`, and the person's own computer is one tool too. Each action
 //! is a tool declared on its own, with its own
-//! risk, label, executor and card words: `called` reads a call as the
+//! risk, label, executor and card words: `Call::of` reads a call as the
 //! action's tool, so the boundary judges and records it as before.
 //!
 //! What a run is offered is worked out over the actions' tools, by the one
@@ -106,34 +106,36 @@ pub(crate) fn merged_of(tool: &str) -> Option<&'static Merged> {
     MERGED.iter().find(|m| m.members().any(|(_, t, _)| t == tool))
 }
 
-/// The action's tool a call of a tool of several actions is, and its own
-/// input: the call's without `action`. None when it names no action the
-/// tool has.
-pub(crate) fn resolve(name: &str, input: &Value) -> Option<(String, Value)> {
-    let m = merged(name)?;
-    let action = input[ACTION].as_str()?;
-    let signed_in = input[IDENTITY].as_str().is_some_and(|i| !i.is_empty()) && !m.signed_in.is_empty();
-    let table = if signed_in { m.signed_in } else { m.actions };
-    let (_, tool) = table.iter().find(|(a, _)| *a == action)?;
-    let mut own = input.clone();
-    if let Some(o) = own.as_object_mut() {
-        o.remove(ACTION);
-    }
-    Some((tool.to_string(), own))
-}
-
-/// What a call that names no action is told.
-pub(crate) fn takes(name: &str) -> String {
-    let Some(m) = merged(name) else { return format!("{name} is not a tool of several actions.") };
-    let words = |t: &[(&str, &str)]| t.iter().map(|(a, _)| *a).collect::<Vec<_>>().join(", ");
-    let mut said = format!("{name} takes {ACTION}, one of: {}, and that action's own fields.", words(m.actions));
-    if !m.signed_in.is_empty() {
-        said.push_str(&format!(" With {IDENTITY}, a signed-in identity's id, it acts as that identity: {}.", words(m.signed_in)));
-    }
-    said
-}
-
 impl Merged {
+    /// The action's tool a call of this tool is, and its own input: the
+    /// call's without `action`. None when it names no action the tool has.
+    pub(super) fn resolve(&self, input: &Value) -> Option<(String, Value)> {
+        let action = input[ACTION].as_str()?;
+        let signed_in = input[IDENTITY].as_str().is_some_and(|i| !i.is_empty()) && !self.signed_in.is_empty();
+        let table = if signed_in { self.signed_in } else { self.actions };
+        let (_, tool) = table.iter().find(|(a, _)| *a == action)?;
+        let mut own = input.clone();
+        if let Some(o) = own.as_object_mut() {
+            o.remove(ACTION);
+        }
+        Some((tool.to_string(), own))
+    }
+
+    /// What a call that names no action it has is told.
+    pub(super) fn takes(&self) -> String {
+        let words = |t: &[(&str, &str)]| t.iter().map(|(a, _)| *a).collect::<Vec<_>>().join(", ");
+        let mut said = format!("{} takes {ACTION}, one of: {}, and that action's own fields.", self.name, words(self.actions));
+        if !self.signed_in.is_empty() {
+            said.push_str(&format!(" With {IDENTITY}, a signed-in identity's id, it acts as that identity: {}.", words(self.signed_in)));
+        }
+        said
+    }
+
+    /// Every action's tool, a signed-in identity's too.
+    pub(crate) fn all_actions(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.members().map(|(_, t, _)| t)
+    }
+
     /// Every action: its word, its tool, and whether it acts as a signed-in identity.
     fn members(&self) -> impl Iterator<Item = (&'static str, &'static str, bool)> + '_ {
         self.actions.iter().map(|&(a, t)| (a, t, false)).chain(self.signed_in.iter().map(|&(a, t)| (a, t, true)))

@@ -596,8 +596,10 @@ impl Kernel {
                 .replies
                 .iter()
                 .flat_map(|x| x.calls())
-                .filter(|(_, name, _)| name == tool)
-                .filter_map(|(id, _, input)| r.results.get(&id).map(|x| (input["title"].as_str().unwrap_or_default().trim().to_lowercase(), x.is_error, x.text.clone())))
+                .filter(|c| c.tool() == Some(tool))
+                .filter_map(|c| {
+                    r.results.get(&c.id).map(|x| (c.input().map(|i| i["title"].as_str().unwrap_or_default().trim().to_lowercase()).unwrap_or_default(), x.is_error, x.text.clone()))
+                })
                 .collect();
             // A failed attempt is made good by a later success of the same
             // thing (the same title, or any title when it had none); one

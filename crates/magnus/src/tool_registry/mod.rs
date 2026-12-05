@@ -17,6 +17,7 @@ use serde_json::Value;
 use std::sync::LazyLock;
 
 pub(crate) mod actions;
+mod call;
 mod chat_tools;
 mod run_tools;
 mod shared_tools;
@@ -24,21 +25,7 @@ mod shared_tools;
 /// The tool through which a found tool is called.
 pub const USE_TOOL: &str = "use_tool";
 
-/// The tool a model's call is of and its input: a `use_tool` call is the
-/// call of the tool it names. The model's reply keeps `use_tool` as it said
-/// it, so the prompt that replays it stays the same; everything that reads
-/// what was called (the boundary, records, the timeline) reads the named
-/// tool. A `use_tool` call without a name stays one, and says what it takes.
-///
-/// A call of a tool of several actions is the call of the action's own tool
-/// (`actions::resolve`), however it was made.
-pub fn called(name: &str, input: &Value) -> (String, Value) {
-    let (name, input) = match (name == USE_TOOL, input["name"].as_str()) {
-        (true, Some(named)) if !named.is_empty() && named != USE_TOOL => (named.to_string(), input.get("input").cloned().unwrap_or_else(|| serde_json::json!({}))),
-        _ => (name.to_string(), input.clone()),
-    };
-    actions::resolve(&name, &input).unwrap_or((name, input))
-}
+pub(crate) use call::{Call, Called};
 
 #[cfg(test)]
 mod tests;
@@ -79,6 +66,9 @@ pub(crate) enum Exec {
     Record,
     Core(Op),
     Shared(SharedOp),
+    /// Never carried out itself: a call of it is the call of the tool it
+    /// names (`Call::of`), or is answered with what it takes. It has no class.
+    Names,
 }
 
 /// What a web or browser read sends and returns
@@ -131,7 +121,8 @@ impl Class {
 /// One tool, declared once.
 pub(crate) struct Decl {
     pub name: &'static str,
-    /// None for a run record, which never passes the boundary.
+    /// None for a run record and a tool that names another (`Exec::Names`),
+    /// which never pass the boundary.
     pub class: Option<Class>,
     pub exec: Exec,
     pub offer: Offer,
@@ -158,6 +149,10 @@ impl Decl {
     /// A run record.
     pub(crate) const fn record(name: &'static str, offer: Offer, schema: fn(&Describe) -> Value) -> Decl {
         Decl { name, class: None, exec: Exec::Record, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false, sender_header: false }
+    }
+    /// A tool whose calls name the tool they are (`Exec::Names`).
+    pub(crate) const fn names(name: &'static str, offer: Offer, schema: fn(&Describe) -> Value) -> Decl {
+        Decl { name, class: None, exec: Exec::Names, offer, schema, doing: None, web: WebRead::No, taint: Taint::Declared, person_only: false, sender_header: false }
     }
     pub(crate) const fn doing(mut self, words: &'static str) -> Decl {
         self.doing = Some(words);
@@ -277,7 +272,7 @@ fn app_words(app: &str) -> String {
 /// Whether a tool is a run record (a plan, a note to the person), not an
 /// action on anything: a card's step list leaves it out.
 pub(crate) fn is_record(tool: &str) -> bool {
-    decl(tool).is_some_and(|d| d.class.is_none())
+    decl(tool).is_some_and(|d| d.exec == Exec::Record)
 }
 
 /// The first letter upper case, whatever its width in bytes.

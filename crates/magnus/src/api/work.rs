@@ -399,23 +399,21 @@ pub(crate) fn timeline_of(run: &Run, redact_private: bool) -> Value {
         let mut calls = vec![];
         let mut said = String::new();
         for b in &reply.blocks {
-            match b {
-                magnus_adapter_proto::Block::Text { text } => said.push_str(text),
-                magnus_adapter_proto::Block::ToolCall { id, name, input } => {
-                    let (name, input) = crate::tool_registry::called(name, input);
-                    let (name, input) = (name.as_str(), &input);
-                    let r = run.results.get(id);
-                    let decisions: Vec<Value> = run.decisions.iter().filter(|d| &d.call_id == id).map(|d| json!({ "stage": d.stage, "outcome": d.outcome })).collect();
-                    let hidden = redact_private && crate::tools::person_only_tool(name);
-                    calls.push(json!({
-                        "call_id": id, "tool": name, "doing": crate::tool_registry::doing_words(name), "input": if hidden { json!(crate::tools::REDACTED_CALL) } else { input.clone() },
-                        "issuer": run.intents.get(id).map(|i| i.issuer.clone()).unwrap_or_else(|| "model".into()),
-                        "decisions": decisions,
-                        "result": r.map(|r| if hidden { crate::tools::REDACTED_CALL.to_string() } else { r.text.chars().take(4000).collect::<String>() }),
-                        "is_error": r.map(|r| r.is_error), "status": r.map(|r| r.status.clone()),
-                    }));
-                }
-                _ => {}
+            if let magnus_adapter_proto::Block::Text { text } = b {
+                said.push_str(text);
+            }
+            if let Some(c) = crate::tool_registry::Call::of(b) {
+                let (id, name) = (&c.id, c.shown());
+                let r = run.results.get(id);
+                let decisions: Vec<Value> = run.decisions.iter().filter(|d| &d.call_id == id).map(|d| json!({ "stage": d.stage, "outcome": d.outcome })).collect();
+                let hidden = redact_private && c.person_only();
+                calls.push(json!({
+                    "call_id": id, "tool": name, "doing": crate::tool_registry::doing_words(name), "input": if hidden { json!(crate::tools::REDACTED_CALL) } else { json!(c.input()) },
+                    "issuer": run.intents.get(id).map(|i| i.issuer.clone()).unwrap_or_else(|| "model".into()),
+                    "decisions": decisions,
+                    "result": r.map(|r| if hidden { crate::tools::REDACTED_CALL.to_string() } else { r.text.chars().take(4000).collect::<String>() }),
+                    "is_error": r.map(|r| r.is_error), "status": r.map(|r| r.status.clone()),
+                }));
             }
         }
         steps.push(json!({ "step": reply.step, "text": said, "calls": calls }));

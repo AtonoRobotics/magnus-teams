@@ -170,7 +170,7 @@ impl Kernel {
 
     /// Whether a person holds the screen of the computer this run is using.
     pub(crate) fn computer_held(&self, run: &Run) -> bool {
-        let uses = run.replies.iter().any(|r| r.calls().iter().any(|(_, name, _)| is_capture(name)));
+        let uses = run.replies.iter().any(|r| r.calls().iter().any(|c| c.tool().is_some_and(is_capture)));
         let mine = self.computer_of_run(run);
         uses && self.read(|s| s.computers.all().any(|c| Some(&c.id) == mine.as_ref() && c.controller.is_some()))
     }

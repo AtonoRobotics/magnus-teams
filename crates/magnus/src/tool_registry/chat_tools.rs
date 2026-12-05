@@ -38,8 +38,8 @@ pub(super) static DECLS: &[Decl] = &[
     // Start a task, or set up a schedule, at the person's request (spec rev
     // 140: asking grants the work). Both carry the turn's taint. No budget is
     // the model's to set: a task's comes from the server (spec rev 133).
-    Decl::tool("tasks", CHAT_READ, Exec::Core(Op::Actions), Offer::Merged, super::actions::schema).doing("Managing tasks"),
-    Decl::tool("schedules", CHAT_READ, Exec::Core(Op::Actions), Offer::Merged, super::actions::schema).doing("Managing schedules"),
+    Decl::names("tasks", Offer::Merged, super::actions::schema).doing("Managing tasks"),
+    Decl::names("schedules", Offer::Merged, super::actions::schema).doing("Managing schedules"),
     Decl::tool("create_task", CHAT_WRITE, Exec::Core(Op::CreateTask), CHAT, |_| {
         obj(json!({ "goal": { "type": "string" }, "title": { "type": "string" }, "grant": { "type": "string" } }), &["goal", "title"])
     }),
@@ -89,10 +89,8 @@ pub(super) static DECLS: &[Decl] = &[
     ),
     // A found tool is called through this, so the tool list a run started
     // with stays the same and the provider's cache of it holds.
-    Decl::tool(
+    Decl::names(
         super::USE_TOOL,
-        Class::new("apps", Risk::Read, Label::PRINCIPAL, Audience::Private),
-        Exec::Core(Op::UseTool),
         Offer::FindTools,
         |_| json!({ "type": "object", "properties": { "name": { "type": "string" }, "input": { "type": "object" } }, "required": ["name", "input"] }),
     ),

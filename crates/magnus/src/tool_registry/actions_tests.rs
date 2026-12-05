@@ -1,6 +1,23 @@
 use super::*;
-use crate::tool_registry::called;
+use crate::tool_registry::{Call, Called};
 use serde_json::json;
+
+/// What a model's call of `name` with `input` is.
+fn called(name: &str, input: &Value) -> Called {
+    let block = magnus_adapter_proto::Block::ToolCall { id: "c1".into(), name: name.into(), input: input.clone() };
+    Call::of(&block).map(|c| c.called).unwrap_or_else(|| panic!("{name} is no call"))
+}
+
+fn tool(name: &str, input: Value) -> Called {
+    Called::Tool { name: name.into(), input }
+}
+
+fn tool_name(c: &Called) -> &str {
+    match c {
+        Called::Tool { name, .. } => name,
+        Called::Unresolved { named, .. } => panic!("{named} was not read as a tool"),
+    }
+}
 
 fn every_spec() -> Vec<ToolSpec> {
     let mut v = crate::tools::builtin_specs(true, true, true, true);
@@ -59,21 +76,18 @@ fn a_tool_offers_only_the_actions_it_was_given() {
 /// input, so the boundary judges a call by the action it names.
 #[test]
 fn a_call_is_the_call_of_its_actions_tool() {
-    assert_eq!(called("schedules", &json!({ "action": "pause", "id": "s1" })), ("pause_schedule".to_string(), json!({ "id": "s1" })));
-    assert_eq!(called("browser", &json!({ "action": "click", "target": "e3" })), ("browser_click".to_string(), json!({ "target": "e3" })));
+    assert_eq!(called("schedules", &json!({ "action": "pause", "id": "s1" })), tool("pause_schedule", json!({ "id": "s1" })));
+    assert_eq!(called("browser", &json!({ "action": "click", "target": "e3" })), tool("browser_click", json!({ "target": "e3" })));
     assert_eq!(
         called("browser", &json!({ "action": "click", "target": "e3", "identity": "id_1" })),
-        ("browser_as_click".to_string(), json!({ "target": "e3", "identity": "id_1" })),
+        tool("browser_as_click", json!({ "target": "e3", "identity": "id_1" })),
         "a signed-in identity's browser is not its own tool"
     );
-    assert_eq!(called("browser", &json!({ "action": "click", "target": "e3", "identity": "" })).0, "browser_click");
+    assert_eq!(tool_name(&called("browser", &json!({ "action": "click", "target": "e3", "identity": "" }))), "browser_click");
     let found = json!({ "name": "browser", "input": { "action": "navigate", "url": "https://example.com" } });
-    assert_eq!(called("use_tool", &found), ("browser_navigate".to_string(), json!({ "url": "https://example.com" })), "a found tool's action is not read");
-    for bad in [json!({}), json!({ "action": "fly" }), json!({ "action": "sign_in", "password_field": "e2" })] {
-        assert_eq!(called("browser", &bad).0, "browser", "{bad}");
-    }
-    assert_eq!(called("computer", &json!({ "action": "key", "keys": "ctrl+s", "identity": "id_1" })).0, "computer_key", "an identity changed a tool that has none");
-    assert_eq!(called("memory_search", &json!({ "action": "list" })).0, "memory_search", "a tool of one action was read as several");
+    assert_eq!(called("use_tool", &found), tool("browser_navigate", json!({ "url": "https://example.com" })), "a found tool's action is not read");
+    assert_eq!(tool_name(&called("computer", &json!({ "action": "key", "keys": "ctrl+s", "identity": "id_1" }))), "computer_key", "an identity changed a tool that has none");
+    assert_eq!(called("memory_search", &json!({ "action": "list" })), tool("memory_search", json!({ "action": "list" })), "a tool of one action was read as several");
 }
 
 /// The person's computer is one tool, its actions its own tools.
@@ -82,18 +96,24 @@ fn the_persons_computer_is_one_tool() {
     let merged = merge(crate::local::specs());
     assert_eq!(merged.len(), 1, "{:?}", merged.iter().map(|t| &t.name).collect::<Vec<_>>());
     assert_eq!(actions_of(&merged[0]), ["read", "write", "edit", "delete", "run", "capture", "click", "type", "key", "scroll"]);
-    assert_eq!(called("their_computer", &json!({ "action": "click", "x": 3, "y": 4 })), ("local_click".to_string(), json!({ "x": 3, "y": 4 })));
-    assert_eq!(called("their_computer", &json!({ "action": "run", "command": "ls" })).0, "local_exec");
+    assert_eq!(called("their_computer", &json!({ "action": "click", "x": 3, "y": 4 })), tool("local_click", json!({ "x": 3, "y": 4 })));
+    assert_eq!(tool_name(&called("their_computer", &json!({ "action": "run", "command": "ls" }))), "local_exec");
 }
 
-/// A call that names no action of the tool is told what it takes.
+/// A call that names no action of the tool, or one it does not take, is
+/// no tool's call: it is told what the tool takes, and has no class.
 #[test]
 fn a_call_with_no_action_is_told_the_actions() {
-    let said = takes("browser");
-    assert!(said.contains("navigate, snapshot") && said.contains("sign_in") && said.contains(IDENTITY), "{said}");
-    assert!(takes("tasks").contains("create, list, get, cancel"), "{}", takes("tasks"));
+    for bad in [json!({}), json!({ "action": "fly" }), json!({ "action": "sign_in", "password_field": "e2" })] {
+        let Called::Unresolved { named, takes } = called("browser", &bad) else { panic!("{bad} was read as a tool") };
+        assert_eq!(named, "browser");
+        assert!(takes.contains("navigate, snapshot") && takes.contains("sign_in") && takes.contains(IDENTITY), "{takes}");
+    }
+    let Called::Unresolved { takes, .. } = called("tasks", &json!({ "action": "fly" })) else { panic!("tasks fly was read as a tool") };
+    assert!(takes.contains("create, list, get, cancel"), "{takes}");
     for m in MERGED {
-        assert_eq!(crate::tools_core::op(m.name), Some(crate::tools_core::Op::Actions), "{}", m.name);
+        assert!(crate::tools::builtin(m.name).is_none(), "{} has a class", m.name);
+        assert_eq!(crate::tools_core::op(m.name), None, "{} is carried out itself", m.name);
         for (_, tool, _) in m.members() {
             // A core action is a declared tool; the person's computer's are its family's.
             let core = super::super::decl(tool).is_some_and(|d| d.offer != super::super::Offer::Merged);

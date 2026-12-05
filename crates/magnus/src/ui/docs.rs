@@ -76,11 +76,11 @@ fn written_in(run: &Run, out: &mut Vec<(i64, String, String)>) {
                 out.push((reply.seq, id, f.body));
             }
         }
-        for (call, name, _) in reply.calls() {
-            if name != EDIT_TOOL {
+        for c in reply.calls() {
+            if c.tool() != Some(EDIT_TOOL) {
                 continue;
             }
-            let Some(data) = run.results.get(&call).filter(|r| !r.is_error).and_then(|r| r.data.as_ref()) else { continue };
+            let Some(data) = run.results.get(&c.id).filter(|r| !r.is_error).and_then(|r| r.data.as_ref()) else { continue };
             if let (Some(id), Some(text)) = (data["id"].as_str(), data["text"].as_str()) {
                 out.push((reply.seq, id.to_string(), text.to_string()));
             }

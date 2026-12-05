@@ -14,6 +14,8 @@ mod loop_calls;
 pub mod lost;
 mod memory;
 mod records;
+#[cfg(test)]
+mod unresolved_calls_tests;
 pub(crate) use records::validate_plan;
 pub(crate) mod reviewer;
 mod transcript;
@@ -381,7 +383,7 @@ impl Kernel {
                 if cut(i) {
                     return 0;
                 }
-                r.calls().iter().filter(|(_, name, _)| name != "find_tools").filter_map(|(id, _, _)| run.results.get(id)).map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum()
+                r.calls().iter().filter(|c| c.tool() != Some("find_tools")).filter_map(|c| run.results.get(&c.id)).map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum()
             })
             .collect();
         let compacted = compaction::compacted_before(&read);
@@ -400,14 +402,14 @@ impl Kernel {
             }
             msgs.push(Message { role: Role::Assistant, content: reply.blocks.clone(), state: reply.state.clone() });
             let mut user = vec![];
-            for (id, name, _) in reply.calls() {
-                if let Some(r) = run.results.get(&id) {
-                    let old = i < compacted && name != "find_tools";
+            for c in reply.calls() {
+                if let Some(r) = run.results.get(&c.id) {
+                    let old = i < compacted && c.tool() != Some("find_tools");
                     let mut content = vec![Block::Text { text: if old { compaction::compact(&clip(&r.text)) } else { clip(&r.text) } }];
                     if let Some(img) = r.data.as_ref().and_then(|d| d["image_b64"].as_str()).filter(|_| !old) {
                         content.push(Block::Image { media_type: crate::attachment::image_media(img).into(), data_b64: img.to_string() });
                     }
-                    user.push(Block::ToolResult { call_id: id, content, is_error: r.is_error });
+                    user.push(Block::ToolResult { call_id: c.id, content, is_error: r.is_error });
                 }
             }
             for (_, _, text) in run.notices.iter().filter(|(s, _, _)| *s as usize == i + 1) {

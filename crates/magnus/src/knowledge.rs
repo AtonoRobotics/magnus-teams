@@ -233,7 +233,7 @@ impl Kernel {
     /// must be in what a call to that source returned. Verified by two
     /// independent sources, or by one system of record.
     fn check_citations(&self, run: &Run, citations: &[Value]) -> Result<Value, String> {
-        let calls: Vec<(String, String, Value)> = run.replies.iter().flat_map(|r| r.calls()).collect();
+        let calls: Vec<(String, String, Value)> = run.replies.iter().flat_map(|r| r.calls()).filter_map(crate::tool_registry::Call::into_tool).collect();
         let mut evidence = vec![];
         for (i, c) in citations.iter().enumerate() {
             let (Some(source), Some(quote)) =

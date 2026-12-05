@@ -226,7 +226,7 @@ impl Kernel {
         let Some(run) = self.read(|s| s.runs.get(rid).cloned()) else { return Ok(Flow::Stop) };
         let Some(last) = run.replies.last() else { return Ok(Flow::Continue) };
         let answer = last.text();
-        if run.pending_calls().is_empty() && !answer.is_empty() && last.calls().iter().all(|(_, n, _)| n == "show") {
+        if run.pending_calls().is_empty() && !answer.is_empty() && last.calls().iter().all(|c| c.tool() == Some("show")) {
             if let Some(text) = self.open_work_nudge(&run) {
                 let step = run.replies.len() as u32;
                 self.emit("kernel", Ev::Notice { run: rid.into(), step, text }).await?;

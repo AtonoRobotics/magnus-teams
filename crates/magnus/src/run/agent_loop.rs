@@ -220,6 +220,21 @@ impl Kernel {
         // calls fan out concurrently so multi-source reads complete in parallel
         // while writes remain strictly sequential.
         let pending = run.pending_calls();
+        // A call that names no tool is told what it takes before anything
+        // judges it: it is no tool's call, so admission and the boundary
+        // never see it (`tool_registry::Call`).
+        let mut answered = false;
+        for (_, c) in &pending {
+            if let crate::tool_registry::Called::Unresolved { takes, .. } = &c.called {
+                self.result(run_id, &c.id, takes.as_str(), true).await?;
+                answered = true;
+            }
+        }
+        if answered {
+            return Ok(Flow::Continue);
+        }
+        let pending: Vec<(usize, String, String, serde_json::Value)> =
+            pending.into_iter().filter_map(|(i, c)| c.into_tool().map(|(id, name, input)| (i, id, name, input))).collect();
         if !pending.is_empty() {
             let step = run.replies.last().map(|r| r.step).unwrap_or(0);
             let parallel: Vec<_> = pending.iter().take_while(|(_, _, name, _)| matches!(name.as_str(), "start_sub_agent" | "research_web")).cloned().collect();

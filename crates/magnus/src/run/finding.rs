@@ -13,10 +13,10 @@
 //! run's tool list never changes for what it finds: `find_tools` answers
 //! with the full definitions, which the transcript keeps after the cached
 //! prefix, and the model calls a found tool through `use_tool`
-//! (`tool_registry::called`). The boundary judges the named tool, as for any call.
+//! (`tool_registry::Call`). The boundary judges the named tool, as for any call.
 
 use super::*;
-use crate::tool_registry::{decl, Need, Offer};
+use crate::tool_registry::{actions, decl, Need, Offer};
 
 /// The sandbox's tools ordinary work uses: delivering a file and reading an
 /// attachment. They stay offered.
@@ -28,17 +28,28 @@ const MAX_APP_HITS: usize = 8;
 /// tools best first while they fit. Something found is always given.
 const MAX_FOUND_BYTES: usize = 14_000;
 
-/// The group an on-demand built-in loads with, if it is one: the browser's
-/// tools, or the computer's (its sandbox, its desktop and its own browser).
+/// The group an on-demand built-in loads with, if it is one: an action's
+/// tool loads with the tool of several actions it is one of (`browser`, a
+/// signed-in identity's actions too, or `computer`), so that tool's
+/// definition is always found whole; the computer's other tools (its
+/// sandbox and its shell) load with `computer`.
 pub(crate) fn group(name: &str) -> Option<&'static str> {
     if ALWAYS_OFFERED.contains(&name) {
         return None;
     }
-    match decl(name)?.offer {
-        Offer::Run(Need::Browser) => Some("browser"),
-        Offer::Run(Need::Sandbox | Need::Computer) => Some("computer"),
-        _ => None,
+    if let Some(m) = actions::merged_of(name) {
+        return m.all_actions().any(on_demand).then_some(m.name);
     }
+    on_demand(name).then_some(COMPUTER)
+}
+
+/// The group of the computer's tools that are no action of a tool.
+const COMPUTER: &str = "computer";
+
+/// Whether a built-in is offered only once found: it needs a browser, a
+/// sandbox or the person's computer.
+fn on_demand(name: &str) -> bool {
+    decl(name).is_some_and(|d| matches!(d.offer, Offer::Run(Need::Browser | Need::Sandbox | Need::Computer)))
 }
 
 fn words_of(query: &str) -> Vec<String> {
@@ -60,6 +71,19 @@ fn score(words: &[String], t: &ToolSpec) -> usize {
     words.iter().filter(|w| hay.contains(w.as_str())).count()
 }
 
+/// Of `builtins`, every tool of each group a search of `words` finds: one
+/// it names, or one with a tool that matches as well as `best`.
+fn groups_found(words: &[String], best: usize, builtins: Vec<ToolSpec>) -> Vec<ToolSpec> {
+    let builtins: Vec<ToolSpec> = builtins.into_iter().filter(|t| group(&t.name).is_some()).collect();
+    let mut groups: std::collections::BTreeSet<&str> = builtins.iter().filter(|t| score(words, t) >= best).filter_map(|t| group(&t.name)).collect();
+    for g in words.iter().filter_map(|w| named_group(w)) {
+        if builtins.iter().any(|t| group(&t.name) == Some(g)) {
+            groups.insert(g);
+        }
+    }
+    builtins.into_iter().filter(|t| group(&t.name).is_some_and(|g| groups.contains(g))).collect()
+}
+
 impl Kernel {
     /// The built-ins this server can carry out.
     pub(super) fn server_builtins(&self) -> Vec<ToolSpec> {
@@ -77,7 +101,7 @@ impl Kernel {
         }
         let named: std::collections::BTreeSet<String> = self.read(|s| s.sub_agents.get(&run.id).map(|sa| sa.tools.iter().cloned().collect()).unwrap_or_default());
         let offered = specs.len();
-        let given = |t: &str| named.contains(t) || crate::tool_registry::actions::merged_of(t).is_some_and(|m| named.contains(m.name));
+        let given = |t: &str| named.contains(t) || actions::merged_of(t).is_some_and(|m| named.contains(m.name));
         specs.retain(|t| group(&t.name).is_none() || given(&t.name));
         let mut finding = specs.len() < offered;
         if apps.len() > tools::LOAD_ALL {
@@ -103,15 +127,8 @@ impl Kernel {
         hits.sort_by_key(|a| std::cmp::Reverse(a.0));
         hits.truncate(MAX_APP_HITS);
         let best = hits.first().map(|h| h.0).unwrap_or(1);
-        let builtins: Vec<ToolSpec> = self.server_builtins().into_iter().filter(|t| group(&t.name).is_some()).collect();
-        let mut groups: std::collections::BTreeSet<&str> = builtins.iter().filter(|t| score(&words, t) >= best).filter_map(|t| group(&t.name)).collect();
-        for g in words.iter().filter_map(|w| named_group(w)) {
-            if builtins.iter().any(|t| group(&t.name) == Some(g)) {
-                groups.insert(g);
-            }
-        }
         let size = |t: &ToolSpec| serde_json::to_string(t).map(|j| j.len()).unwrap_or(0);
-        let mut found = crate::tool_registry::actions::merge(self.admitted(run, builtins.into_iter().filter(|t| group(&t.name).is_some_and(|g| groups.contains(g))).collect()));
+        let mut found = actions::merge(self.admitted(run, groups_found(&words, best, self.server_builtins())));
         let mut bytes: usize = found.iter().map(size).sum();
         for t in self.admitted(run, hits.into_iter().map(|(_, t)| t).collect()) {
             if !found.is_empty() && bytes + size(&t) > MAX_FOUND_BYTES {
@@ -153,6 +170,33 @@ mod tests {
         let on_demand: Vec<&ToolSpec> = all.iter().filter(|t| group(&t.name).is_some()).collect();
         assert!(on_demand.len() >= 25, "{} on demand", on_demand.len());
         assert!(bytes(&on_demand) > 8_000, "{} bytes on demand", bytes(&on_demand));
+    }
+
+    /// The signed-in identity's browser actions loaded with the computer,
+    /// so a search for "browser" found the browser without them, and one
+    /// for "computer" a browser of identity actions alone. A tool of
+    /// several actions is found whole, or not at all.
+    #[test]
+    fn a_tool_of_several_actions_is_found_whole() {
+        let all = tools::builtin_specs(true, true, true, true);
+        let whole = |name: &str| actions::merge(all.clone()).into_iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no {name}"));
+        for query in ["browser", "computer", "sign in to the website", "click", "type into the page", "take a screenshot"] {
+            let found = actions::merge(groups_found(&words_of(query), 1, all.clone()));
+            for m in actions::MERGED {
+                if let Some(t) = found.iter().find(|t| t.name == m.name) {
+                    assert_eq!(t.input_schema, whole(m.name).input_schema, "{query:?} found {} without all its actions", m.name);
+                }
+            }
+            for t in &found {
+                assert!(actions::merged_of(&t.name).is_none(), "{query:?} found {} beside its tool", t.name);
+            }
+        }
+        let browser = actions::merge(groups_found(&words_of("browser"), 1, all.clone()));
+        let b = browser.iter().find(|t| t.name == "browser").map(|t| t.input_schema["properties"]["action"]["enum"].clone());
+        assert_eq!(b, Some(json!(["navigate", "snapshot", "click", "type", "select", "back", "screenshot", "sign_in"])));
+        assert_eq!(group("browser_as_click"), Some("browser"));
+        assert_eq!(group("browser_sign_in"), Some("browser"));
+        assert_eq!(group("computer_click"), Some("computer"));
     }
 
     #[test]
