@@ -1,269 +1,216 @@
 # Artifacts and apps: Magnus Docs, Slides, Designs, and the tools people build
 
-Proposal, 2026-12-05. Not built and not decided. It covers what Magnus has today, the plan for documents, slides and designs, and the plan for apps that people build and Magnus runs.
+Proposal, 2026-12-05, revised the same day after the owner's direction. It is not built yet.
 
-## The short version
+## The owner's requirements
 
-Magnus already makes most of the pieces: pages in the chat, a slide deck with PPTX export, live HTML files, co-edited project files, Canva and Google Docs connectors, and an office toolchain in the sandbox. The problem is that each one lives only where it was made. A deck is a block inside one chat answer. A page is a file. A co-edited file has versions but is only a file.
+- **Magnus makes the artifact.** People may have no Office, LibreOffice or Google account. Magnus writes the document, deck or design, shows it in the Magnus app, and hands over finished files (PDF, PNG, DOCX, PPTX) made on the server. Nothing depends on software the person has installed.
+- **As few tokens as possible.** The model writes the content once, in the most compact form it already knows. It changes a few words instead of rewriting a whole page. It reads an outline instead of the whole artifact, and it never writes styling.
+- **One clean pipeline.** There is one source format, one compiler, one renderer, one way to edit, one way to merge and one exporter. They are shared by chat answers, Docs, Slides, Designs and Apps. Wherever two pieces of code do the same job today, the plan deletes one of them.
 
-The proposal adds **one new thing, an artifact**: a named piece of work with an owner, versions and a type. Doc, Slides, Design and App are types of artifact. Each type is a fixed renderer, written once by us, plus data that Magnus writes. That data is a set of JSON records keyed by id, and co-editing already merges JSON records by id and field (`shared/coedit/merge.rs`, `Format::Records`). That one choice gives every type, at no extra cost:
+## 1. Most of what is needed already exists, in separate places
 
-- version history
-- three-way merge when Magnus and people edit at the same time
-- agent edits that arrive as proposals in shared projects
-- small edits (change one slide, one paragraph, one layer) instead of rewriting the whole file
+Chat answers are already Markdown with `magnus-ui` blocks, a line-based format of about 40 tokens a block. The model is told about it on every run (`tools_ui.rs` `CATALOG`) and writes it fluently. What exists:
 
-Apps are the same artifact with three more things: a bridge (`window.magnus`) for storing records, reading connected data and asking Magnus; a manifest that lists the app's records and actions; and triggers, so a routine runs when a record changes. Magnus automates an app by reading and writing its records through one `apps` tool, inside the same boundary as everything else.
-
-Build order: artifact store, then Docs, then Slides with design systems, then Designs, then Apps and app automation. Each step ships on its own.
-
-## 1. What exists today
-
-| Area | What works | Where it stops |
+| Piece | Where | Job |
 |---|---|---|
-| Pages in chat | `magnus-ui` DSL with 21 elements and `magnus-html`, both streamed and editable by block id (`ui_edit`). Sandboxed frame with strict CSP, theming, auto-size. `html_screenshot` lets Magnus check its own page. | Pages are capped at 256 KB. They cannot call Magnus, keep state, read data or load a library. They live inside one chat answer. |
-| Slides | The `deck` element has five layouts, PPTX/PDF export (`ui/deck.rs`) and a Present mode. | One plain template: no themes, charts or speaker notes. The image layout writes a placeholder. There is no slide store. |
-| Documents | Library with origin tracking. A textarea editor (`doc-editor.js`). Co-editing with format-aware merge in shared projects. | Plain text only: no rich text, comments or tracked changes. Personal files have no versions (Save makes a new file). docx and pptx are check-out only. |
-| Office formats | The sandbox has LibreOffice, python-docx, python-pptx, openpyxl, reportlab and matplotlib, and `deliver_file`. | Output is a one-off file. Magnus cannot reopen it as something it edits. |
-| Connectors | Google Docs, Sheets and Slides (brokered). Canva (remote, 46 tools, `after.follow` and `after.show`). An MCP-Apps view host. | Microsoft 365 has no Word or PowerPoint tools. Canva's view is not drawn because it needs outside scripts. |
-| Automation | Routine catalogue, schedules with budgets, app watches (polled). | There is nothing a person builds that Magnus can watch or act on. |
+| Format and compiler | `ui/spec.rs` (Rust), with a streaming twin in the client. Both are held to `desktop/tests/fixtures/ui-spec.json`. | Turns text into components. |
+| Elements | `ui/catalog.rs`: 21 elements (heading, table, charts, stat, timeline, image, form, deck…) | The vocabulary. |
+| Renderer | The client's component drawing, the Nova theme, and `html-frame.js` | Components become a page. |
+| Edit | `ui_edit`: search and replace on a named block | Changes a few words cheaply. |
+| Merge and versions | `shared/coedit`: `Format::Text` merges by paragraph, keeps history, and makes agent edits proposals | Several editors. |
+| Headless render | `html_screenshot` in the browser VM, network off | Gives Magnus eyes, and can produce PDF and PNG. |
+| PPTX writer | `ui/deck.rs`: OOXML written by hand, with no dependencies | A real Office file with no Office. |
 
-Neither the code nor `ci/retired.txt` has anything named app builder or mini-app, so this does not repeat a retired design.
+What is duplicated or missing:
 
-## 2. The artifact
+- `deck.rs` also writes PDF by hand (`pdf_text`, `page_stream`). That is a second PDF path beside the browser, and a worse one.
+- `doc-editor.js` is a third way to edit text, a textarea with no link to blocks.
+- Delivered files made in the sandbox with python-docx or LibreOffice are a fourth way to make a document. They cost the model hundreds of tokens of script for each file, and the model cannot reopen the result.
+- None of it has a name or an owner, so a deck lives inside one chat answer and is lost after it.
 
-### What it is
+The plan is to give these pieces a name and an owner, and to delete the duplicates.
 
-| Field | Meaning |
-|---|---|
-| `id`, `title`, `type` | Type is `doc`, `slides`, `design`, `sheet` or `app`. |
-| `owner` | A person, or a shared project. Same ownership rules as library files and project files today. |
-| `data` | JSON records keyed by id: blocks, slides, layers or app rows. Kept as a `Change::Coedit` version chain. |
-| `assets` | Images and fonts, stored as library files and referenced by id. |
-| `theme` | Optional. A link to a design-system artifact. |
-| `origin` | The chat, task or routine that made it, as library files record it now. |
+## 2. The design
 
-A person's artifact is private. A project's artifact is edited by its members through the coedit rules that exist now: an edit on the current version lands, an edit on an older version merges, a conflict becomes a proposal, and Magnus's edits are proposals.
+### An artifact is Markdown with `magnus-ui` blocks, plus a type
 
-### How the model works with it
-
-There is one tool, `artifact`, with actions, following `decisions/2026-12-03-one-tool-per-kind-of-work.md`:
-
-| Action | What it does |
-|---|---|
-| `create` | Takes `type`, `title` and the first records. |
-| `read` | Returns the records, or a range of them. A large artifact comes back as an outline plus ids, so a 40-slide deck never fills the context. |
-| `edit` | Upserts and deletes records by id, against a `base` version. |
-| `render` | Screenshots any record or range, like `html_screenshot`, so Magnus checks what it made by looking at it. |
-| `export` | Writes docx, pptx, pdf, png or html into the library through the sandbox toolchain. |
-| `list` | Lists the artifacts the run may see. |
-
-Each action is declared separately, with its own risk and label. Writes to a project artifact go through the boundary as coedit writes do today. Tool descriptions state what each action does and nothing about what Magnus should say ([never tell the model what to say](../../decisions/2026-12-01-the-model-is-never-told-what-to-say.md)).
-
-### How it shows
-
-The chat shows a card linking to the artifact: a live thumbnail, the title and the version. An Artifacts pane (a new Nova page next to Files) opens it full size with the type's editor. The page renders inside the sandboxed frame we already have. The renderer for each type is a fixed, reviewed page served by the kernel, and only the data changes, so a type's page never runs code written by the model. Apps are the exception, covered in §4.
-
-### What it replaces
-
-Replaced means removed (AGENTS.md rules):
-
-- The `deck` catalog element and `ui/deck.rs` are removed when Slides ships, along with deck CSS and the Present mode in `composed-frames.js`. The PPTX writer moves to the Slides export.
-- `doc-editor.js` (the textarea) is removed when the Docs editor ships. Plain text and code files open in the Docs editor as a code block, or in a small code view that keeps its own name.
-- `magnus-html` blocks and delivered HTML files stay. They are for a quick throwaway page. An artifact is for something kept and changed. They do different jobs, so nothing is replaced. If owners later find the two overlap, the rule says merge them then.
-
-## 3. Docs, Slides and Designs
-
-### Magnus Docs (`type = doc`)
-
-**Data.** An ordered list of blocks, each a record:
-
-```json
-{"id":"b7","kind":"paragraph","after":"b6","text":[{"t":"Revenue grew "},{"t":"12%","b":true}]}
+```
+artifact { id, title, type: doc | slides | design | app, owner: person | project, theme?, origin }
+source   = Markdown + magnus-ui    (the same text a chat answer is)
+versions = coedit version chain   (Format::Text, paragraph merge)
 ```
 
-Block kinds are heading, paragraph, list item, quote, table, image, code, callout, divider, and an embedded chart or table that points at a sheet artifact. Order is a linked `after` field, so two people inserting in different places merge cleanly by record.
+There is no new format and no JSON schema. A **doc** is an answer that is kept. A **deck** is the same text with one slide per section:
 
-**Editor.** An in-house block editor in plain JavaScript, with no build step and no ProseMirror bundle. Each block is a `contentEditable` element. The editor works with:
-
-- a toolbar for bold, italic, link and list
-- a `/` command menu
-- drag to reorder
-- comments anchored to a block id
-
-Comments are records too, so they merge. That keeps the UI rule (plain JS, JSDoc types) and is in proportion: documents for 5–50 person companies, not a Word clone.
-
-**Magnus in the doc.** "Ask Magnus" from a selection starts a request with the block ids attached. Magnus answers with an `artifact.edit` that the person sees as a suggested change: accept or reject per block. In a shared project that is the existing proposal step, so one mechanism covers both.
-
-**Import and export.**
-
-- Export: docx through python-docx in the sandbox (styles mapped from the theme), PDF through LibreOffice or the browser VM's print, and Markdown.
-- Import: docx, Google Docs and Markdown are converted to blocks (LibreOffice → HTML → blocks in the sandbox). An imported docx becomes editable and versioned, instead of the 8-hour check-out it gets now.
-- The Google Docs connector already has create, append and read, so pushing a doc to Drive is an export target, not a new feature.
-
-### Magnus Slides (`type = slides`)
-
-**Data.** One record per slide:
-
-```json
-{"id":"s3","after":"s2","layout":"two-column","title":"...","body":[...blocks...],"notes":"speaker notes","chart":"sheet:42#A1:D9"}
+```
+---
+slide layout=title
+# Q3 review
+Northwind Ltd · October
+---
+slide layout=chart
+## Revenue by month
+line_chart labels=Jul,Aug,Sep
+  series Revenue values=41,44,52
+---
+slide layout=bullets
+## What changed
+- Two new retail accounts
+- Churn down to 3%
 ```
 
-Layouts belong to the theme, not to the slide. Changing the design system restyles the whole deck.
+That deck is about 70 tokens. Today's sandbox route costs about 600 tokens of python-pptx script for the same deck, and the deck cannot be changed afterwards.
 
-**Layouts.** Title, section, bullets, two-column, image-full, image-left, quote, big number, chart, table, timeline, comparison and closing. Each is an HTML/CSS template in the renderer, written to a 16:9 canvas.
+A **design** is the same again, with a canvas size and a layout:
 
-**Charts.** Bar, line, pie and stat charts are drawn by the renderer from a sheet artifact or inline rows. The same specs export into PPTX as native charts through python-pptx, so a chart stays editable in PowerPoint.
-
-**Images.** These come from the library, from `image_generate`, or from connectors (Canva or Drive), and are stored as artifact assets. That fixes today's placeholder.
-
-**Export and present.**
-
-- PPTX through python-pptx, mapping each layout to a slide master generated from the theme.
-- PDF through the browser VM.
-- Present mode moves here from the deck element.
-- Google Slides export uses the brokered tools that exist (`slides_create_presentation` and `slides_append_slide`).
-
-**How Magnus builds a deck.**
-
-1. It writes the outline as slide records.
-2. It renders the whole deck.
-3. It looks at the thumbnails.
-4. It fixes what overflows.
-
-The `render` action exists so this loop is checked by eye, not by guesswork.
-
-### Design systems (`type = design-system`)
-
-A design system is an artifact holding the theme that Docs, Slides and Designs use: colours, type scale, fonts (uploaded as assets), logo, spacing, and slide masters. A company has one, and a project can have its own. A new artifact in a project picks up the project's design system. Magnus can make one from a website (the browser reads the CSS), from an uploaded brand PDF, or from an existing deck (python-pptx reads the masters).
-
-### Magnus Designs (`type = design`)
-
-**Data.** A fixed-size canvas (social post, story, poster, banner, A4 flyer, or a custom size) whose records are layers:
-
-```json
-{"id":"l4","kind":"text","x":120,"y":80,"w":600,"h":140,"z":3,"text":"...","style":"display"}
+```
+design size=1080x1350 layout=hero-image
+image file=f_9 role=background
+# Summer sale
+text "Up to 40% off, this weekend only"
 ```
 
-Layer kinds are text, image, shape, group and chart.
+Layouts come from the theme. The model chooses a layout and fills its slots. It never writes coordinates or CSS. People move things by hand in the editor, and the editor writes the change back as a layout override on that one design.
 
-**Editor.** It lets people select, move, resize, edit text in place, use the layers list and snap to guides. Layers are positioned elements over one canvas, which plain JS handles without a canvas library.
+### One pipeline
 
-**Size variants.** "Make an Instagram version" is one artifact with several frames that share layers by reference, not copies.
-
-**Export.**
-
-- PNG, JPEG and SVG through the browser VM's screenshot at 2×.
-- PDF for print.
-- Canva for anything that needs Canva's own editor: the existing connector's `import-design-from-url` takes the exported file.
-
-**Images.** These come from `image_generate` and `image_edit` (both exist) and are stored as assets.
-
-Designs comes last of the three because it is the largest editor. Canva covers people who need more in the meantime.
-
-### Libraries the renderers need
-
-The frame's CSP has `default-src 'none'`, so it loads no CDN. The kernel serves a small vendored set from the server under `/v1/ui/lib/`, and type renderers and apps may use those:
-
-- a chart library
-- a Markdown renderer
-- a date library
-- the Nova theme stylesheet
-
-Each file is pinned by hash and allowed in the CSP by that hash or the server's own origin. Nothing else loads. This also answers the 256 KB cap: the cap stays for chat pages, and artifact renderers are served by the kernel, so they are not under it.
-
-## 4. Apps people build that Magnus runs
-
-### What it means
-
-A person says "make me a tracker for client onboarding: name, stage, owner, next step, due date, and email me when something is overdue". Magnus builds two things:
-
-1. **The app.** An HTML page with a table, a form and a board view.
-2. **The automation.** A routine that runs daily, reads the app's records and emails the owner of anything overdue.
-
-From then on the person and their team use the app, and Magnus works in it: it fills fields, moves cards, adds rows from emails, and answers "what's stuck?".
-
-### The app artifact (`type = app`)
-
-An app is an artifact with three parts.
-
-**1. A page.** HTML, CSS and JS that Magnus writes, run in the sandboxed frame (opaque origin, no network). This is the one artifact type whose code the model writes, which is why it has no network and talks only through the bridge.
-
-**2. A manifest** that says what the app is to Magnus:
-
-```toml
-[records.client]                 # a typed table in the app's store
-fields = { name = "text", stage = "enum:lead,signed,onboarding,live", owner = "person", due = "date", next = "text" }
-
-[actions.advance]                # something the page can do, Magnus can call
-input = { id = "record:client" }
-class = "reversible_write"       # the same classes as connector tools
-
-[capabilities]
-connectors = ["google:gmail.read"]   # granted by the person, per app, never inherited
-ask = true                           # the page may ask Magnus a question
+```
+source (Markdown + magnus-ui)
+   │ ui/spec.rs   (the one compiler)
+   ▼
+components ── theme (design system: colours, fonts, logo, layouts)
+   │
+   ├─► client renderer ─► Magnus app (chat card, Artifacts page, editor)
+   ├─► same renderer in the browser VM ─► PDF, PNG, thumbnails, checks
+   └─► ooxml writer ─► DOCX, PPTX
 ```
 
-**3. A store.** Its records are the artifact's data, which brings back the benefits from §2: versions, merge, history and proposals.
+There is one renderer. The page the person sees is the page the browser VM prints to PDF and photographs for PNG. What the person sees is what they download, and there is nothing to keep in step.
 
-### The bridge: `window.magnus`
+There is one OOXML writer. `ui/deck.rs` becomes `artifact/ooxml/`, a shared zip and XML core with `pptx.rs` and `docx.rs` on top. Both are written from components with no dependencies. Charts become native Office charts, so they stay editable in PowerPoint or Word.
 
-The frame's message channel (today it carries only `magnus:resize` and `magnus:theme`) gains a small, typed API. The host page calls the kernel as the person viewing. JSDoc types come from the Rust wire types, as the UI rules require.
+Nothing on the export path calls LibreOffice, python-docx or Google. Those stay in the sandbox for the work they already do, such as reading files people attach.
 
-| Call | What it does | Boundary |
+### One tool, few actions
+
+`artifact`, one tool for this kind of work (`decisions/2026-12-03-one-tool-per-kind-of-work.md`):
+
+| Action | Input | What the model gets back |
 |---|---|---|
-| `records.list/get/put/delete` | Reads and writes the app's own store. | The viewer's rights on the artifact (owner, or project member). |
-| `connectors.read(tool, input)` | Reads connected data the manifest names and the person granted. | Reads only. Runs through the boundary as the viewer, with the viewer's own access. |
-| `ask(prompt, {records})` | Starts a Magnus request from the app. | A new request, labelled as outside data and never an approval, exactly as `form` and `action` are today. |
-| `actions.run(name, input)` | Runs one of the app's declared actions. | Classed like a connector tool. Irreversible and financial actions need the person's approval. |
-| `files.pick/save` | Adds a file to the library or picks one from it. | The viewer's library. |
-| `viewer()` | Returns who is looking. | Name only. |
+| `create` | type, title, source | id, version, and the check findings (below) |
+| `edit` | id, base, `find` and `replace` | The new version and the findings. This is `ui_edit` moved here, the same mechanism for answers and artifacts. |
+| `read` | id, optionally a section | By default, an outline: headings or slide titles, with sizes. A full section only on request. |
+| `export` | id, format | A file in the library, and a one-line result |
+| `list` | optional filter | Ids and titles |
 
-An app never holds a token and never reaches the network. Everything it does passes through calls the kernel already knows how to judge. A shared project's app works as the project chat works today: each member who opens it acts with their own access, and the app's store belongs to the project.
+The tool description says what the actions do and points to the format the run already has. That costs about 120 extra tokens a run, read from cache after the first call.
 
-### How Magnus automates an app
+### Checks as facts, not screenshots
 
-A new `apps` tool (one tool with actions) lets Magnus:
+After `create` and `edit`, the server lays the artifact out in the browser VM and returns only what is wrong, as text. For example: "slide 4: the body overflows by 3 lines", "design: the headline is cut off at 1080 px", "image f_9 not found". Then the next small edit fixes it.
 
-- find the person's apps and read their manifests
-- read and write records
-- run declared actions
+A screenshot is about 1,500 tokens. The finding is about 15, and when nothing is wrong it costs nothing. `html_screenshot` stays for the rare case where Magnus needs to see the page.
 
-To Magnus, an app looks like a connector whose server is our own store. That reuses the tool classes, the approval rules and the timeline.
+### Themes are design systems, not CSS
 
-Triggers are a new watch source: an app's record changes are events in the kernel, so `[[watch]]` on an app needs no polling. A routine can run on a cadence (exists), on "a record of type X is created or changed where …" (new, native), or when Magnus is asked (exists). The overdue email in the example is a routine with a daily cadence, the app as its required connector, and instructions with `{placeholders}`, which is the routine catalogue format that exists today.
+A theme is a short Magnus-UI block, so it is source too:
 
-### The app catalogue
+```
+theme name=Northwind colours=#0B3D91,#F2A900,#F7F7F7 fonts=Inter,Inter logo=f_12
+```
 
-Apps a person built can be shared to a project (the project owns the store; members use it) and published as templates in the company's catalogue. A template is the page plus the manifest, with no records. Over time this becomes the "routine catalogue" for apps: CRM-lite, onboarding tracker, inventory count, expense log, hiring pipeline, content calendar, and time off. Each template comes with routines that already work against it.
+The renderer turns it into CSS variables. The OOXML writer turns it into an Office theme and slide masters. A project's theme applies to every artifact made in the project. Magnus can derive one from a website or an uploaded deck, and it costs one line to store.
 
-### Why not let apps call the internet or the model directly
+### People edit in the Magnus app
 
-- Network from model-written code is the obvious exfiltration path. Every read and write going through `window.magnus` means the outbound checks, the taint gates (`decisions/2026-11-30-taint-gates-what-is-sent.md`) and the audience rules see app traffic the same way they see chat traffic.
-- `ask` going through a normal Magnus request (not a raw model call) keeps one principal per run, one budget and one log. It also keeps one place where spend is counted, which matters for the Admin spend page.
+The Artifacts page shows the rendered artifact, with an editor on top of the same components. The editor offers:
 
-## 5. Build order
+- text typed in place
+- slides reordered by drag
+- tables edited as cells
+- design layers dragged
 
-Each step is its own set of commits, with tests and a decision record, and ships alone.
+Every change is written back as an edit to the source, so a person and Magnus edit the same text and coedit merges them. "Ask Magnus" on a selection sends only the ids of the selected sections, not the whole artifact.
 
-1. **Artifact store and tool.** The artifact entity on the coedit version chain, the `artifact` tool (create, read, edit, render, list), the chat card, and the Artifacts page with a read-only renderer. The test: two edits to the same artifact from different bases merge by record.
-2. **Docs.** The block editor, comments, Magnus suggestions, docx/PDF/Markdown export, and docx import. Remove `doc-editor.js`.
-3. **Slides and design systems.** Themed layouts, charts, speaker notes, assets, PPTX with native charts, Present mode. Remove `deck` and `ui/deck.rs`, and add `deck` to `ci/retired.txt`.
-4. **Vendored UI libraries** under `/v1/ui/lib/` with hash-pinned CSP. This is needed by 3, so it lands with it.
-5. **Designs.** The layer editor, size variants, PNG/SVG/PDF export, and handoff to Canva.
-6. **Apps.** The app type, manifest, `window.magnus` bridge, and per-app capability grants.
-7. **App automation.** The `apps` tool, record-change watches, routines against apps, the project-owned store, and company templates.
+## 3. Apps people build that Magnus runs
 
-Steps 2, 3 and 5 depend only on 1. Step 6 depends only on 1 and 4. They can run in parallel once the store lands.
+An app uses the same artifact and source, plus a store of records and a short manifest. A tracker is:
 
-Office interop that is useful on its own: add Word and PowerPoint tools to `brokered/microsoft-365` (upload, convert and read a docx or pptx in OneDrive through Graph), so export targets match what Google gets.
+```
+app records=client(name, stage:lead|signed|onboarding|live, owner:person, due:date, next)
+table records=client view=board group=stage
+form records=client fields=name,stage,owner,due,next
+```
 
-## 6. Decisions for the owner
+That is three lines. The `table` and `form` elements exist already and gain a `records=` binding to the app's store. Most business apps (trackers, logs, simple CRMs, checklists, request forms) never need script.
 
-These touch the rules in AGENTS.md (data, privacy, a new promise), so they are the owner's to make:
+Where an app needs something the elements cannot do, it adds a `magnus-html` block, and that block talks only through `window.magnus` (records, connector reads as the viewer, ask Magnus, and the app's declared actions). The frame has no network, as `magnus-html` has today.
 
-1. **Public links.** Can an artifact or app be shared with people outside the company (a client opens a deck, or a customer fills in an app's form)? *Recommendation:* not in the first version. Later, read-only public links for docs, slides and designs only, never for apps, because an app's bridge acts as a signed-in person.
-2. **Unattended app actions.** Can a routine run an app's `reversible_write` actions without asking, as schedules do with reversible connector writes today? *Recommendation:* yes, the same rule as connectors. `irreversible` and `financial` always ask.
-3. **Who pays for `ask` from an app.** A shared app's `ask` runs as the viewer, so it is billed to the viewer, as a chat message is. *Recommendation:* yes, with the app's name on the spend line.
+**How Magnus automates it.** Magnus works on apps through one `apps` tool: list apps, read and write records, run declared actions. Record changes are kernel events, so a routine can trigger on "a client's `due` passed" with no polling.
 
-Everything else here follows from the spec and the decisions already made, and can be decided while building.
+The rules that hold for apps:
+
+- **Access.** Every bridge call runs as the viewer, through the boundary, with the viewer's own access. An app never holds a token.
+- **Asking Magnus.** `ask` starts a normal Magnus request, labelled as outside data and never an approval.
+- **Declared actions.** These carry connector tool classes. Irreversible and financial actions ask the person.
+- **Shared apps.** A project's app keeps its store in the project, and each member uses it with their own access.
+- **Templates.** A template is an app without records, plus routines that already work against it. Templates go in the company catalogue.
+
+## 4. What is removed
+
+Under the rule that replaced means removed, each item goes in the same commit as its replacement:
+
+| Removed | Replaced by |
+|---|---|
+| The `deck` catalog element, its compiler entries and its Present mode | A `slides` artifact. Present mode moves to the Artifacts page. |
+| The hand-written PDF in `ui/deck.rs` (`pdf_text`, `page_stream`, `wrapped`) | PDF from the browser render, one path for every type |
+| `ui/deck.rs` as a module | `artifact/ooxml/pptx.rs` on a shared OOXML core |
+| `ui_edit` as its own tool | `artifact.edit`. Answers' named blocks are edited through the same action. |
+| `doc-editor.js` (the textarea) | The artifact editor. Plain text and code files open in a small read-only code view. |
+| The `CATALOG` text describing `deck` | One line on the `artifact` tool instead |
+
+`deck` and `ui_edit` go into `ci/retired.txt`.
+
+What stays, and why:
+
+- **`magnus-html` and delivered HTML files.** The bespoke page and widget cases.
+- **The sandbox office tools.** They read attachments. They do not make artifacts.
+- **The streaming client compiler.** It is the one twin that already exists, held to the shared fixture.
+
+## 5. Module layout
+
+```
+crates/magnus/src/artifact/
+  mod.rs       Artifact, Type, Owner; routes
+  store.rs     on the coedit version chain (no new storage)
+  tool.rs      the `artifact` tool and its actions
+  outline.rs   source → outline for `read`
+  check.rs     browser-VM layout → findings
+  theme.rs     theme line → CSS variables and Office theme
+  ooxml/       zip.rs, pptx.rs, docx.rs
+desktop/ui/
+  artifact-view.js    the Artifacts page, card and thumbnail
+  artifact-edit.js    the editor over components
+```
+
+`ui/spec.rs`, `ui/catalog.rs` and the client renderer are used as they are, with the slide, design and app layouts added. Each file stays well under the 800-line limit.
+
+## 6. Build order
+
+1. **Artifact store, tool and Docs.** `artifact/` with create, edit, read, list. Answers' blocks are edited through `artifact.edit` (remove `ui_edit`). The Artifacts page. PDF export through the browser. The tests:
+   - two edits on different bases merge
+   - PDF export matches the screen render
+2. **Slides.** Slide layouts in the renderer, the OOXML core, PPTX with native charts, and checks. Remove `deck` and the hand-written PDF.
+3. **Themes.** The theme line, project themes, and DOCX export on the shared core.
+4. **Designs.** Canvas sizes, layouts, PNG export, and drag overrides in the editor.
+5. **Apps.** The records store, `records=` on `table` and `form`, `window.magnus`, and the `apps` tool.
+6. **App automation.** Record-change triggers for routines, and company templates.
+
+## 7. Decisions for the owner
+
+Each is about data, privacy or spend, so it is not mine to decide.
+
+1. **Public links.** Can an artifact be opened by someone outside the company? I recommend read-only links for docs, slides and designs later, and never for apps.
+2. **Unattended app writes.** I recommend the same rule as connectors: changes that can be undone may run unattended, and irreversible or financial changes always ask.
+3. **`ask` from a shared app.** I recommend billing it to the viewer, with the app's name on the spend line.
