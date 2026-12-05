@@ -1,0 +1,12 @@
+[package]
+name = "magnus-local-proto"
+description = "What an answer from magnus-local, the agent on the person's own computer, may carry to Magnus."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -59,7 +59,7 @@ impl Reason {
         if r == NEW_DESTINATION {
             return Some(Reason::NewDestination);
         }
-        if r == LOCAL_ASK_FIRST || r == crate::desktop::ASK_RULE || r.starts_with(crate::rule_effects::PERSON_RULE) {
+        if r == LOCAL_ASK_FIRST || r == crate::their_computer::POLICY_ASK || r.starts_with(crate::rule_effects::PERSON_RULE) {
             return Some(Reason::AskFirst);
         }
         None
@@ -105,7 +105,7 @@ impl Reason {
 /// (2026-11-28-gates-beyond-the-invariants). Never a payment, the person's
 /// own ask-first rule, or their computer set to ask before every action.
 pub fn always_offered(rule: Option<&str>) -> bool {
-    rule == Some(crate::desktop::ASK_RULE) || Reason::of(rule).is_some_and(Reason::always)
+    rule == Some(crate::their_computer::POLICY_ASK) || Reason::of(rule).is_some_and(Reason::always)
 }
 
 /// A boundary action (spec rev 140, Boundary actions): a connector write, a

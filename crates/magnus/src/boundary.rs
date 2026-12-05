@@ -572,12 +572,13 @@ impl Kernel {
         let facts = ToolFacts::from(f);
         let outcome = policy::decide(&policies, person, Some(&run.task), &facts, untrusted, private)?;
         // A policy's ask is no longer an ask of its own (spec rev 140): Auto
-        // Review judges every boundary action. Only its denials stand here.
-        if let Outcome::Deny { reason, rule } = outcome {
-            return Ok(Err(self.deny(a, "policy", &reason, false, rule).await?));
+        // Review judges every boundary action. Only its denials stand here,
+        // except on the person's own computer, whose gate asks the person.
+        if let Outcome::Deny { reason, rule } = &outcome {
+            return Ok(Err(self.deny(a, "policy", reason, false, rule.clone()).await?));
         }
         let mut ask = None;
-        match self.local_gate(a, f, person) {
+        match self.their_computer_gate(a, f, person, &outcome) {
             Some(Err(why)) => return Ok(Err(self.deny(a, "policy", &why, false, None).await?)),
             Some(Ok(asked)) => ask = Some(asked),
             None => {}

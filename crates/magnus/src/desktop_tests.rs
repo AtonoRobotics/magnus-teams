@@ -1,9 +1,11 @@
 //! The bridge's server half: consent in the log, where each program stands,
 //! routing a call to the right computer, and the policy before it.
 use super::*;
+use crate::config::Person;
 use crate::log::Event;
-use crate::policy::decide;
+use crate::policy::{decide, Outcome, ToolFacts};
 use crate::state::State;
+use crate::their_computer::{ask_of, POLICY_ASK};
 use std::collections::BTreeMap;
 
 fn person(id: &str, groups: &[&str]) -> Person {
@@ -141,7 +143,7 @@ fn a_program_tool_runs_code_unless_classified_otherwise() {
     assert!(facts("desktop_photoshop", "x").is_none() && facts("blender", "x").is_none() && facts("desktop_blender", "a b").is_none());
     let p = Program { id: "blender", title: "Blender", classified: &[("list_objects", Risk::Read)] };
     assert!(executes_code(&p, "run_python") && !executes_code(&p, "list_objects"));
-    assert_eq!(crate::asks::Reason::of(Some(ASK_RULE)), Some(crate::asks::Reason::AskFirst), "the ask is not one of the four");
+    assert_eq!(crate::asks::Reason::of(Some(POLICY_ASK)), Some(crate::asks::Reason::AskFirst), "the ask is not one of the four");
 }
 
 fn read_tool() -> Facts {
@@ -154,11 +156,11 @@ fn by_default_code_in_a_program_asks_the_person() {
     let f = facts("desktop_blender", "run_python").unwrap();
     let out = decide(&BTreeMap::new(), &person("mo", &[]), None, &ToolFacts::from(&f), false, false).unwrap();
     assert!(matches!(out, Outcome::Ask { .. }), "{out:?}");
-    let (why, rule) = ask_of(&out, &f).unwrap().unwrap();
-    assert_eq!(rule.as_deref(), Some(ASK_RULE));
+    let (why, rule) = ask_of(&out, &f, "Mo's desk").unwrap().unwrap();
+    assert_eq!(rule.as_deref(), Some(POLICY_ASK));
     assert!(why.contains("runs code inside Blender"), "{why}");
     let out = decide(&BTreeMap::new(), &person("mo", &[]), None, &ToolFacts::from(&read_tool()), false, false).unwrap();
-    assert!(ask_of(&out, &read_tool()).is_none(), "a read asked by default");
+    assert!(ask_of(&out, &read_tool(), "Mo's desk").is_none(), "a read asked by default");
 }
 
 const RELAX_DESIGN: &str = r#"
@@ -173,7 +175,7 @@ fn an_admin_relaxes_it_for_a_group() {
     let f = facts("desktop_blender", "run_python").unwrap();
     let policies = BTreeMap::from([("org".to_string(), RELAX_DESIGN.to_string())]);
     let designer = decide(&policies, &person("ana", &["design"]), None, &ToolFacts::from(&f), false, false).unwrap();
-    assert!(matches!(designer, Outcome::Allow { .. }) && ask_of(&designer, &f).is_none(), "{designer:?}");
+    assert!(matches!(designer, Outcome::Allow { .. }) && ask_of(&designer, &f, "Mo's desk").is_none(), "{designer:?}");
     let other = decide(&policies, &person("mo", &["sales"]), None, &ToolFacts::from(&f), false, false).unwrap();
     assert!(matches!(other, Outcome::Ask { .. }), "the relaxation reached beyond its group: {other:?}");
 }
@@ -193,11 +195,11 @@ fn a_person_can_only_tighten_it() {
     let ask_first = r#"forbid(principal, action == Action::"execute", resource in App::"desktop_blender");"#;
     let policies = BTreeMap::from([("user/mo".to_string(), ask_first.to_string())]);
     let out = decide(&policies, &person("mo", &[]), None, &ToolFacts::from(&read_tool()), false, false).unwrap();
-    assert!(matches!(out, Outcome::Ask { .. }) && matches!(ask_of(&out, &read_tool()), Some(Ok(_))), "a person's forbid did not make a read ask: {out:?}");
+    assert!(matches!(out, Outcome::Ask { .. }) && matches!(ask_of(&out, &read_tool(), "Mo's desk"), Some(Ok(_))), "a person's forbid did not make a read ask: {out:?}");
     let never = r#"forbid(principal, action, resource in App::"desktop_blender");"#;
     let both = BTreeMap::from([("org".to_string(), RELAX_DESIGN.to_string()), ("user/ana".to_string(), never.to_string())]);
     let out = decide(&both, &person("ana", &["design"]), None, &ToolFacts::from(&f), false, false).unwrap();
-    assert!(matches!(ask_of(&out, &f), Some(Err(_))), "a person's forbid did not hold over the org's relaxation: {out:?}");
+    assert!(matches!(ask_of(&out, &f, "Mo's desk"), Some(Err(_))), "a person's forbid did not hold over the org's relaxation: {out:?}");
 }
 
 #[path = "desktop_e2e_tests.rs"]

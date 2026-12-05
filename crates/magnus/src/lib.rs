@@ -174,6 +174,7 @@ pub mod sub_agents;
 pub mod suggestions;
 pub(crate) mod tainted_recall;
 pub mod task_goal;
+pub mod their_computer;
 pub mod tls;
 pub(crate) mod token_endpoint;
 pub mod tool_gate;

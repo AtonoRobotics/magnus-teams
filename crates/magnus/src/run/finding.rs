@@ -49,7 +49,7 @@ const COMPUTER: &str = "computer";
 /// Whether a built-in is offered only once found: it needs a browser, a
 /// sandbox or the person's computer.
 fn on_demand(name: &str) -> bool {
-    decl(name).is_some_and(|d| matches!(d.offer, Offer::Run(Need::Browser | Need::Sandbox | Need::Computer)))
+    decl(name).is_some_and(|d| matches!(d.offer, Offer::Run(Need::Browser | Need::Sandbox | Need::Computer | Need::Screen)))
 }
 
 fn words_of(query: &str) -> Vec<String> {

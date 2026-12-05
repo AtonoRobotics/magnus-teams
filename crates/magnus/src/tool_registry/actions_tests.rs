@@ -22,7 +22,7 @@ fn tool_name(c: &Called) -> &str {
 fn every_spec() -> Vec<ToolSpec> {
     let mut v = crate::tools::builtin_specs(true, true, true, true);
     v.extend(crate::tools::chat_specs());
-    v.extend(crate::local::specs());
+    v.extend(crate::their_computer::specs());
     v
 }
 
@@ -93,7 +93,7 @@ fn a_call_is_the_call_of_its_actions_tool() {
 /// The person's computer is one tool, its actions its own tools.
 #[test]
 fn the_persons_computer_is_one_tool() {
-    let merged = merge(crate::local::specs());
+    let merged = merge(crate::their_computer::specs());
     assert_eq!(merged.len(), 1, "{:?}", merged.iter().map(|t| &t.name).collect::<Vec<_>>());
     assert_eq!(actions_of(&merged[0]), ["read", "write", "edit", "delete", "run", "capture", "click", "type", "key", "scroll"]);
     assert_eq!(called("their_computer", &json!({ "action": "click", "x": 3, "y": 4 })), tool("local_click", json!({ "x": 3, "y": 4 })));

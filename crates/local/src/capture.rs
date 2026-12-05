@@ -4,6 +4,7 @@
 use crate::Folders;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
+use magnus_local_proto::{IMAGE, MAX_IMAGE_BYTES};
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -11,9 +12,6 @@ use std::time::Duration;
 const CAPTURE_LIMIT_SECS: Duration = Duration::from_secs(40);
 const MAX_RECORD_SECONDS: u64 = 30;
 const DEFAULT_RECORD_SECONDS: u64 = 5;
-/// Prefixed to an image's base64, which the server turns back into an image.
-pub const IMAGE: &str = "IMAGE:";
-pub(crate) const MAX_IMAGE_BYTES: usize = 384 * 1024;
 
 /// The commands to try, in order, for one kind of capture on one system.
 fn commands(kind: &str, os: &str, out: &str, seconds: u64) -> Vec<Vec<String>> {

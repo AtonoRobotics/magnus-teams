@@ -179,7 +179,15 @@ mod tests {
     use super::*;
 
     fn computer() -> Computer {
-        Computer { id: "c1".into(), person: "alice".into(), name: "laptop".into(), folders: vec!["/home/alice/work".into()], mode: crate::local::Mode::Allow, removed: false }
+        Computer {
+            id: "c1".into(),
+            person: "alice".into(),
+            name: "laptop".into(),
+            folders: vec!["/home/alice/work".into()],
+            mode: crate::local::Mode::Allow,
+            removed: false,
+            os: crate::their_computer::Os::Unix,
+        }
     }
 
     #[test]

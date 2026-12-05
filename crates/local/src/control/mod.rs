@@ -123,7 +123,7 @@ pub async fn look() -> Result<String> {
         shot.height,
         shot.screen_width,
         shot.screen_height,
-        crate::capture::IMAGE,
+        magnus_local_proto::IMAGE,
         base64::engine::general_purpose::STANDARD.encode(jpeg)
     ))
 }

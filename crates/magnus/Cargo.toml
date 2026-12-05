@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 magnus-adapter-proto = { path = "../adapter-proto" }
 magnus-computerd-proto = { path = "../computerd-proto" }
+magnus-local-proto = { path = "../local-proto" }
 # The schema check and vsock ports a brokered connector's MCP server shares with Magnus's server.
 magnus-brokered-kit = { path = "../../brokered/kit" }
 anyhow = "1"

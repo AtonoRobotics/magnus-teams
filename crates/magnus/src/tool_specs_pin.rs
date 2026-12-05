@@ -25,7 +25,7 @@ fn lists() -> Vec<(String, Vec<ToolSpec>)> {
     // run offered fewer is offered fewer of the actions pinned above.
     let mut all = crate::tools::builtin_specs(true, true, true, true);
     all.extend(crate::tools::chat_specs());
-    all.extend(crate::local::specs());
+    all.extend(crate::their_computer::specs());
     let merged = crate::tool_registry::actions::merge(all);
     v.push(("merged".into(), merged.into_iter().filter(|t| crate::tool_registry::actions::merged(&t.name).is_some()).collect()));
     v
