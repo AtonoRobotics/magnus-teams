@@ -103,10 +103,12 @@ async fn a_start_and_what_it_records_are_one_write() {
     ready.before("kernel", Ev::SubAgent(crate::sub_agents::SubAgent { child: run.clone(), parent: "r_parent".into(), tools: vec![] }));
     ready.after("kernel", Ev::ReviewWoken { run: run.clone(), task: task.clone(), person: "mo".into(), reason: "test".into() });
     s.k.go(ready).await.unwrap();
+    // The run is woken and its driver writes too: read around its own
+    // `task_created`, never the log's last events.
     let db = s.store().await;
-    let rows = db.query("SELECT seq, kind, actor FROM public.events ORDER BY seq DESC LIMIT 3", &[]).await.unwrap();
-    let mut rows: Vec<(i64, String, String)> = rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
-    rows.reverse();
+    let at: i64 = db.query_one("SELECT seq FROM public.events WHERE kind = 'task_created' AND body->>'run' = $1", &[&run]).await.unwrap().get(0);
+    let rows = db.query("SELECT seq, kind, actor FROM public.events WHERE seq BETWEEN $1 AND $2 ORDER BY seq", &[&(at - 1), &(at + 1)]).await.unwrap();
+    let rows: Vec<(i64, String, String)> = rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
     let kinds: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
     assert_eq!(kinds[1], "task_created", "the run is not between what it records: {kinds:?}");
     assert_eq!(rows.iter().map(|r| r.2.as_str()).collect::<Vec<_>>(), ["kernel", "run:r_parent", "kernel"]);
@@ -121,13 +123,13 @@ async fn a_start_and_what_it_records_are_one_write() {
 async fn a_refused_start_writes_nothing() {
     let s = server_with("", |_| Router::new()).await;
     s.k.emit("person:sam", Ev::KillSwitch { engaged: true }).await.unwrap();
-    let db = s.store().await;
-    let count = |db: tokio_postgres::Client| async move { db.query_one("SELECT count(*) FROM public.events", &[]).await.unwrap().get::<_, i64>(0) };
+    // Runs started: the server's own background writes are no start's.
+    let count = |db: tokio_postgres::Client| async move { db.query_one("SELECT count(*) FROM public.events WHERE kind = 'task_created'", &[]).await.unwrap().get::<_, i64>(0) };
     let before = count(s.store().await).await;
     let refused = s.k.admit(Start::new("mo", "read it", Origin::Sub { parent: "r_parent".into() })).await;
     assert!(refused.as_ref().is_err_and(|e| e.is::<crate::kernel::KillSwitchOn>()), "the kill switch did not refuse the start");
     let refused = s.k.start(Start::new("mo", "take a note", Origin::Request { by: "mo".into() }).given(Given { title: Some("t".into()), ..Default::default() })).await;
     assert!(refused.is_err());
-    assert_eq!(count(db).await, before, "a refused start wrote to the log");
+    assert_eq!(count(s.store().await).await, before, "a refused start wrote to the log");
     s.done().await;
 }
