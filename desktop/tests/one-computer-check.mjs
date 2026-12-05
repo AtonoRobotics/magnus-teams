@@ -21,6 +21,7 @@ const { page, calls, sandbox } = load({
 });
 sandbox.paint = (el, html) => { el.innerHTML = html; };
 sandbox.Magnus.localState = async () => null;
+sandbox.Magnus.loginStart = async () => null;
 
 // The list: the person's own computer, nothing to make, and never a shared
 // project's that a server from before still lists.
