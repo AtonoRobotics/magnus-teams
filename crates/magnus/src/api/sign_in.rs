@@ -456,8 +456,17 @@ pub(super) async fn browser_finish(
 /// Accept an invitation: the token with the new password activates the
 /// person, who then signs in normally. A bad, used or expired token, or
 /// one for someone no longer here, answers alike.
-pub(super) async fn accept_invite(State(k): K, Extension(t): Extension<Transport>, ConnectInfo(peer): ConnectInfo<SocketAddr>, Body(b): Body<req::AcceptInvite>) -> ApiResult {
+pub(super) async fn accept_invite(
+    State(k): K,
+    Extension(t): Extension<Transport>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Body(b): Body<req::AcceptInvite>,
+) -> ApiResult {
     over_tls(&k, t, peer)?;
+    if !may_begin(&k, crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_begins());
+    }
     let token = b.token.as_str();
     let password = b.password.as_str();
     if password.chars().count() < k.cfg.sign_in.min_password_length {
@@ -480,7 +489,13 @@ fn h_escape(s: &str) -> String {
 fn reset_shell(title: &str, body: &str) -> Response {
     (
         StatusCode::OK,
-        [("content-type", "text/html; charset=utf-8")],
+        [
+            ("content-type", "text/html; charset=utf-8"),
+            ("cache-control", "no-store"),
+            ("referrer-policy", "no-referrer"),
+            ("x-frame-options", "DENY"),
+            ("content-security-policy", "frame-ancestors 'none'"),
+        ],
         format!(
             "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>body{{font-family:system-ui,sans-serif;max-width:28em;margin:4em auto;padding:0 1em;color:#1a1a1a}}input,button{{font:inherit}}input{{display:block;width:100%;box-sizing:border-box;margin:.4em 0 1em;padding:.5em}}button{{padding:.5em 1.2em}}.error{{color:#a00}}</style></head><body>{body}</body></html>"
         ),
@@ -494,9 +509,13 @@ pub(super) async fn reset_page(
     State(k): K,
     Extension(t): Extension<Transport>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
+    if !may_begin(&k, crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_begins());
+    }
     let token = q.get("token").map(|s| s.trim().to_string()).unwrap_or_default();
     if token.is_empty() || !k.accounts.reset_live(&token).await {
         return Ok(reset_shell("Link expired", "<h1>This recovery link is spent or expired.</h1><p>Ask for a new email and follow its link within the hour.</p>"));
@@ -515,9 +534,13 @@ pub(super) async fn reset_confirm(
     State(k): K,
     Extension(t): Extension<Transport>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
     Form(f): Form<std::collections::HashMap<String, String>>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
+    if !may_begin(&k, crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_begins());
+    }
     let token = f.get("token").map(|s| s.trim().to_string()).unwrap_or_default();
     let password = f.get("password").cloned().unwrap_or_default();
     if f.get("confirm").map(|s| s.as_str()) != Some(password.as_str()) {
@@ -541,7 +564,7 @@ pub(super) async fn reset_confirm(
     })
 }
 
-pub(super) async fn sign_out(State(k): K, h: HeaderMap) -> ApiResult {
+pub(super) async fn sign_out(State(k): K, Extension(t): Extension<Transport>, h: HeaderMap) -> ApiResult {
     let Some(token) = credential(&h) else { return refuse(StatusCode::UNAUTHORIZED, "not signed in") };
     match k.accounts.sign_out(token).await {
         Ok(Some(s)) => {
@@ -550,8 +573,9 @@ pub(super) async fn sign_out(State(k): K, h: HeaderMap) -> ApiResult {
         Ok(None) => {}
         Err(e) => return Ok(internal(e)),
     }
+    let secure = if t == Transport::Tls { "; Secure" } else { "" };
     let mut r = Json(json!({ "ok": true })).into_response();
-    if let Ok(v) = format!("{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0").parse() {
+    if let Ok(v) = format!("{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}").parse() {
         r.headers_mut().insert("set-cookie", v);
     }
     Ok(r)
@@ -560,3 +584,18 @@ pub(super) async fn sign_out(State(k): K, h: HeaderMap) -> ApiResult {
 #[cfg(test)]
 #[path = "sign_in_off_tests.rs"]
 mod off_tests;
+
+#[cfg(test)]
+mod reset_shell_tests {
+    use super::*;
+
+    #[test]
+    fn reset_shell_sets_no_store_no_referrer_and_clickjacking_headers() {
+        let r = reset_shell("Test", "<p>hi</p>");
+        let h = r.headers();
+        assert_eq!(h.get("cache-control").and_then(|v| v.to_str().ok()), Some("no-store"));
+        assert_eq!(h.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("no-referrer"));
+        assert_eq!(h.get("x-frame-options").and_then(|v| v.to_str().ok()), Some("DENY"));
+        assert_eq!(h.get("content-security-policy").and_then(|v| v.to_str().ok()), Some("frame-ancestors 'none'"));
+    }
+}

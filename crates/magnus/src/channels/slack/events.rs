@@ -52,12 +52,40 @@ async fn events(State(k): K, headers: HeaderMap, body: Bytes) -> Response {
     }
 }
 
+fn interaction_dedup_key(v: &Value) -> Option<String> {
+    if let Some(id) = v["trigger_id"].as_str().filter(|s| !s.is_empty()) {
+        return Some(format!("ix:{id}"));
+    }
+    let msg = v.pointer("/container/message_ts").and_then(Value::as_str).or_else(|| v.pointer("/message/ts").and_then(Value::as_str)).filter(|s| !s.is_empty());
+    let ts = v.pointer("/actions/0/action_ts").and_then(Value::as_str).or_else(|| v["action_ts"].as_str()).filter(|s| !s.is_empty());
+    match (msg, ts) {
+        (Some(m), Some(t)) => Some(format!("ix:{m}:{t}")),
+        (None, Some(t)) => Some(format!("ix:{t}")),
+        _ => None,
+    }
+}
+
 async fn interactivity(State(k): K, headers: HeaderMap, body: Bytes) -> Response {
     if let Some(status) = refusal(&k, &headers, &body) {
         return status.into_response();
     }
     let payload = url::form_urlencoded::parse(&body).find(|(name, _)| name == "payload").map(|(_, v)| v.into_owned());
     let Some(v) = payload.and_then(|p| serde_json::from_str::<Value>(&p).ok()) else { return StatusCode::BAD_REQUEST.into_response() };
-    tokio::spawn(inbound::interaction(k.clone(), v));
+    if interaction_dedup_key(&v).is_none_or(|key| k.slack.taken.first(&key)) {
+        tokio::spawn(inbound::interaction(k.clone(), v));
+    }
     StatusCode::OK.into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interaction_dedup_key_prefers_trigger_id_and_falls_back_to_action_ts() {
+        assert_eq!(interaction_dedup_key(&json!({ "trigger_id": "123.456.abc" })).as_deref(), Some("ix:123.456.abc"));
+        assert_eq!(interaction_dedup_key(&json!({ "container": { "message_ts": "1700.1" }, "actions": [{ "action_ts": "1700.2" }] })).as_deref(), Some("ix:1700.1:1700.2"));
+        assert_eq!(interaction_dedup_key(&json!({ "action_ts": "1700.9" })).as_deref(), Some("ix:1700.9"));
+        assert_eq!(interaction_dedup_key(&json!({})), None);
+    }
 }
