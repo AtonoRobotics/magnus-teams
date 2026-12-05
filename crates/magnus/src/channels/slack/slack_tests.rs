@@ -485,6 +485,12 @@ fn a_mention_answers_in_its_thread_with_shared_scope() {
     });
 }
 
+/// How many times the checks of `task`'s answer ran: each run records its
+/// verdict.
+async fn checked(s: &Server, task: &str) -> usize {
+    s.k.log.load().await.unwrap().into_iter().filter(|e| matches!(&e.ev, Ev::Channel(Change::Checked { task: t, .. }) if t == task)).count()
+}
+
 /// The bug: an answer Slack would not take was checked again (thread read,
 /// classifier, Auto Review) and posted again every sweep, for ever, and
 /// its asker heard nothing.
@@ -495,12 +501,11 @@ fn an_answer_slack_will_not_take_is_checked_once_tried_a_few_times_then_given_up
         serve_task_model(&s).await;
         link_mo(&s).await;
         asked_in(&s, "t-gone", "C_GONE", false, "The launch is on Monday.").await;
-        let checked = || f.calls("conversations.replies").into_iter().filter(|b| b["channel"] == "C_GONE").count();
         let tried = || f.posted("C_GONE", Some("100.1")).len();
         let mut now = Utc::now();
         mention::sweep(&s.k, &slack(&s), now).await;
         let verdict = s.k.read(|st| st.channels.asked_in("t-gone").and_then(|a| a.verdict.clone()));
-        assert_eq!((checked(), tried()), (1, 1), "{verdict:?} {:?}", f.posted("DU_MO", None));
+        assert_eq!((checked(&s, "t-gone").await, tried()), (1, 1), "{verdict:?} {:?}", f.posted("DU_MO", None));
         assert!(s.k.read(|st| st.channels.asked_in("t-gone").is_some_and(|a| a.verdict.as_ref().is_some_and(|v| v.post) && !a.replied)));
         // Not again before its wait is over.
         mention::sweep(&s.k, &slack(&s), now).await;
@@ -510,7 +515,7 @@ fn an_answer_slack_will_not_take_is_checked_once_tried_a_few_times_then_given_up
             mention::sweep(&s.k, &slack(&s), now).await;
         }
         assert_eq!(tried(), outbox::SEND_TRIES_MAX as usize);
-        assert_eq!(checked(), 1, "the checks ran again");
+        assert_eq!(checked(&s, "t-gone").await, 1, "the checks ran again");
         let a = s.k.read(|st| st.channels.asked_in("t-gone").cloned()).unwrap();
         assert!(a.replied, "still waiting");
         // Mo is told in the app, once.
