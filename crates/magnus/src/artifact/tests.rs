@@ -122,3 +122,22 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
     assert!(l.cards("r2").is_empty());
     assert!(l.of("q", "a").is_none(), "only its person finds it");
 }
+
+/// Production, test.560: the browser made no PDF, and the export's error
+/// stopped the whole run. A failed export is the call's error, and the run
+/// goes on; Markdown is exported with no browser at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_export_is_the_call_s_error_and_the_run_goes_on() {
+    let s = server().await;
+    let run = crate::tools_core::tests::idle_run(&s).await;
+    let r = s.k.read(|st| st.runs[&run].clone());
+    let w = Write { person: "mo", run: Some(&run), title: None, text: DOC };
+    let Wrote::Version { id, .. } = s.k.artifact_make(w, Kind::Doc).await.unwrap() else { panic!("not made") };
+    let said = |call: &str| s.k.read(|st| st.runs[&run].results.get(call).map(|r| (r.text.clone(), r.is_error)));
+    s.k.record_call(&r, "c1", "s1", super::EXPORT, &json!({ "id": id, "format": "pdf" })).await.expect("the run goes on");
+    let (text, is_error) = said("c1").expect("the call has a result");
+    assert!(is_error && text.contains("PDF"), "{text}");
+    s.k.record_call(&r, "c2", "s1", super::EXPORT, &json!({ "id": id, "format": "md" })).await.unwrap();
+    assert_eq!(said("c2").map(|(t, e)| (t.starts_with("Delivered plan.md"), e)), Some((true, false)));
+    s.done().await;
+}

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The sandbox guest for this checkout (rootfs.ext4, and computer.ext4, the
 # computer's base image), built from its own sandbox sources
-# (the guest program, check_tools.py, the image, and crates/computerd-proto,
+# (the guest program, check_tools.py, the image, the browser it carries
+# (browser/), and crates/computerd-proto,
 # whose requests the guest reads) and kept by their hash
 # under $MAGNUS_SANDBOX_STORE (default ~/magnus-ci/sandbox): built only when
 # they change, so tests and the server always run the image of the code.
@@ -18,7 +19,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/.."
 keep="${MAGNUS_SANDBOX_KEEP:-2}"
 case $keep in '' | *[!0-9]* | 0) echo "MAGNUS_SANDBOX_KEEP: a whole number above 0" >&2; exit 2 ;; esac
-h=$( { git rev-parse HEAD:sandbox; git rev-parse HEAD:crates/computerd-proto; git rev-parse HEAD:Cargo.lock; } | sha256sum | cut -c1-16)
+h=$( { git rev-parse HEAD:sandbox; git rev-parse HEAD:browser; git rev-parse HEAD:crates/computerd-proto; git rev-parse HEAD:Cargo.lock; } | sha256sum | cut -c1-16)
 store="${MAGNUS_SANDBOX_STORE:-$HOME/magnus-ci/sandbox}"
 d="$store/$h"
 mkdir -p "$store"

@@ -44,3 +44,15 @@ pieces of code doing the same thing.
   of the change.
 - A version on every change, with merge on a stale base, means the person
   and Magnus can both edit without locks and without losing work.
+
+## Found in the installed app (test.560)
+
+- The computers' browser never got the new sidecar. `sandbox/image.sh`
+  kept the image by a hash of `sandbox/`, `crates/computerd-proto` and
+  `Cargo.lock`, but `sandbox/build.sh` also copies `browser/` into it. So
+  a sidecar change left the image as it was, and the first export said "the
+  browser returned no PDF". The hash now covers `browser/`, and
+  `ci/sandbox-image-check.sh` (fast tier) fails when build.sh copies a
+  folder the hash leaves out.
+- That one failed export stopped the person's whole run. A failed export
+  is now the call's error result, and the run goes on.

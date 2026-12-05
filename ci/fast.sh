@@ -78,6 +78,7 @@ check sh ci/release-gate-check.sh
 check sh ci/release-queue-check.sh
 check sh ci/toolchain-check.sh
 check sh ci/egress-check.sh
+check sh ci/sandbox-image-check.sh
 check sh ci/strix-beta-host-check.sh
 check sh ci/no-scripts.sh
 check python3 -I sandbox/desktop/test_desktop.py

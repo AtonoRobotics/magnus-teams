@@ -133,7 +133,10 @@ impl Kernel {
             return Ok((format!("There is no artifact {id}."), true, None));
         };
         let (bytes, media_type) = match format {
-            "pdf" => (self.artifact_pdf(&run.id, &run.person, &text).await?, "application/pdf"),
+            "pdf" => match self.artifact_pdf(&run.id, &run.person, &text).await {
+                Ok(pdf) => (pdf, "application/pdf"),
+                Err(e) => return Ok((format!("The PDF could not be made: {e:#}."), true, None)),
+            },
             "md" => (text.into_bytes(), "text/markdown"),
             other => return Ok((format!("An artifact exports as pdf or md, not {other:?}."), true, None)),
         };
