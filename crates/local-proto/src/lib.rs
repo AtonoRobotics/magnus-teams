@@ -21,6 +21,10 @@ const JSON_ESCAPE_WIDTH: usize = 6;
 /// and a picture.
 pub const MAX_ANSWER_BODY_BYTES: usize = JSON_ESCAPE_WIDTH * MAX_TEXT_BYTES + MAX_IMAGE_B64_BYTES + ENVELOPE_BYTES;
 
+// A whole picture fits its base64 limit, and an answer its body.
+const _: () = assert!(MAX_IMAGE_B64_BYTES >= MAX_IMAGE_BYTES * 4 / 3);
+const _: () = assert!(MAX_ANSWER_BODY_BYTES > MAX_TEXT_BYTES + MAX_IMAGE_B64_BYTES);
+
 /// An answer's words and, after the last [`IMAGE`], its picture's base64
 /// (which never holds a colon).
 pub fn split(answer: &str) -> (&str, Option<&str>) {
@@ -69,11 +73,5 @@ mod tests {
         assert_eq!(split("a file that says IMAGE: here"), ("a file that says ", Some(" here")));
         assert_eq!(split("words IMAGE: then\nIMAGE:AAAA"), ("words IMAGE: then\n", Some("AAAA")));
         assert_eq!(split("no picture"), ("no picture", None));
-    }
-
-    #[test]
-    fn a_whole_picture_fits_its_base64_limit() {
-        assert!(MAX_IMAGE_B64_BYTES >= MAX_IMAGE_BYTES * 4 / 3);
-        assert!(MAX_ANSWER_BODY_BYTES > MAX_TEXT_BYTES + MAX_IMAGE_B64_BYTES);
     }
 }
