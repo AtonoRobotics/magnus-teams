@@ -26,7 +26,7 @@ fn platform_key(platform: &str) -> Option<&'static str> {
 /// The installer file the manifest names for `platform`, if it names one.
 pub(crate) fn installer_file(manifest: &Value, platform: &str) -> Option<String> {
     let f = manifest["platforms"][platform_key(platform)?]["file"].as_str()?;
-    (!f.is_empty() && !f.contains('/') && !f.contains("..")).then(|| f.to_string())
+    (!f.is_empty() && !f.contains("..") && f.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))).then(|| f.to_string())
 }
 
 pub fn router() -> Router<Arc<Kernel>> {
@@ -58,7 +58,9 @@ mod tests {
         assert_eq!(installer_file(&m, "linux").as_deref(), Some("Magnus_0.7.1_amd64.AppImage"));
         assert_eq!(installer_file(&m, "macos"), None);
         assert_eq!(installer_file(&json!({}), "windows"), None);
-        let odd = json!({ "platforms": { "windows-x86_64": { "file": "../latest.json" } } });
-        assert_eq!(installer_file(&odd, "windows"), None);
+        for bad in ["../latest.json", "a/b.exe", r"a\b.exe", "a.exe?x=1", "a.exe#frag", "a b.exe", ""] {
+            let odd = json!({ "platforms": { "windows-x86_64": { "file": bad } } });
+            assert_eq!(installer_file(&odd, "windows"), None, "should reject {bad:?}");
+        }
     }
 }

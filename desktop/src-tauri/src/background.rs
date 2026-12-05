@@ -138,6 +138,10 @@ mod login {
     pub(super) fn quoted(p: &Path) -> String {
         let mut s = String::from("\"");
         for c in p.display().to_string().chars() {
+            if c == '%' {
+                s.push_str("%%");
+                continue;
+            }
             if matches!(c, '"' | '`' | '$' | '\\') {
                 s.push('\\');
             }
@@ -147,11 +151,15 @@ mod login {
         s
     }
 
-    pub(super) fn entry(command: &Path) -> String {
-        format!(
+    pub(super) fn entry(command: &Path) -> Res<String> {
+        let raw = command.display().to_string();
+        if raw.contains('\n') || raw.contains('\r') {
+            return Err("the app path contains a line break".into());
+        }
+        Ok(format!(
             "[Desktop Entry]\nType=Application\nName=Magnus\nComment=Lets Magnus use this computer\nExec={} {BACKGROUND_ARG}\nX-GNOME-Autostart-enabled=true\n",
             quoted(command)
-        )
+        ))
     }
 
     pub fn is_on() -> Res<bool> {
@@ -159,11 +167,12 @@ mod login {
     }
 
     pub fn turn_on(command: &Path) -> Res<()> {
+        let content = entry(command)?;
         let f = file()?;
         if let Some(d) = f.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        std::fs::write(f, entry(command)).map_err(|e| e.to_string())
+        std::fs::write(f, content).map_err(|e| e.to_string())
     }
 
     pub fn turn_off() -> Res<()> {
@@ -249,8 +258,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_autostart_entry_starts_this_app_hidden_whatever_its_path() {
-        let e = login::entry(std::path::Path::new("/home/ana/Apps/My \"Magnus\" $1.AppImage"));
-        assert!(e.contains("Exec=\"/home/ana/Apps/My \\\"Magnus\\\" \\$1.AppImage\" --background\n"), "{e}");
+        let e = login::entry(std::path::Path::new("/home/ana/Apps/My \"Magnus\" $1 %U.AppImage")).unwrap();
+        assert!(e.contains("Exec=\"/home/ana/Apps/My \\\"Magnus\\\" \\$1 %%U.AppImage\" --background\n"), "{e}");
         assert!(e.starts_with("[Desktop Entry]\nType=Application\n"));
+        assert!(login::entry(std::path::Path::new("/home/ana/bad\nExec=evil")).is_err());
+        assert!(login::entry(std::path::Path::new("/home/ana/bad\rExec=evil")).is_err());
     }
 }
