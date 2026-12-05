@@ -65,7 +65,7 @@ async fn a_wrong_fact_is_forgotten_into_the_trash_at() {
 async fn a_run_the_person_said_nothing_in_forgets_nothing() {
     let s = server_with("", |_| Router::new()).await;
     let id = kept(&s, "m_notes", "Mo takes notes by hand.").await;
-    let (_, review) = s.k.create_run("review", "mo", "Look over mo's state.".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    let (_, review) = s.k.start(crate::start::Start::new("mo", "Look over mo's state.", crate::start::Origin::Background)).await.unwrap();
     for _ in 0..crate::tools_core::tests::POLLS {
         if s.k.read(|st| st.runs[&review].status != Status::Running) {
             break;

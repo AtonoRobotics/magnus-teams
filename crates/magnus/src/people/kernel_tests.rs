@@ -51,7 +51,7 @@ async fn an_admin_in_the_servers_own_directory_stops_others_work() {
     assert!(!lee.roles.iter().any(|r| r == "admin"), "lee has an admin role here: the test needs one only in the directory");
     assert_eq!(k.authority(&lee).await, Authority::Admin);
     k.emit("person:mo", schedule("sched_a")).await.unwrap();
-    let (task, _) = k.create_run("person:mo", "mo", "draft the letter".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    let (task, _) = k.start(crate::start::Start::new("mo", "draft the letter", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     assert!(k.tasks_for(&lee, 30).await.iter().any(|t| t["id"] == task.as_str()), "lee was not shown mo's task to stop");
     assert!(k.get_schedule(&lee, "sched_a").await.is_ok(), "lee was not shown mo's schedule");
     k.pause_schedule(&lee, "sched_a", None).await.unwrap();

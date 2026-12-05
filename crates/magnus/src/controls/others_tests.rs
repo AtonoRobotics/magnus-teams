@@ -38,7 +38,7 @@ async fn an_admin_stops_someone_elses_work_and_changes_none_of_it() {
     k.pause_schedule(&ana, "sched_a", None).await.unwrap();
     assert!(matches!(k.resume_schedule(&ana, "sched_a", None).await, Err(Refused::Denied(_))), "an admin resumed what was only paused");
     k.resume_schedule(&mo, "sched_a", None).await.unwrap();
-    let (task, _) = k.create_run("person:mo", "mo", "draft the letter".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    let (task, _) = k.start(crate::start::Start::new("mo", "draft the letter", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     let stopped = k.cancel_task(&sam, &task, None).await.unwrap();
     assert_eq!(stopped, json!({ "cancelled": task }), "the owner was shown what mo's task did");
     let told: Vec<String> = k.read(|st| st.inbox.items().values().filter(|i| i.person == "mo" && i.kind == "notice").map(|i| i.summary.clone()).collect());

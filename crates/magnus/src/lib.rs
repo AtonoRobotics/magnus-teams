@@ -165,13 +165,13 @@ pub mod sign_in_name;
 pub mod spawn;
 pub mod spend;
 pub mod staging;
+pub(crate) mod start;
 pub mod state;
 #[cfg(test)]
 mod state_canonical_tests;
 pub mod sub_agents;
 pub mod suggestions;
 pub(crate) mod tainted_recall;
-pub(crate) mod task_budget;
 pub mod task_goal;
 pub mod tls;
 pub(crate) mod token_endpoint;

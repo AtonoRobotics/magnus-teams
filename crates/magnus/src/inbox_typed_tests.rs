@@ -5,7 +5,6 @@
 use crate::admin_app::tests::{server_with, Server};
 use crate::config::Person;
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use axum::Router;
 use serde_json::json;
 
@@ -24,7 +23,7 @@ async fn logged(s: &Server) -> String {
 
 /// A card of `kind` on a run of mo's, waiting on tool call `c1`.
 async fn card(s: &Server, kind: &str) -> String {
-    let (_, run) = s.k.create_run("person:mo", "mo", "take a note".into(), vec![], NewRun::default()).await.unwrap();
+    let (_, run) = s.k.start(crate::start::Start::new("mo", "take a note", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     let r = s.k.read(|st| st.runs[&run].clone());
     s.k.item(&r, kind, "Which key should I use?".into(), json!({ "call_id": "c1" })).await.unwrap()
 }

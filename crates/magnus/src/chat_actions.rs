@@ -11,10 +11,10 @@ use crate::api_error::{refuse, ApiResult};
 use crate::chat_thread::{Entry, Kind};
 use crate::conversation::personal::Personal;
 use crate::conversation::Conversation;
-use crate::events::{ChatOrigin, Ev};
+use crate::events::Ev;
 use crate::extract::Caller;
-use crate::kernel::{new_id, Kernel, NewRun};
-use crate::tools::Label;
+use crate::kernel::{new_id, Kernel};
+use crate::start::{Given, Origin, Start};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -101,8 +101,7 @@ async fn resend(State(k): K, Caller(p): Caller, Path((thread, entry)): Path<(Str
     });
     // Admitted before anything changes; then the new turn, the hiding and
     // the end of the superseded work are written together (`chat_turn`).
-    let project = k.read(|s| s.project_of(&thread));
-    let again = crate::chat_turn::Again { text, model, files, project };
+    let again = crate::chat_turn::Again { text, model, files };
     Ok(match k.send_again(&p.id, &thread, &entries, message, again).await {
         Ok(task) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task }))).into_response(),
         Err(e) => internal(e),
@@ -223,15 +222,9 @@ async fn task(State(k): K, Caller(p): Caller, Path((thread, entry)): Path<(Strin
     let from_run = k.read(|s| e.task_id.as_ref().and_then(|t| s.tasks.get(t)).map(|t| t.run_id.clone()));
     // The files the message came with go with the task made from it.
     let files = k.read(|s| e.task_id.as_ref().and_then(|t| s.tasks.get(t)).filter(|_| e.kind == Kind::Message).map(|t| t.files.clone()).unwrap_or_default());
-    let o = NewRun {
-        chat: Some(ChatOrigin { thread: thread.clone(), turn: false, from_run, conversation: Kernel::transcript_of(&entries[..=at]), opener: None, spoken: false }),
-        files,
-        label: (label != Label::PRINCIPAL).then_some(label),
-        project: k.read(|s| s.project_of(&thread)),
-        title: Some(text.lines().next().unwrap_or_default().chars().take(80).collect()),
-        ..Default::default()
-    };
-    Ok(match k.create_run(&format!("person:{}", p.id), &p.id, text, vec![], o).await {
+    let origin = Origin::FromThread { thread, from_run, conversation: Kernel::transcript_of(&entries[..=at]) };
+    let given = Given { files, label: Some(label), title: Some(text.lines().next().unwrap_or_default().chars().take(80).collect()), ..Default::default() };
+    Ok(match k.start(Start::new(&p.id, text, origin).given(given)).await {
         Ok((task, _)) => (StatusCode::CREATED, Json(json!({ "task_id": task }))).into_response(),
         Err(e) => internal(e),
     })

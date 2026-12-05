@@ -154,8 +154,10 @@ pub(super) async fn submit(State(k): K, Caller(p): Caller, Body(b): Body<Value>)
             Err(e) => return Ok(internal(e)),
         }
     }
-    let o = crate::kernel::NewRun { model, reasoning, files, project, ..Default::default() };
-    Ok(match k.create_run(&format!("person:{}", p.id), &p.id, text, crate::attachment::from_request(&b), o).await {
+    let given = crate::start::Given { model, reasoning, files, project, ..Default::default() };
+    let mut start = crate::start::Start::new(&p.id, text, crate::start::Origin::Request { by: p.id.clone() }).given(given);
+    start.attachments = crate::attachment::from_request(&b);
+    Ok(match k.start(start).await {
         Ok((task, run)) => (StatusCode::CREATED, Json(json!({ "task_id": task, "run_id": run }))).into_response(),
         Err(e) => internal(e),
     })

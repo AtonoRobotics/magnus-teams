@@ -860,8 +860,8 @@ fn a_tainted_runs_report_waits_for_its_persons_approval() {
         let (s, f) = server(true).await;
         set_report(&s, "C_REPORTS", "reports").await;
         link_mo(&s).await;
-        let tainted = crate::kernel::NewRun { label: Some(crate::tools::Label { untrusted: true, private: true }), ..Default::default() };
-        let (_, run) = s.k.create_run("person:mo", "mo", "Post the weekly orders report".into(), vec![], tainted).await.unwrap();
+        let tainted = crate::start::Given { label: Some(crate::tools::Label { untrusted: true, private: true }), ..Default::default() };
+        let (_, run) = s.k.start(crate::start::Start::new("mo", "Post the weekly orders report", crate::start::Origin::Request { by: "mo".into() }).given(tainted)).await.unwrap();
         until("the run stops", || s.k.read(|st| st.runs[&run].status != crate::state::Status::Running)).await;
         s.k.emit("person:mo", Ev::Resumed { run: run.clone() }).await.unwrap();
         assert!(s.k.read(|st| st.runs[&run].untrusted && st.runs[&run].private));

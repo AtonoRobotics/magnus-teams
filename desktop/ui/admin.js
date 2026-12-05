@@ -25,12 +25,14 @@
 
 /** How often the app asks which kill switches are on. */
 const ADMIN_STOPS_POLL_MS = 5000;
+/** How long a kill-switch banner stays visible before auto-dismissing. */
+const STOP_BANNER_MS = 8000;
 
 /** The Admin view's sections, in the order its sub-navigation shows them. */
 const ADMIN_SECTIONS = [["overview", "Overview"], ["company", "Company"], ["people", "People"], ["agents", "Agents"], ["models", "Models"], ["spend", "Spend"], ["connectors", "Connectors"], ["rules", "Rules"], ["security", "Security"], ["operations", "Operations"]];
 
-/** @type {{standing: ?AdminStanding, stops: Stop[], sections: Map<string, AdminRender>, levels: KillLevel[], poll: any, stepping: ?Promise<boolean>}} */
-const AdminState = { standing: null, stops: [], sections: new Map(), levels: [], poll: null, stepping: null };
+/** @type {{standing: ?AdminStanding, stops: Stop[], dismissed: Set<string>, bannerTimer: any, bannerKeys: string, sections: Map<string, AdminRender>, levels: KillLevel[], poll: any, stepping: ?Promise<boolean>}} */
+const AdminState = { standing: null, stops: [], dismissed: new Set(), bannerTimer: null, bannerKeys: "", sections: new Map(), levels: [], poll: null, stepping: null };
 
 /** Draw the section `name` (one of ADMIN_SECTIONS) with `render`.
  * @param {string} name @param {AdminRender} render */
@@ -93,6 +95,17 @@ function stepUp() {
   return AdminState.stepping;
 }
 
+/** Stable identity for one active stop notification so dismissal persists across polls.
+ * @param {Stop} s */
+function stopKey(s) {
+  return `${s.level}:${s.target || ""}:${s.at || ""}`;
+}
+
+/** Clear the banner auto-hide timer. */
+function clearStopBannerTimer() {
+  if (AdminState.bannerTimer) { clearTimeout(AdminState.bannerTimer); AdminState.bannerTimer = null; }
+}
+
 /** What a stop's banner says.
  * @param {Stop} s */
 function stopText(s) {
@@ -104,21 +117,67 @@ function stopText(s) {
   return `<strong>A kill switch is on.</strong> ${esc(who)} stopped ${esc(what)}${s.target && s.level !== "person" ? ` (${esc(s.target_name || s.target)})` : ""}${esc(at)}.`;
 }
 
-/** The banner shown while any stop affects the signed-in person. */
+/** Dismiss one stop banner (or all currently shown) immediately.
+ * @param {?string} key */
+function dismissStopBanner(key) {
+  if (key) AdminState.dismissed.add(key);
+  else for (const s of AdminState.stops) AdminState.dismissed.add(stopKey(s));
+  drawStopBanner();
+}
+
+/** The banner shown briefly when a stop affects the signed-in person; clickable to dismiss. */
 function drawStopBanner() {
   let el = $("#stop-banner");
-  if (!AdminState.stops.length) { el?.remove(); return; }
-  if (!el) { el = document.createElement("div"); el.id = "stop-banner"; el.setAttribute("role", "status"); document.body.append(el); }
+  const visible = AdminState.stops.filter(s => !AdminState.dismissed.has(stopKey(s)));
+  if (!visible.length) {
+    clearStopBannerTimer();
+    AdminState.bannerKeys = "";
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "stop-banner";
+    el.setAttribute("role", "status");
+    el.onclick = e => {
+      const target = /** @type {?HTMLElement} */ (e?.target);
+      const row = target?.closest?.("[data-stop-key]");
+      const key = row?.dataset?.stopKey || target?.closest?.("[data-dismiss-stop]")?.dataset?.dismissStop || null;
+      dismissStopBanner(key);
+    };
+    document.body.append(el);
+  }
   const link = AdminState.standing?.admin && !location.hash.startsWith("#/admin") ? ` <a href="#/admin">Open Admin</a>` : "";
-  paint(el, AdminState.stops.map(s => `<div class="banner bad" data-stop="${esc(s.level)}">${stopText(s)}${link}</div>`).join(""));
+  const keys = visible.map(stopKey).join("|");
+  paint(el, visible.map(s => {
+    const k = stopKey(s);
+    return `<div class="banner bad" data-stop="${esc(s.level)}" data-stop-key="${esc(k)}" title="Click to dismiss"><span>${stopText(s)}${link}</span><button type="button" class="stop-banner-close" data-dismiss-stop="${esc(k)}" aria-label="Dismiss">×</button></div>`;
+  }).join(""));
+  // Arm the auto-hide timer once per unique set of visible stops so the 5 s poll does not reset it.
+  if (keys !== AdminState.bannerKeys) {
+    AdminState.bannerKeys = keys;
+    clearStopBannerTimer();
+    const shownKeys = visible.map(stopKey);
+    if (typeof setTimeout === "function") {
+      AdminState.bannerTimer = setTimeout(() => {
+        AdminState.bannerTimer = null;
+        for (const k of shownKeys) AdminState.dismissed.add(k);
+        drawStopBanner();
+      }, STOP_BANNER_MS);
+    }
+  }
 }
 
 /** Ask which switches are on, and redraw what shows them. */
 async function adminPoll() {
   try { AdminState.stops = (await Server.stops.list({ background: true })).stops || []; }
   catch { return; }
+  const activeKeys = new Set(AdminState.stops.map(stopKey));
+  for (const k of [...AdminState.dismissed]) {
+    if (!activeKeys.has(k)) AdminState.dismissed.delete(k);
+  }
   drawStopBanner();
-  if ($("[data-admin-kill]")) drawKillControl();
+  if (killBoxes().length) drawKillControl();
 }
 
 /** After sign-in: whether this person administers, and the stops banner. */
@@ -157,7 +216,9 @@ function showKillControl() {
 /** At sign-out: nothing of this person's stays. */
 function adminStop() {
   clearInterval(AdminState.poll);
+  clearStopBannerTimer();
   AdminState.poll = null; AdminState.standing = null; AdminState.stops = [];
+  AdminState.dismissed.clear(); AdminState.bannerKeys = "";
   $("#stop-banner")?.remove();
   for (const box of killBoxes()) { box.hidden = true; paint(box, ""); }
   delete document.body.dataset?.adminBar;
@@ -192,7 +253,12 @@ async function onKillClick(e) {
       await Server.admin.press(level, chosen.target);
       toast(level === "server" ? "Everything is stopped." : `Stopped ${chosen.name}.`);
     } else if (free) {
-      await Server.admin.release(free.dataset.killRelease, free.dataset.killTarget || null);
+      const level = free.dataset.killRelease;
+      const target = free.dataset.killTarget || null;
+      await Server.admin.release(level, target);
+      // Clear the released stop immediately so the banner disappears at once.
+      AdminState.stops = AdminState.stops.filter(s => !(s.level === level && (s.target || null) === target));
+      drawStopBanner();
       toast("Released. Stopped tasks stay stopped until each is continued.");
     } else return;
   } catch (err) { if (!err.cancelled) toast(err.message); }

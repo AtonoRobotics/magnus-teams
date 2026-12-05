@@ -7,7 +7,6 @@ use crate::admin_app::tests::{server_with, Server};
 use crate::apps::CallError;
 use crate::config::Connector;
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use crate::tools::{Audience, Label, Risk};
 use crate::transport::fake::{Fake, Sent};
 use crate::transport::Kind;
@@ -34,7 +33,7 @@ fn facts(c: Connector, risk: Risk) -> Facts {
 
 /// mo's running run, and an action of it.
 async fn action(s: &Server) -> Action {
-    let (_, run) = s.k.create_run("person:mo", "mo", "send the note".into(), vec![], NewRun::default()).await.unwrap();
+    let (_, run) = s.k.start(crate::start::Start::new("mo", "send the note", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     Action { run, call_id: "c1".into(), step_id: "s1".into(), tool: "mail__send".into(), input: json!({ "to": "a@example.com" }), issuer: Issuer::Model }
 }
 

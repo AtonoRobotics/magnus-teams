@@ -28,7 +28,8 @@ async fn stopping_a_schedule_keeps_it_and_deleting_removes_it() {
         system: false,
     };
     k.emit("person:mo", set).await.unwrap();
-    let (task, run) = k.create_run("schedule:sched_b", "mo", "check the books".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    let sc = k.read(|st| st.arrangements.schedules().get("sched_b").cloned()).unwrap();
+    let (task, run) = k.start(crate::start::Start::new("mo", "check the books", crate::start::Origin::Schedule(Box::new(sc)))).await.unwrap();
     assert!(k.read(|st| st.tasks.get(&task).is_some_and(|t| t.schedule.as_deref() == Some("sched_b"))), "the run is not the schedule's");
 
     // Only its person, or someone who controls it, stops it.

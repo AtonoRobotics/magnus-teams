@@ -1,4 +1,4 @@
-//! Supporting types for `Kernel` (`Capture`, `KillSwitchOn`, `Admitted`, `NewRun`, `Live`).
+//! Supporting types for `Kernel` (`Capture`, `KillSwitchOn`, `Live`).
 
 use crate::events::Ev;
 use std::collections::HashMap;
@@ -30,37 +30,6 @@ impl std::fmt::Display for KillSwitchOn {
 }
 
 impl std::error::Error for KillSwitchOn {}
-
-/// A run `admit_new` let start: its ids, and the events that record it
-/// (its `TaskCreated`, and its shared threads with it), each as `actor`.
-pub(crate) struct Admitted {
-    pub task: String,
-    pub run: String,
-    pub actor: String,
-    pub evs: Vec<Ev>,
-}
-
-/// How a new run differs from a plain task.
-#[derive(Default)]
-pub struct NewRun {
-    pub experiment: Option<crate::events::ExperimentTag>,
-    pub chat: Option<crate::events::ChatOrigin>,
-    pub label: Option<crate::tools::Label>,
-    pub budget: Option<crate::config::Budget>,
-    /// Fixed ids, so a resent request finds the task it already created.
-    pub ids: Option<(String, String)>,
-    pub model: Option<(String, String)>,
-    pub reasoning: Option<String>,
-    pub title: Option<String>,
-    pub files: Vec<String>,
-    pub project: Option<String>,
-    /// Removable modules switched on or off for this run alone.
-    pub modules: std::collections::BTreeMap<String, bool>,
-    pub scope: Option<String>,
-    pub grant: Option<String>,
-    /// Its untrusted reads are quarantined, under this schema (`quarantine_runtime`).
-    pub quarantine: Option<serde_json::Value>,
-}
 
 pub(crate) fn notice_event(task: Option<String>, run: Option<String>, person: String, summary: String, details: serde_json::Value) -> (String, Ev) {
     let id = new_id("item");

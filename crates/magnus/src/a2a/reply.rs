@@ -12,8 +12,9 @@ use super::{APP, REJECTED};
 use crate::config::Person;
 use crate::events::Ev;
 use crate::inbox::Answer;
-use crate::kernel::{new_id, Kernel, NewRun};
+use crate::kernel::{new_id, Kernel};
 use crate::shared::post_check::{Gate, Send};
+use crate::start::{Given, Origin, Start};
 use crate::state::{Item, Status};
 use crate::tools::{Audience, Label};
 use serde_json::json;
@@ -57,15 +58,17 @@ impl Kernel {
         let name = self.read(|s| s.outside_agents.agent(&i.agent).map(|a| a.name.clone())).unwrap_or_else(|| i.agent.clone());
         let evs = match (item.kind.as_str(), decision) {
             (super::inbound::REQUEST_ITEM, "take_up") => {
-                let o = NewRun { label: Some(Label::UNTRUSTED), title: Some(format!("Request from {name}")), ..Default::default() };
-                let admitted = match self.admit_new(&actor, &p.id, objective(&name, &i.text), vec![], o).await {
-                    Ok(a) => a,
+                let given = Given { label: Some(Label::UNTRUSTED), title: Some(format!("Request from {name}")), ..Default::default() };
+                let start = Start::new(&p.id, objective(&name, &i.text), Origin::Request { by: p.id.clone() }).given(given);
+                let mut ready = match self.admit(start).await {
+                    Ok(r) => r,
                     Err(e) => return Ok(Answer::Invalid(format!("{e:#}"))),
                 };
-                let mut evs = vec![resolved, Ev::OutsideAgent(Change::RequestTakenUp { task: i.task.clone(), run: admitted.run.clone(), person: p.id.clone() })];
-                evs.extend(admitted.evs);
-                self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
-                self.wake(&admitted.run);
+                // The decision and the request taken up, ahead of the run, in its write.
+                let taken = Ev::OutsideAgent(Change::RequestTakenUp { task: i.task.clone(), run: ready.run.clone(), person: p.id.clone() });
+                ready.before(&actor, resolved);
+                ready.before(&actor, taken);
+                self.go(ready).await?;
                 return Ok(Answer::Ok);
             }
             (super::inbound::REQUEST_ITEM, "dismiss") | (REPLY_ITEM, "discard") => {

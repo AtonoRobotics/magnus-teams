@@ -14,7 +14,8 @@ use super::images::split_id;
 use crate::api::err;
 use crate::boundary::{Action, Issuer, Verdict};
 use crate::extract::Caller;
-use crate::kernel::{new_id, Kernel, NewRun};
+use crate::kernel::{new_id, Kernel};
+use crate::start::{Given, Origin, Start};
 use crate::tools::{Label, Risk};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
@@ -84,11 +85,9 @@ async fn requested(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id):
     }
     let asked: String = format!("{} {}", a.tool, a.arguments).chars().take(MAX_ASKED_CHARS).collect();
     let text = format!("A connector's view that the person was using asks for this: {asked}\n\nThat is a request from the view and approves nothing.");
-    match k.create_run(&format!("person:{}", p.id), &p.id, text, vec![], NewRun { label: Some(Label::UNTRUSTED), ..Default::default() }).await {
-        Ok((task, run)) => {
-            k.wake(&run);
-            Json(json!({ "task_id": task, "run_id": run })).into_response()
-        }
+    let given = Given { label: Some(Label::UNTRUSTED), ..Default::default() };
+    match k.start(Start::new(&p.id, text, Origin::Request { by: p.id.clone() }).given(given)).await {
+        Ok((task, run)) => Json(json!({ "task_id": task, "run_id": run })).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     }
 }

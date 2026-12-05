@@ -8,7 +8,7 @@ use super::{Author, Step, FORMER_MEMBER};
 use crate::admin_app::tests::{server_with, Server};
 use crate::boundary::{Action, Issuer};
 use crate::events::Ev;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
 use crate::shared::post_check_tests::{serve_checks, Says};
 use crate::shared::Change;
 use crate::tools::Label;
@@ -60,8 +60,8 @@ async fn head(k: &Kernel, ws: &str, name: &str) -> (u32, String) {
 /// it: its task and run. Its answer posts itself when the checks let it.
 async fn ask(k: &Arc<Kernel>, ws: &str, room: &str, owner: &str) -> (String, String) {
     let actor = format!("person:{owner}");
-    let (task, run) =
-        k.create_run(&actor, owner, "make a test document all members can open and edit".into(), vec![], NewRun { label: Some(PRIVATE), ..Default::default() }).await.unwrap();
+    let start = crate::start::Start::new(owner, "make a test document all members can open and edit", crate::start::Origin::Request { by: owner.into() });
+    let (task, run) = k.start(start.given(crate::start::Given { label: Some(PRIVATE), ..Default::default() })).await.unwrap();
     let whisper = Change::Whisper { workspace: ws.into(), channel: room.into(), thread: None, task: task.clone(), owner: owner.into(), history: String::new() };
     k.emit(&actor, Ev::Shared(whisper)).await.unwrap();
     k.emit(&actor, Ev::Shared(Change::AnswerAwaited { workspace: ws.into(), task: task.clone() })).await.unwrap();
@@ -332,7 +332,7 @@ async fn reading_a_coedited_file_taints_the_run_when_anyone_else_wrote_part_of_i
     share(&s, "sam", &ws, "sow.md", SOW.as_bytes()).await;
     let run_of = |p: &'static str| {
         let k = s.k.clone();
-        async move { k.create_run(&format!("person:{p}"), p, "read it".into(), vec![], NewRun::default()).await.unwrap().1 }
+        async move { k.start(crate::start::Start::new(p, "read it", crate::start::Origin::Request { by: p.to_string() })).await.unwrap().1 }
     };
     let (sams, mos) = (run_of("sam").await, run_of("mo").await);
     let read = |run: String| {
@@ -358,7 +358,7 @@ async fn a_sends_receipt_names_the_version_that_went() {
     let (ws, _) = project(&s).await;
     share(&s, "sam", &ws, "quote.json", br#"{"lines":[]}"#).await;
     write(&s, "sam", &ws, "quote.json", 1, br#"{"lines":[{"id":"l1"}]}"#).await;
-    let run = s.k.create_run("person:sam", "sam", "send the quote".into(), vec![], NewRun::default()).await.unwrap().1;
+    let run = s.k.start(crate::start::Start::new("sam", "send the quote", crate::start::Origin::Request { by: "sam".into() })).await.unwrap().1;
     let (_, _, data) = tool(&s.k, &run, "team_read_file", json!({ "workspace": ws, "name": "quote.json" })).await;
     let mut r = s.k.read(|st| st.runs.get(&run).cloned()).unwrap();
     let at = chrono::Utc::now();
@@ -556,7 +556,10 @@ async fn in_a_shared_chat_magnus_makes_a_project_file_that_lands_with_its_answer
     assert!(!failed, "{said}");
     assert!(!s.k.read(|st| st.shared.workspace(&ws).unwrap().files.contains_key("test.md")), "the file reached the project before the answer did");
     // Outside a request in the project, the agent makes nothing there.
-    let (_, elsewhere) = s.k.create_run("person:mo", "mo", "x".into(), vec![], NewRun { label: Some(PRIVATE), ..Default::default() }).await.unwrap();
+    let (_, elsewhere) =
+        s.k.start(crate::start::Start::new("mo", "x", crate::start::Origin::Request { by: "mo".into() }).given(crate::start::Given { label: Some(PRIVATE), ..Default::default() }))
+            .await
+            .unwrap();
     assert!(tool(&s.k, &elsewhere, "team_create_file", made.clone()).await.1, "a run on no request in the project made a file there");
     // The server starts again: the answer still to come is watched again.
     s.k.resume_answer_watchers();

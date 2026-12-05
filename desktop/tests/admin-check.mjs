@@ -169,6 +169,11 @@ function harness({ admin: isAdmin = true, stops = [], fail = {} } = {}) {
   const seen = harness({ stops: [other] });
   await vm.runInContext("adminStart()", seen);
   assert.match(seen.els.get("#stop-banner").html, /Lee stopped Mo&#39;s agents 2 min ago\./, "an admin's banner does not name who stopped someone else's agents");
+  // Clicking the banner dismisses it immediately and subsequent polls do not re-show the same stop.
+  seen.els.get("#stop-banner").onclick({ target: { closest: () => null } });
+  assert.ok(!seen.els.has("#stop-banner"), "clicking the kill-switch banner did not dismiss it");
+  await vm.runInContext("adminPoll()", seen);
+  assert.ok(!seen.els.has("#stop-banner"), "poll re-showed a dismissed kill-switch banner");
 }
 
 // The step-up sheet and every admin form lay out as a column: `.stack` is a

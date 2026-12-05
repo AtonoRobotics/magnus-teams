@@ -5,8 +5,9 @@ use super::routes::{new_id, send, K};
 use super::{Change, Message};
 use crate::api_error::{refuse, ApiResult};
 use crate::events::Ev;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
 use crate::say::Said;
+use crate::start::{Given, Origin, Start};
 use crate::state::Run;
 use crate::tools::Label;
 use anyhow::Result;
@@ -53,13 +54,14 @@ impl Kernel {
         let here: Vec<&Message> = all.iter().filter(|m| thread.is_none() || m.thread == thread || Some(&m.id) == thread.as_ref()).collect();
         let shown = &here[here.len().saturating_sub(HISTORY_MESSAGES)..];
         let others = super::owner::from_others(person, shown.iter().map(|m| m.sender.as_str()));
-        let actor = format!("person:{person}");
-        let o = NewRun { label: Some(whisper_label(others)), model: said.pick.model, reasoning: said.pick.reasoning, files: said.files, ..Default::default() };
-        let (task, run) = self.create_run(&actor, person, said.text, vec![], o).await?;
-        // The thread is read from the channel when it is needed, never copied (`copies`).
-        let change = Change::Whisper { workspace: workspace.into(), channel: channel.into(), thread, task: task.clone(), owner: person.into(), history: String::new() };
-        self.emit(&actor, Ev::Shared(change)).await?;
-        self.wake(&run);
+        let given = Given { label: Some(whisper_label(others)), model: said.pick.model, reasoning: said.pick.reasoning, files: said.files, ..Default::default() };
+        let mut ready = self.admit(Start::new(person, said.text, Origin::Request { by: person.into() }).given(given)).await?;
+        // The thread is read from the channel when it is needed, never copied
+        // (`copies`); the run finds where it whispers from its first step.
+        let change = Change::Whisper { workspace: workspace.into(), channel: channel.into(), thread, task: ready.task.clone(), owner: person.into(), history: String::new() };
+        let by = ready.by().to_string();
+        ready.after(&by, Ev::Shared(change));
+        let (task, run) = self.go(ready).await?;
         Ok((task, run))
     }
 

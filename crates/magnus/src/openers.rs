@@ -24,8 +24,9 @@
 
 use crate::chat::derived;
 use crate::events::Opener;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
 use crate::run::{OPENER, OPENER_APP};
+use crate::start::{Given, Origin, Start};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -132,9 +133,9 @@ impl Kernel {
         let app_title = self.all_connectors().into_iter().find(|(c, _)| c.name == app).and_then(|(c, _)| c.title).unwrap_or_else(|| crate::connectors::title(app));
         let text = OPENER_APP.replace("{app}", &app_title);
         let title = title(&Opener { app: Some(app.to_string()), app_title: Some(app_title) });
-        let o = NewRun { ids: Some((task, run)), title: Some(title), ..Default::default() };
         // Magnus's own background work, as a review is: no conversation.
-        self.create_run("review", person, text, vec![], o).await?;
+        let given = Given { ids: Some((task, run)), title: Some(title), ..Default::default() };
+        self.start(Start::new(person, text, Origin::Background).given(given)).await?;
         Ok(())
     }
 
@@ -173,10 +174,9 @@ impl Kernel {
         if already_running {
             return Ok(false);
         }
-        let (task, run) = (crate::kernel::new_id("task"), crate::kernel::new_id("run"));
         let title = title(&Opener { app: None, app_title: None });
-        let o = NewRun { ids: Some((task, run)), title: Some(title), ..Default::default() };
-        self.create_run("review", person, OPENER.to_string(), vec![], o).await?;
+        let given = Given { title: Some(title), ..Default::default() };
+        self.start(Start::new(person, OPENER, Origin::Background).given(given)).await?;
         Ok(true)
     }
 }

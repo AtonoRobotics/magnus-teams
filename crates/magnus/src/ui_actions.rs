@@ -4,7 +4,8 @@
 //! the only route that resolves one.
 use crate::api::err;
 use crate::extract::Caller;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::tools::Label;
 use crate::ui::docs;
 use axum::extract::{Path, State};
@@ -75,12 +76,9 @@ async fn pressed(State(k): State<Arc<Kernel>>, Caller(p): Caller, Path((task, in
         c["label"].as_str().or(c["submit"].as_str()).unwrap_or_default(),
         c["request"].as_str().unwrap_or_default()
     );
-    let new_run = NewRun { label: Some(Label::UNTRUSTED), ..Default::default() };
-    match k.create_run(&format!("person:{}", p.id), &p.id, text, vec![], new_run).await {
-        Ok((task, run)) => {
-            k.wake(&run);
-            Json(json!({ "task_id": task, "run_id": run })).into_response()
-        }
+    let given = Given { label: Some(Label::UNTRUSTED), ..Default::default() };
+    match k.start(Start::new(&p.id, text, Origin::Request { by: p.id.clone() }).given(given)).await {
+        Ok((task, run)) => Json(json!({ "task_id": task, "run_id": run })).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     }
 }
