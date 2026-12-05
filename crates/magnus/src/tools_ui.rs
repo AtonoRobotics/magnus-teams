@@ -11,7 +11,9 @@ pub const BUILTINS: &[Builtin] = &[
 
 /// The rich-answer tools: run records the loop writes to the log itself,
 /// outside execute() (K21), declared here with their specs.
-pub const RECORDS: &[&str] = &["ui_catalog", crate::ui::docs::EDIT_TOOL, crate::ui::docs::SCREENSHOT_TOOL];
+/// The artifact tool's actions are records too (`artifact::ACTIONS`).
+pub const RECORDS: &[&str] =
+    &["ui_catalog", crate::ui::docs::SCREENSHOT_TOOL, crate::artifact::CREATE, crate::ui::docs::EDIT_TOOL, crate::artifact::READ, crate::artifact::LIST, crate::artifact::EXPORT];
 
 /// A task's contract, retired at rev 147: its stored calls still read as a record.
 pub const RETIRED_CONTRACT: &str = "task_contract";
@@ -20,7 +22,6 @@ const CATALOG: &str = "Rich, composable answers with zero extra round-trips. Use
 const SCREENSHOT: &str = "See how a named magnus-html block you wrote looks, as the person will see it.";
 const IMAGE: &str = "Make a picture. You get a placeholder at once and carry on: write `image placeholder=ID` in a spec and it appears when ready. quality is fast by default; use premium only when asked. Diagrams are SVG in magnus-html and charts are specs, not pictures.";
 const IMAGE_EDIT: &str = "Change a picture made with image_generate, named by its placeholder. Also answered with a placeholder at once.";
-const EDIT: &str = "Change a named magnus-ui or magnus-html block with a search and replace, rather than writing it again. `find` must appear exactly once. A block of under about 300 tokens is better rewritten whole.";
 
 pub(crate) fn specs() -> Vec<ToolSpec> {
     let quality = json!({ "type": "string", "enum": ["fast", "premium"] });
@@ -37,10 +38,8 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec { name: crate::ui::docs::SCREENSHOT_TOOL.into(), description: SCREENSHOT.into(), input_schema: obj(json!({ "id": { "type": "string" } }), &["id"]) },
         ToolSpec { name: "ui_catalog".into(), description: CATALOG.into(), input_schema: obj(json!({ "element": { "type": "string" } }), &[]) },
-        ToolSpec {
-            name: crate::ui::docs::EDIT_TOOL.into(),
-            description: EDIT.into(),
-            input_schema: obj(json!({ "id": { "type": "string" }, "find": { "type": "string" }, "replace": { "type": "string" } }), &["id", "find", "replace"]),
-        },
     ]
+    .into_iter()
+    .chain(crate::artifact::specs())
+    .collect()
 }

@@ -158,6 +158,14 @@ const Server = (() => {
       move: (item, project) => post("/v1/moves", { item, project }),
     },
 
+    artifacts: {
+      list: () => get("/v1/artifacts"),
+      get: (/** @type {Id} */ id) => get(`/v1/artifacts/${enc(id)}`),
+      /** A new version made on `base`; 409 when it conflicts with one since. @param {Id} id @param {{base: number, text: string, title?: string}} body */
+      write: (id, body) => put(`/v1/artifacts/${enc(id)}`, body),
+      remove: (/** @type {Id} */ id) => del(`/v1/artifacts/${enc(id)}`),
+    },
+
     trash: {
       list: () => get("/v1/trash"),
       add: (/** @type {Id} */ item) => post("/v1/trash", { item }),

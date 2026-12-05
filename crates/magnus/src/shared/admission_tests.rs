@@ -50,11 +50,10 @@ async fn a_run_is_offered_a_tool_exactly_when_its_call_would_be_admitted() {
     let sched = s.k.read(|st| st.runs["r_sched"].clone());
     assert!(denied(s.k.admits(&sched, "create_schedule")).contains("breed"), "a scheduled run may set up a schedule");
     let child = s.k.read(|st| st.runs["r_child"].clone());
-    assert_eq!(
-        s.k.every_tool_for(&child).await.into_iter().filter(|t| !crate::tools::RECORDS.contains(&t.name.as_str())).count(),
-        2,
-        "a sub-agent was offered more than it was given"
-    );
+    // A record, or a tool whose actions are all records (`artifact`).
+    let records = &*crate::tools::RECORDS;
+    let record = |n: &str| records.contains(&n) || crate::tool_registry::actions::merged(n).is_some_and(|m| m.actions.iter().all(|(_, t)| records.contains(t)));
+    assert_eq!(s.k.every_tool_for(&child).await.into_iter().filter(|t| !record(&t.name)).count(), 2, "a sub-agent was offered more than it was given");
     s.done().await;
 }
 

@@ -365,7 +365,7 @@ function entry(e, ui = {}) {
     case "sub_agents": return subAgentsCard(e, ui);
     case "result": {
       const link = `<div class="answer-work-line" data-work-state="done"><a class="answer-work-main" href="#/task/${enc(e.task_id)}" data-open="task:${esc(e.task_id)}"><span class="step-mark">✓</span><span class="answer-work-summary">${esc(e.title || "Finished task")}</span><span class="answer-work-meta">View in panel</span></a><a class="answer-work-page" href="#/task/${enc(e.task_id)}">Full steps ›</a></div>`;
-      return `<div class="msg magnus result" data-result="${esc(e.task_id)}">${ui.movedOn?.has(e.task_id) ? `<blockquote class="asked small"><span class="faint">You asked:</span> ${esc(firstLine(e.text))}</blockquote>` : ""}<div class="pre">${esc(e.summary || "")}</div>${e.view ? shownFrame(e.id, "The deliverable") : ""}${e.files?.length ? `<div class="previews">${e.files.map(f => filePreview(f, livePages(e))).join("")}</div>` : ""}${link}</div>`;
+      return `<div class="msg magnus result" data-result="${esc(e.task_id)}">${ui.movedOn?.has(e.task_id) ? `<blockquote class="asked small"><span class="faint">You asked:</span> ${esc(firstLine(e.text))}</blockquote>` : ""}<div class="pre">${esc(e.summary || "")}</div>${e.view ? shownFrame(e.id, "The deliverable") : ""}${Artifacts.cards(e.artifacts)}${e.files?.length ? `<div class="previews">${e.files.map(f => filePreview(f, livePages(e))).join("")}</div>` : ""}${link}</div>`;
     }
     case "connector_card": return appOfferCard(e);
     case "suggestion_card": {

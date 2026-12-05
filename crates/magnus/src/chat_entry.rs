@@ -134,6 +134,9 @@ pub struct ChatEntry {
     /// What an answer that acted did and rests on (`evidence.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub evidence: Option<Value>,
+    /// The artifacts its run made or changed (`artifact::Ledger::cards`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<Value>>,
 
     // The tasks one message started.
     #[serde(skip_serializing_if = "Option::is_none")]

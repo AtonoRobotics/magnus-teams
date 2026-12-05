@@ -21,6 +21,7 @@ pub mod api_error;
 pub mod app_jobs;
 pub mod app_tools;
 pub mod apps;
+pub mod artifact;
 pub mod asks;
 pub mod attachment;
 pub mod attachment_hold;

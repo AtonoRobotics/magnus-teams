@@ -254,6 +254,7 @@ impl Kernel {
                 verdict: t.verdict.as_ref().map(|v| json!(v)),
                 steps: (!steps.is_empty()).then_some(steps),
                 evidence,
+                artifacts: Some(self.read(|s| s.artifacts.cards(&r.id))).filter(|a| !a.is_empty()),
                 ..Default::default()
             };
             return (at, i64::MAX, Entry::said(e));
@@ -278,6 +279,7 @@ impl Kernel {
             files,
             verdict: t.verdict.as_ref().map(|v| json!(v)),
             evidence: self.evidence_of(r),
+            artifacts: self.read(|s| s.artifacts.cards(&r.id)),
         };
         Entry {
             id: format!("r:{}", t.task_id),

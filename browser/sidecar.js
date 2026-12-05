@@ -45,6 +45,8 @@ const MAX_TEXT = 40000;
 // 41902288030, 41929170386) while the same test passed when that box ran
 // one suite. Navigation already waits 45s.
 const ACTION_MS = 45000;
+// A printed page's margins: an A4 document's usual.
+const PDF_MARGIN = { top: '18mm', bottom: '18mm', left: '16mm', right: '16mm' };
 
 // This browser reads websites. Host files, browser settings and executable
 // URLs are not websites, even when Chromium knows how to open them.
@@ -201,12 +203,17 @@ async function handle(req) {
     if (b) await b.then(x => x.close()).catch(() => {});
     return { ok: true };
   }
-  // Agent-built HTML, drawn so the agent can check it: no network of any kind.
+  // HTML the agent wrote or an artifact's page, drawn with no network of any
+  // kind: photographed so the agent can check it, or printed as a PDF.
   if (op === 'render_html') {
     const q = await (await page(run)).context().newPage();
     try {
       await q.route('**/*', r => /^(data|about):/.test(r.request().url()) ? r.continue() : r.abort());
       await q.setContent(String(req.html), { waitUntil: 'load', timeout: ACTION_MS });
+      if (req.pdf) {
+        const b = await q.pdf({ format: 'A4', printBackground: true, margin: PDF_MARGIN });
+        return { pdf_b64: b.toString('base64') };
+      }
       const b = await q.screenshot({ type: 'png' });
       return { image_b64: b.toString('base64') };
     } finally { await q.close().catch(() => {}); }

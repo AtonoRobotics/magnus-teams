@@ -54,6 +54,7 @@ pub struct State {
     pub memory_archived: HashSet<String>,
     pub outcomes: crate::outcomes::Ledger,
     pub local: crate::local::Ledger,
+    pub artifacts: crate::artifact::Ledger,
     pub shared: crate::shared::Ledger,
     pub outside_agents: crate::a2a::Ledger,
     pub account_links: crate::account_links::Ledger,
@@ -162,6 +163,7 @@ impl State {
             Ev::Staged(c) => self.staged.apply(c),
             Ev::LocalComputer(c) => self.local.apply(c),
             Ev::LocalFile(c) => self.local.files.apply(c),
+            Ev::Artifact(c) => self.artifacts.apply(c, e.seq),
             Ev::Desktop(c) => self.local.desktop.apply(c),
             Ev::OutsideAgent(c) => self.outside_agents.apply(e.at, c),
             Ev::Shared(c) => {

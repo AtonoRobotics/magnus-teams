@@ -114,6 +114,9 @@ pub struct TaskResult {
     pub verdict: Option<Value>,
     /// What it did and what it rests on (`evidence.rs`).
     pub evidence: Value,
+    /// The artifacts it made or changed (`artifact::Ledger::cards`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<Value>,
 }
 
 /// One sub-agent of a turn's, nested ones too.

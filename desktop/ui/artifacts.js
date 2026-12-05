@@ -1,0 +1,96 @@
+// Artifacts: the documents Magnus makes and keeps for the person. The list,
+// one artifact drawn as the page it prints as (ArtifactRender), and the
+// cards an answer shows for the artifacts its run made or changed. Edits are
+// made on the version opened; one made on an older version merges on the
+// server, and one that conflicts is reopened on what is there now.
+"use strict";
+
+/** @typedef {{ id: string, title: string, kind: string, version: number, made: string, changed: string }} Artifact */
+/** @typedef {{ id: string, title: string, version: number }} ArtifactCard */
+
+const Artifacts = (() => {
+  /** One line that opens an artifact. @param {string} id @param {string} title @param {string} meta */
+  const line = (id, title, meta) => `<div class="answer-work-line" data-work-state="done"><a class="answer-work-main" href="#/artifact/${enc(id)}"><span class="step-mark">▤</span><span class="answer-work-summary">${esc(title)}</span><span class="answer-work-meta">${esc(meta)}</span></a></div>`;
+
+  /** The cards for an answer's or a result's artifacts. @param {ArtifactCard[]|undefined} list */
+  const cards = list => (list || []).map(a => line(a.id, a.title, `Version ${a.version} · Open`)).join("");
+
+  /** @param {HTMLElement} main */
+  async function showList(main) {
+    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>Artifacts</h1><p>Documents Magnus made for you. Open one to read, edit or print it.</p></div></header><div data-artifact-list><p class="small faint">Loading…</p></div></div>`;
+    const list = /** @type {HTMLElement} */ (main.querySelector("[data-artifact-list]"));
+    try {
+      /** @type {{ artifacts: Artifact[] }} */
+      const { artifacts } = await Server.artifacts.list();
+      list.innerHTML = artifacts.length ? artifacts.map(a => line(a.id, a.title, `Version ${a.version} · ${new Date(a.changed).toLocaleDateString()}`)).join("")
+        : `<p class="small faint">None yet. Ask Magnus for a document, a report or a plan, and it is kept here.</p>`;
+    } catch (e) { list.innerHTML = `<p class="small bad">${esc(e.message)}</p>`; }
+  }
+
+  /** The page as Compose draws it, in a frame whose scripts are off. @param {string} text */
+  const pageOf = text => ArtifactRender.documentOf(text, fontCss(), ...look());
+
+  /** Prints the drawn page: the system's dialog saves it as a PDF too. @param {string} text */
+  function print(text) {
+    const f = document.createElement("iframe");
+    f.style.cssText = "position:fixed;width:0;height:0;border:0";
+    f.srcdoc = ArtifactRender.documentOf(text, fontCss(), undefined, "light");
+    f.onload = () => { f.contentWindow?.print(); setTimeout(() => f.remove(), 60000); };
+    document.body.append(f);
+  }
+
+  /** @param {string} name @param {string} text */
+  function download(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /** @param {HTMLElement} main @param {string} id */
+  async function show(main, id) {
+    let got;
+    try { got = await Server.artifacts.get(id); }
+    catch (e) { main.innerHTML = `<div class="libpage"><p class="small bad">${esc(e.message)}</p><a href="#/artifacts">All artifacts</a></div>`; return; }
+    /** @type {Artifact} */
+    const a = got.artifact;
+    const text = String(got.text || "");
+    const slug = (a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "artifact");
+    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>${esc(a.title)}</h1><p>Version ${a.version} · changed ${esc(new Date(a.changed).toLocaleString())}</p></div>
+      <div class="row small"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="small" data-art="ask">Ask Magnus</button><button type="button" class="small" data-art="print">Print or save as PDF</button><button type="button" class="small" data-art="md">Download Markdown</button><button type="button" class="link small" data-art="delete">Delete</button><a class="small" href="#/artifacts">All artifacts</a></div></header>
+      <iframe class="composed" sandbox="allow-same-origin" title="${esc(a.title)}" data-sized=""></iframe></div>`;
+    const frame = /** @type {HTMLIFrameElement} */ (main.querySelector("iframe.composed"));
+    frame.onload = () => sizeComposedFrame(frame);
+    frame.srcdoc = pageOf(text);
+    const act = (/** @type {string} */ k, /** @type {() => void} */ f) => main.querySelector(`[data-art="${k}"]`)?.addEventListener("click", f);
+    act("edit", () => DocEditor.open({
+      title: a.title,
+      content: text,
+      onSave: async next => {
+        try {
+          const r = await Server.artifacts.write(id, { base: a.version, text: next });
+          toast(r.merged ? `Saved as version ${r.version}, merged with changes made since.` : `Saved as version ${r.version}.`);
+          show(main, id);
+        } catch (e) {
+          // Changed since in the same places: what is there now is shown, and nothing was lost but the conflicting edit.
+          toast(e.status === 409 ? "It was changed in the same places since you opened it. Reopened on the latest version." : e.message);
+          if (e.status === 409) show(main, id);
+          throw e;
+        }
+      },
+      onAsk: prompt => { location.hash = "#/chat/new"; setTimeout(() => { const box = $("#msg"); if (box) { box.value = `About artifact ${id}: ${prompt}`; box.dispatchEvent(new Event("input", { bubbles: true })); } }, 0); },
+    }));
+    act("ask", () => { location.hash = "#/chat/new"; setTimeout(() => { const box = $("#msg"); if (box) { box.value = `About artifact ${id} ("${a.title}"): `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); } }, 0); });
+    act("print", () => print(text));
+    act("md", () => download(`${slug}.md`, text));
+    act("delete", async () => {
+      if (!await ask(`Delete “${a.title}” and all its versions?`, "Delete", true)) return;
+      try { await Server.artifacts.remove(id); toast("Deleted."); location.hash = "#/artifacts"; } catch (e) { toast(e.message); }
+    });
+  }
+
+  return { showList, show, cards };
+})();
+
+route(/^#\/artifacts$/, main => Artifacts.showList(main));
+route(/^#\/artifact\/([^/]+)$/, (main, id) => Artifacts.show(main, decodeURIComponent(id)));

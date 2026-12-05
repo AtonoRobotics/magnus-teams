@@ -23,6 +23,7 @@ fn every_spec() -> Vec<ToolSpec> {
     let mut v = crate::tools::builtin_specs(true, true, true, true);
     v.extend(crate::tools::chat_specs());
     v.extend(crate::their_computer::specs());
+    v.extend(crate::tools_ui::specs());
     v
 }
 
@@ -115,9 +116,11 @@ fn a_call_with_no_action_is_told_the_actions() {
         assert!(crate::tools::builtin(m.name).is_none(), "{} has a class", m.name);
         assert_eq!(crate::tools_core::op(m.name), None, "{} is carried out itself", m.name);
         for (_, tool, _) in m.members() {
-            // A core action is a declared tool; the person's computer's are its family's.
+            // A core action is a declared tool; the person's computer's are
+            // its family's; an artifact's are run records.
             let core = super::super::decl(tool).is_some_and(|d| d.offer != super::super::Offer::Merged);
-            assert!(core || crate::families::Family::of(tool) == Some(crate::families::Family::Local), "{tool} is not an action's tool");
+            let record = crate::tools::RECORDS.contains(&tool);
+            assert!(core || record || crate::families::Family::of(tool) == Some(crate::families::Family::Local), "{tool} is not an action's tool");
             assert_eq!(merged_of(tool).map(|m| m.name), Some(m.name));
         }
     }

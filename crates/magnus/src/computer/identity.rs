@@ -232,16 +232,22 @@ impl Kernel {
         }
     }
 
-    /// A document drawn offline and photographed, in a browser with no login.
-    pub(crate) async fn render_html(&self, run: &str, person: &str, html: &str) -> Result<String> {
-        let request = json!({ "op": "render_html", "html": html });
-        let reply = if self.cfg.computer.is_some() {
+    /// A document drawn offline in a browser with no login, and photographed
+    /// (`image_b64`) or printed as a PDF (`pdf_b64`).
+    pub(crate) async fn render_page(&self, run: &str, person: &str, html: &str, pdf: bool) -> Result<Value> {
+        let request = json!({ "op": "render_html", "html": html, "pdf": pdf });
+        if self.cfg.computer.is_some() {
             let c = self.throwaway_for(run, person).await?;
             self.running_browser(&c).await?;
-            self.broker(&c.id, request).await?
+            self.broker(&c.id, request).await
         } else {
-            self.browser.request(run, request).await?
-        };
+            self.browser.request(run, request).await
+        }
+    }
+
+    /// A document drawn offline and photographed.
+    pub(crate) async fn render_html(&self, run: &str, person: &str, html: &str) -> Result<String> {
+        let reply = self.render_page(run, person, html, false).await?;
         reply["image_b64"].as_str().map(String::from).context("the browser returned no picture")
     }
 

@@ -40,6 +40,7 @@ pub(super) static DECLS: &[Decl] = &[
     // the model's to set: a task's comes from the server (spec rev 133).
     Decl::names("tasks", Offer::Merged, super::actions::schema).doing("Managing tasks"),
     Decl::names("schedules", Offer::Merged, super::actions::schema).doing("Managing schedules"),
+    Decl::names("artifact", Offer::Merged, super::actions::schema).doing("Working on a document"),
     Decl::tool("create_task", CHAT_WRITE, Exec::Core(Op::CreateTask), CHAT, |_| {
         obj(json!({ "goal": { "type": "string" }, "title": { "type": "string" }, "grant": { "type": "string" } }), &["goal", "title"])
     }),

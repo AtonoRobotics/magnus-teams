@@ -20,7 +20,7 @@
  * into the same kinds (shared-conversation.js). Multi-user fields are absent in the
  * personal chat.
  * @typedef {{ id: string, kind: string, at?: string, text?: string, files?: any[], task_id?: string, model?: { model: string }, view?: any,
- *   sender?: string, for?: string, edited?: boolean, pinned?: boolean, private?: boolean, replies?: number, work?: ChatWork, [k: string]: any }} ChatEntry
+ *   artifacts?: Array<{ id: string, title: string, version: number }>, sender?: string, for?: string, edited?: boolean, pinned?: boolean, private?: boolean, replies?: number, work?: ChatWork, [k: string]: any }} ChatEntry
  * A piece of work as a row: the personal chat's task, or a request in a shared one.
  * @typedef {{ id: string, status: string, icon: string, pill: string, title: string, tip?: string, sub: string, href?: string, open?: string, opened?: boolean, stop?: boolean, by?: string, requester?: string, after?: string }} ChatWork
  * What the view keeps between draws.
@@ -128,7 +128,7 @@ const ChatView = (() => {
   /** The agent's answer. @param {ChatEntry} e @param {ChatUi} ui @param {ChatConversation} conv @param {ChatViewState} view */
   function answer(e, ui, conv, view) {
     const extra = `${e.model ? ` · ${esc(e.model.model)}` : ""}${e.for && !e.sender?.startsWith("agent:") ? ` · for ${esc(e.for)}` : ""}`;
-    return `<div class="msg magnus" data-answer data-task="${esc(e.task_id)}">${byline(e, conv, extra)}<div class="answer-body">${answerBody(e.text || "", conv)}</div>${e.view ? shownFrame(e.id, "What Magnus showed") : ""}${typeof answerWork === "function" ? answerWork(e) : ""}${conv.note?.(e, view) || ""}</div>`;
+    return `<div class="msg magnus" data-answer data-task="${esc(e.task_id)}">${byline(e, conv, extra)}<div class="answer-body">${answerBody(e.text || "", conv)}</div>${e.view ? shownFrame(e.id, "What Magnus showed") : ""}${typeof Artifacts !== "undefined" ? Artifacts.cards(e.artifacts) : ""}${typeof answerWork === "function" ? answerWork(e) : ""}${conv.note?.(e, view) || ""}</div>`;
   }
 
   /**

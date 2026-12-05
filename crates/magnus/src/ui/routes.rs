@@ -1,12 +1,10 @@
-//! The catalog over HTTP, and the two tools the agent uses on it.
+//! The catalog over HTTP, and the tools the agent uses on it.
 use super::{catalog, deck, docs, spec};
 use crate::api::{err, who};
-use crate::events::Ev;
 use crate::extract::Caller;
 use crate::kernel::Kernel;
 use crate::run::Flow;
 use crate::state::Run;
-use crate::tools::Label;
 use anyhow::Result;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -63,11 +61,10 @@ async fn exported(State(k): State<Arc<Kernel>>, Caller(p): Caller, Path((id, for
 }
 
 impl Kernel {
-    /// The loop's handling of the two catalog tools, if it is one of them.
+    /// The loop's handling of the catalog tools, if it is one of them.
     pub(crate) async fn ui_record(&self, run: &Run, call_id: &str, name: &str, input: &Value) -> Option<Result<Flow>> {
         match name {
             "ui_catalog" => Some(self.ui_catalog(run, call_id, input).await),
-            docs::EDIT_TOOL => Some(self.ui_edit(run, call_id, input).await),
             docs::SCREENSHOT_TOOL => Some(self.html_screenshot(run, call_id, input).await),
             _ => None,
         }
@@ -82,21 +79,7 @@ impl Kernel {
         };
         let html = format!("<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"{}\">{body}", docs::HTML_CSP);
         match self.render_html(&run.id, &run.person, &html).await {
-            Ok(image) => {
-                let ev = Ev::ToolResult {
-                    run: run.id.clone(),
-                    call_id: call_id.to_string(),
-                    key: None,
-                    status: "ok".into(),
-                    text: format!("Screenshot of {id} attached."),
-                    is_error: false,
-                    label: Label::PRINCIPAL,
-                    data: Some(json!({ "image_b64": image })),
-                    sources: vec![],
-                    check: false,
-                };
-                self.emit("kernel", ev).await?;
-            }
+            Ok(image) => self.result_with(&run.id, call_id, format!("Screenshot of {id} attached."), false, Some(json!({ "image_b64": image }))).await?,
             Err(e) => self.result(&run.id, call_id, format!("It could not be drawn: {e:#}"), true).await?,
         }
         Ok(Flow::Continue)
@@ -105,42 +88,6 @@ impl Kernel {
     /// The catalog's docs, loaded when wanted so the prompt stays the same.
     pub(crate) async fn ui_catalog(&self, run: &Run, call_id: &str, input: &Value) -> Result<Flow> {
         self.result(&run.id, call_id, catalog::described(&run.person, input["element"].as_str()), false).await?;
-        Ok(Flow::Continue)
-    }
-
-    /// A search and replace on a block the person's work has written. What
-    /// it makes must still draw, and clients get the result on the stream.
-    pub(crate) async fn ui_edit(&self, run: &Run, call_id: &str, input: &Value) -> Result<Flow> {
-        let (id, find, replace) = (input["id"].as_str().unwrap_or_default(), input["find"].as_str().unwrap_or_default(), input["replace"].as_str().unwrap_or_default());
-        let refused = |why: String| format!("Nothing was changed: {why}.");
-        let Some(text) = self.read(|s| docs::documents(s, &run.person).remove(id)) else {
-            self.result(&run.id, call_id, refused(format!("there is no block {id:?}")), true).await?;
-            return Ok(Flow::Continue);
-        };
-        let html = text.trim_start().starts_with('<');
-        let new = docs::edited(&text, find, replace).and_then(|new| {
-            let fence = docs::Fence { html, id: Some(id.to_string()), body: new.clone(), range: 0..0 };
-            docs::problem(&fence, &run.person, &[]).map_or(Ok(new), Err)
-        });
-        match new {
-            Ok(new) => {
-                let data = json!({ "id": id, "text": new, "patch": { "find": find, "replace": replace } });
-                let ev = Ev::ToolResult {
-                    run: run.id.clone(),
-                    call_id: call_id.to_string(),
-                    key: None,
-                    status: "ok".into(),
-                    text: format!("Edited {id}."),
-                    is_error: false,
-                    label: Label::PRINCIPAL,
-                    data: Some(data),
-                    sources: vec![],
-                    check: false,
-                };
-                self.emit("kernel", ev).await?;
-            }
-            Err(why) => self.result(&run.id, call_id, refused(why), true).await?,
-        }
         Ok(Flow::Continue)
     }
 }

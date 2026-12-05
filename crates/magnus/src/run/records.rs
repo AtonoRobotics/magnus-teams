@@ -13,6 +13,11 @@ use std::sync::Arc;
 
 impl Kernel {
     pub(crate) async fn result(&self, run: &str, call_id: &str, text: impl Into<String>, is_error: bool) -> Result<()> {
+        self.result_with(run, call_id, text, is_error, None).await
+    }
+
+    /// A record's result, with what the app draws from it (`data`).
+    pub(crate) async fn result_with(&self, run: &str, call_id: &str, text: impl Into<String>, is_error: bool, data: Option<Value>) -> Result<()> {
         self.emit(
             "kernel",
             Ev::ToolResult {
@@ -23,7 +28,7 @@ impl Kernel {
                 text: text.into(),
                 is_error,
                 label: Label::PRINCIPAL,
-                data: None,
+                data,
                 sources: vec![],
                 check: false,
             },
@@ -74,6 +79,9 @@ impl Kernel {
             return self.show(run, call_id, input).await;
         }
         if let Some(flow) = self.ui_record(run, call_id, name, input).await {
+            return flow;
+        }
+        if let Some(flow) = self.artifact_record(run, call_id, name, input).await {
             return flow;
         }
         match name {

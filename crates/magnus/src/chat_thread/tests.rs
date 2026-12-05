@@ -60,6 +60,7 @@ fn an_entry_says_what_it_shows_without_a_kernel() {
         files: vec![],
         verdict: None,
         evidence: Value::Null,
+        artifacts: vec![],
     };
     let r = Entry { id: "r:t2".into(), kind: Kind::Result, at: None, task_id: Some("t2".into()), may: None, reaction: None, body: Body::Result(Box::new(result)) };
     assert_eq!((r.text(), r.speaker()), ("Flights (completed)\n\nThree found.".to_string(), "Task result"));
