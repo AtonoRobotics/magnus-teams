@@ -12,7 +12,7 @@ use crate::api::{err, internal};
 use crate::api_error::{refuse, ApiResult};
 use crate::config::Connector;
 use crate::connectors::requests::{SignIn, SignInComplete};
-use crate::connectors::{SignInOwner, OAUTH};
+use crate::connectors::{AccountRef, AccountSlot, SignInOwner, OAUTH};
 use crate::extract::Body;
 use crate::kernel::Kernel;
 use crate::state::Run;
@@ -35,6 +35,29 @@ pub(crate) fn is_workspace_owner(owner: &str) -> bool {
     matches!(SignInOwner::of_key(owner), SignInOwner::Project(_))
 }
 
+/// The slots a routine's `allowed_accounts` lets it use on `app`
+/// (`google:work`, `primary`, or a slot for every app); None when the
+/// routine is not restricted.
+fn permitted_slots(allowed: &[String], app: &str) -> Option<Vec<Option<AccountSlot>>> {
+    if allowed.is_empty() {
+        return None;
+    }
+    let mut permitted: Vec<Option<AccountSlot>> = Vec::new();
+    for rule in allowed {
+        let named = match rule.split_once(':') {
+            Some((a, slot)) if a == app => Some(slot),
+            Some(_) => None,
+            None => Some(rule.as_str()),
+        };
+        if let Some(Ok(slot)) = named.map(|n| AccountSlot::parse_opt(Some(n))) {
+            if !permitted.contains(&slot) {
+                permitted.push(slot);
+            }
+        }
+    }
+    Some(permitted)
+}
+
 impl Kernel {
     /// Whose sign-in a run's call to `c` acts through: its person's, or,
     /// when they have none, that of the shared project it was asked in
@@ -46,44 +69,43 @@ impl Kernel {
         run.person.clone()
     }
 
-    /// Resolve the exact vault owner key (`<owner>` or `<owner>__<slot>`) for a
-    /// connector tool call, honouring `input["account_slot"]` and enforcing any
-    /// `allowed_accounts` boundary set on a scheduled routine.
-    pub(crate) fn action_app_owner(&self, run: &Run, c: &Connector, input: Option<&serde_json::Value>) -> std::result::Result<String, String> {
-        let base = self.app_owner(run, c);
+    /// The one account a run's call to `c` acts through, and the only one:
+    /// the slot the call names (`account_slot`), or else the one a routine
+    /// is restricted to, or else the owner's default (`default_account`).
+    /// A routine's `allowed_accounts` is checked against the account chosen,
+    /// so a routine kept to one account never acts through another.
+    pub(crate) fn resolve_account(&self, run: &Run, c: &Connector, input: Option<&serde_json::Value>) -> std::result::Result<AccountRef, String> {
+        let owner = self.app_owner(run, c);
         if c.auth.as_deref() != Some(OAUTH) {
-            return Ok(base);
+            return Ok(AccountRef::primary(&owner));
         }
-        let raw_slot = input.and_then(|v| v.get("account_slot")).and_then(serde_json::Value::as_str);
-        let mut slot = crate::connectors::AccountSlot::parse_opt(raw_slot)?;
+        let named = input.and_then(|v| v.get("account_slot")).and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty());
+        let named = named.map(|raw| AccountSlot::parse_opt(Some(raw))).transpose()?;
         let allowed = self.read(|s| s.authority(&run.id).and_then(|t| t.schedule.as_deref()).map(|id| s.arrangements.allowed_accounts(id).to_vec()).unwrap_or_default());
-        if !allowed.is_empty() {
-            let mut permitted: Vec<Option<crate::connectors::AccountSlot>> = Vec::new();
-            for rule in &allowed {
-                let matched = match rule.split_once(':') {
-                    Some((app, sl)) if app == c.name => Some(sl),
-                    Some(_) => None,
-                    None => Some(rule.as_str()),
-                };
-                if let Some(sl) = matched {
-                    if let Ok(parsed) = crate::connectors::AccountSlot::parse_opt(Some(sl)) {
-                        if !permitted.contains(&parsed) {
-                            permitted.push(parsed);
-                        }
-                    }
-                }
-            }
-            if permitted.is_empty() {
-                return Err(format!("this routine is restricted to accounts [{}] and may not access {}", allowed.join(", "), c.name));
-            }
-            if raw_slot.is_none() && permitted.len() == 1 {
-                slot = permitted[0].clone();
-            } else if !permitted.contains(&slot) {
-                let asked = slot.as_ref().map_or("primary", crate::connectors::AccountSlot::as_str);
-                return Err(format!("this routine is restricted to accounts [{}] and may not use account slot {asked:?} on {}", allowed.join(", "), c.name));
-            }
+        let permitted = permitted_slots(&allowed, &c.name);
+        if permitted.as_ref().is_some_and(Vec::is_empty) {
+            return Err(format!("this routine is restricted to accounts [{}] and may not access {}", allowed.join(", "), c.name));
         }
-        Ok(crate::connectors::slot_owner(&base, slot.as_ref()))
+        let slot = match (named, &permitted) {
+            (Some(slot), _) => slot,
+            (None, Some(only)) if only.len() == 1 => only[0].clone(),
+            (None, _) => match self.default_account(&c.name, &owner) {
+                Some(a) => a.slot,
+                None => {
+                    let all = self.accounts_of(&c.name, &owner);
+                    if all.len() > 1 {
+                        let names: Vec<&str> = all.iter().map(AccountRef::slot_name).collect();
+                        return Err(format!("{} has several accounts connected ({}) and no primary: the call names one in account_slot", c.name, names.join(", ")));
+                    }
+                    None
+                }
+            },
+        };
+        if permitted.is_some_and(|p| !p.contains(&slot)) {
+            let asked = slot.as_ref().map_or("primary", AccountSlot::as_str);
+            return Err(format!("this routine is restricted to accounts [{}] and may not use account slot {asked:?} on {}", allowed.join(", "), c.name));
+        }
+        Ok(AccountRef::new(SignInOwner::of_key(&owner), slot))
     }
 
     /// The shared project whose sign-in to `c` a person's own run asked in
@@ -182,7 +204,9 @@ async fn disconnect(State(k): State<Arc<Kernel>>, admin: Member<at::Owner>, Path
     if !k.all_connectors().iter().any(|(c, _)| c.name == name) {
         return refuse(StatusCode::NOT_FOUND, "no such app");
     }
-    Ok(match k.disconnect(&name, &owner_key(&ws), &format!("person:{}", admin.person.id)).await {
+    let owner = owner_key(&ws);
+    let account = k.default_account(&name, &owner).unwrap_or_else(|| AccountRef::primary(&owner));
+    Ok(match k.disconnect(&name, &account, &format!("person:{}", admin.person.id)).await {
         Ok(Some((at_provider, detail))) => Json(json!({ "at_provider": at_provider, "detail": detail })).into_response(),
         Ok(None) => err(StatusCode::NOT_FOUND, "the workspace is not signed in to this app"),
         Err(e) => internal(e),

@@ -18,8 +18,9 @@
 //! one sent message in the trash and its label.
 
 use magnus::apps::{CallError, CallOutput};
-use magnus::brokered::Brokered;
+use magnus::brokered::{Brokered, Whose};
 use magnus::config;
+use magnus::connectors::AccountRef;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -91,11 +92,11 @@ async fn gmail_s_tools_do_what_they_say_against_gmail() {
 
     // Gmail itself, reached from the microVM over TLS it checks: a token
     // Gmail does not know is said as a sign-in to do again.
-    let r = b.call(&c, "contract", Some("ya29.not-a-token"), None, "list_labels", &json!({}), &|| Ok(())).await.unwrap();
+    let r = b.call(&c, &AccountRef::primary("contract"), Some("ya29.not-a-token"), None, "list_labels", &json!({}), &|| Ok(())).await.unwrap();
     assert!(r.is_error && r.text.contains("Gmail rejected the sign-in"), "{}", r.text);
 
     let Some([refresh, secret, me]) = account else {
-        b.stop(None, None).await;
+        b.stop(None, Whose::Everyone).await;
         return;
     };
 
@@ -103,7 +104,7 @@ async fn gmail_s_tools_do_what_they_say_against_gmail() {
     let call = |tool: &'static str, args: Value| {
         let (b, c, token) = (&b, &c, token.clone());
         async move {
-            let r: Result<CallOutput, CallError> = b.call(c, "contract", Some(&token), None, tool, &args, &|| Ok(())).await;
+            let r: Result<CallOutput, CallError> = b.call(c, &AccountRef::primary("contract"), Some(&token), None, tool, &args, &|| Ok(())).await;
             let r = r.unwrap_or_else(|e| panic!("{tool}: {e:?}"));
             assert!(!r.is_error, "{tool}: {}", r.text);
             r.structured.unwrap_or_else(|| panic!("{tool}: no structured answer"))
@@ -122,7 +123,7 @@ async fn gmail_s_tools_do_what_they_say_against_gmail() {
     assert_eq!(got["message"]["subject"], subject.as_str(), "{got}");
     call("update_draft", json!({ "draft_id": id, "to": [me], "subject": subject, "body": "Rewritten." })).await;
     assert_eq!(call("delete_draft", json!({ "draft_id": id })).await["deleted"], true);
-    let gone = b.call(&c, "contract", Some(&token), None, "get_draft", &json!({ "draft_id": id }), &|| Ok(())).await.unwrap();
+    let gone = b.call(&c, &AccountRef::primary("contract"), Some(&token), None, "get_draft", &json!({ "draft_id": id }), &|| Ok(())).await.unwrap();
     assert!(gone.is_error && gone.text.contains("could not find"), "{}", gone.text);
 
     // A draft sent to the account itself, found, replied to as a draft,
@@ -148,5 +149,5 @@ async fn gmail_s_tools_do_what_they_say_against_gmail() {
     assert!(!off["labels"].as_array().unwrap().iter().any(|l| l == label.as_str()), "{off}");
     let trashed = call("trash_message", json!({ "message_id": mid })).await;
     assert!(trashed["labels"].as_array().unwrap().iter().any(|l| l == "TRASH"), "{trashed}");
-    b.stop(None, None).await;
+    b.stop(None, Whose::Everyone).await;
 }

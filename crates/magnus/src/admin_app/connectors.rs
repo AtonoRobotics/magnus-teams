@@ -29,15 +29,9 @@ pub(super) fn routes() -> Router<Arc<Kernel>> {
 /// Each person who connected `app`, from their own sign-in in the vault
 /// (`connector_<app>__<person>`) and from the connect screens they accepted.
 pub fn connected(vault: &[String], consents: &BTreeMap<String, BTreeSet<String>>, app: &str) -> Vec<String> {
-    use crate::connectors::SignInOwner;
+    use crate::connectors::AccountRef;
     // A workspace's own sign-in is shown with its workspace, not as a person.
-    let mut people: BTreeSet<String> = vault
-        .iter()
-        .filter_map(|n| match SignInOwner::of_name(n, app) {
-            Some(SignInOwner::Person(p)) => Some(p),
-            _ => None,
-        })
-        .collect();
+    let mut people: BTreeSet<String> = vault.iter().filter_map(|n| AccountRef::of_name(n).filter(|(a, _)| a == app)).filter_map(|(_, r)| r.person().map(String::from)).collect();
     people.extend(consents.get(app).into_iter().flatten().cloned());
     people.into_iter().collect()
 }

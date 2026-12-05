@@ -14,6 +14,7 @@
 pub mod provider;
 
 use crate::config::Connector;
+use crate::connectors::AccountRef;
 use crate::events::Ev;
 use crate::kernel::Kernel;
 use crate::push::Change;
@@ -128,11 +129,16 @@ impl Kernel {
         let people = self.people().ids();
         for (c, ch, kind) in &apps {
             for person in &people {
-                let want = !self.read(|s| s.identity.is_turned_off(person)) && self.connected(c, person) && !self.lapsed(c, person);
+                // Made through the account the app acts through by default
+                // (`default_account`); one per person and channel.
+                let account = self.default_account(&c.name, person);
+                let usable = account.as_ref().is_some_and(|a| !self.account_lapsed(c, a));
+                let want = !self.read(|s| s.identity.is_turned_off(person)) && self.connected(c, person) && usable;
                 let (have, failed) = self.read(|s| (s.push.sub(person, &c.name, *ch), s.push.failed(person, &c.name, *ch)));
                 let st = step(want, have.as_ref(), failed, base.as_deref(), now);
                 if st != Step::Keep {
-                    self.push_sub_step(ep, c, *ch, kind, person, st, have, base.as_deref().unwrap_or_default(), now).await;
+                    let account = account.unwrap_or_else(|| AccountRef::primary(person));
+                    self.push_sub_step(ep, c, *ch, kind, &account, st, have, base.as_deref().unwrap_or_default(), now).await;
                 }
             }
         }
@@ -152,12 +158,15 @@ impl Kernel {
         }
     }
 
-    /// Take one step for one person, app and channel, and record what happened.
+    /// Take one step for one person's account, app and channel, and record
+    /// what happened. Recorded as the person's: one subscription each.
     #[allow(clippy::too_many_arguments)]
-    async fn push_sub_step(&self, ep: &Endpoints, c: &Connector, ch: Option<&str>, kind: &Kind, person: &str, st: Step, have: Option<Sub>, base: &str, now: DateTime<Utc>) {
+    async fn push_sub_step(&self, ep: &Endpoints, c: &Connector, ch: Option<&str>, kind: &Kind, account: &AccountRef, st: Step, have: Option<Sub>, base: &str, now: DateTime<Utc>) {
         let app = &c.name;
+        let person = account.owner.key();
+        let person = person.as_str();
         let channel = ch.map(String::from);
-        let bearer = match self.connector_secret(c, person).await {
+        let bearer = match self.connector_secret(c, account).await {
             Ok(Some(s)) => Some(s),
             Ok(None) | Err(_) => None,
         };
@@ -207,13 +216,15 @@ impl Kernel {
         }
     }
 
-    /// End the person's subscriptions to an app as they disconnect it,
-    /// while their sign-in still works to do it with.
-    pub(crate) async fn unsubscribe_push(&self, app: &str, person: &str) {
+    /// End the person's subscriptions to an app as the account they are
+    /// made through is disconnected, while its sign-in still works to do it
+    /// with. Only that account's Disconnect calls this (`disconnect`).
+    pub(crate) async fn unsubscribe_push(&self, app: &str, account: &AccountRef) {
         let Some(c) = self.connector(app) else { return };
+        let Some(person) = account.person() else { return };
         for (ch, kind) in kinds_of(&c) {
             if let Some(have) = self.read(|s| s.push.sub(person, app, ch)) {
-                self.push_sub_step(&Endpoints::default(), &c, ch, &kind, person, Step::Remove, Some(have), "", chrono::Utc::now()).await;
+                self.push_sub_step(&Endpoints::default(), &c, ch, &kind, account, Step::Remove, Some(have), "", chrono::Utc::now()).await;
             }
         }
     }

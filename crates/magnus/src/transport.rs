@@ -8,6 +8,7 @@
 
 use crate::apps::{AppTool, CallError, CallOutput, Mcp};
 use crate::config::Connector;
+use crate::connectors::AccountRef;
 use anyhow::Result;
 use serde_json::Value;
 
@@ -106,21 +107,21 @@ impl Transport<'_> {
         }
     }
 
-    /// Call `tool` for `person`. `fence` is checked once a brokered call has
+    /// Call `tool` through this account. `fence` is checked once a brokered call has
     /// its microVM and again just before it sends; a remote app's call has
     /// no such wait, so the caller's own checks just before it are its
     /// fence. `key` is the idempotency key sent to a remote app that honours
     /// one; a brokered connector never does (the config refuses it).
-    pub(crate) async fn call(&self, person: &str, bearer: Option<&str>, tool: &str, args: &Value, fence: &Fence<'_>, key: Option<&str>) -> Result<CallOutput, CallError> {
+    pub(crate) async fn call(&self, account: &AccountRef, bearer: Option<&str>, tool: &str, args: &Value, fence: &Fence<'_>, key: Option<&str>) -> Result<CallOutput, CallError> {
         match self {
             Transport::Mcp { mcp, url } => mcp.call(url, bearer, tool, args, key).await,
             Transport::Brokered { k, c } => {
                 // A per-store app's store, as the person's sign-in keeps it.
-                let host = c.store_domain.as_ref().and_then(|_| k.connection_store(&c.name, person));
-                k.brokered.call(c, person, bearer, host.as_deref(), tool, args, fence).await
+                let host = c.store_domain.as_ref().and_then(|_| k.connection_store(&c.name, account));
+                k.brokered.call(c, account, bearer, host.as_deref(), tool, args, fence).await
             }
             #[cfg(test)]
-            Transport::Fake(f) => f.call(person, bearer, tool, args, fence, key).await,
+            Transport::Fake(f) => f.call(&account.key(), bearer, tool, args, fence, key).await,
         }
     }
 

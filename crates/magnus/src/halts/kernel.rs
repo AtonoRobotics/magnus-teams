@@ -1,6 +1,8 @@
 //! Pulling and releasing a switch below the server's, and pausing an agent,
 //! as the kernel's own operations. Who may is the caller's to decide.
 use super::{Change, Scope};
+use crate::brokered::Whose;
+use crate::connectors::SignInOwner;
 use crate::events::Ev;
 use crate::kernel::{Kernel, KillSwitchOn};
 use crate::state::Status;
@@ -85,16 +87,17 @@ impl Kernel {
             self.suspend(run, &reason, None).await.map_err(failed)?;
         }
         match &scope {
+            // Every account of the person's, each named slot's too.
             Scope::Person(p) => {
-                self.brokered.stop(None, Some(p)).await;
+                self.brokered.stop(None, Whose::Owner(&SignInOwner::Person(p.clone()))).await;
             }
             Scope::Agent(a) => {
                 if let Some(p) = a.strip_prefix("person:") {
-                    self.brokered.stop(None, Some(p)).await;
+                    self.brokered.stop(None, Whose::Owner(&SignInOwner::Person(p.to_string()))).await;
                 }
             }
             Scope::Connector(c) => {
-                self.brokered.stop(Some(c), None).await;
+                self.brokered.stop(Some(c), Whose::Everyone).await;
             }
         }
         // And what its work was using: pages, browsers, sandboxes and the

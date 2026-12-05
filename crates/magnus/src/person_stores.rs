@@ -126,7 +126,7 @@ impl Erased {
     /// Whether the vault entry `name` was erased at or after `made`: named
     /// at an erasure, or a sign-in, card or wallet of an erased person.
     pub fn holds_secret(&self, name: &str, made: Option<DateTime<Utc>>) -> bool {
-        self.secrets.get(&hashed("secret", name)).is_some_and(|at| made.is_none_or(|m| m <= *at)) || owner_of(name).is_some_and(|p| self.holds_person(p, made))
+        self.secrets.get(&hashed("secret", name)).is_some_and(|at| made.is_none_or(|m| m <= *at)) || owner_of(name).is_some_and(|p| self.holds_person(&p, made))
     }
 
     fn to_json(&self) -> Value {
@@ -155,12 +155,11 @@ impl Erased {
 
 /// The person a vault entry of theirs alone belongs to, read from its
 /// name: a sign-in to an app, their card or their Link wallet.
-fn owner_of(name: &str) -> Option<&str> {
-    let p = name
-        .strip_prefix("payments/card/")
-        .or_else(|| name.strip_prefix("payments/link/"))
-        .or_else(|| name.strip_prefix("connector_").and_then(|r| r.split_once("__")).map(|(_, p)| p))?;
-    crate::forget::their_secret(name, p).then_some(p)
+fn owner_of(name: &str) -> Option<String> {
+    if let Some(p) = name.strip_prefix("payments/card/").or_else(|| name.strip_prefix("payments/link/")) {
+        return Some(p.to_string());
+    }
+    crate::connectors::AccountRef::of_name(name).and_then(|(_, a)| a.person().map(String::from))
 }
 
 /// The erasures recorded in `dir`: none if it has no record, an error if it

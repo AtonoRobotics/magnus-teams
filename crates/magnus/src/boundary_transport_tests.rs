@@ -51,8 +51,8 @@ async fn a_call_goes_over_its_transport_with_its_key_when_the_app_takes_one() {
     let a = action(&s).await;
     for idempotency in ["header", "none"] {
         let f = facts(connector(&url, idempotency), Risk::ReversibleWrite);
-        let stops = s.k.brokered.generation("mail", "mo");
-        let out = s.k.call(&a, &f, Some("token"), "key-1", stops).await;
+        let stops = s.k.brokered.generation("mail", &crate::connectors::AccountRef::primary("mo"));
+        let out = s.k.call(&a, &f, Some("token"), &crate::connectors::AccountRef::primary("mo"), "key-1", stops).await;
         assert!(matches!(&out, Ok((text, false, None)) if text == "done"), "{idempotency}");
     }
     assert_eq!(fake.sent(), vec![sent(Some("key-1")), sent(None)]);
@@ -70,8 +70,8 @@ async fn a_run_stopped_while_its_call_waits_sends_nothing() {
     let f = facts(connector(&url, "none"), Risk::ReversibleWrite);
     let k = s.k.clone();
     let a2 = Action { run: a.run.clone(), call_id: a.call_id.clone(), step_id: a.step_id.clone(), tool: a.tool.clone(), input: a.input.clone(), issuer: a.issuer };
-    let stops = k.brokered.generation("mail", "mo");
-    let call = tokio::spawn(async move { k.call(&a2, &f, Some("token"), "key-1", stops).await.map(|_| ()) });
+    let stops = k.brokered.generation("mail", &crate::connectors::AccountRef::primary("mo"));
+    let call = tokio::spawn(async move { k.call(&a2, &f, Some("token"), &crate::connectors::AccountRef::primary("mo"), "key-1", stops).await.map(|_| ()) });
     waiting.notified().await;
     s.k.emit("person:mo", Ev::Cancelled { run: a.run.clone(), source: Some("button".into()), turn: None }).await.unwrap();
     go.notify_one();
@@ -91,11 +91,11 @@ async fn a_read_is_fenced_without_a_run_and_carries_no_key() {
     let c = connector(&url, "header");
     let args = json!({ "to": "a@example.com" });
     s.k.emit("person:sam", Ev::KillSwitch { engaged: true }).await.unwrap();
-    let out = s.k.connector_call(&c, "mo", "mail", Some("token"), "send", &args).await;
+    let out = s.k.connector_call(&c, &crate::connectors::AccountRef::primary("mo"), "mail", Some("token"), "send", &args).await;
     assert!(matches!(&out, Err(CallError::NotSent(m)) if m.contains("kill switch")), "a read went past the kill switch");
     assert!(fake.sent().is_empty());
     s.k.emit("person:sam", Ev::KillSwitch { engaged: false }).await.unwrap();
-    assert!(s.k.connector_call(&c, "mo", "mail", Some("token"), "send", &args).await.is_ok());
+    assert!(s.k.connector_call(&c, &crate::connectors::AccountRef::primary("mo"), "mail", Some("token"), "send", &args).await.is_ok());
     assert_eq!(fake.sent(), vec![sent(None)]);
     s.done().await;
 }
@@ -109,10 +109,10 @@ async fn an_answer_that_breaks_its_schema_is_unusable_for_a_read_and_unknown_for
     fake.answers.lock().unwrap().extend([Err(CallError::BadAnswer("read: bad".into())), Err(CallError::BadAnswer("write: bad".into()))]);
     let (url, _fake) = fake.install();
     let a = action(&s).await;
-    let stops = s.k.brokered.generation("mail", "mo");
-    let read = s.k.call(&a, &facts(connector(&url, "none"), Risk::Read), Some("token"), "k", stops).await;
+    let stops = s.k.brokered.generation("mail", &crate::connectors::AccountRef::primary("mo"));
+    let read = s.k.call(&a, &facts(connector(&url, "none"), Risk::Read), Some("token"), &crate::connectors::AccountRef::primary("mo"), "k", stops).await;
     assert!(matches!(&read, Ok((m, true, None)) if m == "read: bad"));
-    let write = s.k.call(&a, &facts(connector(&url, "none"), Risk::ReversibleWrite), Some("token"), "k", stops).await;
+    let write = s.k.call(&a, &facts(connector(&url, "none"), Risk::ReversibleWrite), Some("token"), &crate::connectors::AccountRef::primary("mo"), "k", stops).await;
     assert!(matches!(&write, Err(CallFailure::Unknown(m)) if m == "write: bad"));
     s.done().await;
 }

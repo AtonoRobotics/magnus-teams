@@ -180,10 +180,12 @@ impl Kernel {
         let Some(rf) = rf else { return Err(Refused::Unknown) };
         let Some(c) = rf.connector.clone() else { return Err(Refused::Unknown) };
         let run_id = run.map_or("", |r| r.id.as_str());
-        // Whose sign-in it reads through: the action's selected slot, or in a shared thread, the workspace's.
+        // Whose sign-in it reads through: the action's account, or in a
+        // shared thread the workspace's; with no action, the person's
+        // default account, the one their watches read.
         let owner = match &r.within {
-            Some(w) => self.action_app_owner(w.run, &c, Some(&w.action.input)).map_err(Refused::Denied)?,
-            None => r.person.id.clone(),
+            Some(w) => self.resolve_account(w.run, &c, Some(&w.action.input)).map_err(Refused::Denied)?,
+            None => self.default_account(&c.name, &r.person.id).ok_or(Refused::NotConnected)?,
         };
         self.check_pin(&c, &rf, &owner, run_id).await.map_err(|(why, _)| Refused::Pin(why))?;
         let judged = judge(&self.read(|s| s.org.policies().clone()), r.person, &rf, run)?;

@@ -322,7 +322,7 @@ impl Kernel {
     pub(crate) async fn stage_item(&self, a: &Action, run: &Run, f: &Facts, shown: Option<&Shown>, meta: StageMeta<'_>) -> Result<String> {
         let id = new_id("staged");
         let title = f.connector.as_ref().and_then(|c| c.title.clone());
-        let account = f.connector.as_ref().and_then(|c| self.action_app_owner(run, c, Some(&a.input)).ok()).and_then(|owner| self.slot_account_label(&f.app, &owner));
+        let account = f.connector.as_ref().and_then(|c| self.resolve_account(run, c, Some(&a.input)).ok()).and_then(|account| self.slot_account_label(&f.app, &account));
         let sentence = crate::asks::sentence(&a.tool, &f.app, title.as_deref(), f.risk.as_str(), meta.dests);
         let provenance = meta.dests.iter().map(|d| DestinationProvenance { destination: d.clone(), source: meta.reason.to_string() }).collect();
         let item = StagedItem {

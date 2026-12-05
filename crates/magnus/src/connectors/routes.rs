@@ -84,7 +84,7 @@ async fn listed(k: &Kernel, p: &crate::config::Person, c: &Connector, added: &[S
     let from_app = added.contains(&c.name) && k.cfg.connectors.iter().all(|f| f.name != c.name);
     let mut card = card(k, c, &p.id).await;
     card["for_you"] = json!(theirs);
-    let secret = k.connector_secret(c, &p.id).await.ok().flatten();
+    let secret = k.connector_secret(c, &k.listing_account(c, &p.id)).await.ok().flatten();
     let signed_in = c.credential.is_none() || secret.is_some();
     if !rights(p).manages_shared_apps() {
         return Some(card);
@@ -168,7 +168,7 @@ async fn card(k: &Kernel, c: &Connector, person: &str) -> Value {
         "web_sign_in": k.web_sign_in(c), "web_return": k.web_return(c),
         // The app asked for more access than the sign-in holds: approving
         // it is signing in again, asking for that too.
-        "more_access": !k.wanted_scopes(c, person).is_empty(),
+        "more_access": k.wants_more_access(c, person),
         "listing": listing(c),
     })
 }
@@ -253,7 +253,7 @@ async fn sign_in(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, Bod
         Ok(s) => s,
         Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
-    let owner = super::slot_owner(&p.id, slot.as_ref());
+    let owner = super::AccountRef::new(super::SignInOwner::Person(p.id.clone()), slot);
     let begun = match c.store_domain {
         Some(_) => k.store_sign_in(&c, &owner, &b.redirect_uri, b.store.as_deref()).await,
         None => k.connector_sign_in_with(&c, &also, &owner, &b.redirect_uri).await,
@@ -290,9 +290,10 @@ async fn disconnect(AxState(k): K, Caller(p): Caller, Path(name): Path<String>, 
         Ok(s) => s,
         Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
+    // No slot named: the account the app acts through by default.
     let target = match slot {
-        Some(sl) => super::slot_owner(&p.id, Some(&sl)),
-        None => k.effective_slot_owner(&name, &p.id),
+        Some(sl) => super::AccountRef::new(super::SignInOwner::Person(p.id.clone()), Some(sl)),
+        None => k.default_account(&name, &p.id).unwrap_or_else(|| super::AccountRef::primary(&p.id)),
     };
     Ok(match k.disconnect(&name, &target, &format!("person:{}", p.id)).await {
         // Where the app could not end the sign-in itself, the person is

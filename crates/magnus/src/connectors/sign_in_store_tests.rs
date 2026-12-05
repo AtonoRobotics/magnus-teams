@@ -2,7 +2,7 @@
 //! read, an ending sign-in is given to no one, and each sign-in refreshes
 //! on its own turn.
 
-use super::{SignInOwner, SignInStore, Superseded};
+use super::{AccountRef, SignInOwner, SignInStore, Superseded};
 use crate::vault::Vault;
 
 fn vault() -> (tempfile::TempDir, Vault) {
@@ -64,32 +64,62 @@ async fn one_sign_ins_refresh_does_not_hold_up_another() {
 }
 
 #[test]
-fn the_owner_of_a_sign_in_is_read_from_its_name() {
+fn the_account_of_a_sign_in_is_read_from_its_name() {
     let person = crate::connectors::connection_name("crm", "mo");
     let project = crate::connectors::connection_name("crm", &crate::shared::sign_in::owner_key("w1"));
-    assert_eq!(SignInOwner::of_name(&person, "crm"), Some(SignInOwner::Person("mo".into())));
-    assert_eq!(SignInOwner::of_name(&project, "crm"), Some(SignInOwner::Project("w1".into())));
-    assert_eq!(SignInOwner::of_name(&crate::connectors::credential_name("crm"), "crm"), None);
-    assert_eq!(SignInOwner::of_name(&person, "crm_x"), None);
-    assert_eq!(SignInOwner::parse_slot(&project), Some(("crm".into(), SignInOwner::Project("w1".into()), None)));
+    assert_eq!(AccountRef::of_name(&person), Some(("crm".into(), AccountRef::primary("mo"))));
+    assert_eq!(AccountRef::of_name(&project), Some(("crm".into(), AccountRef::new(SignInOwner::Project("w1".into()), None))));
+    assert_eq!(AccountRef::of_name(&crate::connectors::credential_name("crm")), None);
+    assert_eq!(AccountRef::of_name("payments/card/mo"), None);
     assert_eq!(SignInOwner::Project("w1".into()).key(), crate::shared::sign_in::owner_key("w1"));
 }
 
 #[test]
 fn account_slots_parse_cleanly_and_forget_covers_all_slots_of_a_person() {
-    use super::{slot_owner, split_slot, AccountSlot};
+    use super::AccountSlot;
     let work = AccountSlot::parse("Work").unwrap();
     assert_eq!(work.as_str(), "work");
     assert_eq!(AccountSlot::parse_opt(Some("primary")).unwrap(), None);
     assert!(AccountSlot::parse("bad__slot").is_none());
     assert!(AccountSlot::parse("bad:slot").is_none());
 
-    let slotted = crate::connectors::connection_name("google", &slot_owner("mo", Some(&work)));
+    let account = AccountRef::new(SignInOwner::Person("mo".into()), Some(work.clone()));
+    let slotted = account.name("google");
     assert_eq!(slotted, "connector_google__mo__work");
-    assert_eq!(SignInOwner::parse_slot(&slotted), Some(("google".into(), SignInOwner::Person("mo".into()), Some(work.clone()))));
+    assert_eq!(AccountRef::of_name(&slotted), Some(("google".into(), account.clone())));
+    assert_eq!(AccountRef::of_key("mo__work"), Some(account));
+    // Only a name exactly as one is written is read as a sign-in.
+    assert_eq!(AccountRef::of_name("connector_google__mo__Work"), None);
     assert!(crate::forget::their_sign_in(&slotted, "mo"));
     assert!(!crate::forget::their_sign_in(&slotted, "sam"));
-    assert_eq!(split_slot("mo__work"), ("mo", Some(work)));
+}
+
+/// A second store's slot is named from its host's label, which may be as
+/// long as a label may be: the slot takes it whole.
+#[test]
+fn a_store_label_of_any_length_names_a_slot() {
+    let label = "a".repeat(crate::brokered::STORE_LABEL_MAX);
+    assert!(crate::brokered::store_domain_ok(&format!("{label}.myshopify.com")));
+    assert_eq!(super::AccountSlot::parse(&label).map(|s| s.as_str().len()), Some(label.len()));
+}
+
+/// The one listing: every account's sign-in, the named slots with them,
+/// by app and owner, the primary first; one ending is not listed.
+#[test]
+fn the_store_lists_every_sign_in_with_its_whole_account() {
+    let (_d, vault) = vault();
+    let store = SignInStore::default();
+    let work = AccountRef::new(SignInOwner::Person("mo".into()), super::AccountSlot::parse("work"));
+    for name in ["connector_google__mo__work", "connector_google__mo", "connector_google__sam", "connector_crm__mo", "connector_google", "payments/card/mo"] {
+        vault.put(name, "{}").unwrap();
+    }
+    let mo = SignInOwner::Person("mo".into());
+    let google_of_mo: Vec<AccountRef> = store.sign_ins(&vault, Some("google"), Some(&mo)).unwrap().into_iter().map(|(_, a)| a).collect();
+    assert_eq!(google_of_mo, vec![AccountRef::primary("mo"), work.clone()]);
+    assert_eq!(store.sign_ins(&vault, None, Some(&mo)).unwrap().len(), 3);
+    assert_eq!(store.sign_ins(&vault, Some("google"), None).unwrap().len(), 3);
+    store.ending(&vault, "connector_google__mo__work").unwrap();
+    assert_eq!(store.sign_ins(&vault, Some("google"), Some(&mo)).unwrap(), vec![("google".to_string(), AccountRef::primary("mo"))]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

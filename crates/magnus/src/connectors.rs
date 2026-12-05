@@ -34,8 +34,8 @@ pub(crate) mod web;
 pub use admin::{org_credential, OrgCredential, Refusal};
 pub use routes::router;
 use sign_in::SignIns;
-pub use sign_in_store::AccountSlot;
-pub(crate) use sign_in_store::{slot_owner, split_slot, SignInOwner, SignInStore, Superseded};
+pub use sign_in_store::{AccountRef, AccountSlot, SignInOwner};
+pub(crate) use sign_in_store::{SignInStore, Superseded};
 pub use standing::revoke;
 
 pub const OAUTH: &str = "oauth";
@@ -266,6 +266,8 @@ pub(crate) fn listing(c: &Connector) -> Value {
     }
 }
 
+#[cfg(test)]
+mod accounts_tests;
 #[cfg(test)]
 mod egress_tests;
 #[cfg(test)]
