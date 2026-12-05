@@ -89,11 +89,11 @@ pub(crate) async fn came_back_to(s: &Server, query: &str) -> (u16, Option<String
 /// signed sign-in.
 pub(crate) async fn connected(s: &Server, person: &str, host: &str) {
     let c = s.k.connector("shopify").unwrap();
-    let (_, state) = s.k.store_sign_in(&c, person, DESKTOP, Some(host)).await.unwrap();
+    let (_, state) = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary(person), DESKTOP, Some(host)).await.unwrap();
     let answer = signed_answer(&[("code", "the-code"), ("shop", host), ("state", &state), ("timestamp", "1764400000")], SECRET);
     came_back_to(s, &answer).await;
     s.k.connector_sign_in_complete("shopify", person, &state, "the-code", None).await.unwrap();
-    assert_eq!(s.k.connection_store("shopify", person).as_deref(), Some(host));
+    assert_eq!(s.k.connection_store("shopify", &crate::connectors::AccountRef::primary(person)).as_deref(), Some(host));
 }
 
 /// A store stands in for one test alone: a second test naming the same
@@ -134,7 +134,7 @@ async fn a_store_is_connected_through_its_own_signed_sign_in() {
     let s = server().await;
     let c = s.k.connector("shopify").unwrap();
     assert!(s.k.provider_ready(&c), "provisioned, on a server with a public address");
-    let (address, state) = s.k.store_sign_in(&c, "mo", DESKTOP, Some("Acme")).await.unwrap();
+    let (address, state) = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, Some("Acme")).await.unwrap();
     let origin = stand_in::get("acme.myshopify.com").unwrap();
     assert!(address.starts_with(&format!("{origin}/admin/oauth/authorize?")), "{address}");
     let q = query(&address);
@@ -155,7 +155,7 @@ async fn a_store_is_connected_through_its_own_signed_sign_in() {
     assert!(s.k.connector_sign_in_complete("shopify", "mo", &state, "stolen", None).await.is_err());
 
     // The store's own answer is handed on to the desktop, and finished there.
-    let (_, state) = s.k.store_sign_in(&c, "mo", DESKTOP, Some("acme.myshopify.com")).await.unwrap();
+    let (_, state) = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, Some("acme.myshopify.com")).await.unwrap();
     let answer = signed_answer(&[("code", "the-code"), ("shop", "acme.myshopify.com"), ("state", &state), ("timestamp", "1764400000")], SECRET);
     let (status, to) = came_back_to(&s, &answer).await;
     let to = to.unwrap();
@@ -167,10 +167,10 @@ async fn a_store_is_connected_through_its_own_signed_sign_in() {
     assert_eq!((form["client_id"].as_str(), form["client_secret"].as_str(), form["code"].as_str(), form["expiring"].as_str()), ("the-app-id", SECRET, "the-code", "1"));
     let (standing, _, account) = s.k.standing(&c, "mo").await;
     assert_eq!((standing, account.as_deref()), (Standing::Connected, Some("acme.myshopify.com")));
-    assert_eq!(s.k.connection_store("shopify", "mo").as_deref(), Some("acme.myshopify.com"));
-    assert_eq!(s.k.connector_secret(&c, "mo").await.unwrap().map(|t| t.expose().to_string()).as_deref(), Some("shpat_store-access"));
+    assert_eq!(s.k.connection_store("shopify", &crate::connectors::AccountRef::primary("mo")).as_deref(), Some("acme.myshopify.com"));
+    assert_eq!(s.k.connector_secret(&c, &crate::connectors::AccountRef::primary("mo")).await.unwrap().map(|t| t.expose().to_string()).as_deref(), Some("shpat_store-access"));
     // Its calls reach that store, and only it.
-    assert_eq!(crate::brokered::hosts_for(&c, s.k.connection_store("shopify", "mo").as_deref()).unwrap(), ["acme.myshopify.com"]);
+    assert_eq!(crate::brokered::hosts_for(&c, s.k.connection_store("shopify", &crate::connectors::AccountRef::primary("mo")).as_deref()).unwrap(), ["acme.myshopify.com"]);
 
     // Signing in again names no store: it is the one connected before.
     let (again, _) = s.k.connector_sign_in(&c, "mo", DESKTOP).await.unwrap();
@@ -186,14 +186,14 @@ async fn a_store_is_named_as_one_and_comes_back_here() {
     let s = server().await;
     let c = s.k.connector("shopify").unwrap();
     for bad in ["evil.com", "acme.myshopify.com.evil.com", "a.b.myshopify.com", "acme.myshopify.com:8443", "acme/admin"] {
-        let e = s.k.store_sign_in(&c, "mo", DESKTOP, Some(bad)).await.unwrap_err().to_string();
+        let e = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, Some(bad)).await.unwrap_err().to_string();
         assert!(e.contains("is not a Shopify store's name"), "{bad}: {e}");
     }
-    let e = s.k.store_sign_in(&c, "mo", DESKTOP, None).await.unwrap_err().to_string();
+    let e = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, None).await.unwrap_err().to_string();
     assert!(e.contains("name your Shopify store"), "{e}");
-    assert!(s.k.store_sign_in(&c, "mo", "https://elsewhere.example/connected", Some("acme")).await.is_err());
+    assert!(s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), "https://elsewhere.example/connected", Some("acme")).await.is_err());
     // From a browser, it comes back to this server's own page.
-    assert!(s.k.store_sign_in(&c, "mo", &format!("{PUBLIC}/connected"), Some("acme")).await.is_ok());
+    assert!(s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), &format!("{PUBLIC}/connected"), Some("acme")).await.is_ok());
     s.done().await;
 }
 
@@ -204,7 +204,7 @@ async fn without_the_apps_secret_a_store_cannot_be_connected() {
     let s = server_with_lines(&format!("public_url = \"{PUBLIC}\""), "", |_| Router::new()).await;
     let c = s.k.connector("shopify").unwrap();
     assert!(!s.k.provider_ready(&c));
-    let e = s.k.store_sign_in(&c, "mo", DESKTOP, Some("acme")).await.unwrap_err().to_string();
+    let e = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, Some("acme")).await.unwrap_err().to_string();
     assert!(e.contains("cannot be connected on this server yet"), "{e}");
     s.done().await;
 }

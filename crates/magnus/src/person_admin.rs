@@ -229,7 +229,7 @@ impl Kernel {
             self.emit(actor, Ev::ScheduleRemoved(crate::events::ScheduleRemovedPayload { id: id.clone(), source: Some("console".into()), turn: None })).await.map_err(failed)?;
         }
         // Their brokered connectors' microVMs.
-        self.brokered.stop(None, Some(person)).await;
+        self.brokered.stop(None, crate::brokered::Whose::Owner(&crate::connectors::SignInOwner::Person(person.to_string()))).await;
         // Their computer and its volume, a config person's too (owner,
         // 2026-11-13). Nothing after this runs until it is gone.
         let computers = self.delete_computers_of(person).await.map_err(|e| {

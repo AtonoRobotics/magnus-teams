@@ -213,16 +213,14 @@ impl Kernel {
         let mut ended = 0;
         for m in crate::catalog::manifests().iter().filter(|m| ledger.covers(m)) {
             let Some(w) = ledger.withdrawn.get(&m.id) else { continue };
-            for name in self.vault.names()?.into_iter().filter(|n| crate::connectors::is_sign_in_of(n, &m.id)) {
-                let Some(owner) = SignInOwner::of_name(&name, &m.id) else {
-                    // The old shared sign-in, no one's to be told of.
-                    if let Some(s) = self.connecting.store.end(&self.vault, &name)? {
-                        let (done, detail) = crate::connectors::revoke(self, s.expose()).await;
-                        tracing::info!("{}: withdrawn; the shared sign-in revoked {done}: {detail}", m.id);
-                    }
-                    continue;
-                };
-                let (told, whose) = match &owner {
+            // The old shared sign-in, no one's to be told of.
+            if let Some(s) = self.connecting.store.end(&self.vault, &crate::connectors::credential_name(&m.id))? {
+                let (done, detail) = crate::connectors::revoke(self, s.expose()).await;
+                tracing::info!("{}: withdrawn; the shared sign-in revoked {done}: {detail}", m.id);
+            }
+            // Every account's own, each slot of a person's or project's included.
+            for (_, account) in self.connecting.store.sign_ins(&self.vault, Some(&m.id), None)? {
+                let (told, whose) = match &account.owner {
                     SignInOwner::Person(p) => (vec![p.clone()], "Your connection".to_string()),
                     SignInOwner::Project(ws) => self.read(|s| {
                         let w = s.shared.workspace(ws);
@@ -236,8 +234,9 @@ impl Kernel {
                         self.tell_withdrawn(m, w, &person, &whose).await?;
                     }
                 }
-                self.disconnect(&m.id, &owner.key(), ACTOR).await?;
-                ended += 1;
+                if self.disconnect(&m.id, &account, ACTOR).await?.is_some() {
+                    ended += 1;
+                }
             }
             // What names it goes with it, as for any app gone (`connectors::gone`).
             self.take_away_permissions(ACTOR, &m.id).await;

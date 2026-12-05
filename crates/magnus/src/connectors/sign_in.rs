@@ -3,7 +3,7 @@
 //! kept in the vault.
 
 use super::sign_in_target::{sign_in_target, SignInTarget};
-use super::{connection_name, BACKOFF_FIRST_SECS, KNOWN_POLL, KNOWN_WAIT, PENDING_FOR, PROBE_WAIT, RETRY_AFTER_MOST};
+use super::{BACKOFF_FIRST_SECS, KNOWN_POLL, KNOWN_WAIT, PENDING_FOR, PROBE_WAIT, RETRY_AFTER_MOST};
 use crate::config::Connector;
 use crate::egress_client::Egress;
 use crate::events::Ev;
@@ -195,9 +195,9 @@ impl SignIns {
     /// waiting for them. None, too, once it is older than `PENDING_FOR`.
     fn take(&self, state: &str, app: &str, person: &str) -> Option<Pending> {
         let mut m = self.lock();
-        let caller_base = super::split_slot(person).0;
+        let caller = super::SignInOwner::of_key(person);
         let p = match m.get(state) {
-            Some(p) if p.app == app && super::split_slot(&p.person).0 == caller_base => m.remove(state),
+            Some(p) if p.app == app && super::AccountRef::of_key(&p.person).is_some_and(|a| a.owner == caller) => m.remove(state),
             _ => None,
         };
         p.filter(|p| p.at.elapsed() < PENDING_FOR)
@@ -460,19 +460,19 @@ impl Kernel {
     /// Start signing in to an app: register if needed, and return the
     /// address to open in the person's browser.
     pub async fn connector_sign_in(&self, c: &Connector, person: &str, redirect_uri: &str) -> Result<(String, String)> {
-        self.connector_sign_in_with(c, &[], person, redirect_uri).await
+        self.connector_sign_in_with(c, &[], &super::AccountRef::primary(person), redirect_uri).await
     }
 
     /// Start signing in to `c` and optional companion `also` apps sharing the same provider and issuer.
-    pub async fn connector_sign_in_with(&self, c: &Connector, also: &[Connector], person: &str, redirect_uri: &str) -> Result<(String, String)> {
+    pub(crate) async fn connector_sign_in_with(&self, c: &Connector, also: &[Connector], account: &super::AccountRef, redirect_uri: &str) -> Result<(String, String)> {
         // A per-store app signs in at the store, the one connected before
         // unless the person names another (`store_sign_in`).
         if c.store_domain.is_some() {
-            return self.store_sign_in(c, person, redirect_uri, None).await;
+            return self.store_sign_in(c, account, redirect_uri, None).await;
         }
         // A confidential client the relay holds: the redirect is the relay's callback, whatever the app sent.
         if let Some(s) = self.via_relay(c) {
-            return self.relay_sign_in(c, also, person, s).await;
+            return self.relay_sign_in(c, also, account, s).await;
         }
         // A fixed redirect is the desktop's; a browser's comes back to this
         // server where the provider's client lists that address.
@@ -542,7 +542,7 @@ impl Kernel {
         };
         let verifier = random();
         let state = random();
-        let scopes = suite_scopes(self, c, also, &scopes, person);
+        let scopes = suite_scopes(self, c, also, &scopes, account);
         let ask =
             Authorize { endpoint: &authorize, redirect_uri: sent_redirect, state: &state, verifier: c.pkce.then_some(verifier.as_str()), resource: &resource, scopes: &scopes };
         let address = |client_id: &str| authorize_url(&ask, client_id);
@@ -564,7 +564,7 @@ impl Kernel {
             state.clone(),
             Pending {
                 app: c.name.clone(),
-                person: person.into(),
+                person: account.key(),
                 verifier,
                 redirect_uri: sent_redirect.into(),
                 client,
@@ -618,32 +618,34 @@ impl Kernel {
             t.account = Some(store.clone());
             t.store = Some(store);
         }
+        let account = super::AccountRef::of_key(&p.person).ok_or_else(|| anyhow!("this sign-in is for no account; start again"))?;
         let mut apps = vec![app.to_string()];
         apps.extend(p.also);
         for target in &apps {
-            self.keep_sign_in(target, &p.person, t.clone()).await?;
+            self.keep_sign_in(target, &account, t.clone()).await?;
         }
         Ok(apps)
     }
 
-    /// Keep a person's (or slotted account's) new sign-in to an app.
-    pub(crate) async fn keep_sign_in(&self, app: &str, person: &str, t: Tokens) -> Result<()> {
-        let account = t.account.clone();
-        let base_person = super::split_slot(person).0;
+    /// Keep an account's new sign-in to an app.
+    pub(crate) async fn keep_sign_in(&self, app: &str, account: &super::AccountRef, t: Tokens) -> Result<()> {
+        let shown = t.account.clone();
+        let owner = account.owner.key();
+        let name = account.name(app);
         // In place of any sign-in before it: a refresh of that one on its
         // way does not write it back over this (`SignInStore`).
-        self.connecting.store.replace(&self.vault, &connection_name(app, person), &serde_json::to_string(&t)?)?;
-        self.live_tools.lock().await.remove(&connection_name(app, person));
-        self.emit(&format!("person:{base_person}"), Ev::AppConnected { app: app.to_string(), person: base_person.to_string(), account }).await?;
+        self.connecting.store.replace(&self.vault, &name, &serde_json::to_string(&t)?)?;
+        self.live_tools.lock().await.remove(&name);
+        self.emit(&format!("person:{owner}"), Ev::AppConnected { app: app.to_string(), person: owner, account: shown }).await?;
         Ok(())
     }
 }
 
 /// The deduplicated scopes a sign-in asks for across `primary` and any companion `also` apps.
-pub(crate) fn suite_scopes(k: &Kernel, primary: &Connector, also: &[Connector], listed: &[String], person: &str) -> Vec<String> {
-    let mut all = scopes_asked(&primary.scopes, listed, &k.wanted_scopes(primary, person));
+pub(crate) fn suite_scopes(k: &Kernel, primary: &Connector, also: &[Connector], listed: &[String], account: &super::AccountRef) -> Vec<String> {
+    let mut all = scopes_asked(&primary.scopes, listed, &k.wanted_scopes(primary, account));
     for extra in also {
-        for s in scopes_asked(&extra.scopes, &[], &k.wanted_scopes(extra, person)) {
+        for s in scopes_asked(&extra.scopes, &[], &k.wanted_scopes(extra, account)) {
             if !all.contains(&s) {
                 all.push(s);
             }

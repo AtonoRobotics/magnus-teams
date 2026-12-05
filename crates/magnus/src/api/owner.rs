@@ -144,7 +144,7 @@ impl Kernel {
         // can revoke them.
         k.vault.seal();
         // Every brokered connector's microVM, with whatever call it was making.
-        k.brokered.stop(None, None).await;
+        k.brokered.stop(None, crate::brokered::Whose::Everyone).await;
         let names = match k.vault.names() {
             Ok(n) => n,
             Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": format!("{e:#}") }))),

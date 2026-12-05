@@ -20,14 +20,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// (`accounts::valid_person_id`), so neither is ever read as the other.
 const PROJECT_PREFIX: &str = "workspace:";
 
-/// Maximum length of a secondary account slot identifier.
-const MAX_ACCOUNT_SLOT_CHARS: usize = 48;
+/// The longest an account slot's name may be: as long as one label of a
+/// store's host, since a second store's slot is named from its label.
+const MAX_ACCOUNT_SLOT_CHARS: usize = crate::brokered::STORE_LABEL_MAX;
 
 /// Optional named account slot under a person or project (`work`, `personal`,
 /// `eu-store`), stored in vault names as `connector_<app>__<owner>__<slot>`.
 /// The primary slot is `None` (`connector_<app>__<owner>`), keeping 100%
 /// backward compatibility with unslotted sign-ins.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct AccountSlot(String);
 
 impl AccountSlot {
@@ -59,42 +60,30 @@ impl AccountSlot {
         Some(AccountSlot(s))
     }
 
+    /// A slot exactly as kept in a name: one `parse` would change is not one.
+    fn exact(raw: &str) -> Option<AccountSlot> {
+        AccountSlot::parse(raw).filter(|s| s.0 == raw)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// Combine a base owner key (`"mo"` or `"workspace:w1"`) with an optional `AccountSlot`.
-pub(crate) fn slot_owner(owner: &str, slot: Option<&AccountSlot>) -> String {
-    let (base, _) = split_slot(owner);
-    match slot {
-        Some(s) => format!("{base}__{}", s.as_str()),
-        None => base.to_string(),
-    }
-}
-
-/// Split an owner-or-slotted-owner string into `(base_owner, Option<AccountSlot>)`.
-pub(crate) fn split_slot(owner_with_slot: &str) -> (&str, Option<AccountSlot>) {
-    match owner_with_slot.split_once("__") {
-        Some((base, raw)) => (base, AccountSlot::parse(raw)),
-        None => (owner_with_slot, None),
-    }
-}
-
 /// Whose a sign-in to an app is: a person's own, or a shared project's.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum SignInOwner {
     Person(String),
     Project(String),
 }
 
 impl SignInOwner {
-    /// The owner a sign-in is kept under: a person's id, or a project's key.
+    /// The owner whose key this is: a person's id, or a project's key. A
+    /// key never holds an account slot (`AccountRef::key` adds that).
     pub(crate) fn of_key(key: &str) -> SignInOwner {
-        let (base, _) = split_slot(key);
-        match base.strip_prefix(PROJECT_PREFIX) {
+        match key.strip_prefix(PROJECT_PREFIX) {
             Some(ws) => SignInOwner::Project(ws.to_string()),
-            None => SignInOwner::Person(base.to_string()),
+            None => SignInOwner::Person(key.to_string()),
         }
     }
 
@@ -105,30 +94,73 @@ impl SignInOwner {
             SignInOwner::Project(ws) => format!("{PROJECT_PREFIX}{ws}"),
         }
     }
+}
 
-    /// Parse `connector_<app>__<owner>[__<slot>]` into `(app, SignInOwner, Option<AccountSlot>)`.
-    pub(crate) fn parse_slot(name: &str) -> Option<(String, SignInOwner, Option<AccountSlot>)> {
-        let (app, rest) = name.strip_prefix("connector_")?.split_once("__")?;
-        if app.is_empty() || rest.is_empty() {
-            return None;
-        }
-        match rest.split_once("__") {
-            Some((owner_key, raw_slot)) => {
-                if owner_key.is_empty() {
-                    return None;
-                }
-                let slot = AccountSlot::parse(raw_slot)?;
-                Some((app.to_string(), SignInOwner::of_key(owner_key), Some(slot)))
-            }
-            None => Some((app.to_string(), SignInOwner::of_key(rest), None)),
+/// One account a sign-in is kept for: whose it is, and which of theirs
+/// (the primary, or a named slot). Every sign-in's vault name is made from
+/// one and read back into one here, so no caller reads a name itself.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct AccountRef {
+    pub(crate) owner: SignInOwner,
+    pub(crate) slot: Option<AccountSlot>,
+}
+
+impl AccountRef {
+    pub(crate) fn new(owner: SignInOwner, slot: Option<AccountSlot>) -> AccountRef {
+        AccountRef { owner, slot }
+    }
+
+    /// The primary account of the owner whose key this is.
+    pub(crate) fn primary(owner_key: &str) -> AccountRef {
+        AccountRef::new(SignInOwner::of_key(owner_key), None)
+    }
+
+    /// The owner's key with the slot, as it stands in a vault name and in
+    /// a sign-in waiting for its code: `mo`, `mo__work`, `workspace:w1__eu`.
+    pub(crate) fn key(&self) -> String {
+        match &self.slot {
+            Some(s) => format!("{}__{}", self.owner.key(), s.as_str()),
+            None => self.owner.key(),
         }
     }
 
-    /// Whose sign-in to `app` a vault name is; None when it is not one (the
-    /// old shared sign-in, another app's, or anything else).
-    pub(crate) fn of_name(name: &str, app: &str) -> Option<SignInOwner> {
-        let (parsed_app, owner, _) = Self::parse_slot(name)?;
-        (parsed_app == app).then_some(owner)
+    /// The account `key` names, exactly as `key` writes it; None when it is
+    /// not one.
+    pub(crate) fn of_key(key: &str) -> Option<AccountRef> {
+        let (base, slot) = match key.split_once("__") {
+            Some((base, raw)) => (base, Some(AccountSlot::exact(raw)?)),
+            None => (key, None),
+        };
+        (!base.is_empty()).then(|| AccountRef::new(SignInOwner::of_key(base), slot))
+    }
+
+    /// The vault name of its sign-in to `app`.
+    pub(crate) fn name(&self, app: &str) -> String {
+        super::connection_name(app, &self.key())
+    }
+
+    /// The app and account a vault name is a sign-in of, exactly as `name`
+    /// writes it; None for anything else (an organisation's key, the old
+    /// shared sign-in, a card).
+    pub(crate) fn of_name(name: &str) -> Option<(String, AccountRef)> {
+        let (app, rest) = name.strip_prefix("connector_")?.split_once("__")?;
+        if app.is_empty() {
+            return None;
+        }
+        Some((app.to_string(), AccountRef::of_key(rest)?))
+    }
+
+    /// The person whose own account it is; None for a shared project's.
+    pub(crate) fn person(&self) -> Option<&str> {
+        match &self.owner {
+            SignInOwner::Person(p) => Some(p),
+            SignInOwner::Project(_) => None,
+        }
+    }
+
+    /// The slot as people read it: its name, or `primary`.
+    pub(crate) fn slot_name(&self) -> &str {
+        self.slot.as_ref().map_or("primary", AccountSlot::as_str)
     }
 }
 
@@ -250,6 +282,22 @@ impl SignInStore {
         if let Some(s) = self.slots().get_mut(name).filter(|s| s.generation == generation) {
             s.ending = false;
         }
+    }
+
+    /// Every sign-in kept now, to `app` (or any app) and of `owner` (or
+    /// anyone's): its app and account, by app, then owner, the primary
+    /// before named slots. One ending is not listed.
+    pub(crate) fn sign_ins(&self, vault: &Vault, app: Option<&str>, owner: Option<&SignInOwner>) -> Result<Vec<(String, AccountRef)>> {
+        let mut out: Vec<(String, AccountRef)> = vault
+            .names()?
+            .into_iter()
+            .filter_map(|n| AccountRef::of_name(&n).map(|(a, r)| (n, a, r)))
+            .filter(|(_, a, r)| app.is_none_or(|x| x == a) && owner.is_none_or(|o| *o == r.owner))
+            .filter(|(n, _, _)| !self.slots().get(n).is_some_and(|s| s.ending))
+            .map(|(_, a, r)| (a, r))
+            .collect();
+        out.sort();
+        Ok(out)
     }
 
     /// End it at once, here: what was stored.

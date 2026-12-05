@@ -15,7 +15,7 @@
 //! person (`brokered::hosts_for`).
 
 use super::sign_in::{scopes_asked, Client, Pending, Tokens};
-use super::{client_metadata, connection_name};
+use super::{client_metadata, AccountRef};
 use crate::config::Connector;
 use crate::kernel::Kernel;
 use crate::oauth::{loopback, random};
@@ -114,19 +114,18 @@ impl Kernel {
             .count()
     }
 
-    /// The store `person`'s (or `person__slot`'s) sign-in to a per-store app is for.
-    pub(crate) fn connection_store(&self, app: &str, person: &str) -> Option<String> {
-        let eff = self.effective_slot_owner(app, person);
-        let raw = self.connecting.store.get(&self.vault, &connection_name(app, &eff)).ok().flatten()?;
+    /// The store this account's sign-in to a per-store app is for.
+    pub(crate) fn connection_store(&self, app: &str, account: &AccountRef) -> Option<String> {
+        let raw = self.connecting.store.get(&self.vault, &account.name(app)).ok().flatten()?;
         serde_json::from_str::<Tokens>(raw.expose()).ok()?.store
     }
 
     /// Start signing in to a per-store app at the store `named` (or, when
-    /// none is named, the one the person connected before). When `person`
-    /// already has a different primary store connected and did not specify an
-    /// explicit slot, automatically assigns an `AccountSlot` from the new
-    /// store's subdomain so multiple stores coexist cleanly.
-    pub async fn store_sign_in(&self, c: &Connector, person: &str, redirect_uri: &str, named: Option<&str>) -> Result<(String, String)> {
+    /// none is named, the one the account connected before). When the
+    /// primary account already has a different store connected and no slot
+    /// was named, the new store gets a slot of its own, named from its
+    /// label, so it never replaces the primary's.
+    pub(crate) async fn store_sign_in(&self, c: &Connector, account: &AccountRef, redirect_uri: &str, named: Option<&str>) -> Result<(String, String)> {
         let shown = c.title.clone().unwrap_or_else(|| c.name.clone());
         let Some(domain) = &c.store_domain else { bail!("{shown} is not signed in to at a store") };
         let Some(public) = self.cfg.server.public_url.as_ref() else {
@@ -139,28 +138,18 @@ impl Kernel {
             Some(n) => {
                 crate::brokered::store_host(domain, n).ok_or_else(|| anyhow!("{n:?} is not a {shown} store's name: it is the one in your store's address, your-store.{domain}"))?
             }
-            None => self.connection_store(&c.name, person).ok_or_else(|| anyhow!("name your {shown} store to connect it: the one in its address, your-store.{domain}"))?,
+            None => self.connection_store(&c.name, account).ok_or_else(|| anyhow!("name your {shown} store to connect it: the one in its address, your-store.{domain}"))?,
         };
-        let (base_person, explicit_slot) = super::split_slot(person);
-        let target_person = if explicit_slot.is_some() {
-            person.to_string()
-        } else {
-            let primary_store = self
-                .connecting
-                .store
-                .get(&self.vault, &connection_name(&c.name, base_person))
-                .ok()
-                .flatten()
-                .and_then(|raw| serde_json::from_str::<Tokens>(raw.expose()).ok())
-                .and_then(|t| t.store);
-            match primary_store {
+        let target = match &account.slot {
+            Some(_) => account.clone(),
+            None => match self.connection_store(&c.name, account) {
                 Some(existing) if existing != store => {
-                    let sub = store.strip_suffix(&format!(".{domain}")).unwrap_or(&store);
-                    let auto_slot = super::AccountSlot::parse(sub);
-                    super::slot_owner(base_person, auto_slot.as_ref())
+                    let label = store.strip_suffix(&format!(".{domain}")).unwrap_or(&store);
+                    let slot = super::AccountSlot::parse(label).ok_or_else(|| anyhow!("{store} cannot be kept beside your other {shown} store: name a slot for it"))?;
+                    AccountRef::new(account.owner.clone(), Some(slot))
                 }
-                _ => base_person.to_string(),
-            }
+                _ => account.clone(),
+            },
         };
         let Some(provider) = c.registration.as_deref() else { bail!("{shown} has no client to sign in with") };
         let not_ready = || anyhow!("{shown} cannot be connected on this server yet: Alpha Vector has not finished setting it up here");
@@ -172,7 +161,7 @@ impl Kernel {
         let origin = origin(&store);
         let state = random();
         let callback = client_metadata::callback(public);
-        let scopes = scopes_asked(&c.scopes, &[], &self.wanted_scopes(c, &target_person));
+        let scopes = scopes_asked(&c.scopes, &[], &self.wanted_scopes(c, &target));
         let mut u = url::Url::parse(&format!("{origin}/admin/oauth/authorize"))?;
         u.query_pairs_mut().append_pair("client_id", &client_id).append_pair("scope", &scopes.join(",")).append_pair("redirect_uri", &callback).append_pair("state", &state);
         let client = Client {
@@ -185,7 +174,7 @@ impl Kernel {
         };
         let pending = Pending {
             app: c.name.clone(),
-            person: target_person,
+            person: target.key(),
             verifier: random(),
             redirect_uri: callback,
             client,

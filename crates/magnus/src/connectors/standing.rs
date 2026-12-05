@@ -3,7 +3,7 @@
 
 use super::relay;
 use super::sign_in::{dead_token, granted, Tokens};
-use super::{connection_name, slot_owner, split_slot, AccountSlot, SignInOwner, Standing, Superseded, OAUTH};
+use super::{AccountRef, SignInOwner, Standing, Superseded, OAUTH};
 use crate::config::Connector;
 use crate::events::Ev;
 use crate::kernel::Kernel;
@@ -23,44 +23,42 @@ pub struct ConnectedAccount {
 }
 
 impl Kernel {
-    /// Active `(Option<AccountSlot>, full_owner_key)` entries for `(app, owner_base)`,
-    /// ordered primary (`None`) first, then named slots alphabetically.
-    pub(crate) fn owner_slots(&self, app: &str, owner_base: &str) -> Vec<(Option<AccountSlot>, String)> {
-        let base = split_slot(owner_base).0;
-        let Ok(names) = self.vault.names() else { return Vec::new() };
-        let mut out: Vec<(Option<AccountSlot>, String)> = names
-            .into_iter()
-            .filter_map(|n| {
-                let (parsed_app, whose, slot) = SignInOwner::parse_slot(&n)?;
-                if parsed_app != app || whose.key() != base {
-                    return None;
-                }
-                self.connecting.store.get(&self.vault, &n).ok().flatten()?;
-                let full = slot_owner(base, slot.as_ref());
-                Some((slot, full))
-            })
-            .collect();
-        out.sort_by(|(a, _), (b, _)| a.cmp(b));
-        out
+    /// Every account `owner` (a person's id or a project's key) is signed
+    /// in to `app` with, the primary first.
+    pub(crate) fn accounts_of(&self, app: &str, owner: &str) -> Vec<AccountRef> {
+        let owner = SignInOwner::of_key(owner);
+        match self.connecting.store.sign_ins(&self.vault, Some(app), Some(&owner)) {
+            Ok(all) => all.into_iter().map(|(_, a)| a).collect(),
+            Err(e) => {
+                tracing::warn!("{app}: sign-ins could not be listed: {e:#}");
+                Vec::new()
+            }
+        }
     }
 
-    /// Resolve `person` (which may already carry `__<slot>`) to the effective vault owner key:
-    /// exact when present or slotted, falling back to the first connected slot when primary is empty.
-    pub(crate) fn effective_slot_owner(&self, app: &str, person: &str) -> String {
-        if split_slot(person).1.is_some() {
-            return person.to_string();
+    /// The account `owner` acts through on `app` when no call names one:
+    /// the primary, or else the only account there is. None when there is
+    /// none, or several and no primary.
+    pub(crate) fn default_account(&self, app: &str, owner: &str) -> Option<AccountRef> {
+        let all = self.accounts_of(app, owner);
+        match all.as_slice() {
+            [only] => Some(only.clone()),
+            [first, ..] if first.slot.is_none() => Some(first.clone()),
+            _ => None,
         }
-        if self.connecting.store.get(&self.vault, &connection_name(app, person)).ok().flatten().is_some() {
-            return person.to_string();
-        }
-        self.owner_slots(app, person).into_iter().next().map_or_else(|| person.to_string(), |(_, full)| full)
+    }
+
+    /// An account of `owner`'s on `c` to list its tools through: the first
+    /// one the app has not refused, the primary first. The primary when
+    /// there is none, so an app that takes no sign-in lists as it is.
+    pub(crate) fn listing_account(&self, c: &Connector, owner: &str) -> AccountRef {
+        self.accounts_of(&c.name, owner).into_iter().find(|a| !self.account_lapsed(c, a)).unwrap_or_else(|| AccountRef::primary(owner))
     }
 
     /// Human-readable label of the connected account (`sam@work.com`, `eu-store.myshopify.com`, or slot name).
-    pub(crate) fn slot_account_label(&self, app: &str, person: &str) -> Option<String> {
-        let eff = self.effective_slot_owner(app, person);
-        let stored = self.stored_sign_in(app, &eff);
-        let slot_tag = split_slot(&eff).1.map(|s| s.as_str().to_string());
+    pub(crate) fn slot_account_label(&self, app: &str, account: &AccountRef) -> Option<String> {
+        let stored = self.stored_sign_in(app, account);
+        let slot_tag = account.slot.as_ref().map(|s| s.as_str().to_string());
         match (stored.and_then(|t| t.account.or(t.store)), slot_tag) {
             (Some(acc), Some(sl)) if !acc.eq_ignore_ascii_case(&sl) && !acc.starts_with(&format!("{sl}.")) => Some(format!("{acc} ({sl})")),
             (Some(acc), _) => Some(acc),
@@ -69,14 +67,14 @@ impl Kernel {
         }
     }
 
-    /// The bearer token for an app, for `person` (or a specific `person__slot`).
-    pub async fn connector_secret(&self, c: &Connector, person: &str) -> Result<Option<Secret>> {
+    /// The bearer token for an app, through exactly this account: none
+    /// when it is not signed in, never another account's.
+    pub(crate) async fn connector_secret(&self, c: &Connector, account: &AccountRef) -> Result<Option<Secret>> {
         let Some(org) = &c.credential else { return Ok(None) };
         if c.auth.as_deref() != Some(OAUTH) {
             return self.vault.get(org);
         }
-        let eff = self.effective_slot_owner(&c.name, person);
-        let name = &connection_name(&c.name, &eff);
+        let name = &account.name(&c.name);
         let store = &self.connecting.store;
         let _turn = store.refreshing(name).await;
         let (generation, raw) = store.read(&self.vault, name)?;
@@ -128,32 +126,39 @@ impl Kernel {
         }
     }
 
-    /// Where `person` stands with an app, and when they signed in and as whom.
+    /// Where `person` stands with an app: connected while any of their
+    /// accounts on it works. When they signed in and as whom, of the
+    /// account they act through (`default_account`), or else their first.
     pub async fn standing(&self, c: &Connector, person: &str) -> (Standing, Option<i64>, Option<String>) {
         if c.credential.is_none() || c.auth.as_deref() != Some(OAUTH) {
             let connected = self.connected(c, person) && !crate::consent::awaits_connect(self, c);
             return (if connected { Standing::Connected } else { Standing::Available }, None, None);
         }
-        let eff = self.effective_slot_owner(&c.name, person);
-        let Ok(Some(raw)) = self.connecting.store.get(&self.vault, &connection_name(&c.name, &eff)) else { return (Standing::Available, None, None) };
-        let t: Option<Tokens> = serde_json::from_str(raw.expose()).ok();
-        let (at, account) = t.map(|t| (t.connected_at, t.account)).unwrap_or_default();
-        let works = self.connector_secret(c, &eff).await.ok().flatten().is_some();
+        let all = self.accounts_of(&c.name, person);
+        let Some(shown) = self.default_account(&c.name, person).or_else(|| all.first().cloned()) else { return (Standing::Available, None, None) };
+        let (at, account) = self.stored_sign_in(&c.name, &shown).map(|t| (t.connected_at, t.account)).unwrap_or_default();
+        let mut works = false;
+        for a in &all {
+            if self.connector_secret(c, a).await.ok().flatten().is_some() {
+                works = true;
+                break;
+            }
+        }
         (if works { Standing::Connected } else { Standing::NeedsAttention }, at, account)
     }
 
-    /// Every connected account slot of `owner_base` on `c`, primary first.
-    pub async fn connected_accounts(&self, c: &Connector, owner_base: &str) -> Vec<ConnectedAccount> {
+    /// Every connected account of `owner` on `c`, primary first.
+    pub async fn connected_accounts(&self, c: &Connector, owner: &str) -> Vec<ConnectedAccount> {
         if c.credential.is_none() || c.auth.as_deref() != Some(OAUTH) {
             return Vec::new();
         }
-        let slots = self.owner_slots(&c.name, owner_base);
-        let mut out = Vec::with_capacity(slots.len());
-        for (slot, full) in slots {
-            let Some(t) = self.stored_sign_in(&c.name, &full) else { continue };
-            let works = self.connector_secret(c, &full).await.ok().flatten().is_some();
+        let accounts = self.accounts_of(&c.name, owner);
+        let mut out = Vec::with_capacity(accounts.len());
+        for a in accounts {
+            let Some(t) = self.stored_sign_in(&c.name, &a) else { continue };
+            let works = self.connector_secret(c, &a).await.ok().flatten().is_some();
             out.push(ConnectedAccount {
-                slot: slot.map(|s| s.as_str().to_string()),
+                slot: a.slot.map(|s| s.as_str().to_string()),
                 account: t.account,
                 store: t.store,
                 state: if works { Standing::Connected.as_str() } else { Standing::NeedsAttention.as_str() },
@@ -181,10 +186,9 @@ impl Kernel {
         uses.into_iter().take(n).map(|(_, v)| v).collect()
     }
 
-    /// The app asked for access the person's sign-in does not hold.
-    pub fn want_scopes(&self, app: &str, person: &str, scopes: &[String]) -> Result<()> {
-        let eff = self.effective_slot_owner(app, person);
-        self.connecting.store.amend(&self.vault, &connection_name(app, &eff), |now| {
+    /// The app asked for access this account's sign-in does not hold.
+    pub(crate) fn want_scopes(&self, app: &str, account: &AccountRef, scopes: &[String]) -> Result<()> {
+        self.connecting.store.amend(&self.vault, &account.name(app), |now| {
             let mut t: Tokens = serde_json::from_str(now).context("stored sign-in")?;
             for s in scopes {
                 if !t.wants.contains(s) {
@@ -195,76 +199,94 @@ impl Kernel {
         })
     }
 
-    /// The person's sign-in to an app as stored, when there is one.
-    fn stored_sign_in(&self, app: &str, person: &str) -> Option<Tokens> {
-        self.connecting.store.get(&self.vault, &connection_name(app, person)).ok().flatten().and_then(|raw| serde_json::from_str::<Tokens>(raw.expose()).ok())
+    /// This account's sign-in to an app as stored, when there is one.
+    fn stored_sign_in(&self, app: &str, account: &AccountRef) -> Option<Tokens> {
+        self.connecting.store.get(&self.vault, &account.name(app)).ok().flatten().and_then(|raw| serde_json::from_str::<Tokens>(raw.expose()).ok())
     }
 
-    /// The access the app asked of the person's sign-in that it does not hold.
-    pub fn wanted_scopes(&self, c: &Connector, person: &str) -> Vec<String> {
-        let eff = self.effective_slot_owner(&c.name, person);
-        self.stored_sign_in(&c.name, &eff).map(|t| t.wants).unwrap_or_default()
+    /// The access the app asked of this account's sign-in that it does not hold.
+    pub(crate) fn wanted_scopes(&self, c: &Connector, account: &AccountRef) -> Vec<String> {
+        self.stored_sign_in(&c.name, account).map(|t| t.wants).unwrap_or_default()
     }
 
-    /// Whether the person's sign-in to an app was refused by the app.
-    pub fn lapsed(&self, c: &Connector, person: &str) -> bool {
-        let eff = self.effective_slot_owner(&c.name, person);
-        c.auth.as_deref() == Some(OAUTH) && self.stored_sign_in(&c.name, &eff).is_some_and(|t| t.lapsed)
+    /// Whether the app asked any of `owner`'s accounts on it for more access.
+    pub(crate) fn wants_more_access(&self, c: &Connector, owner: &str) -> bool {
+        self.accounts_of(&c.name, owner).iter().any(|a| !self.wanted_scopes(c, a).is_empty())
     }
 
-    /// Whether `person` (or `person__slot`) can use an app now.
-    pub fn connected(&self, c: &Connector, person: &str) -> bool {
+    /// Whether the app refused this account's sign-in.
+    pub(crate) fn account_lapsed(&self, c: &Connector, account: &AccountRef) -> bool {
+        c.auth.as_deref() == Some(OAUTH) && self.stored_sign_in(&c.name, account).is_some_and(|t| t.lapsed)
+    }
+
+    /// Whether the app refused every one of `owner`'s sign-ins to it, so
+    /// none of their accounts on it works.
+    pub fn lapsed(&self, c: &Connector, owner: &str) -> bool {
+        let all = self.accounts_of(&c.name, owner);
+        c.auth.as_deref() == Some(OAUTH) && !all.is_empty() && all.iter().all(|a| self.account_lapsed(c, a))
+    }
+
+    /// Whether `owner` (a person's id or a project's key) can use an app
+    /// now: it takes no sign-in, its key is set, or they signed in to it
+    /// with any account.
+    pub fn connected(&self, c: &Connector, owner: &str) -> bool {
+        match (&c.credential, c.auth.as_deref()) {
+            (Some(_), Some(OAUTH)) => !self.accounts_of(&c.name, owner).is_empty(),
+            _ => self.signed_in(c, &AccountRef::primary(owner)),
+        }
+    }
+
+    /// Whether this account can use an app now: it takes no sign-in, its
+    /// key is set, or this account is signed in to it.
+    pub(crate) fn signed_in(&self, c: &Connector, account: &AccountRef) -> bool {
         match (&c.credential, c.auth.as_deref()) {
             (None, _) => true,
-            (Some(_), Some(OAUTH)) => {
-                let eff = self.effective_slot_owner(&c.name, person);
-                self.connecting.store.get(&self.vault, &connection_name(&c.name, &eff)).is_ok_and(|s| s.is_some())
-            }
+            (Some(_), Some(OAUTH)) => self.connecting.store.get(&self.vault, &account.name(&c.name)).is_ok_and(|s| s.is_some()),
             (Some(org), _) => self.vault.names().is_ok_and(|n| n.contains(org)),
         }
     }
 
-    /// End one person's (or project's, or specific slot's) sign-in to an app.
-    pub async fn disconnect(&self, app: &str, person: &str, actor: &str) -> Result<Option<(bool, String)>> {
-        let name = connection_name(app, person);
+    /// End one account's sign-in to an app: a person's, a project's, or
+    /// one named slot of theirs. Every other account stays as it is.
+    pub(crate) async fn disconnect(&self, app: &str, account: &AccountRef, actor: &str) -> Result<Option<(bool, String)>> {
+        let name = account.name(app);
         let store = &self.connecting.store;
         if store.get(&self.vault, &name)?.is_none() {
             return Ok(None);
         }
-        let base_person = split_slot(person).0;
-        self.unsubscribe_push(app, base_person).await;
+        let owner = account.owner.key();
+        // The app's push subscriptions are made through the account it acts
+        // through by default (`push_subs`): only that one's end ends them.
+        if self.default_account(app, &owner).as_ref() == Some(account) {
+            self.unsubscribe_push(app, account).await;
+        }
         if let Some(c) = self.connector(app).filter(|c| c.store_domain.is_some()) {
-            let _ = self.connector_secret(&c, person).await;
+            let _ = self.connector_secret(&c, account).await;
         }
         let Some((generation, s)) = store.ending(&self.vault, &name)? else { return Ok(None) };
-        let (done, detail) = if self.shares_grant(app, person, s.expose()) {
+        let (done, detail) = if self.shares_grant(app, account, s.expose()) {
             (false, format!("{KEPT_FOR_SUITE}: another connected app still uses this sign-in"))
         } else {
             revoke(self, s.expose()).await
         };
         store.ended(&self.vault, &name, generation)?;
         self.live_tools.lock().await.remove(&name);
-        self.brokered.stop(Some(app), Some(person)).await;
-        tracing::info!("{person} disconnected {app}: revoked {done}: {detail}");
-        self.emit(actor, Ev::AppDisconnected { app: app.to_string(), person: base_person.to_string(), at_provider: done, detail: detail.clone() }).await?;
+        self.brokered.stop(Some(app), crate::brokered::Whose::Account(account)).await;
+        let key = account.key();
+        tracing::info!("{key} disconnected {app}: revoked {done}: {detail}");
+        self.emit(actor, Ev::AppDisconnected { app: app.to_string(), person: owner, at_provider: done, detail: detail.clone() }).await?;
         Ok(Some((done, detail)))
     }
 
-    /// Whether another connected app or slot of the same owner holds the same OAuth grant.
-    fn shares_grant(&self, app: &str, person: &str, raw: &str) -> bool {
+    /// Whether another connected app or account of the same owner holds the same OAuth grant.
+    pub(crate) fn shares_grant(&self, app: &str, account: &AccountRef, raw: &str) -> bool {
         let Ok(ending) = serde_json::from_str::<Tokens>(raw) else { return false };
-        let Ok(names) = self.vault.names() else { return false };
-        let base = split_slot(person).0;
-        for vault_name in names {
-            let Some((other_app, owner, slot)) = SignInOwner::parse_slot(&vault_name) else { continue };
-            if owner.key() != base {
+        let Ok(others) = self.connecting.store.sign_ins(&self.vault, None, Some(&account.owner)) else { return false };
+        for (other_app, other) in others {
+            if other_app == app && &other == account {
                 continue;
             }
-            let other_full = slot_owner(&owner.key(), slot.as_ref());
-            if other_app == app && other_full == person {
-                continue;
-            }
-            let Ok(Some(other_raw)) = self.connecting.store.get(&self.vault, &vault_name) else { continue };
+            let Ok(Some(other_raw)) = self.connecting.store.get(&self.vault, &other.name(&other_app)) else { continue };
             let Ok(other) = serde_json::from_str::<Tokens>(other_raw.expose()) else { continue };
             let same_refresh = ending.refresh_token.is_some() && ending.refresh_token == other.refresh_token;
             let same_access = ending.refresh_token.is_none() && !ending.access_token.is_empty() && ending.access_token == other.access_token;
@@ -278,13 +300,9 @@ impl Kernel {
     /// End every sign-in `owner` holds across all apps and account slots.
     pub(crate) async fn end_sign_ins_of(&self, owner: &SignInOwner, actor: &str) -> Result<usize> {
         let mut n = 0;
-        for name in self.vault.names()? {
-            let Some((app, whose, slot)) = SignInOwner::parse_slot(&name) else { continue };
-            if &whose == owner {
-                let full = slot_owner(&whose.key(), slot.as_ref());
-                if self.disconnect(&app, &full, actor).await?.is_some() {
-                    n += 1;
-                }
+        for (app, account) in self.connecting.store.sign_ins(&self.vault, None, Some(owner))? {
+            if self.disconnect(&app, &account, actor).await?.is_some() {
+                n += 1;
             }
         }
         Ok(n)

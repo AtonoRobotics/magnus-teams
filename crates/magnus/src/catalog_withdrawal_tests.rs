@@ -222,3 +222,27 @@ async fn a_projects_connection_is_ended_and_its_admins_told() {
     assert_eq!(notices(&k, &project, "github"), 0, "the project was told as if it were a person");
     s.done().await;
 }
+
+/// Each of a person's accounts is ended on its own: Mo's `work` slot is
+/// revoked and deleted too, not her primary a second time in its place,
+/// and she is told once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawn_connectors_named_slots_are_each_ended() {
+    let key = Key::new();
+    let more = format!("[updates]\npublic_key = {:?}\ncheck_minutes = 0\n[web]\nallow_private_networks = true\n", key.public());
+    let s = crate::admin_app::tests::server_with(&more, |_| axum::Router::new()).await;
+    let k = s.k.clone();
+    let (revoke_at, revoked) = revoker().await;
+    for (owner, token) in [("mo", "primary"), ("mo__work", "work")] {
+        let t = json!({ "access_token": format!("at-{token}"), "refresh_token": format!("rt-{token}"), "client": { "token_endpoint": "http://127.0.0.1:9/token", "revocation_endpoint": revoke_at, "client_id": "magnus", "resource": "r" } });
+        k.vault.put(&crate::connectors::connection_name("github", owner), &t.to_string()).unwrap();
+    }
+    key.publish(&list_dir(&k.cfg), &list(2, &["github"]));
+    let v = k.check_withdrawals().await.unwrap();
+    assert_eq!(v["connections_ended"].as_u64(), Some(2), "{v}");
+    for owner in ["mo", "mo__work"] {
+        assert!(k.vault.get(&crate::connectors::connection_name("github", owner)).unwrap().is_none(), "{owner}'s sign-in was left");
+    }
+    assert_eq!(revoked.load(Ordering::SeqCst), 4, "both accounts' tokens, revoked at the provider");
+    assert_eq!(notices(&k, "mo", "github"), 1);
+}

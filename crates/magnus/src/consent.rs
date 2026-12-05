@@ -126,7 +126,7 @@ impl Kernel {
         if !c.tools.is_empty() || !third_party(self, c) {
             return (c.tools.iter().map(|(t, x)| (t.clone(), x.risk.clone())).collect(), true);
         }
-        let secret = self.connector_secret(c, person).await.ok().flatten();
+        let secret = self.connector_secret(c, &self.listing_account(c, person)).await.ok().flatten();
         if c.credential.is_some() && secret.is_none() {
             return (BTreeMap::new(), false);
         }
@@ -167,7 +167,7 @@ impl Kernel {
     /// before: class them now, as the screen said it would.
     pub(crate) async fn signed_in_after_consent(&self, app: &str, person: &str) {
         let Some(c) = self.connector(app).filter(|c| awaits_connect(self, c)) else { return };
-        let secret = self.connector_secret(&c, person).await.ok().flatten();
+        let secret = self.connector_secret(&c, &self.listing_account(&c, person)).await.ok().flatten();
         match self.app_tools(&c, secret.as_ref().map(|s| s.expose())).await {
             Ok(live) => {
                 if let Err(e) = self.tools_added(&c, &live).await {

@@ -81,7 +81,7 @@ async fn a_stores_privacy_requests_are_answered_and_its_redaction_ends_its_sign_
     assert_eq!(webhook(&s, "shop/redact", &redact("gone.myshopify.com"), Some(SECRET)).await, 200);
     assert_ne!(standing(&s, "mo").await, Standing::Connected);
     assert_ne!(standing(&s, "sam").await, Standing::Connected);
-    assert_eq!(s.k.connection_store("shopify", "mo"), None);
+    assert_eq!(s.k.connection_store("shopify", &crate::connectors::AccountRef::primary("mo")), None);
     assert_eq!(standing(&s, "ana").await, Standing::Connected, "another store's sign-in stands");
     assert_eq!(s.audited(ACTION).last().unwrap()["after"]["sign_ins_ended"], 2);
     // Shopify may send it again: nothing is left to end.
