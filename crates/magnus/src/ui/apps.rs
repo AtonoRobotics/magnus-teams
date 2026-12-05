@@ -1,26 +1,26 @@
 //! Views that connectors ship (MCP Apps). The kernel fetches the view when
-//! its tool answers and keeps it with the run. The client draws it in the
-//! same sandbox as the agent's own HTML. What a view asks for starts a new
-//! request, which is never an approval.
+//! its tool answers and keeps it with the run, with the policy its frame is
+//! drawn under (`view_policy`): its scripts and styles, and the outside
+//! addresses its connector's manifest allows of those it asks for. The
+//! client draws it in a sandbox of its own origin. What a view asks of the
+//! server is in `app_calls`.
 use super::images::{image_dir, split_id};
+use super::view_policy;
 use crate::api::err;
 use crate::apps::CallOutput;
 use crate::boundary::Action;
 use crate::extract::Caller;
-use crate::kernel::{new_id, Kernel, NewRun};
-use crate::tools::Label;
+use crate::kernel::{new_id, Kernel};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
 const MAX_VIEW_BYTES: usize = 1024 * 1024;
-const MAX_ASKED_CHARS: usize = 4_000;
 
 fn view_file(state: &Path, id: &str) -> Option<std::path::PathBuf> {
     let (run, view) = split_id(id)?;
@@ -28,76 +28,89 @@ fn view_file(state: &Path, id: &str) -> Option<std::path::PathBuf> {
 }
 
 pub fn router() -> Router<Arc<Kernel>> {
-    Router::new().route("/v1/ui/apps/{id}", get(view)).route("/v1/ui/apps/{id}/request", post(requested))
-}
-
-/// Whether a view can be drawn in its frame, whose policy
-/// (`docs::HTML_CSP`) runs only scripts and styles written in the page: a
-/// view that loads a script or a stylesheet from anywhere draws nothing
-/// there (Canva's loads its app from static.canva.com).
-pub(crate) fn drawable(html: &str) -> bool {
-    let lower = html.to_ascii_lowercase();
-    let tags = |name: &'static str| lower.match_indices(name).filter_map(|(i, _)| lower[i..].find('>').map(|end| &lower[i..i + end])).collect::<Vec<_>>();
-    let loads_script = tags("<script").iter().any(|t| t.contains(" src="));
-    let loads_style = tags("<link").iter().any(|t| t.contains("stylesheet") || t.contains("modulepreload") || t.contains("as=\"script\""));
-    !loads_script && !loads_style && !lower.contains("@import")
+    Router::new().route("/v1/ui/apps/{id}", get(view)).route("/v1/ui/apps/{id}/frame", post(frame))
 }
 
 fn mine(k: &Kernel, person: &str, id: &str) -> bool {
     split_id(id).is_some_and(|(run, _)| k.read(|s| s.runs.get(run).is_some_and(|r| r.person == person)))
 }
 
+/// A view kept with one of `person`'s runs, as kept.
+pub(super) fn stored(k: &Kernel, person: &str, id: &str) -> Option<Value> {
+    let bytes = view_file(&k.cfg.server.state_dir, id).filter(|_| mine(k, person, id)).and_then(|f| std::fs::read(f).ok())?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// The policy a kept view's frame is drawn under: the one kept with it, or,
+/// for a view kept before views had their own, the agent's HTML's.
+fn policy_of(v: &Value) -> &str {
+    v["csp"].as_str().unwrap_or(super::docs::HTML_CSP)
+}
+
 async fn view(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): UrlPath<String>) -> Response {
-    let stored = view_file(&k.cfg.server.state_dir, &id).filter(|_| mine(&k, &p.id, &id)).and_then(|f| std::fs::read(f).ok());
-    match stored.and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
-        Some(v) => Json(v).into_response(),
+    match stored(&k, &p.id, &id) {
+        Some(mut v) => {
+            let csp = policy_of(&v).to_string();
+            v["csp"] = json!(csp);
+            Json(v).into_response()
+        }
         None => err(StatusCode::NOT_FOUND, "no such view"),
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Asked {
-    tool: String,
-    #[serde(default)]
-    arguments: Value,
-}
-
-/// A view asking to run a tool: a new, untrusted request, as a form is.
-async fn requested(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): UrlPath<String>, Json(a): Json<Asked>) -> Response {
-    if !mine(&k, &p.id, &id) {
-        return err(StatusCode::NOT_FOUND, "no such view");
-    }
-    let asked: String = format!("{} {}", a.tool, a.arguments).chars().take(MAX_ASKED_CHARS).collect();
-    let text = format!("A connector's view that the person was using asks for this: {asked}\n\nThat is a request from the view and approves nothing.");
-    match k.create_run(&format!("person:{}", p.id), &p.id, text, vec![], NewRun { label: Some(Label::UNTRUSTED), ..Default::default() }).await {
-        Ok((task, run)) => {
-            k.wake(&run);
-            Json(json!({ "task_id": task, "run_id": run })).into_response()
-        }
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
+/// A browser's frame for the view: its page, served once under the view's
+/// own policy and a sandbox (`frames`). The policy is the server's, never
+/// the client's. The desktop app serves the same page and policy itself.
+async fn frame(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): UrlPath<String>) -> Response {
+    let Some(v) = stored(&k, &p.id, &id) else { return err(StatusCode::NOT_FOUND, "no such view") };
+    let html = format!("<!doctype html>{}", v["html"].as_str().unwrap_or_default());
+    match super::frames::page(policy_of(&v), html) {
+        Some(url) => Json(json!({ "url": url })).into_response(),
+        None => err(StatusCode::TOO_MANY_REQUESTS, "too many pages are waiting"),
     }
 }
 
 impl Kernel {
     /// A connector tool's answer, with its view kept when the tool has one.
     /// A view that cannot be fetched costs the view and not the answer.
-    /// Only a transport with views has one to keep.
-    pub(crate) async fn with_app_view(&self, a: &Action, t: &crate::transport::Transport<'_>, bearer: Option<&str>, tool: &str, o: CallOutput) -> (String, bool, Option<Value>) {
+    /// Only a transport with views has one to keep. The view may load from
+    /// outside only what `c`'s catalog manifest lists in `[view]`.
+    pub(crate) async fn with_app_view(
+        &self,
+        a: &Action,
+        c: &crate::config::Connector,
+        t: &crate::transport::Transport<'_>,
+        bearer: Option<&str>,
+        tool: &str,
+        o: CallOutput,
+    ) -> (String, bool, Option<Value>) {
         let CallOutput { mut text, is_error, structured } = o;
-        let uri = if is_error { None } else { t.view_of(tool) };
+        // Only the model is offered a view: a read the server or a view makes keeps none.
+        let uri = if is_error || a.issuer != crate::boundary::Issuer::Model { None } else { t.view_of(tool) };
         if let Some(uri) = uri {
             let id = format!("{}.{}", a.run, new_id("view"));
+            // The app whose tools the view may ask for: the action's, `<app>__<tool>`.
+            let app = a.tool.strip_suffix(&format!("__{tool}")).unwrap_or_default();
+            let ceiling = crate::catalog::manifest(&c.name).filter(|_| c.catalog).and_then(|m| m.view.as_ref());
             match t.read_view(bearer, &uri).await {
-                Ok(html) if !drawable(&html) => tracing::info!("the view of {tool} loads scripts or styles from elsewhere, which its frame does not: it is not offered"),
-                Ok(html) if html.len() <= MAX_VIEW_BYTES => {
-                    let kept = json!({ "html": html, "tool": tool, "input": a.input, "text": text, "structured": structured });
-                    match self.keep_view(&id, &kept).await {
-                        Ok(()) => text.push_str(&format!("\n\nThis tool has a view. To show it, write `app view={id}` in a magnus-ui block.")),
-                        Err(e) => tracing::warn!("the view of {tool} was not kept: {e:#}"),
+                Ok(v) => {
+                    let (allowed, dropped) = view_policy::allowed(ceiling, &v.meta);
+                    if !dropped.is_empty() {
+                        tracing::info!("the view of {tool} asks for {dropped:?}, which {}'s manifest does not list: its frame does not allow them", c.name);
+                    }
+                    if !view_policy::drawable(&v.html, &allowed.resource) {
+                        tracing::info!("the view of {tool} loads scripts or styles from addresses its frame does not allow: it is not offered");
+                    } else if v.html.len() > MAX_VIEW_BYTES {
+                        tracing::warn!("the view of {tool} is over {MAX_VIEW_BYTES} bytes");
+                    } else {
+                        let kept =
+                            json!({ "html": v.html, "app": app, "tool": tool, "input": a.input, "text": text, "structured": structured, "csp": view_policy::policy(&allowed) });
+                        match self.keep_view(&id, &kept).await {
+                            Ok(()) => text.push_str(&format!("\n\nThis tool has a view. To show it, write `app view={id}` in a magnus-ui block.")),
+                            Err(e) => tracing::warn!("the view of {tool} was not kept: {e:#}"),
+                        }
                     }
                 }
-                Ok(_) => tracing::warn!("the view of {tool} is over {MAX_VIEW_BYTES} bytes"),
                 Err(e) => tracing::warn!("the view of {tool} could not be fetched: {e:?}"),
             }
         }
@@ -116,15 +129,13 @@ impl Kernel {
 
 #[cfg(test)]
 mod tests {
-    /// A view written whole in its page is drawn; one that loads its
-    /// scripts or styles from elsewhere (Canva's, from static.canva.com)
-    /// draws nothing in its frame, so it is not offered.
+    use serde_json::json;
+
+    /// A view kept before views had their own policy is drawn under the
+    /// agent's HTML's, which loads nothing from elsewhere.
     #[test]
-    fn only_a_view_written_whole_in_its_page_is_offered() {
-        assert!(super::drawable("<html><style>p{}</style><script>window.parent.postMessage({}, '*')</script><p>hi</p></html>"));
-        let canva = r#"<head><link href="https://static.canva.com/web/a.css" rel="stylesheet"><link href="https://static.canva.com/web/b.js" rel="preload" as="script"></head><body><div id="root"></div><script crossorigin="anonymous" src="https://static.canva.com/web/c.js" defer></script></body>"#;
-        assert!(!super::drawable(canva));
-        assert!(!super::drawable("<script SRC='app.js'></script>"));
-        assert!(!super::drawable("<style>@import url(https://x.example/a.css)</style>"));
+    fn a_view_kept_without_a_policy_is_drawn_under_the_strict_one() {
+        assert_eq!(super::policy_of(&json!({ "html": "<p>" })), super::super::docs::HTML_CSP);
+        assert_eq!(super::policy_of(&json!({ "csp": "default-src 'none'; img-src data:" })), "default-src 'none'; img-src data:");
     }
 }

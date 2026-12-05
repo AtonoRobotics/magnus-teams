@@ -142,7 +142,7 @@ impl Transport<'_> {
         }
     }
 
-    pub(crate) async fn read_view(&self, bearer: Option<&str>, uri: &str) -> Result<String, CallError> {
+    pub(crate) async fn read_view(&self, bearer: Option<&str>, uri: &str) -> Result<crate::apps::View, CallError> {
         match self {
             Transport::Mcp { mcp, url } => mcp.read_view(url, bearer, uri).await,
             _ => Err(CallError::NotSent("this app has no views".into())),

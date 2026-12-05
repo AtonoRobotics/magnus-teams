@@ -86,6 +86,12 @@ fn a_refusal_says_only_its_status_never_what_the_app_wrote() {
     assert_eq!(refusal("NotSent(\"could not connect: connection refused\")"), None, "a network failure is no refusal");
 }
 
+/// A view an app ships (MCP Apps): its page and its `_meta.ui`.
+pub struct View {
+    pub html: String,
+    pub meta: Value,
+}
+
 pub struct CallOutput {
     pub text: String,
     pub structured: Option<Value>,
@@ -301,11 +307,14 @@ impl Mcp {
         self.views.lock().unwrap_or_else(|e| e.into_inner()).get(&view_key(url, tool)).cloned()
     }
 
-    pub async fn read_view(&self, url: &str, bearer: Option<&str>, uri: &str) -> Result<String, CallError> {
+    /// A view's page, with what its `_meta.ui` asks for (its policy's outside
+    /// addresses, `ui::view_policy`).
+    pub async fn read_view(&self, url: &str, bearer: Option<&str>, uri: &str) -> Result<View, CallError> {
         let s = self.open(url, bearer).await?;
         let r = self.rpc(&s, Some(3), "resources/read", json!({ "uri": uri }), &[]).await?.unwrap_or_default();
-        let html = r["contents"][0]["text"].as_str().ok_or_else(|| CallError::NotSent("the view has no text".into()))?;
-        Ok(Self::clean(html, bearer))
+        let content = &r["contents"][0];
+        let html = content["text"].as_str().ok_or_else(|| CallError::NotSent("the view has no text".into()))?;
+        Ok(View { html: Self::clean(html, bearer), meta: Self::clean_value(content["_meta"]["ui"].clone(), bearer) })
     }
 
     pub async fn call(&self, url: &str, bearer: Option<&str>, tool: &str, args: &Value, key: Option<&str>) -> Result<CallOutput, CallError> {
