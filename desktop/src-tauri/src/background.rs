@@ -40,8 +40,8 @@ pub fn start(app: &tauri::App) {
 
 fn tray(h: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(h, "open", "Open Magnus", true, None::<&str>)?;
-    let quit = MenuItem::with_id(h, "quit", "Quit Magnus", true, None::<&str>)?;
-    let menu = Menu::with_items(h, &[&open, &quit])?;
+    let quit_item = MenuItem::with_id(h, "quit", "Quit Magnus", true, None::<&str>)?;
+    let menu = Menu::with_items(h, &[&open, &quit_item])?;
     let mut b = TrayIconBuilder::with_id("magnus")
         .menu(&menu)
         .tooltip("Magnus")
