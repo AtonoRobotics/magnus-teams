@@ -487,6 +487,11 @@ fn channel_release(cfg: &Config, c: &str) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(channel_dir(cfg, c).join("latest.json")).ok()?).ok()
 }
 
+/// Production's desktop release manifest, as published.
+pub(crate) fn production_release(cfg: &Config) -> Option<Value> {
+    channel_release(cfg, "production")
+}
+
 /// The desktop app's release manifest for an app on `channel`: the
 /// channel's build, or production's while the channel has none, with each
 /// package's address on this server (`origin` is the address the app
@@ -555,6 +560,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/updates/desktop/latest.json", get(desktop_latest))
         .route("/v1/updates/desktop/files/{name}", get(production_file))
         .route("/v1/updates/desktop/{channel}/files/{name}", get(desktop_file))
+        .merge(crate::installers::router())
 }
 
 /// Versions both ways: every answer names this release, and an app older

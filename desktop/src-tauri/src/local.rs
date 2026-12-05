@@ -1,5 +1,6 @@
 //! This computer, connected to the person's Magnus: `magnus-local` runs
-//! beside the app while it is open, inside the folders the person granted.
+//! beside the app while it runs, its window open or not (`background.rs`),
+//! inside the folders the person granted.
 //! The connection is kept for that person at that server (`session::key`),
 //! so another person signing in here never inherits it; the running agent
 //! belongs to the session and ends with it.
@@ -183,21 +184,39 @@ fn running(slot: &mut Option<(Agent, Connection)>) -> Option<&Connection> {
     slot.as_ref().map(|(_, c)| c)
 }
 
-/// What this computer is doing. The signed-in person's saved connection
-/// starts again here, so it comes back with the app.
-#[tauri::command]
-pub fn local_state(app: State<'_, App>) -> Res<Value> {
+/// The signed-in person's saved connection, started again if it is not
+/// running: when the app starts, and whenever the page asks.
+pub fn resume(app: &App) -> Res<()> {
     let dir = dir()?;
     forget(&dir.join(UNKEYED_FILE))?;
-    let key = Session::key_of(&app.store);
     let mut slot = app.person.local();
     if running(&mut slot).is_none() {
-        if let Some(c) = key.and_then(|k| saved(&dir, &k)) {
-            if let Ok(child) = spawn(&app, &c) {
+        if let Some(c) = Session::key_of(&app.store).and_then(|k| saved(&dir, &k)) {
+            if let Ok(child) = spawn(app, &c) {
                 *slot = Some((child, c));
             }
         }
     }
+    Ok(())
+}
+
+/// Whether this computer is connected now.
+pub fn connected(app: &App) -> bool {
+    running(&mut app.person.local()).is_some()
+}
+
+/// Ends this computer's connection without forgetting it: the app is
+/// quitting, and the connection comes back when it starts again.
+pub fn end(app: &App) {
+    *app.person.local() = None;
+}
+
+/// What this computer is doing.
+#[tauri::command]
+pub fn local_state(app: State<'_, App>) -> Res<Value> {
+    resume(&app)?;
+    let dir = dir()?;
+    let mut slot = app.person.local();
     let paused = dir.join(PAUSE_FILE).exists();
     let name = running(&mut slot).map(|c| c.name.clone());
     Ok(json!({ "running": name.is_some(), "name": name, "paused": paused, "suggested_name": computer_name() }))

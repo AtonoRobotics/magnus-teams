@@ -83,6 +83,7 @@ mod inbox_admit_tests;
 mod inbox_typed_tests;
 #[cfg(test)]
 mod inbox_wait_tests;
+pub mod installers;
 pub mod invitations;
 pub mod issuers;
 pub mod kernel;

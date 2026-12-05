@@ -188,6 +188,8 @@ const appBridge = tauri && {
   async localPause(paused) { return this.invoke("local_pause", { paused }); },
   async localStop() { return this.invoke("local_stop"); },
   async pickFolder() { return this.invoke("pick_folder").catch(() => null); },
+  async loginStart() { return this.invoke("login_start_state"); },
+  async setLoginStart(on) { return this.invoke("login_start_set", { on }); },
   // This computer as the bridge to its programs names it: { id, name }.
   async desktopDevice() { return this.invoke("desktop_device"); },
   // Report this computer's programs again now, after a consent.
@@ -359,6 +361,8 @@ const webBridge = {
   },
   // Connecting this computer needs the desktop app.
   async localState() { return null; },
+  async loginStart() { return null; },
+  async setLoginStart() {},
   async pickFolder() {
     if (typeof window !== "undefined" && typeof window.showDirectoryPicker === "function") {
       try { const dir = await window.showDirectoryPicker(); return dir?.name || null; } catch { return null; }

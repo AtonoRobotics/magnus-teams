@@ -63,7 +63,7 @@ const LOCAL_MODES = { ask: "Asks each time", allow: "Allowed", never: "Never" };
 const LOCAL_ASKS = { ask: "Ask me every time", allow: "Allow it", never: "Never" };
 
 async function thisComputerSection() {
-  const [known, running] = await Promise.all([Server.local.list().catch(() => []), Magnus.localState()]);
+  const [known, running, atSignIn] = await Promise.all([Server.local.list().catch(() => []), Magnus.localState(), Magnus.loginStart().catch(() => null)]);
   // A shared project's or the admin's ceiling can make the mode stricter; the page says the one that holds.
   const modeWords = (c, held) => held && held !== c.mode ? `${LOCAL_MODES[held] || held}: the shared project or your admin allows no more than this` : LOCAL_MODES[c.mode] || c.mode;
   const rows = known.map(({ computer: c, online, in_use, in_force }) => `<tr data-local="${esc(c.id)}"><td>${esc(c.name)}<div class="small faint">${esc(c.folders.join(", "))}</div></td>
@@ -72,17 +72,25 @@ async function thisComputerSection() {
   const here = running?.running ? known.find(k => k.computer.name === running.name)?.computer : null;
   const modes = mode => Object.entries(LOCAL_ASKS).map(([v, l]) => `<option value="${v}"${v === mode ? " selected" : ""}>${l}</option>`).join("");
   const quickFolders = `<div class="row small" style="gap:6px;margin-top:4px;flex-wrap:wrap"><span class="muted">Quick add:</span>${["~/Projects", "~/Documents", "~/Desktop", "~/Downloads"].map(p => `<button type="button" class="small" data-act="local-add-folder" data-folder="${esc(p)}">+ ${esc(p)}</button>`).join("")}<button type="button" class="small" data-act="local-browse-folder">Browse folder…</button></div>`;
-  const connect = !running ? "" : running.running
+  const signIn = atSignIn === null ? "" : `<label class="small"><input type="checkbox" data-act="login-start"${atSignIn ? " checked" : ""}> Start Magnus when I sign in to this computer, so it can work here when I ask from my phone or a browser</label>`;
+  const connect = !running ? installCard() : running.running
     ? `<div class="card flat"><p>This computer is connected as <b>${esc(running.name)}</b>${running.paused ? ". Magnus is paused here." : "."}</p><div class="row"><button data-act="local-pause" data-to="${running.paused ? "" : "1"}">${running.paused ? "Let Magnus work" : "Pause Magnus here"}</button><button class="link" data-act="local-stop">Stop</button></div>
+        <p class="small muted">Closing this window keeps Magnus working here from the tray. Quit it there to stop.</p>${signIn}
         ${here ? `<form class="local-connect"><label>When Magnus wants to work here<select id="lc-mode">${modes(here.mode)}</select></label>
           <label>Folders it may use, one per line<textarea id="lc-folders" rows="3">${esc(here.folders.join("\n"))}</textarea></label>${quickFolders}
           <div class="row"><button type="button" data-act="local-change" data-name="${esc(running.name)}">Save</button></div></form>` : ""}</div>`
-    : `<form class="card flat local-connect"><h3>Connect this computer</h3><p class="small muted">Magnus works here only inside the folders you name, only while this app is open, and pauses while you use the mouse or keyboard. It can also look at this screen and use its mouse and keyboard, and asks you first unless you allow it.</p>
+    : `<form class="card flat local-connect"><h3>Connect this computer</h3><p class="small muted">Magnus works here only inside the folders you name, only while this app runs (closing the window keeps it in the tray), and pauses while you use the mouse or keyboard. It can also look at this screen and use its mouse and keyboard, and asks you first unless you allow it.</p>
         <label>Name<input id="lc-name" value="${esc(running.suggested_name || "")}"></label>
         <label>Folders, one per line<textarea id="lc-folders" rows="3" placeholder="/home/me/Projects"></textarea></label>${quickFolders}
-        <label>When Magnus wants to work here<select id="lc-mode">${modes("ask")}</select></label>
+        <label>When Magnus wants to work here<select id="lc-mode">${modes("ask")}</select></label>${signIn}
         <div class="row"><button type="button" class="primary" data-act="local-connect">Connect</button></div></form>`;
   return `<h2>This computer</h2>${rows ? `<table class="t"><tbody>${rows}</tbody></table>` : `<p class="empty">No computer of yours is connected.</p>`}${known.map(madeThere).join("")}${connect}`;
+}
+
+/** In a browser: this computer is connected through the desktop app, so the page offers it. */
+function installCard() {
+  return `<div class="card flat"><h3>Connect a computer</h3><p class="small muted">Magnus works on a computer of yours through the Magnus app on it. Install the app there, sign in, and connect it on its Computers page. Then you can ask Magnus to use that computer from here, your phone or any browser.</p>
+    <div class="row"><a class="button primary" href="/v1/updates/desktop/download/windows" download>Download for Windows</a><a class="button" href="/v1/updates/desktop/download/linux" download>Download for Linux</a></div></div>`;
 }
 
 /** The files Magnus wrote on one of the person's own computers, to keep or delete.
@@ -135,6 +143,7 @@ async function thisComputerAction(b, main) {
       toast("Saved."); return true;
     }
     case "local-pause": await Magnus.localPause(!!b.dataset.to); return true;
+    case "login-start": await Magnus.setLoginStart(b.checked); toast(b.checked ? "Magnus will start when you sign in to this computer." : "Magnus will not start on its own."); return false;
     case "local-stop": await Magnus.localStop(); return true;
     case "local-resume": await Server.local.resume(id); toast("The agent will go on."); return true;
     case "local-remove": await Magnus.localStop(); await Server.local.remove(id); return true;

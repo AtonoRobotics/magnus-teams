@@ -5,6 +5,7 @@
 
 mod account;
 mod address;
+mod background;
 mod bridge;
 mod detect;
 mod display;
@@ -692,6 +693,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .on_permission_request(microphone::decide)
+        .on_window_event(background::on_window_event)
         .manage(update::Updates::default())
         .setup(|app| {
             microphone::turn_on(app);
@@ -700,6 +702,7 @@ pub fn run() {
             update::watch_page(app.handle().clone());
             look::start_solid(app);
             bridge::start(app.handle().clone());
+            background::start(app);
             Ok(())
         })
         .manage(App {
@@ -727,6 +730,8 @@ pub fn run() {
             local::local_pause,
             local::local_stop,
             local::pick_folder,
+            background::login_start_state,
+            background::login_start_set,
             bridge::desktop_device,
             bridge::desktop_refresh,
             restore,

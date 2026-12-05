@@ -32,6 +32,11 @@ assert.match(html, /<h2>Your computer<\/h2>/, "the person's computer is not show
 assert.match(html, /data-computer="c"/);
 assert.doesNotMatch(html, /data-computer="t"|Shared projects' computers/, "a shared project's computer was listed");
 assert.ok(!calls.some(c => c === "POST /v1/computers"), "opening the page made a computer");
+// In a browser, connecting a computer needs the app on it: the page offers it.
+assert.match(html, /Connect a computer/, "a browser is not told how to connect a computer");
+assert.match(html, /href="\/v1\/updates\/desktop\/download\/windows"/, "a browser has no way to get the app for Windows");
+assert.match(html, /href="\/v1\/updates\/desktop\/download\/linux"/, "a browser has no way to get the app for Linux");
+assert.doesNotMatch(html, /data-act="login-start"/, "a browser offers to start an app it does not run");
 
 // Before the server has made it: it is coming, with nothing to press.
 listed = [];

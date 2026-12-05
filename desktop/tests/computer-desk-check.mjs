@@ -23,6 +23,9 @@ assert.match(sandbox.computerApps({ apps: [], replay_error: "hash mismatch" }), 
 const started = [];
 sandbox.Magnus.localState = async () => ({ running: true, name: "desk", paused: false });
 sandbox.Magnus.localStart = async how => { started.push(how); };
+let atSignIn = false;
+sandbox.Magnus.loginStart = async () => atSignIn;
+sandbox.Magnus.setLoginStart = async on => { atSignIn = on; };
 known = [{ computer: { id: "l1", name: "desk", folders: ["/home/a/Projects"], mode: "allow" }, online: true, in_use: true }];
 page.body.innerHTML = await sandbox.thisComputerSection();
 const html = page.body.innerHTML;
@@ -35,6 +38,13 @@ assert.match(html, /You are using it/);
 assert.match(html, /Magnus waits while you use the mouse or keyboard/);
 assert.match(html, /data-act="local-resume"/);
 assert.match(html, /data-mode>Allowed</, "the person's own mode is not shown");
+// The app keeps working from the tray, and may start when the person signs in.
+assert.match(html, /keeps Magnus working here from the tray/, "the page does not say closing the window keeps Magnus working");
+assert.match(html, /<input type="checkbox" data-act="login-start">/, "starting at sign-in is not offered, or is on before the person chose it");
+assert.doesNotMatch(html, /Connect a computer/, "the app offers itself for download");
+assert.equal(await sandbox.thisComputerAction({ dataset: { act: "login-start" }, checked: true }, page.body), false);
+assert.equal(atSignIn, true, "ticking the box did not have the app start at sign-in");
+assert.match(await sandbox.thisComputerSection(), /data-act="login-start" checked>/, "the page does not show that the app starts at sign-in");
 // A shared project's or admin's ceiling makes it stricter, and the page says the one that holds.
 known = [{ ...known[0], in_force: "ask" }];
 assert.match(await sandbox.thisComputerSection(), /data-mode>Asks each time: the shared project or your admin allows no more than this</);
