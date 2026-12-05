@@ -21,8 +21,14 @@ const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 const MAX_WAITING_FRAMES: usize = 256;
 const FRAME_LIFETIME_SECS: Duration = Duration::from_secs(60);
 
-/// Each page waiting to be served: when it was made, its policy and its page.
-static WAITING: Mutex<Option<HashMap<String, (Instant, String, String)>>> = Mutex::new(None);
+/// A page waiting to be served once: when it was made, its policy and its page.
+struct Held {
+    at: Instant,
+    policy: String,
+    html: String,
+}
+
+static WAITING: Mutex<Option<HashMap<String, Held>>> = Mutex::new(None);
 
 pub fn router() -> Router<Arc<Kernel>> {
     Router::new().route("/v1/ui/frames", post(make)).route("/v1/ui/frames/{id}", get(serve))
@@ -37,12 +43,12 @@ struct Frame {
 fn hold(policy: &str, html: String) -> Option<String> {
     let mut slot = WAITING.lock().unwrap_or_else(|e| e.into_inner());
     let waiting = slot.get_or_insert_with(HashMap::new);
-    waiting.retain(|_, (at, _, _)| at.elapsed() < FRAME_LIFETIME_SECS);
+    waiting.retain(|_, h| h.at.elapsed() < FRAME_LIFETIME_SECS);
     if waiting.len() >= MAX_WAITING_FRAMES {
         return None;
     }
     let id = new_id("frame");
-    waiting.insert(id.clone(), (Instant::now(), policy.to_string(), html));
+    waiting.insert(id.clone(), Held { at: Instant::now(), policy: policy.to_string(), html });
     Some(id)
 }
 
@@ -53,7 +59,7 @@ pub(super) fn page(policy: &str, html: String) -> Option<String> {
 
 fn claim(id: &str) -> Option<(String, String)> {
     let mut slot = WAITING.lock().unwrap_or_else(|e| e.into_inner());
-    slot.as_mut()?.remove(id).filter(|(at, _, _)| at.elapsed() < FRAME_LIFETIME_SECS).map(|(_, policy, html)| (policy, html))
+    slot.as_mut()?.remove(id).filter(|h| h.at.elapsed() < FRAME_LIFETIME_SECS).map(|h| (h.policy, h.html))
 }
 
 async fn make(State(k): State<Arc<Kernel>>, h: HeaderMap, Json(b): Json<Frame>) -> Response {
