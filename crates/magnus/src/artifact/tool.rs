@@ -85,7 +85,7 @@ impl Kernel {
         };
         // What the model is shown of an artifact carries what its writers
         // had read: a read of one a tainted run wrote taints this run too.
-        let (label, sources) = match name {
+        let taint = match name {
             READ => self.read(|s| s.artifacts.of(&run.person, s_id(input)).map(|a| (a.label, a.sources.iter().cloned().collect())).unwrap_or_default()),
             LIST => self.read(|s| {
                 let all = s.artifacts.list(&run.person);
@@ -94,7 +94,7 @@ impl Kernel {
             _ => (Label::PRINCIPAL, vec![]),
         };
         Some(match done {
-            Ok((text, is_error, data)) => self.result_labelled(&run.id, call_id, text, is_error, data, label, sources).await.map(|()| Flow::Continue),
+            Ok((text, is_error, data)) => self.result_labelled(&run.id, call_id, text, is_error, data, taint).await.map(|()| Flow::Continue),
             Err(e) => Err(e),
         })
     }
