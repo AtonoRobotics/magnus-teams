@@ -255,6 +255,7 @@ impl Kernel {
                 steps: (!steps.is_empty()).then_some(steps),
                 evidence,
                 artifacts: Some(self.read(|s| s.artifacts.cards(&r.id))).filter(|a| !a.is_empty()),
+                files: (!r.outputs.is_empty()).then(|| delivered(r)),
                 ..Default::default()
             };
             return (at, i64::MAX, Entry::said(e));
@@ -269,7 +270,7 @@ impl Kernel {
 
     /// A task's result, once it ended.
     fn result_entry(&self, t: &Task, r: &Run, title: String, w: &Words, end: DateTime<Utc>) -> Entry {
-        let files = r.outputs.iter().map(|(id, name, mt, size)| EntryFile { id: id.clone(), name: name.clone(), media_type: Some(mt.clone()), size: Some(*size) }).collect();
+        let files = delivered(r);
         let result = TaskResult {
             title,
             text: w.text(t.seq).to_string(),
@@ -335,6 +336,11 @@ pub(crate) fn sub_agents_entry(s: &State, turn: &Task, r: &Run, w: &Words) -> Op
     Some((at, 1, Entry { id: format!("s:{}", turn.task_id), kind: Kind::SubAgents, at: Some(at), task_id: Some(turn.task_id.clone()), may: None, reaction: None, body }))
 }
 
+/// The files a run delivered, as its answer or result lists them.
+fn delivered(r: &Run) -> Vec<EntryFile> {
+    r.outputs.iter().map(|(id, name, mt, size)| EntryFile { id: id.clone(), name: name.clone(), media_type: Some(mt.clone()), size: Some(*size) }).collect()
+}
+
 /// The sub-agents a run started, nested ones too: in a chat turn's
 /// conversation, and inside the task that started them.
 pub(crate) fn sub_agents_of(s: &State, r: &Run, w: &Words) -> Vec<Agent> {
@@ -344,11 +350,7 @@ pub(crate) fn sub_agents_of(s: &State, r: &Run, w: &Words) -> Vec<Agent> {
         .filter_map(|(depth, c)| {
             let cr = s.runs.get(&c.child)?;
             let ct = s.tasks.get(&cr.task)?;
-            let outputs = cr
-                .outputs
-                .iter()
-                .map(|(id, name, media_type, size)| crate::chat_entry::EntryFile { id: id.clone(), name: name.clone(), media_type: Some(media_type.clone()), size: Some(*size) })
-                .collect();
+            let outputs = delivered(cr);
             Some(Agent {
                 run: c.child,
                 parent: c.parent,

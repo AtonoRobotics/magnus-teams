@@ -387,6 +387,7 @@ const Compose = (() => {
 .markdown .table-bar, .ui-native .table-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--hair, var(--line)); background: var(--surface); }
 .table-csv-btn { font-size: 11.5px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--r-sm, 6px); background: var(--surface); color: var(--muted); cursor: pointer; }
 .table-csv-btn:hover { color: var(--fg); border-color: var(--muted); }
+@media print { .table-csv-btn, .table-acts, [data-code-copy-anchor] { display: none !important; } }
 .md-callout { margin: 12px 0; padding: 10px 14px; border-radius: var(--r-md, 8px); border: 1px solid var(--line); border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--raised) 65%, transparent); }
 .md-callout.tone-tip { border-left-color: #0f766e; }
 .md-callout.tone-warning, .md-callout.tone-caution { border-left-color: #c2410c; }

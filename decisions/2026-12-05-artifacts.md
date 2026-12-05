@@ -56,3 +56,12 @@ pieces of code doing the same thing.
   folder the hash leaves out.
 - That one failed export stopped the person's whole run. A failed export
   is now the call's error result, and the run goes on.
+- A save in the app was made on the version the editor opened, so the
+  person's second save in one paragraph conflicted with their first. Each
+  save is now made on the version the one before it left
+  (`desktop/tests/artifacts-page-check.mjs`).
+- The PDF printed the table's "Copy CSV" button. Compose hides its copy
+  controls in print.
+- A chat answer never listed the files its turn delivered: "attached to
+  this chat" showed nothing there, only on the task's page. An answer now
+  lists them, as a result does.

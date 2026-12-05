@@ -128,7 +128,7 @@ const ChatView = (() => {
   /** The agent's answer. @param {ChatEntry} e @param {ChatUi} ui @param {ChatConversation} conv @param {ChatViewState} view */
   function answer(e, ui, conv, view) {
     const extra = `${e.model ? ` · ${esc(e.model.model)}` : ""}${e.for && !e.sender?.startsWith("agent:") ? ` · for ${esc(e.for)}` : ""}`;
-    return `<div class="msg magnus" data-answer data-task="${esc(e.task_id)}">${byline(e, conv, extra)}<div class="answer-body">${answerBody(e.text || "", conv)}</div>${e.view ? shownFrame(e.id, "What Magnus showed") : ""}${typeof Artifacts !== "undefined" ? Artifacts.cards(e.artifacts) : ""}${typeof answerWork === "function" ? answerWork(e) : ""}${conv.note?.(e, view) || ""}</div>`;
+    return `<div class="msg magnus" data-answer data-task="${esc(e.task_id)}">${byline(e, conv, extra)}<div class="answer-body">${answerBody(e.text || "", conv)}</div>${e.view ? shownFrame(e.id, "What Magnus showed") : ""}${files(e, conv)}${typeof Artifacts !== "undefined" ? Artifacts.cards(e.artifacts) : ""}${typeof answerWork === "function" ? answerWork(e) : ""}${conv.note?.(e, view) || ""}</div>`;
   }
 
   /**

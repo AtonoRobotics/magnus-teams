@@ -81,3 +81,20 @@ async fn a_retry_in_a_branch_leaves_the_original_threads_work() {
     assert!(original["entries"].as_array().unwrap().iter().any(|e| e["id"] == "a:t1"), "the retry hid the original's answer: {original}");
     s.done().await;
 }
+
+/// Production, test.561: a turn delivered a PDF and said it was attached,
+/// but its answer showed no file; only the task's page did. The answer lists
+/// the files its turn delivered.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_lists_the_files_its_turn_delivered() {
+    let s = crate::admin_app::tests::server_with("", |_| axum::Router::new()).await;
+    thread(&s.k, false).await;
+    s.k.emit("kernel", ev(json!({ "kind": "output", "id": "out1", "run": "r1", "name": "plan.pdf", "media_type": "application/pdf", "data_b64": "JVBERg==" }))).await.unwrap();
+    s.k.emit("person:mo", ev(json!({ "kind": "completed", "run": "r1", "summary": "Here is your plan as a PDF." }))).await.unwrap();
+    let mo = s.token("mo").await;
+    let (_, body) = s.call(&mo, reqwest::Method::GET, "/v1/chat/th1", None).await;
+    let answer = body["entries"].as_array().and_then(|es| es.iter().find(|e| e["kind"] == "answer")).cloned().unwrap_or_default();
+    assert_eq!(answer["files"][0]["name"], "plan.pdf", "{body}");
+    assert_eq!(answer["files"][0]["id"], "out1");
+    s.done().await;
+}

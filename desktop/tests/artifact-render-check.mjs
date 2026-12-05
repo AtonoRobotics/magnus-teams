@@ -17,6 +17,7 @@ const html = page(source);
 assert.match(html, /^<!doctype html>/, "a whole page");
 assert.match(html, /Content-Security-Policy[^>]*default-src 'none'/, "nothing in it loads or runs");
 assert.ok(html.includes("Q3 review") && html.includes("Revenue") && html.includes("Two accounts"), "every part is drawn");
+assert.match(html, /@media print \{[^}]*\.table-csv-btn[^}]*\{ display: none !important; \}/, "a printed page or PDF has no copy buttons in it");
 assert.ok(!page("# Hi\n<script>alert(1)</script>").includes("<script>alert"), "what was written is text, never markup");
 assert.deepStrictEqual(view("```magnus-html\n<p>x</p>\n```\n"), [], "a page block is an answer's, not an artifact's");
 console.log("artifact render ok");
