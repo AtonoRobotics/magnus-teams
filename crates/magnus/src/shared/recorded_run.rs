@@ -3,7 +3,8 @@
 //! (2026-11-22-retire-team-agent-runs), and the log keeps those it holds.
 use super::RecordedRun;
 use crate::events::Ev;
-use crate::kernel::{Admitted, Kernel, NewRun};
+use crate::kernel::Kernel;
+use crate::start::{Origin, Start};
 use anyhow::Result;
 use std::sync::Arc;
 
@@ -11,8 +12,8 @@ impl Kernel {
     /// `person`'s request in `channel`, recorded as an older release's team
     /// run: its task and its shared threads in one write, as those releases did.
     pub(super) async fn recorded_run(self: &Arc<Self>, workspace: &str, channel: &str, person: &str, text: &str) -> Result<(String, String)> {
-        let actor = format!("person:{person}");
-        let Admitted { task, run, mut evs, .. } = self.admit_new(&actor, person, text.to_string(), vec![], NewRun::default()).await?;
+        let mut ready = self.admit(Start::new(person, text, Origin::Request { by: person.into() })).await?;
+        let task = ready.task.clone();
         let shared = RecordedRun {
             workspace: workspace.into(),
             channel: channel.into(),
@@ -23,9 +24,8 @@ impl Kernel {
             sub: false,
             outside: false,
         };
-        evs.push(Ev::Shared(shared.into()));
-        self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
-        self.wake(&run);
-        Ok((task, run))
+        let by = ready.by().to_string();
+        ready.after(&by, Ev::Shared(shared.into()));
+        self.go(ready).await
     }
 }

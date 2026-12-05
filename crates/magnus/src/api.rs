@@ -581,17 +581,12 @@ async fn undo_task_action(State(k): K, Caller(p): Caller, Path((id, call_id)): P
         return refuse(StatusCode::CONFLICT, "this action is not marked as a reversible write");
     }
     let prompt = format!("Undo the reversible action `{}` (call `{}`) from task `{}`. Original arguments: {}. Confirm once reverted.", intent.tool, call_id, id, intent.input);
-    let actor = format!("person:{}", p.id);
-    let (task_id, run_id) = match k.create_run(&actor, &p.id, prompt, vec![], crate::kernel::NewRun { title: Some(format!("Undo {}", intent.tool)), ..Default::default() }).await {
-        Ok(ids) => ids,
+    let given = crate::start::Given { title: Some(format!("Undo {}", intent.tool)), ..Default::default() };
+    // Started, and so driven, once: its driver is the kernel's, as every run's is.
+    let task_id = match k.start(crate::start::Start::new(&p.id, prompt, crate::start::Origin::Request { by: p.id.clone() }).given(given)).await {
+        Ok((task, _)) => task,
         Err(e) => return Ok(internal(e)),
     };
-    let k_drive = k.clone();
-    tokio::spawn(async move {
-        if let Err(e) = k_drive.drive(&run_id).await {
-            tracing::warn!("undo run {run_id} failed: {e:#}");
-        }
-    });
     Ok((StatusCode::CREATED, Json(json!({ "task_id": task_id, "undoes_call_id": call_id }))).into_response())
 }
 

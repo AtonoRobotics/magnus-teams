@@ -14,7 +14,7 @@ fn queued(s: &crate::admin_app::tests::Server) -> usize {
 
 /// A review of mo's state, stopped where the model would act.
 async fn review_run(s: &crate::admin_app::tests::Server) -> String {
-    let (_, run) = s.k.create_run("review", "mo", "Review the person's state (cadence).".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    let (_, run) = s.k.start(crate::start::Start::new("mo", "Review the person's state (cadence).", crate::start::Origin::Background)).await.unwrap();
     for _ in 0..POLLS {
         if s.k.read(|st| st.runs[&run].status != Status::Running) {
             break;
@@ -138,7 +138,7 @@ async fn older_tellings_of_the_same_news_are_dismissed() {
 async fn the_task_list_leaves_out_reviews() {
     let s = server_with("", |_| Router::new()).await;
     let review = review_run(&s).await;
-    let (task, _) = s.k.create_run("person:mo", "mo", "Write a note.".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    let (task, _) = s.k.start(crate::start::Start::new("mo", "Write a note.", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     let token = s.token("mo").await;
     let (status, v) = s.get(&token, "/v1/tasks").await;
     assert_eq!(status, 200, "{v}");

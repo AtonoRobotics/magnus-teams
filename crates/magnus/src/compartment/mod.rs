@@ -16,7 +16,8 @@ pub mod query_gate;
 
 use crate::boundary::Action;
 use crate::events::Ev;
-use crate::kernel::{new_id, Kernel, NewRun};
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::sub_agents::SubAgent;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -185,29 +186,19 @@ impl Kernel {
         let tainted = parent.private && parent.untrusted;
         let compartment = Compartment::OpenWeb { link_following_only: tainted };
         let tools = open_web_tools(tainted, self.web.can_search(), self.browser.available());
-        let (task, child) = (new_id("task"), new_id("run"));
-
         let prompt = format!(
             "Research the following public web question quickly and concisely. Batch web searches, inspect at most 2–3 authoritative pages, avoid redundant fetches, and finish as soon as you have concrete facts, figures, dates, and exact source URLs.\n\nQuery: {combined}"
         );
         let research_cap = crate::config::Budget { max_model_calls: RESEARCH_MAX_MODEL_CALLS, max_actions: RESEARCH_MAX_ACTIONS, max_usd: f64::INFINITY };
         let budget = self.read(|s| crate::sub_agents::child_budget_for(s, &parent, Some(RESEARCH_BUDGET_SHARE))).within(&research_cap);
         let worker_model = self.cfg.model.worker_model().unwrap_or_else(|| (parent.config.adapter.clone(), parent.config.model.clone()));
-        let o = NewRun {
-            // Clean OpenWeb compartment: never inherits parent.private or parent history.
-            label: None,
-            budget: Some(budget),
-            model: Some(worker_model),
-            ids: Some((task.clone(), child.clone())),
-            title: Some(research_title(query)),
-            ..Default::default()
-        };
-
-        // Record compartment & sub-agent lineage before starting the child run.
-        self.emit("kernel", Ev::Compartment(Change::Started { run: child.clone(), parent: Some(a.run.clone()), compartment })).await?;
-        self.emit("kernel", Ev::SubAgent(SubAgent { child: child.clone(), parent: a.run.clone(), tools })).await?;
-        self.create_run(&format!("run:{}", a.run), &parent.person, prompt, vec![], o).await?;
-        self.wake(&child);
+        // Clean OpenWeb compartment: never inherits parent.private or parent history.
+        let given = Given { budget: Some(budget), model: Some(worker_model), title: Some(research_title(query)), ..Default::default() };
+        let mut ready = self.admit(Start::new(&parent.person, prompt, Origin::Sub { parent: a.run.clone() }).given(given)).await?;
+        // Compartment and sub-agent lineage, recorded with the child, ahead of it.
+        ready.before("kernel", Ev::Compartment(Change::Started { run: ready.run.clone(), parent: Some(a.run.clone()), compartment }));
+        ready.before("kernel", Ev::SubAgent(SubAgent { child: ready.run.clone(), parent: a.run.clone(), tools }));
+        let (task, child) = self.go(ready).await?;
         let (text, is_error, _child_meta) = self.wait_for_sub_agent(&task, &child).await?;
         // Output returns to Private parent labeled untrusted (never private).
         Ok((text, is_error, Some(json!({ "untrusted": true, "private": false, "child_run": child, "task": task }))))

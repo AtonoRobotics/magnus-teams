@@ -2,7 +2,6 @@ use super::super::egress::policy::{classify, Learned};
 use super::super::testing::{person, server};
 use super::super::Status;
 use crate::boundary::{Action, Issuer};
-use crate::kernel::NewRun;
 use serde_json::json;
 
 /// A source Auto Review let through stays reachable from the person's
@@ -12,7 +11,7 @@ use serde_json::json;
 async fn a_granted_source_stays_for_the_next_task_and_takes_a_form() {
     let s = server().await;
     let id = s.made_by_hand(&person("mo")).await;
-    let (_, run) = s.k.create_run("person:mo", "mo", "book the table".into(), vec![], NewRun::default()).await.unwrap();
+    let (_, run) = s.k.start(crate::start::Start::new("mo", "book the table", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     let a = Action {
         run,
         call_id: "c1".into(),

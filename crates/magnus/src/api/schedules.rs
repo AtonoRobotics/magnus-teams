@@ -45,7 +45,7 @@ pub(super) async fn schedules(State(k): K, Caller(p): Caller, h: HeaderMap) -> A
                     "every_minutes": x.every_minutes, "daily_at": x.daily_at, "next": x.next_due(), "last_fired": x.last_fired,
                     "until": x.until, "max_runs": x.max_runs, "started": x.started, "paused": x.paused, "paused_on": x.paused_on, "ended": x.ended,
                     // Each run's limit: the server's per-task budget.
-                    "budget": crate::task_budget::scheduled(&k.cfg.budget, x.budget.as_ref()),
+                    "budget": k.cfg.budget,
                     "skipped": x.skipped.as_ref().map(|(at, task, why)| json!({ "at": at, "task": task, "why": why })),
                     "last": last, "last_failed": last_failed, "failures": failures, "runs": rows,
                     "allowed_accounts": s.arrangements.allowed_accounts(&x.id),

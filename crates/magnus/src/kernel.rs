@@ -380,11 +380,6 @@ impl Kernel {
         self.drivers.lock().unwrap_or_else(|e| e.into_inner()).contains(run)
     }
 
-    /// Create a task for `person` with the current model and budgets.
-    pub async fn create_task(self: &Arc<Self>, actor: &str, person: &str, text: String, attachments: Vec<serde_json::Value>) -> Result<(String, String)> {
-        self.create_run(actor, person, text, attachments, NewRun::default()).await
-    }
-
     /// The adapter and model new runs use unless the person chooses one.
     pub fn default_model(&self) -> (String, String) {
         let m = &self.cfg.model;
@@ -424,93 +419,6 @@ impl Kernel {
             Ok(_) => Err(format!("{adapter} sent no model list")),
             Err(e) => Err(format!("{adapter} cannot list its models: {e:#}")),
         }
-    }
-
-    /// Create a task or a chat turn and start it. Nothing new starts while
-    /// the kill switch is on (owner's ruling 11, 2026-11-01).
-    pub async fn create_run(self: &Arc<Self>, actor: &str, person: &str, text: String, attachments: Vec<serde_json::Value>, o: NewRun) -> Result<(String, String)> {
-        let Admitted { task, run, actor, evs } = self.admit_new(actor, person, text, attachments, o).await?;
-        self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
-        self.wake(&run);
-        Ok((task, run))
-    }
-
-    /// A task or a chat turn admitted to start, and the events that record
-    /// it, written by no one yet: whatever would refuse it (a switch, the
-    /// person's model access, the month's spend limits) refuses here, before
-    /// anything changes. The caller writes `evs` (with whatever must be
-    /// written with them) and wakes `run`.
-    pub(crate) async fn admit_new(&self, actor: &str, person: &str, text: String, attachments: Vec<serde_json::Value>, o: NewRun) -> Result<Admitted> {
-        if let Some(e) = self.refuse_new(person) {
-            return Err(e);
-        }
-        let (task, run) = match &o.ids {
-            Some((t, r)) => (t.clone(), r.clone()),
-            None => (new_id("task"), new_id("run")),
-        };
-        let m = &self.cfg.model;
-        // The person's model access and the month's spend limits (`spend`).
-        let ((adapter, model), budget) = self.admit_run(person, o.model.clone(), o.budget.clone().unwrap_or_else(|| self.cfg.budget.clone())).await?;
-        let (mut modules, escalate_to) = self.modules_for(&adapter, &model);
-        let escalate_to = self.escalation_for(person, escalate_to).await;
-        modules.extend(o.modules.clone());
-        crate::outcomes::mark(&mut modules, o.chat.as_ref());
-        let config = crate::events::RunConfig {
-            adapter,
-            model,
-            reasoning: o.reasoning,
-            max_retries: m.max_retries,
-            max_tokens: m.max_tokens,
-            budget,
-            verifier: modules.get("verifier").copied().unwrap_or(false),
-            modules,
-            escalate_to,
-            lost: self.cfg.modules.lost.clone(),
-            verifier_model: self.cfg.verifier.model.clone(),
-            instructions: if actor == "review" {
-                crate::run::review_instructions_version()
-            } else if o.chat.as_ref().is_some_and(|c| c.turn) {
-                crate::run::chat_instructions_version()
-            } else {
-                crate::run::instructions_version()
-            },
-            harness: HARNESS_VERSION.into(),
-            playbook: self.read(|s| s.library.playbook_version()),
-            quarantine: o.quarantine,
-        };
-        // The project's instructions and reference files as they stand now.
-        let project = o.project.as_ref().and_then(|id| {
-            self.read(|s| {
-                let p = s.library.projects().get(id).filter(|p| p.person == person)?;
-                let mut files: Vec<&crate::state::LibFile> = s.library.files().values().filter(|f| f.person == person && s.project_of(&f.id).as_deref() == Some(id)).collect();
-                files.sort_by_key(|f| f.at);
-                Some(crate::events::ProjectContext {
-                    id: p.id.clone(),
-                    name: p.name.clone(),
-                    instructions: p.instructions.clone(),
-                    files: files.into_iter().map(|f| f.id.clone()).collect(),
-                })
-            })
-        });
-        let start_label = self.clean_starting_label(person, config.playbook, o.label);
-        let created = Ev::TaskCreated {
-            task: task.clone(),
-            run: run.clone(),
-            person: person.into(),
-            text,
-            attachments,
-            config,
-            experiment: o.experiment,
-            chat: o.chat,
-            label: Some(start_label),
-            explicit_label: true,
-            title: o.title,
-            files: o.files,
-            project,
-            scope: o.scope,
-            grant: o.grant,
-        };
-        Ok(Admitted { task, run, actor: actor.into(), evs: vec![created] })
     }
 
     /// Keep runs moving: restart drivers for running runs, wake due timers,

@@ -7,8 +7,9 @@
 
 use crate::boundary::Action;
 use crate::chat_thread::{Entry, Kind};
-use crate::events::{ChatOrigin, Ev};
-use crate::kernel::{new_id, Kernel, NewRun};
+use crate::events::Ev;
+use crate::kernel::{new_id, Kernel};
+use crate::start::{Given, Origin, Start};
 use crate::state::{Run, Status, Task};
 use crate::tools::Label;
 use anyhow::Result;
@@ -79,27 +80,13 @@ impl Kernel {
             Some(t) if self.thread_gone(&t) || (self.thread(person, &t).is_empty() && !self.read(|s| s.thread_extras.branches().get(&t).is_some_and(|b| b.person == person))) => {
                 return Ok(None)
             }
-            Some(t) => {
-                let p = self.read(|s| s.project_of(&t));
-                (t, p)
-            }
+            // A thread keeps its own project, or none.
+            Some(t) => (t, None),
             None => (new_id("thread"), project),
         };
-        let conversation = self.conversation(person, &thread).await?;
-        // What the turn reads in the conversation carries the taint of the
-        // runs that wrote it, as their tasks would (I2).
-        let label = self.thread_label(person, &thread, None);
-        let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken }),
-            label: (label != Label::PRINCIPAL).then_some(label),
-            model,
-            reasoning,
-            experiment,
-            files,
-            project,
-            ..Default::default()
-        };
-        let (task, _) = self.create_run(&format!("person:{person}"), person, text.clone(), vec![], o).await?;
+        let origin = Origin::Message { thread: thread.clone(), spoken };
+        let given = Given { model, reasoning, experiment, files, project, ..Default::default() };
+        let (task, _) = self.start(Start::new(person, text.clone(), origin).given(given)).await?;
         self.tell_working(person, &thread, &task, &text).await;
         Ok(Some((thread, task)))
     }
@@ -261,7 +248,7 @@ impl Kernel {
             Err(why) => return Ok((format!("No task started: {why}."), true, None)),
         };
         let grant = more.grant.clone();
-        let task_id = self.task_from_turn(&format!("chat:{}", a.run), &task, &run, key, text.clone(), title.clone(), more).await?;
+        let task_id = self.task_from_turn(true, &task, &run, key, text.clone(), title.clone(), more).await?;
         let under = grant.as_ref().map(|g| format!(" It runs under the grant {g}.")).unwrap_or_default();
         Ok((
             format!("Started task {task_id} ({title}): {text}. It is in the person's Tasks and will post its result to this thread.{under}"),
@@ -273,30 +260,35 @@ impl Kernel {
     /// A task started from a chat turn, once for `key`: for the turn's
     /// person, with the conversation, the turn's taint and model, the
     /// message's files and the thread's project; it posts its result to
-    /// the thread. `more` sets anything else it starts with.
+    /// the thread. The turn started it itself (`create_task`) when
+    /// `delegated`, else the person did, from a card it showed. `more` sets
+    /// anything else it starts with.
     #[allow(clippy::too_many_arguments)]
-    async fn task_from_turn(self: &Arc<Self>, actor: &str, task: &Task, run: &Run, key: &str, text: String, title: String, more: NewRun) -> Result<String> {
+    async fn task_from_turn(self: &Arc<Self>, delegated: bool, task: &Task, run: &Run, key: &str, text: String, title: String, more: Given) -> Result<String> {
         let Some(chat) = task.chat.clone() else { anyhow::bail!("task {} is not from chat", task.task_id) };
-        let (task_id, run_id) = (derived("task", key), derived("run", key));
+        let ids = crate::start::keyed(key);
+        let task_id = ids.0.clone();
         if !self.read(|s| s.tasks.contains_key(&task_id)) {
             // Only the person's own message: an opener's or an outcome's text is the server's instruction.
             let asked = self.run_words(run).await?.text(&[crate::run_words::Source::Person]).map(String::from);
             let said: Vec<String> = run.replies.iter().map(|r| r.text()).filter(|t| !t.is_empty()).collect();
             let conversation = crate::task_goal::carried(chat.conversation.clone(), asked, &said.join("\n\n"));
-            let o = NewRun {
-                chat: Some(ChatOrigin { thread: chat.thread.clone(), turn: false, from_run: Some(run.id.clone()), conversation, opener: None, spoken: false }),
+            let origin = match delegated {
+                true => Origin::Delegated { thread: chat.thread, turn: run.id.clone(), conversation },
+                false => Origin::FromThread { thread: chat.thread, from_run: Some(run.id.clone()), conversation },
+            };
+            let given = Given {
                 label: Some(Label { untrusted: run.untrusted, private: run.private }),
-                ids: Some((task_id.clone(), run_id)),
+                ids: Some(ids),
                 model: Some((run.config.adapter.clone(), run.config.model.clone())),
                 // The person's pick holds; on Auto the task has its own chosen (`auto_reasoning`).
                 reasoning: run.config.reasoning.clone(),
                 title: Some(title),
-                // The files of the message that started it, and the thread's project.
+                // The files of the message that started it; the thread's project comes with the thread.
                 files: task.files.clone(),
-                project: self.read(|s| s.project_of(&chat.thread)),
                 ..more
             };
-            self.create_run(actor, &run.person, text, vec![], o).await?;
+            self.start(Start::new(&run.person, text, origin).given(given)).await?;
         }
         Ok(task_id)
     }
@@ -365,9 +357,9 @@ impl Kernel {
             "accept" if !crate::suggestions::timed(&d) => {
                 let plan = d["plan"].as_str().or(d["text"].as_str()).unwrap_or_default().to_string();
                 let title = d["title"].as_str().unwrap_or_default().to_string();
-                let more =
-                    NewRun { budget: Some(crate::task_budget::approved(&self.cfg.budget, &d["budget"])), scope: d["scope"].as_str().map(String::from), ..Default::default() };
-                let started = self.task_from_turn(&actor, &task, &run, &format!("card:{card}"), plan, title, more).await?;
+                // The server's per-task budget, never the figure on the card.
+                let more = Given { scope: d["scope"].as_str().map(String::from), ..Default::default() };
+                let started = self.task_from_turn(false, &task, &run, &format!("card:{card}"), plan, title, more).await?;
                 self.emit(&actor, Ev::CardAccepted { card: card.into(), person: person.into(), task: started.clone() }).await?;
                 Ok(Ok(json!({ "task": started })))
             }

@@ -157,7 +157,6 @@ mod boundary {
     use crate::admin_app::tests::{server_with, Server};
     use crate::boundary::{Action, Issuer, Verdict};
     use crate::events::Ev;
-    use crate::kernel::NewRun;
     use crate::spend::{Change, Scope};
     use crate::state::{Run, Status};
     use axum::Router;
@@ -182,7 +181,7 @@ mod boundary {
     /// mo's run, stopped by its driver, then charged `usd` and set running
     /// again with no driver: the next step is the action below.
     async fn charged_run(s: &Server, usd: f64) -> (String, String) {
-        let (task, run) = s.k.create_run("person:mo", "mo", "take a note".into(), vec![], NewRun::default()).await.unwrap();
+        let (task, run) = s.k.start(crate::start::Start::new("mo", "take a note", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
         stopped(s, &run).await;
         charge(s, &run, usd).await;
         (task, run)

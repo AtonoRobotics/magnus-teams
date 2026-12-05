@@ -15,8 +15,9 @@ use super::inbound::{who, Offer, SENT};
 use super::{Slack, CHANNEL};
 use crate::channels::{turn, Change};
 use crate::events::Ev;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
 use crate::shared::post_check::{Gate, Send, POST_TOOL};
+use crate::start::{Given, Origin, Start};
 use crate::tools::{Audience, Label};
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -83,20 +84,21 @@ pub async fn asked(k: &Arc<Kernel>, slack: &Slack, install: &Install, e: &Value)
     let messages = slack.web.thread(token, channel, &root).await.unwrap_or_default();
     let text = prompt(&ask, &thread_text(&messages, user, &install.bot_user));
     // Others' words are in it from the start; nothing private is.
-    let o = NewRun { label: Some(Label { untrusted: true, private: false }), ..Default::default() };
+    let given = Given { label: Some(Label { untrusted: true, private: false }), ..Default::default() };
     // Recorded with the run itself, before it starts, so it never begins
     // with its person's memory.
-    let admitted = match k.admit_new(&format!("person:{}", b.person), &b.person, text, vec![], o).await {
-        Ok(a) => a,
+    let mut ready = match k.admit(Start::new(&b.person, text, Origin::Request { by: b.person.clone() }).given(given)).await {
+        Ok(r) => r,
         Err(e) => {
             tracing::info!("slack: a mention from {} was not taken: {e:#}", b.person);
             return slack.web.whisper(token, channel, user, super::inbound::NOT_TAKEN, None).await;
         }
     };
-    let crate::kernel::Admitted { task, run, actor, mut evs } = admitted;
-    evs.push(Ev::Channel(Change::Asked { person: b.person.clone(), channel: CHANNEL.into(), task, workspace: install.workspace.clone(), chat: channel.into(), thread: root }));
-    k.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
-    k.wake(&run);
+    let asked =
+        Change::Asked { person: b.person.clone(), channel: CHANNEL.into(), task: ready.task.clone(), workspace: install.workspace.clone(), chat: channel.into(), thread: root };
+    let by = ready.by().to_string();
+    ready.after(&by, Ev::Channel(asked));
+    k.go(ready).await?;
     Ok(())
 }
 

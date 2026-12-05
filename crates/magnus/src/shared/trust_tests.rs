@@ -5,7 +5,6 @@
 
 use crate::admin_app::tests::{server_with, Server};
 use crate::boundary::{Action, Issuer, Verdict};
-use crate::kernel::NewRun;
 use axum::Router;
 use reqwest::Method;
 use serde_json::json;
@@ -22,7 +21,7 @@ async fn workspace(s: &Server) -> (String, String, String) {
 /// A fresh personal run of `person`'s reads the workspace's base: whether
 /// it is untrusted after.
 async fn reads_the_base(s: &Server, person: &str, ws: &str) -> bool {
-    let (_, run) = s.k.create_run(&format!("person:{person}"), person, "what do we know".into(), vec![], NewRun::default()).await.unwrap();
+    let (_, run) = s.k.start(crate::start::Start::new(person, "what do we know", crate::start::Origin::Request { by: person.to_string() })).await.unwrap();
     assert!(!s.k.read(|st| st.runs[&run].untrusted), "the run started untrusted");
     let a = Action { run: run.clone(), call_id: "c1".into(), step_id: "s1".into(), tool: "team_read_knowledge".into(), input: json!({ "workspace": ws }), issuer: Issuer::Model };
     match s.k.execute(a).await.unwrap() {

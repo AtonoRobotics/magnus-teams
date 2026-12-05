@@ -7,7 +7,7 @@
 use super::Change;
 use crate::admin_app::tests::{server_with, Server};
 use crate::events::Ev;
-use crate::kernel::{new_id, Kernel, NewRun};
+use crate::kernel::{new_id, Kernel};
 use crate::tools::Label;
 use axum::Router;
 use magnus_adapter_proto::{self as proto, ErrorClass, Event, Request, Usage};
@@ -99,7 +99,13 @@ const PRIVATE: Label = Label { untrusted: false, private: true };
 /// `read`, as `reply_in_room` records it; its task, once the answer has
 /// posted or been held.
 async fn finished_answer(k: &Arc<Kernel>, ws: &str, room: &str, read: Option<Read<'_>>, summary: &str) -> String {
-    let (task, run) = k.create_run("person:sam", "sam", "look it up".into(), vec![], NewRun { label: Some(PRIVATE), ..Default::default() }).await.unwrap();
+    let (task, run) = k
+        .start(
+            crate::start::Start::new("sam", "look it up", crate::start::Origin::Request { by: "sam".into() })
+                .given(crate::start::Given { label: Some(PRIVATE), ..Default::default() }),
+        )
+        .await
+        .unwrap();
     let whisper = Change::Whisper { workspace: ws.into(), channel: room.into(), thread: None, task: task.clone(), owner: "sam".into(), history: String::new() };
     k.emit("person:sam", Ev::Shared(whisper)).await.unwrap();
     k.emit("person:sam", Ev::Shared(Change::AnswerAwaited { workspace: ws.into(), task: task.clone() })).await.unwrap();

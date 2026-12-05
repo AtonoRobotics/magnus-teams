@@ -5,7 +5,6 @@ use crate::admin_app::tests::{server_with, Server};
 use crate::config::Person;
 use crate::events::Ev;
 use crate::inbox::Answer;
-use crate::kernel::NewRun;
 use crate::spend::{Change, Scope};
 use crate::state::Status;
 use axum::Router;
@@ -18,7 +17,7 @@ const POLLS: u32 = 500;
 
 /// mo's run, stopped, then charged `usd`.
 async fn charged_run(s: &Server, usd: f64) -> String {
-    let (_, run) = s.k.create_run("person:mo", "mo", "take a note".into(), vec![], NewRun::default()).await.unwrap();
+    let (_, run) = s.k.start(crate::start::Start::new("mo", "take a note", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     for _ in 0..POLLS {
         if s.k.read(|st| st.runs[&run].status != Status::Running) {
             break;

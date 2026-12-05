@@ -18,10 +18,10 @@
 
 use crate::chat::derived;
 use crate::events::{ChatOrigin, Ev};
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
 use crate::log::Event;
+use crate::start::{Given, Origin, Start};
 use crate::state::{Run, State, Status, Task};
-use crate::tools::Label;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -360,26 +360,15 @@ impl Kernel {
 
     async fn return_outcome(self: &Arc<Self>, t: &Task, r: &Run) -> anyhow::Result<()> {
         let Some(thread) = t.chat.as_ref().map(|c| c.thread.clone()) else { return Ok(()) };
-        let key = format!("outcome:{}", t.task_id);
-        let (task, run) = (derived("task", &key), derived("run", &key));
+        let (task, _) = crate::start::keyed(&format!("outcome:{}", t.task_id));
         if self.read(|s| s.tasks.contains_key(&task)) {
             return Ok(());
         }
         let attempt = self.read(|s| attempt(s, &t.task_id));
         let text = turn_text(&t.task_id, r.status, attempt, self.cfg.outcomes.max_retry_count);
-        let conversation = self.conversation(&t.person, &thread).await?;
-        // It reads what the thread shows, the result among it, so it
-        // carries the taint of the runs that wrote it (I2).
-        let label = self.thread_label(&t.person, &thread, None);
-        let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken: false }),
-            label: (label != Label::PRINCIPAL).then_some(label),
-            ids: Some((task, run)),
-            model: Some((r.config.adapter.clone(), r.config.model.clone())),
-            project: self.read(|s| s.project_of(&thread)),
-            ..Default::default()
-        };
-        self.create_run(&key, &t.person, text, vec![], o).await?;
+        let origin = Origin::Outcome { task: t.task_id.clone(), thread };
+        let given = Given { model: Some((r.config.adapter.clone(), r.config.model.clone())), ..Default::default() };
+        self.start(Start::new(&t.person, text, origin).given(given)).await?;
         Ok(())
     }
 
@@ -389,7 +378,7 @@ impl Kernel {
     /// person's, or a grant of theirs the model named (#235).
     /// `key` is the call's: one outcome turn starts one task, and the
     /// call resent after a restart finds it again.
-    pub(crate) async fn task_authority(&self, run: &Run, turn: &Task, input: &Value, key: &str) -> Result<NewRun, String> {
+    pub(crate) async fn task_authority(&self, run: &Run, turn: &Task, input: &Value, key: &str) -> Result<Given, String> {
         let named = input["grant"].as_str().map(str::trim).filter(|g| !g.is_empty());
         // A work turn is Magnus's own initiative under the loop policy: a task
         // it started would not be (open_work/turn.rs).
@@ -405,16 +394,16 @@ impl Kernel {
         }
         // Under a grant: the person's own, live, with budget left; the task
         // spends no more than what is left of it this period.
-        let Some(id) = named else { return Ok(NewRun::default()) };
+        let Some(id) = named else { return Ok(Given::default()) };
         let (g, left) = self.grant_for_task(&run.person, id)?;
         let mut budget = self.cfg.budget.clone();
         budget.max_usd = budget.max_usd.min(left);
-        Ok(NewRun { grant: Some(g.id), budget: Some(budget), ..Default::default() })
+        Ok(Given { grant: Some(g.id), budget: Some(budget), ..Default::default() })
     }
 
     /// A retry of `of`: its grant, scope, modules and budget (within the
     /// server's today and what is left of its grant), up to the limit.
-    async fn retry_authority(&self, of: &str, named: Option<&str>) -> Result<NewRun, String> {
+    async fn retry_authority(&self, of: &str, named: Option<&str>) -> Result<Given, String> {
         let max = self.cfg.outcomes.max_retry_count;
         let Some((t, r, n)) = self.read(|s| {
             let t = s.tasks.get(of)?;
@@ -435,7 +424,7 @@ impl Kernel {
             budget.max_usd = budget.max_usd.min(left);
         }
         let scope = self.words_of(&t.person, t.seq).await.map_err(|e| format!("{e:#}"))?.opt(t.seq, "scope");
-        Ok(NewRun { grant: t.grant.clone(), budget: Some(budget), scope, modules: r.config.modules.clone(), ..Default::default() })
+        Ok(Given { grant: t.grant.clone(), budget: Some(budget), scope, modules: r.config.modules.clone(), ..Default::default() })
     }
 }
 

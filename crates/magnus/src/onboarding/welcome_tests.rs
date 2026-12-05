@@ -8,7 +8,6 @@ use super::{discovery_ids, DISCOVERY, DISCOVERY_NOTICE, STILL_READING, YOU_PAGE}
 use crate::admin_app::tests::Server;
 use crate::chat::derived;
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use crate::state::State;
 use crate::tools_core::tests::{act, POLLS, POLL_EVERY};
 use serde_json::{json, Value};
@@ -134,7 +133,7 @@ fn a_sign_in_with_mail_connected_opens_the_welcome_once() {
     on_big_stacks(async {
         let s = boot().await;
         app(&s, "google").await;
-        s.k.create_run("person:ana", "ana", "take notes".into(), vec![], NewRun::default()).await.unwrap();
+        s.k.start(crate::start::Start::new("ana", "take notes", crate::start::Origin::Request { by: "ana".into() })).await.unwrap();
         s.k.open_after_sign_in("ana");
         s.k.open_after_sign_in("mo");
         until(&s, "mo's welcome opened", |st| st.onboarding.welcome("mo").is_some()).await;
@@ -305,8 +304,8 @@ fn the_discovery_notice_is_sent_once() {
         assert_eq!(told[0].details["noticed"], 1);
         assert!(told[0].details["notify_at"].is_string(), "no quiet hours on the notice");
         // ana's discovery noticed nothing.
-        let o = NewRun { ids: Some(discovery_ids("ana")), ..Default::default() };
-        let (_, ana) = s.k.create_run("review", "ana", crate::run::DISCOVERY_INSTRUCTION.into(), vec![], o).await.unwrap();
+        let o = crate::start::Given { ids: Some(discovery_ids("ana")), ..Default::default() };
+        let (_, ana) = s.k.start(crate::start::Start::new("ana", crate::run::DISCOVERY_INSTRUCTION, crate::start::Origin::Background).given(o)).await.unwrap();
         until(&s, "ana's discovery ended", |st| st.runs[&ana].status.terminal()).await;
         s.k.tell_discovery(&ana).await.unwrap();
         assert!(notices(&s, "ana").is_empty(), "a discovery that noticed nothing was told");

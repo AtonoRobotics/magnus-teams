@@ -278,7 +278,7 @@ impl Kernel {
             Err(why) => return no(why),
         };
         // Each run's limit is the server's per-task budget, never the model's.
-        let budget = crate::task_budget::for_task(&self.cfg.budget);
+        let budget = self.cfg.budget.clone();
         let mut data = json!({
             "suggestion": true, "title": title, "plan": goal, "text": goal, "evidence": evidence, "permissions": permissions,
             "scope": permissions.join("; "), "every_minutes": every, "daily_at": daily, "until": until, "max_runs": max_runs, "budget": budget,

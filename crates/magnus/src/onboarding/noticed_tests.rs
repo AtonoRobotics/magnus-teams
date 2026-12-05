@@ -6,7 +6,6 @@
 use super::discovery_ids;
 use crate::admin_app::tests::{server_with, Server};
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use crate::state::Status;
 use crate::tools_core::tests::{act, idle_run, POLLS, POLL_EVERY};
 use axum::Router;
@@ -42,8 +41,8 @@ pub(super) async fn idle(s: &Server, run: &str) {
 
 /// mo's discovery, idle.
 pub(super) async fn discovery(s: &Server) -> String {
-    let o = NewRun { ids: Some(discovery_ids("mo")), ..Default::default() };
-    let (_, run) = s.k.create_run("review", "mo", crate::run::DISCOVERY_INSTRUCTION.into(), vec![], o).await.unwrap();
+    let o = crate::start::Given { ids: Some(discovery_ids("mo")), ..Default::default() };
+    let (_, run) = s.k.start(crate::start::Start::new("mo", crate::run::DISCOVERY_INSTRUCTION, crate::start::Origin::Background).given(o)).await.unwrap();
     idle(s, &run).await;
     run
 }

@@ -5,6 +5,8 @@
 //! review.
 
 mod windows;
+use crate::events::Ev;
+use crate::start::{Given, Origin, Start};
 use crate::tools::Label;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -368,38 +370,28 @@ impl crate::kernel::Kernel {
         let item_label = open.as_ref().and_then(|(id, _)| self.read(|s| s.open_work.get(id).map(|i| i.label)));
         let context = self.review_context(person, ended.as_ref()).await;
         let text = format!("Review the person's state ({reason}).\n\n{woke}{context}");
-        let budget = crate::task_budget::for_wake(&self.cfg.budget);
-        match self
-            .create_run(
-                "review",
-                person,
-                text,
-                vec![],
-                crate::kernel::NewRun {
-                    budget: Some(budget),
-                    // The outcome can quote what the task read: the review
-                    // starts with the ended run's taint, never clean (#390).
-                    label: match (ended.map(|e| e.label), item_label) {
-                        (Some(a), Some(b)) => Some(a.join(b)),
-                        (a, b) => a.or(b),
-                    },
-                    ..Default::default()
-                },
-            )
-            .await
-        {
-            Ok((task, run)) => {
-                let mut evs = vec![];
-                if let Some((id, why)) = open {
-                    evs.push(("kernel", crate::events::Ev::OpenWork(crate::open_work::Change::Woken { id, run: run.clone(), why })));
-                }
-                evs.insert(0, ("kernel", crate::events::Ev::ReviewWoken { run, task, person: person.into(), reason }));
-                let _ = self.emit_all(evs).await;
-            }
+        // The outcome can quote what the task read: the review starts with
+        // the ended run's taint, never clean (#390).
+        let label = match (ended.map(|e| e.label), item_label) {
+            (Some(a), Some(b)) => Some(a.join(b)),
+            (a, b) => a.or(b),
+        };
+        let mut ready = match self.admit(Start::new(person, text, Origin::Background).given(Given { label, ..Default::default() })).await {
+            Ok(ready) => ready,
             Err(e) => {
                 tracing::warn!("review wake for {person}: {e:#}");
                 return false;
             }
+        };
+        // Counted against the wake budget in the same write as the review.
+        let (task, run) = (ready.task.clone(), ready.run.clone());
+        ready.after("kernel", Ev::ReviewWoken { run: run.clone(), task, person: person.into(), reason });
+        if let Some((id, why)) = open {
+            ready.after("kernel", Ev::OpenWork(crate::open_work::Change::Woken { id, run, why }));
+        }
+        if let Err(e) = self.go(ready).await {
+            tracing::warn!("review wake for {person}: {e:#}");
+            return false;
         }
         true
     }

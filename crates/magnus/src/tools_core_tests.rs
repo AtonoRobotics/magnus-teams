@@ -3,7 +3,6 @@
 use crate::admin_app::tests::{server_with, Server};
 use crate::boundary::{Action, Issuer, Verdict};
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use crate::memory_index::MAX_MEMORY_WRITES_PER_RUN;
 use crate::state::Status;
 use axum::Router;
@@ -17,7 +16,7 @@ pub(crate) const POLLS: u32 = 500;
 /// mo's run, stopped by its driver (this server has no model) and set
 /// running again with no driver, so the test's own actions are its next.
 pub(crate) async fn idle_run(s: &Server) -> String {
-    let (_, run) = s.k.create_run("person:mo", "mo", "take notes".into(), vec![], NewRun::default()).await.unwrap();
+    let (_, run) = s.k.start(crate::start::Start::new("mo", "take notes", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     for _ in 0..POLLS {
         if s.k.read(|st| st.runs[&run].status != Status::Running) {
             break;
@@ -68,7 +67,7 @@ async fn forgetting_a_memory_makes_no_room_under_the_runs_cap() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_review_neither_writes_memory_nor_gets_a_memory_pass() {
     let s = server_with("", |_| Router::new()).await;
-    let (_, review) = s.k.create_run("review", "mo", "Look over mo's state and say what needs attention.".into(), vec![], NewRun::default()).await.unwrap();
+    let (_, review) = s.k.start(crate::start::Start::new("mo", "Look over mo's state and say what needs attention.", crate::start::Origin::Background)).await.unwrap();
     for _ in 0..POLLS {
         if s.k.read(|st| st.runs[&review].status != Status::Running) {
             break;

@@ -41,17 +41,11 @@ pub async fn say(k: &Arc<Kernel>, channel: &str, p: &Person, text: String, files
 /// `text` as evidence, never as what to do, so it starts untrusted. Whether
 /// it was taken.
 pub async fn hand(k: &Arc<Kernel>, channel: &str, p: &Person, text: String) -> Result<bool> {
-    use crate::kernel::NewRun;
-    use crate::tools::Label;
+    use crate::start::{Given, Origin, Start};
     let thread = conversation(k, channel, &p.id).unwrap_or_else(|| crate::kernel::new_id("thread"));
-    let conversation = k.conversation(&p.id, &thread).await?;
-    let label = k.thread_label(&p.id, &thread, None).join(Label::UNTRUSTED);
-    let o = NewRun {
-        chat: Some(crate::events::ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken: false }),
-        label: Some(label),
-        ..Default::default()
-    };
-    let task = match k.create_run(&format!("person:{}", p.id), &p.id, text.clone(), vec![], o).await {
+    let origin = Origin::Message { thread: thread.clone(), spoken: false };
+    let given = Given { label: Some(crate::tools::Label::UNTRUSTED), ..Default::default() };
+    let task = match k.start(Start::new(&p.id, text.clone(), origin).given(given)).await {
         Ok((task, _)) => task,
         Err(e) => {
             tracing::info!("{channel}: what {} handed over was not taken: {e:#}", p.id);

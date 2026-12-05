@@ -4,7 +4,8 @@
 //! each from the state the last one's steps left, as the sweep always did:
 //! a schedule that ends is not held or fired, one held is not fired.
 use crate::events::Ev;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::state::{Schedule, State};
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
@@ -178,53 +179,21 @@ impl Kernel {
                     self.retire_heartbeat(&sc).await;
                     return;
                 }
-                let modules: std::collections::BTreeMap<String, bool> = [("verifier".to_string(), true), (crate::outcomes::MODULE.to_string(), true)].into();
-                let o = NewRun {
-                    // Unattended and reaching someone else: its untrusted reads
-                    // are quarantined from its first step, recorded with it.
-                    quarantine: self.unattended_quarantine(&crate::quarantine_runtime::Unattended::schedule(&sc, &prompt_text)),
-                    // The server's per-task limit, never one the model set on the card.
-                    budget: Some(crate::task_budget::scheduled(&self.cfg.budget, sc.budget.as_ref())),
-                    label: (sc.label != crate::tools::Label::PRINCIPAL).then_some(sc.label),
-                    project: self.read(|s| s.project_of(&sc.id)),
-                    scope: w.opt(sc.seq, "scope"),
-                    // Each run posts in the conversation the schedule was set up in, where
-                    // its outcome wakes the agent too (outcomes.rs, owner 2026-11-10).
-                    // One with no conversation never posts to chat.
-                    chat: self.read(|s| crate::schedule_thread::of(s, &sc)).map(|thread| crate::events::ChatOrigin {
-                        thread,
-                        turn: false,
-                        from_run: None,
-                        conversation: vec![],
-                        opener: None,
-                        spoken: false,
-                    }),
-                    // A confirmed schedule runs on its own: the verifier judges the criteria
-                    // no code checks, and only what it cannot judge goes to its person
-                    // (owner, 2026-11-02; invariant 7 holds).
-                    modules,
-                    ..Default::default()
-                };
-                self.create_run(&format!("schedule:{}", sc.id), &sc.person, prompt_text, vec![], o).await
+                self.start_schedule(&sc, prompt_text, w.opt(sc.seq, "scope")).await
             }
             Err(e) => Err(e),
         };
-        match started {
-            Ok((task, _)) => {
-                let _ = self.emit("kernel", Ev::ScheduleFired { id: sc.id.clone(), task }).await;
-            }
-            Err(e) => {
-                tracing::error!("schedule {}: {e:#}", sc.id);
-                let title = self.schedule_title_for_notice(&sc).await;
-                let notice = self.notice_to(
-                    None,
-                    None,
-                    sc.person.clone(),
-                    format!("A schedule could not start: {title}"),
-                    serde_json::json!({ "reason": "schedule_failed", "evidence": { "schedule": sc.id, "error": format!("{e:#}") } }),
-                );
-                self.tell(vec![("kernel", Ev::ScheduleFailed { id: sc.id.clone(), reason: format!("{e:#}") }), ("kernel", notice)]).await;
-            }
+        if let Err(e) = started {
+            tracing::error!("schedule {}: {e:#}", sc.id);
+            let title = self.schedule_title_for_notice(&sc).await;
+            let notice = self.notice_to(
+                None,
+                None,
+                sc.person.clone(),
+                format!("A schedule could not start: {title}"),
+                serde_json::json!({ "reason": "schedule_failed", "evidence": { "schedule": sc.id, "error": format!("{e:#}") } }),
+            );
+            self.tell(vec![("kernel", Ev::ScheduleFailed { id: sc.id.clone(), reason: format!("{e:#}") }), ("kernel", notice)]).await;
         }
     }
 
@@ -236,26 +205,17 @@ impl Kernel {
             self.retire_heartbeat(&sc).await;
             anyhow::bail!("the heartbeat is retired: the built-in reviews do its checks");
         }
-        let modules: std::collections::BTreeMap<String, bool> = [("verifier".to_string(), true), (crate::outcomes::MODULE.to_string(), true)].into();
-        let o = NewRun {
-            quarantine: self.unattended_quarantine(&crate::quarantine_runtime::Unattended::schedule(&sc, &prompt_text)),
-            budget: Some(crate::task_budget::scheduled(&self.cfg.budget, sc.budget.as_ref())),
-            label: (sc.label != crate::tools::Label::PRINCIPAL).then_some(sc.label),
-            project: self.read(|s| s.project_of(&sc.id)),
-            scope: w.opt(sc.seq, "scope"),
-            chat: self.read(|s| crate::schedule_thread::of(s, &sc)).map(|thread| crate::events::ChatOrigin {
-                thread,
-                turn: false,
-                from_run: None,
-                conversation: vec![],
-                opener: None,
-                spoken: false,
-            }),
-            modules,
-            ..Default::default()
-        };
-        let (task, _) = self.create_run(&format!("schedule:{}", sc.id), &sc.person, prompt_text, vec![], o).await?;
-        let _ = self.emit("kernel", Ev::ScheduleFired { id: sc.id.clone(), task: task.clone() }).await;
+        self.start_schedule(&sc, prompt_text, w.opt(sc.seq, "scope")).await
+    }
+
+    /// Start `sc`'s run with its words and the scope its person confirmed,
+    /// and record that it fired in the same write. The run's limit is the
+    /// server's per-task budget, never one the model set on the card.
+    async fn start_schedule(self: &Arc<Self>, sc: &Schedule, text: String, scope: Option<String>) -> anyhow::Result<String> {
+        let given = Given { scope, ..Default::default() };
+        let mut ready = self.admit(Start::new(&sc.person, text, Origin::Schedule(Box::new(sc.clone()))).given(given)).await?;
+        ready.after("kernel", Ev::ScheduleFired { id: sc.id.clone(), task: ready.task.clone() });
+        let (task, _) = self.go(ready).await?;
         Ok(task)
     }
 

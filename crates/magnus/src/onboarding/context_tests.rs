@@ -9,7 +9,6 @@ use super::discovery_ids;
 use super::noticed_tests::{boot, idle, read_mail};
 use crate::admin_app::guard::mark;
 use crate::admin_app::tests::Server;
-use crate::kernel::NewRun;
 use crate::tools_core::tests::{act, idle_run};
 use serde_json::{json, Value};
 
@@ -31,8 +30,8 @@ pub(super) async fn app(s: &Server, name: &str, tools: &[&str]) {
 
 /// `person`'s discovery, idle.
 pub(super) async fn discovery_of(s: &Server, person: &str) -> String {
-    let o = NewRun { ids: Some(discovery_ids(person)), ..Default::default() };
-    let (_, run) = s.k.create_run("review", person, crate::run::DISCOVERY_INSTRUCTION.into(), vec![], o).await.unwrap();
+    let o = crate::start::Given { ids: Some(discovery_ids(person)), ..Default::default() };
+    let (_, run) = s.k.start(crate::start::Start::new(person, crate::run::DISCOVERY_INSTRUCTION, crate::start::Origin::Background).given(o)).await.unwrap();
     idle(s, &run).await;
     run
 }
@@ -444,7 +443,7 @@ fn company_sales_defaults_to_admins_only_across_routes_prompts_and_bundle_until_
         // Member's run prompt omits sales; admin's run prompt includes sales.
         let mo_ctx = mos_context(&s).await;
         assert!(mo_ctx.contains("- Name: Acme GmbH") && !mo_ctx.contains("280k"), "member run prompt leaked sales: {mo_ctx}");
-        let (_, ana_run) = s.k.create_run("person:ana", "ana", "plan quarter".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+        let (_, ana_run) = s.k.start(crate::start::Start::new("ana", "plan quarter", crate::start::Origin::Request { by: "ana".into() })).await.unwrap();
         idle(&s, &ana_run).await;
         let r = s.k.read(|st| st.runs[&ana_run].clone());
         let ana_ctx = s.k.context_with(&r).await.unwrap().0;
