@@ -6,7 +6,7 @@
 //!
 //! A `use_tool` call is the call of the tool it names, and a call of a tool
 //! of several actions is the call of its action's own tool
-//! (`actions::resolve`). The model's reply keeps what it said, so the prompt
+//! (`Merged::resolve`). The model's reply keeps what it said, so the prompt
 //! that replays it stays the same.
 //!
 //! A call that cannot be read so (a `use_tool` naming no tool, an action its
