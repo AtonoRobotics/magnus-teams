@@ -182,7 +182,7 @@ async fn a_direct_chat_ask_neither_loads_nor_files_memory() {
 
 /// memory_search in a Slack mention returned a clean fact unmarked, so the
 /// Slack gate, holding only private data, posted "allergic to peanuts" in a
-/// team lunch thread. It no longer reaches the person's memory there.
+/// lunch thread. It no longer reaches the person's memory there.
 #[test]
 fn memory_search_in_a_slack_mention_does_not_reach_the_thread() {
     on_big_stacks(memory_search_in_a_slack_mention_does_not_reach_the_thread_at());
