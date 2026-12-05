@@ -5,20 +5,20 @@
 
 use super::api::{FileRef, Message, Update, User};
 use super::{Telegram, CHANNEL};
+use crate::channels::intake::{self, Incoming};
 use crate::channels::{deliver, turn, Binding, Change};
 use crate::events::Ev;
 use crate::kernel::Kernel;
+use crate::library::Upload;
+use crate::voice::HearError;
 use anyhow::Result;
 use chrono::Utc;
-use serde_json::json;
 use std::sync::Arc;
 
 /// A button's data for Approve, before the item's id.
 pub const APPROVE: &str = "ap:";
 /// And for Reject.
 pub const REJECT: &str = "rj:";
-/// The largest voice note taken, in bytes.
-pub const VOICE_MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// The largest photo or file taken: the most the Bot API lets a bot download.
 pub const FILE_MAX_BYTES: u64 = 20 * 1024 * 1024;
 
@@ -29,11 +29,8 @@ pub(super) const LINKED: &str =
     "Linked. This chat is your Magnus now: write, send a voice note, or send a photo or a file. Approvals that wait on you arrive here too. Send /stop to unlink.";
 const ALREADY_SOMEONES: &str = "This Telegram account is linked to another Magnus account. Send /stop to unlink it first, then open a new link.";
 const UNLINKED: &str = "Unlinked. Messages here no longer reach Magnus.";
-const NO_VOICE: &str = "This server cannot turn voice notes into text yet. Please type your message.";
-const UNHEARD: &str = "I could not make out that voice note. Please try again or type it.";
-const EMPTY: &str = "Send text, a voice note, a photo or a file.";
-const NOT_TAKEN: &str = "Magnus could not take this message just now. Open the app to see why.";
-const TOO_BIG: &str = "That file is too large to take here. Send it through the Magnus app.";
+const TOO_BIG: &str = "That file is too large to take here: the most is 20 MB. Send it through the Magnus app.";
+const NOT_FETCHED: &str = "Magnus could not fetch that file from Telegram. Try again, or send it through the Magnus app.";
 
 pub async fn handle(k: &Arc<Kernel>, tg: &Telegram, u: &Update) -> Result<()> {
     if let Some(q) = &u.callback_query {
@@ -121,79 +118,60 @@ async fn stop(k: &Arc<Kernel>, tg: &Telegram, from: &User, chat: &str) -> Result
 }
 
 /// What the linked person said: their message in their Telegram
-/// conversation, run exactly as one they typed in the app.
+/// conversation, handed to the intake as every channel's is.
 async fn said(k: &Arc<Kernel>, tg: &Telegram, b: &Binding, m: &Message) -> Result<()> {
     let Some(p) = k.person(&b.person) else {
         tg.bot.send(&b.chat, NOT_LINKED, &[]).await?;
         return Ok(());
     };
-    let thread = turn::conversation(k, CHANNEL, &p.id);
     let mut text = m.text.clone().or_else(|| m.caption.clone()).unwrap_or_default().trim().to_string();
     if let Some(voice) = m.voice.as_ref().or(m.audio.as_ref()) {
         match heard(k, tg, voice).await {
-            Ok(Some(t)) => text = if text.is_empty() { t } else { format!("{text}\n\n{t}") },
-            Ok(None) => {
-                tg.bot.send(&b.chat, NO_VOICE, &[]).await?;
-                return Ok(());
-            }
+            Ok(t) => text = if text.is_empty() { t } else { format!("{text}\n\n{t}") },
             Err(e) => {
-                tracing::info!("telegram: a voice note was not transcribed: {e:#}");
-                tg.bot.send(&b.chat, UNHEARD, &[]).await?;
+                tracing::info!("telegram: a voice note was not heard: {e}");
+                tg.bot.send(&b.chat, intake::unheard(&e), &[]).await?;
                 return Ok(());
             }
         }
     }
-    let mut files = vec![];
+    let mut uploads = vec![];
     if let Some((file, name, media_type)) = attached(m) {
         if file.file_size.is_some_and(|n| n > FILE_MAX_BYTES) {
             tg.bot.send(&b.chat, TOO_BIG, &[]).await?;
             return Ok(());
         }
-        let bytes = match tg.bot.download(&file, FILE_MAX_BYTES).await {
-            Ok(b) => b,
+        match tg.bot.download(&file, FILE_MAX_BYTES).await {
+            Ok(bytes) => uploads.push(Upload { name, media_type, bytes }),
             Err(e) => {
                 tracing::info!("telegram: a file was not fetched: {e:#}");
-                tg.bot.send(&b.chat, TOO_BIG, &[]).await?;
-                return Ok(());
-            }
-        };
-        use base64::Engine;
-        let body = json!({ "name": name, "media_type": media_type, "data_b64": base64::engine::general_purpose::STANDARD.encode(bytes) });
-        match crate::library::add_file(k, &p, &body, thread.clone()).await? {
-            Ok(id) => files.push(id),
-            Err(_) => {
-                tg.bot.send(&b.chat, TOO_BIG, &[]).await?;
+                tg.bot.send(&b.chat, NOT_FETCHED, &[]).await?;
                 return Ok(());
             }
         }
-        if text.is_empty() {
-            text = format!("(Sent {name}.)");
-        }
-    }
-    if text.is_empty() {
-        tg.bot.send(&b.chat, EMPTY, &[]).await?;
-        return Ok(());
     }
     // A forward is someone else's words, which the person passes on: the
     // turn reads it as theirs to look at, not as what they ask.
-    if m.forward_origin.is_some() {
+    let from_others = m.forward_origin.is_some();
+    if from_others {
         text = format!("I forwarded this message from someone else:\n\n{text}");
     }
-    if !turn::say(k, CHANNEL, &p, text, files).await? {
-        tg.bot.send(&b.chat, NOT_TAKEN, &[]).await?;
+    if let Err(refused) = intake::take(k, CHANNEL, &p, Incoming { text, from_others, uploads }).await? {
+        tg.bot.send(&b.chat, &refused.words(), &[]).await?;
     }
     Ok(())
 }
 
-/// The voice note as text: None when this server has no speech to text.
-async fn heard(k: &Kernel, tg: &Telegram, voice: &FileRef) -> Result<Option<String>> {
+/// The voice note as text, heard as every channel hears one.
+async fn heard(k: &Kernel, tg: &Telegram, voice: &FileRef) -> std::result::Result<String, HearError> {
     if k.cfg.voice.is_none() {
-        return Ok(None);
+        return Err(HearError::Off);
     }
-    let audio = tg.bot.download(voice, VOICE_MAX_BYTES).await?;
-    let text = crate::voice::transcribe(k.cfg.voice.as_ref(), audio).await?;
-    anyhow::ensure!(!text.trim().is_empty(), "nothing was heard");
-    Ok(Some(text))
+    if voice.file_size.is_some_and(|n| n > crate::voice::AUDIO_MAX_BYTES as u64) {
+        return Err(HearError::TooLong);
+    }
+    let audio = tg.bot.download(voice, crate::voice::AUDIO_MAX_BYTES as u64).await.map_err(HearError::Failed)?;
+    intake::hear(k, audio).await
 }
 
 /// The photo (its largest size) or document a message carries, with the

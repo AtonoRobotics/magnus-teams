@@ -54,10 +54,11 @@ pub(crate) enum Origin {
     Request { by: String },
     /// Magnus following up a quiet shared thread on its own.
     FollowUp,
-    /// The person's message in their thread (one that exists, or a new
+    /// The person's message in their thread (one that exists, or a `new`
     /// one), or someone else's words they handed over: a turn that reads the
-    /// thread as it shows now.
-    Message { thread: String, spoken: bool },
+    /// thread as it shows now. An existing thread must be one they may write
+    /// in (`Kernel::closed`), or the start is refused with why.
+    Message { thread: String, new: bool, spoken: bool },
     /// A message sent again: a turn that reads the thread as it will show
     /// once that message and what followed are hidden.
     Again { thread: String, shown: Vec<Entry> },
@@ -258,7 +259,12 @@ impl Kernel {
         Ok(match origin {
             Origin::Request { by } => Placed::by(format!("person:{by}")),
             Origin::FollowUp => Placed::by("poll"),
-            Origin::Message { thread, spoken } => self.turn_in(own, person, thread, spoken).await?,
+            Origin::Message { thread, new, spoken } => {
+                if let Some(closed) = (!new).then(|| self.closed(person, &thread)).flatten() {
+                    return Err(closed.into());
+                }
+                self.turn_in(own, person, thread, spoken).await?
+            }
             Origin::Again { thread, shown } => {
                 // It reads the thread as it will show, and carries the taint
                 // of the runs that wrote that (I2).

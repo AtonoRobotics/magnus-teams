@@ -1,69 +1,13 @@
-//! What every channel does with what arrives from a linked account: a
-//! message is the person's own chat message in their conversation for the
-//! channel, and a press of Approve or Reject decides the ask as the app's
-//! buttons do.
+//! What every channel does with a press of Approve or Reject from a linked
+//! account: it decides the ask as the app's buttons do. (A message is the
+//! intake's: `channels::intake`.)
 
 use super::{Binding, Change};
-use crate::config::Person;
 use crate::events::Ev;
 use crate::kernel::Kernel;
 use anyhow::Result;
 use serde_json::json;
 use std::sync::Arc;
-
-/// `text` from `person` on `channel`, run exactly as a message they typed
-/// in the app, in their conversation for the channel (made again if they
-/// deleted it). Whether it was taken.
-pub async fn say(k: &Arc<Kernel>, channel: &str, p: &Person, text: String, files: Vec<String>) -> Result<bool> {
-    let thread = conversation(k, channel, &p.id);
-    let mut asked = k.chat_say(&p.id, text.clone(), thread.clone(), None, None, files.clone(), None).await;
-    if matches!(asked, Ok(None)) {
-        asked = k.chat_say(&p.id, text, None, None, None, files, None).await;
-    }
-    match asked {
-        Ok(Some((t, _task))) => {
-            if thread.as_deref() != Some(t.as_str()) {
-                let c = Change::ThreadStarted { person: p.id.clone(), channel: channel.into(), thread: t };
-                k.emit(&format!("person:{}", p.id), Ev::Channel(c)).await?;
-            }
-            Ok(true)
-        }
-        Ok(None) => Ok(false),
-        Err(e) => {
-            tracing::info!("{channel}: a message from {} was not taken: {e:#}", p.id);
-            Ok(false)
-        }
-    }
-}
-
-/// Someone else's words the person handed Magnus on `channel` (Slack's Send
-/// to Magnus): a new turn in their conversation for the channel, which reads
-/// `text` as evidence, never as what to do, so it starts untrusted. Whether
-/// it was taken.
-pub async fn hand(k: &Arc<Kernel>, channel: &str, p: &Person, text: String) -> Result<bool> {
-    use crate::start::{Given, Origin, Start};
-    let thread = conversation(k, channel, &p.id).unwrap_or_else(|| crate::kernel::new_id("thread"));
-    let origin = Origin::Message { thread: thread.clone(), spoken: false };
-    let given = Given { label: Some(crate::tools::Label::UNTRUSTED), ..Default::default() };
-    let task = match k.start(Start::new(&p.id, text.clone(), origin).given(given)).await {
-        Ok((task, _)) => task,
-        Err(e) => {
-            tracing::info!("{channel}: what {} handed over was not taken: {e:#}", p.id);
-            return Ok(false);
-        }
-    };
-    k.tell_working(&p.id, &thread, &task, &text).await;
-    if k.read(|s| s.channels.thread_of(&p.id, channel).map(String::from)).as_deref() != Some(thread.as_str()) {
-        let c = Change::ThreadStarted { person: p.id.clone(), channel: channel.into(), thread };
-        k.emit(&format!("person:{}", p.id), Ev::Channel(c)).await?;
-    }
-    Ok(true)
-}
-
-/// The person's conversation for `channel`, while it is still there.
-pub fn conversation(k: &Kernel, channel: &str, person: &str) -> Option<String> {
-    k.read(|s| s.channels.thread_of(person, channel).map(String::from)).filter(|t| !k.thread_gone(t))
-}
 
 /// Decide `item` as `b`'s person, through the app's own path, and record
 /// that it was decided on `channel`. What the presser is told.

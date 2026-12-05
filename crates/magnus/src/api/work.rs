@@ -291,19 +291,27 @@ pub(super) async fn chat_post(State(k): K, Caller(p): Caller, Body(b): Body<Valu
     if text.is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "the message has no text");
     }
-    if let Some((ws, channel)) = b["thread"].as_str().and_then(|t| k.read(|s| s.shared.shared_chat(&p.id, t))) {
-        return Ok(
-            (StatusCode::CONFLICT, Json(json!({ "error": "this chat is shared now: carry it on where it was shared", "workspace": ws, "channel": channel }))).into_response()
-        );
-    }
     let said = say.check(&k, &p).await?;
     let project = crate::library::chosen_project(&k, &p, &b)?;
-    let (model, reasoning) = (said.pick.model, said.pick.reasoning);
-    // Said aloud in a voice conversation: the answer is heard as it is written.
-    let spoken = b["voice"].as_bool().unwrap_or(false);
-    Ok(match k.chat_say_with_reasoning(&p.id, text.clone(), b["thread"].as_str().map(String::from), model, reasoning, None, said.files, project, spoken).await {
-        Ok(Some((thread, task))) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task, "hidden": crate::typed_secrets::mask(&text).hidden }))).into_response(),
-        Ok(None) => err(StatusCode::NOT_FOUND, "no such thread"),
+    let m = crate::chat::Message {
+        text: text.clone(),
+        thread: b["thread"].as_str().map(String::from),
+        model: said.pick.model,
+        reasoning: said.pick.reasoning,
+        files: said.files,
+        project,
+        // Said aloud in a voice conversation: the answer is heard as it is written.
+        spoken: b["voice"].as_bool().unwrap_or(false),
+        ..Default::default()
+    };
+    Ok(match k.chat_say(&p.id, m).await {
+        Ok(Ok((thread, task))) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task, "hidden": crate::typed_secrets::mask(&text).hidden }))).into_response(),
+        Ok(Err(c)) => match &c {
+            crate::chat::Closed::Missing => err(StatusCode::NOT_FOUND, c.to_string()),
+            crate::chat::Closed::Shared { workspace, channel } => {
+                (StatusCode::CONFLICT, Json(json!({ "error": c.to_string(), "workspace": workspace, "channel": channel }))).into_response()
+            }
+        },
         Err(e) => internal(e),
     })
 }

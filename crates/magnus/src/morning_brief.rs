@@ -98,8 +98,10 @@ pub async fn maybe_deliver(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now
     if k.read(|s| s.channels.was_delivered(&b.person, out.id(), &entry)) {
         return Ok(());
     }
-    if let Some(text) = compose(k, &b.person, st.tz, now) {
-        out.say(b, &text).await?;
+    // A brief that could not go out is given up quietly: it is in Today.
+    let text = compose(k, &b.person, st.tz, now).unwrap_or_default();
+    if crate::channels::outbox::send(k, out, b, None, &entry, &text, now, None).await? != crate::channels::outbox::Sent::Done {
+        return Ok(());
     }
     let c = Change::Delivered { person: b.person.clone(), channel: out.id().into(), entry };
     k.emit(&format!("channel:{}", out.id()), Ev::Channel(c)).await?;

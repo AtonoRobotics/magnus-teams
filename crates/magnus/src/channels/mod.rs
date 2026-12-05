@@ -16,10 +16,12 @@
 //!   `Kernel::respond`, as the app's Approve does, and records the channel
 //!   beside it (`Change::Answered`).
 //!
-//! A channel implements `Outbound` (say, ask, settle) and feeds what
-//! arrives through the same calls the Telegram channel uses.
+//! A channel implements `Outbound` (say, ask, settle), and what it sends
+//! goes through the `outbox`; what arrives goes through the `intake`.
 
 pub mod deliver;
+pub mod intake;
+pub mod outbox;
 pub mod routes;
 pub mod slack;
 pub mod telegram;
@@ -82,6 +84,25 @@ pub enum Change {
     /// posted for everyone there (`chat`, shown as `name`), or cleared it
     /// (`chat` None). Taking the app out of the workspace clears it too.
     ReportChannel { channel: String, workspace: String, chat: Option<String>, name: Option<String>, by: String, at: DateTime<Utc> },
+    /// Piece `piece` (from 0) of message `key` went out (`outbox`).
+    PieceSent { person: String, channel: String, key: String, piece: usize },
+    /// Sending message `key` failed, for `why`: it is tried again later.
+    SendFailed { person: String, channel: String, key: String, why: String, at: DateTime<Utc> },
+    /// Message `key` was given up after `outbox::SEND_TRIES_MAX` tries, and
+    /// the person was `told` in the app.
+    SendGaveUp { person: String, channel: String, key: String, why: String, told: bool, at: DateTime<Utc> },
+    /// The outbound checks' verdict on `task`'s answer, taken once: it goes
+    /// where it was asked (`post`), or to the person alone for `why`.
+    Checked { channel: String, task: String, post: bool, why: Option<String>, scrub_flagged: bool },
+}
+
+/// The outbound checks' verdict on an answer to a place other people read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+    pub post: bool,
+    pub why: Option<String>,
+    /// The scrubber flagged it: it may hold a credential.
+    pub scrub_flagged: bool,
 }
 
 /// A workspace's report channel: its id there and its name.
@@ -108,6 +129,8 @@ pub struct AskedIn {
     pub chat: String,
     pub thread: String,
     pub replied: bool,
+    /// The checks' verdict on its answer, once taken.
+    pub verdict: Option<Verdict>,
 }
 
 /// A linked account: who it is, where Magnus answers it, since when.
@@ -154,6 +177,8 @@ pub struct Ledger {
     asked: BTreeMap<String, AskedIn>,
     /// (channel, workspace) to where reports are posted there.
     reports: BTreeMap<(String, String), ReportChannel>,
+    /// How far each message going out got.
+    pub(crate) outbox: outbox::Book,
 }
 
 /// Their accounts, conversations and what was sent to them go with them.
@@ -167,6 +192,7 @@ impl crate::forget::Forget for Ledger {
         self.asks.retain(|(_, i), a| !mine(&a.person) && !who.items.contains(i));
         self.answered.retain(|(_, i), _| !who.items.contains(i));
         self.asked.retain(|_, a| !mine(&a.person));
+        self.outbox.forget(who);
         for i in self.installs.values_mut().filter(|i| mine(&i.by)) {
             i.by = String::new();
         }
@@ -219,7 +245,15 @@ impl Ledger {
                 self.reports.remove(&(channel.clone(), workspace.clone()));
             }
             Change::Asked { person, channel, task, workspace, chat, thread } => {
-                let a = AskedIn { person: person.clone(), channel: channel.clone(), workspace: workspace.clone(), chat: chat.clone(), thread: thread.clone(), replied: false };
+                let a = AskedIn {
+                    person: person.clone(),
+                    channel: channel.clone(),
+                    workspace: workspace.clone(),
+                    chat: chat.clone(),
+                    thread: thread.clone(),
+                    replied: false,
+                    verdict: None,
+                };
                 self.asked.insert(task.clone(), a);
             }
             Change::Replied { task, .. } => {
@@ -233,6 +267,12 @@ impl Ledger {
                     Some(id) => self.reports.insert(key, ReportChannel { id: id.clone(), name: name.clone().unwrap_or_else(|| id.clone()) }),
                     None => self.reports.remove(&key),
                 };
+            }
+            Change::PieceSent { .. } | Change::SendFailed { .. } | Change::SendGaveUp { .. } => self.outbox.apply(c),
+            Change::Checked { task, post, why, scrub_flagged, .. } => {
+                if let Some(a) = self.asked.get_mut(task) {
+                    a.verdict = Some(Verdict { post: *post, why: why.clone(), scrub_flagged: *scrub_flagged });
+                }
             }
         }
     }
@@ -285,7 +325,11 @@ impl Ledger {
 
     /// The person's asks on a channel whose message does not show the outcome yet.
     pub fn unsettled(&self, person: &str, channel: &str) -> Vec<(String, SentAsk)> {
-        self.asks.iter().filter(|((c, _), a)| c == channel && a.person == person && !a.settled).map(|((_, i), a)| (i.clone(), a.clone())).collect()
+        self.asks
+            .iter()
+            .filter(|((c, i), a)| c == channel && a.person == person && !a.settled && !self.outbox.gave_up(channel, &outbox::settle_key(i)))
+            .map(|((_, i), a)| (i.clone(), a.clone()))
+            .collect()
     }
 
     /// The decision taken on a channel for an item, if it was taken there.
@@ -412,8 +456,11 @@ pub struct Ask {
 pub trait Outbound: Send + Sync {
     /// The channel's id, as events and routes name it.
     fn id(&self) -> &'static str;
-    /// Say `text` in the account's chat, split as the channel needs.
-    async fn say(&self, to: &Binding, text: &str) -> anyhow::Result<()>;
+    /// The pieces `text` goes out in, split as the channel needs.
+    fn pieces(&self, text: &str) -> Vec<String>;
+    /// Say one piece in the account's chat, or in `thread` there. Only the
+    /// outbox calls this, so each piece sent is recorded.
+    async fn say(&self, to: &Binding, thread: Option<&str>, piece: &str) -> anyhow::Result<()>;
     /// Put an ask in the account's chat; the message's id there.
     async fn ask(&self, to: &Binding, ask: &Ask) -> anyhow::Result<String>;
     /// Show on an ask's message how it was decided, without its buttons.

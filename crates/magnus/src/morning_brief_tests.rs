@@ -12,7 +12,10 @@ impl Outbound for FakeOut {
     fn id(&self) -> &'static str {
         "telegram"
     }
-    async fn say(&self, _: &Binding, text: &str) -> Result<()> {
+    fn pieces(&self, text: &str) -> Vec<String> {
+        crate::channels::telegram::api::pieces(text, crate::channels::telegram::api::MESSAGE_MAX_UTF16)
+    }
+    async fn say(&self, _: &Binding, _: Option<&str>, text: &str) -> Result<()> {
         self.said.lock().unwrap().push(text.to_string());
         Ok(())
     }

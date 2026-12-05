@@ -16,7 +16,7 @@ use super::*;
 use crate::admin_app::tests::{server_with_lines, Server};
 use crate::channels::deliver::{self, Seen};
 use crate::channels::telegram::tests::{approval, midday, serve_model, ANSWER, WAIT_TICK, WAIT_TICKS};
-use crate::channels::{Account, Change};
+use crate::channels::{outbox, Account, Change};
 use crate::events::Ev;
 use axum::body::Bytes;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
@@ -134,6 +134,8 @@ async fn api(State(f): State<Fake>, Path(method): Path<String>, headers: HeaderM
         // The channels the bot is in: two pages, as Slack gives them.
         "users.conversations" if b["cursor"] == "p2" => json!({ "ok": true, "channels": [{ "id": "G_OPS", "name": "ops" }], "response_metadata": { "next_cursor": "" } }),
         "users.conversations" => json!({ "ok": true, "channels": [{ "id": "C_REPORTS", "name": "reports" }], "response_metadata": { "next_cursor": "p2" } }),
+        // A channel Magnus was taken out of.
+        "chat.postMessage" if b["channel"] == "C_GONE" => json!({ "ok": false, "error": "channel_not_found" }),
         "chat.postMessage" => {
             let mut n = f.next_ts.lock().unwrap();
             *n += 1;
@@ -417,10 +419,15 @@ async fn serve_task_model(s: &Server) {
 /// A run of mo's asked in a Slack thread that never wakes: what it read and
 /// how it ended are written by the test.
 async fn asked(s: &Server, task: &str, read_private: bool, summary: &str) {
-    let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 1, "max_actions": 1, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
+    asked_in(s, task, "C1", read_private, summary).await
+}
+
+/// The same, asked in channel `chat`.
+async fn asked_in(s: &Server, task: &str, chat: &str, read_private: bool, summary: &str) {
+    let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 10, "max_actions": 1, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
     let created = json!({ "kind": "task_created", "task": task, "run": format!("r-{task}"), "person": "mo", "text": "when is the launch?", "config": config });
     s.k.emit("person:mo", serde_json::from_value(created).unwrap()).await.unwrap();
-    let c = Change::Asked { person: "mo".into(), channel: CHANNEL.into(), task: task.into(), workspace: WORKSPACE.into(), chat: "C1".into(), thread: "100.1".into() };
+    let c = Change::Asked { person: "mo".into(), channel: CHANNEL.into(), task: task.into(), workspace: WORKSPACE.into(), chat: chat.into(), thread: "100.1".into() };
     s.k.emit("person:mo", Ev::Channel(c)).await.unwrap();
     if read_private {
         let read = json!({ "kind": "tool_result", "run": format!("r-{task}"), "call_id": "c0", "status": "ok", "text": "From: payroll. Salaries attached.", "is_error": false, "label": { "untrusted": true, "private": true }, "sources": ["mail"] });
@@ -460,20 +467,73 @@ fn a_mention_answers_in_its_thread_with_shared_scope() {
             format!("{:?} {:?} {:?} {items:?} {results:?}", r.status, r.reason, r.replies.len())
         });
         assert!(s.k.read(|st| st.runs[&run].status.terminal()), "the work did not end: {state}");
-        mention::sweep(&s.k, &slack(&s)).await;
+        mention::sweep(&s.k, &slack(&s), Utc::now()).await;
         let answers = f.posted("C1", Some("100.1"));
         assert_eq!(answers.len(), 1, "{answers:?}");
         assert!(answers[0]["text"].as_str().unwrap().contains(ANSWER));
-        mention::sweep(&s.k, &slack(&s)).await;
+        mention::sweep(&s.k, &slack(&s), Utc::now()).await;
         assert_eq!(f.posted("C1", Some("100.1")).len(), 1, "answered twice");
 
         // An answer from mo's private mail stays with mo, in their DM.
         asked(&s, "t-held", true, "The salaries are 90k each.").await;
-        mention::sweep(&s.k, &slack(&s)).await;
+        mention::sweep(&s.k, &slack(&s), Utc::now()).await;
         assert_eq!(f.posted("C1", Some("100.1")).len(), 1, "a private answer reached the thread");
         let dm = f.posted("DU_MO", None);
         assert!(dm.iter().any(|b| b["text"].as_str().unwrap_or_default().contains("The salaries are 90k each.")), "{dm:?}");
         assert!(s.k.read(|st| st.channels.asked_in("t-held").is_some_and(|a| a.replied)));
+        s.done().await;
+    });
+}
+
+/// The bug: an answer Slack would not take was checked again (thread read,
+/// classifier, Auto Review) and posted again every sweep, for ever, and
+/// its asker heard nothing.
+#[test]
+fn an_answer_slack_will_not_take_is_checked_once_tried_a_few_times_then_given_up() {
+    on_big_stacks(async {
+        let (s, f) = server(true).await;
+        serve_task_model(&s).await;
+        link_mo(&s).await;
+        asked_in(&s, "t-gone", "C_GONE", false, "The launch is on Monday.").await;
+        let checked = || f.calls("conversations.replies").into_iter().filter(|b| b["channel"] == "C_GONE").count();
+        let tried = || f.posted("C_GONE", Some("100.1")).len();
+        let mut now = Utc::now();
+        mention::sweep(&s.k, &slack(&s), now).await;
+        let verdict = s.k.read(|st| st.channels.asked_in("t-gone").and_then(|a| a.verdict.clone()));
+        assert_eq!((checked(), tried()), (1, 1), "{verdict:?} {:?}", f.posted("DU_MO", None));
+        assert!(s.k.read(|st| st.channels.asked_in("t-gone").is_some_and(|a| a.verdict.as_ref().is_some_and(|v| v.post) && !a.replied)));
+        // Not again before its wait is over.
+        mention::sweep(&s.k, &slack(&s), now).await;
+        assert_eq!(tried(), 1, "tried again at once");
+        for _ in 1..outbox::SEND_TRIES_MAX {
+            now += chrono::Duration::seconds(outbox::SEND_RETRY_AFTER_SECS.as_secs() as i64 + 1);
+            mention::sweep(&s.k, &slack(&s), now).await;
+        }
+        assert_eq!(tried(), outbox::SEND_TRIES_MAX as usize);
+        assert_eq!(checked(), 1, "the checks ran again");
+        let a = s.k.read(|st| st.channels.asked_in("t-gone").cloned()).unwrap();
+        assert!(a.replied, "still waiting");
+        // Mo is told in the app, once.
+        let told = s.k.read(|st| st.inbox.items().values().filter(|i| i.person == "mo" && i.details["reason"] == outbox::NOTICE_REASON).count());
+        assert_eq!(told, 1);
+        now += chrono::Duration::hours(1);
+        mention::sweep(&s.k, &slack(&s), now).await;
+        assert_eq!(tried(), outbox::SEND_TRIES_MAX as usize, "tried after it was given up");
+        s.done().await;
+    });
+}
+
+#[test]
+fn a_request_holding_a_credential_is_not_taken() {
+    on_big_stacks(async {
+        let (s, f) = server(true).await;
+        link_mo(&s).await;
+        let tasks = s.k.read(|st| st.tasks.len());
+        let mention =
+            json!({ "type": "app_mention", "user": "U_MO", "channel": "C1", "text": "<@UBOT> log in with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789", "ts": "100.5" });
+        assert_eq!(event(&s, "EvCred", mention).await, 200);
+        until("told why", || f.calls("chat.postEphemeral").iter().any(|b| b["text"] == mention::CREDENTIAL)).await;
+        assert_eq!(s.k.read(|st| st.tasks.len()), tasks, "a request with a credential started work");
         s.done().await;
     });
 }
@@ -741,7 +801,7 @@ fn files_sent_in_a_dm_become_the_persons_files() {
             json!([{ "id": "F-clip", "name": "audio_message.webm", "subtype": "slack_audio", "mimetype": "audio/webm", "size": 9, "url_private_download": format!("{base}/files/clip") }]),
         );
         assert_eq!(event(&s, "EvF5", clip).await, 200);
-        until("told it cannot hear", || told(files::NO_VOICE)).await;
+        until("told it cannot hear", || told(crate::channels::intake::NO_VOICE)).await;
         s.done().await;
     });
 }
@@ -754,10 +814,10 @@ fn the_bot_token_goes_only_to_slacks_own_addresses() {
     assert!(!web.is_slacks("https://slack.com.example.net/a.pdf"));
     assert!(!web.is_slacks("https://notslack.com/a.pdf"));
     assert!(!web.is_slacks(""));
-    let taken = files::Taken { files: vec!["f1".into()], names: vec!["a.pdf".into(), "b.png".into()], heard: vec![] };
-    assert_eq!(files::words("  ", &taken), "(Sent a.pdf, b.png.)");
-    let heard = files::Taken { files: vec![], names: vec![], heard: vec!["Book the venue".into()] };
+    // Files alone are named by the intake ("(Sent a.pdf.)"); what was heard follows the words.
+    let heard = files::Fetched { uploads: vec![], heard: vec!["Book the venue".into()] };
     assert_eq!(files::words("Also", &heard), "Also\n\nBook the venue");
+    assert_eq!(files::words("  ", &files::Fetched::default()), "");
 }
 
 /// The report channel as an admin sets it, straight in the log.

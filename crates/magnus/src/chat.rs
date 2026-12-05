@@ -45,50 +45,97 @@ pub enum CardRefusal {
     Invalid(String),
 }
 
+/// A message the person writes in their own chat, from the app or a
+/// channel.
+#[derive(Default, Clone)]
+pub struct Message {
+    pub text: String,
+    /// A thread of theirs, or None to start one.
+    pub thread: Option<String>,
+    /// The model they chose for it (the server's when none).
+    pub model: Option<(String, String)>,
+    pub reasoning: Option<String>,
+    pub experiment: Option<crate::events::ExperimentTag>,
+    /// Files already theirs, by their library ids.
+    pub files: Vec<String>,
+    /// Files arriving with it: kept in the same write as its turn, all or
+    /// none, in the thread it is written in.
+    pub uploads: Vec<crate::library::Upload>,
+    /// The project of a new thread. A thread keeps its own project, or none.
+    pub project: Option<String>,
+    /// Said aloud in a voice conversation.
+    pub spoken: bool,
+    /// Someone else's words the person passed on (a forward, Slack's Send to
+    /// Magnus): the turn reads them as evidence, so it starts untrusted.
+    pub from_others: bool,
+}
+
+/// Why a person may not write in a thread.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Closed {
+    /// Not a thread of theirs, or one they deleted.
+    Missing,
+    /// They shared it into `workspace`'s `channel`: it carries on there.
+    Shared { workspace: String, channel: String },
+}
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Closed::Missing => write!(f, "no such thread"),
+            Closed::Shared { .. } => write!(f, "this chat is shared now: carry it on where it was shared"),
+        }
+    }
+}
+
+impl std::error::Error for Closed {}
+
 impl Kernel {
-    /// The person writes in a thread of theirs, or starts one (in a project
-    /// of theirs, if they chose one), with the model they chose for this
-    /// message (the server's when none) and any files they added to it.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn chat_say(
-        self: &Arc<Self>,
-        person: &str,
-        text: String,
-        thread: Option<String>,
-        model: Option<(String, String)>,
-        experiment: Option<crate::events::ExperimentTag>,
-        files: Vec<String>,
-        project: Option<String>,
-    ) -> Result<Option<(String, String)>> {
-        self.chat_say_with_reasoning(person, text, thread, model, None, experiment, files, project, false).await
+    /// The person writes in a thread of theirs, or starts one, wherever they
+    /// write from. The thread and the turn's task, or why they may not write
+    /// in that thread.
+    pub async fn chat_say(self: &Arc<Self>, person: &str, m: Message) -> Result<std::result::Result<(String, String), Closed>> {
+        let (thread, new) = match m.thread {
+            Some(t) => (t, false),
+            None => (new_id("thread"), true),
+        };
+        let mut files = m.files;
+        let mut uploaded = vec![];
+        for u in m.uploads {
+            let id = new_id("file");
+            uploaded.push(u.event(&id, person, &thread));
+            files.push(id);
+        }
+        let origin = Origin::Message { thread: thread.clone(), new, spoken: m.spoken };
+        let label = m.from_others.then_some(Label::UNTRUSTED);
+        let project = if new { m.project } else { None };
+        let given = Given { model: m.model, reasoning: m.reasoning, experiment: m.experiment, files, project, label, ..Default::default() };
+        let mut ready = match self.admit(Start::new(person, m.text.clone(), origin).given(given)).await {
+            Ok(r) => r,
+            Err(e) => {
+                return match e.downcast::<Closed>() {
+                    Ok(c) => Ok(Err(c)),
+                    Err(e) => Err(e),
+                }
+            }
+        };
+        let actor = format!("person:{person}");
+        for ev in uploaded {
+            ready.before(&actor, ev);
+        }
+        let (task, _) = self.go(ready).await?;
+        self.tell_working(person, &thread, &task, &m.text).await;
+        Ok(Ok((thread, task)))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub async fn chat_say_with_reasoning(
-        self: &Arc<Self>,
-        person: &str,
-        text: String,
-        thread: Option<String>,
-        model: Option<(String, String)>,
-        reasoning: Option<String>,
-        experiment: Option<crate::events::ExperimentTag>,
-        files: Vec<String>,
-        project: Option<String>,
-        spoken: bool,
-    ) -> Result<Option<(String, String)>> {
-        let (thread, project) = match thread {
-            Some(t) if self.thread_gone(&t) || (self.thread(person, &t).is_empty() && !self.read(|s| s.thread_extras.branches().get(&t).is_some_and(|b| b.person == person))) => {
-                return Ok(None)
-            }
-            // A thread keeps its own project, or none.
-            Some(t) => (t, None),
-            None => (new_id("thread"), project),
-        };
-        let origin = Origin::Message { thread: thread.clone(), spoken };
-        let given = Given { model, reasoning, experiment, files, project, ..Default::default() };
-        let (task, _) = self.start(Start::new(person, text.clone(), origin).given(given)).await?;
-        self.tell_working(person, &thread, &task, &text).await;
-        Ok(Some((thread, task)))
+    /// Why `person` may not write in `thread` now, if they may not: the one
+    /// rule for every place they write from.
+    pub fn closed(&self, person: &str, thread: &str) -> Option<Closed> {
+        if let Some((workspace, channel)) = self.read(|s| s.shared.shared_chat(person, thread)) {
+            return Some(Closed::Shared { workspace, channel });
+        }
+        let branch = self.read(|s| s.thread_extras.branches().get(thread).is_some_and(|b| b.person == person));
+        (self.thread_gone(thread) || (self.thread(person, thread).is_empty() && !branch)).then_some(Closed::Missing)
     }
 
     /// The tasks working in the thread hear of the person's new message,
