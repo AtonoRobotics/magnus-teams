@@ -182,8 +182,10 @@ function presentDeck(frame) {
   doc.addEventListener("keydown", key); document.addEventListener("keydown", key); document.addEventListener("fullscreenchange", left);
   frame.requestFullscreen?.().catch(() => {});
 }
-// A connector's view, in the same sandbox as the agent's own HTML. It talks
-// over postMessage; a tool it asks for starts a new request.
+// A connector's view, in a sandbox. On the server's view site
+// (`[server] view_origin`) it has an origin of its own there, with its
+// storage; otherwise an opaque one, like the agent's own HTML. It talks over
+// postMessage; a tool it asks for starts a new request.
 async function drawAppView(block, id) {
   if (block.querySelector(`[data-view="${CSS.escape(id)}"]`)) return;
   const slot = document.createElement("div");
@@ -191,25 +193,30 @@ async function drawAppView(block, id) {
   block.append(slot);
   const say = text => { slot.className = "small bad"; slot.textContent = text; };
   /** @type {{html: string, csp?: string, input: any, text: string, structured?: any}} */
-  let v, url;
+  let v, page;
   try { v = await Server.ui.app(id); } catch { return say("This view is no longer available."); }
-  try { url = await Magnus.viewFrameUrl(id, v); } catch (e) { return say(`This view could not be drawn: ${e.message || e}`); }
+  try { page = await Magnus.viewFrameUrl(id, v); } catch (e) { return say(`This view could not be drawn: ${e.message || e}`); }
+  // Its own origin only on a site apart from Magnus's: never this page's.
+  const origin = page.ownOrigin ? new URL(page.url, location.href).origin : null;
+  if (origin === location.origin) return say("This view could not be drawn: its site is Magnus's own.");
   if (!slot.isConnected) return;
   const frame = document.createElement("iframe");
   Object.assign(frame, { className: "composed ui-html", title: "A connector's view" });
-  // Its own opaque origin: no cookie, storage or page of Magnus. What it may
-  // load is the policy the server keeps with the view (ui::view_policy).
-  frame.setAttribute("sandbox", "allow-scripts");
+  // No cookie, storage or page of Magnus: an opaque origin, or one on a site
+  // apart. What it may load is the policy the server keeps with the view
+  // (ui::view_policy), and its page says the same sandbox.
+  frame.setAttribute("sandbox", origin ? "allow-scripts allow-same-origin" : "allow-scripts");
   frame.dataset.view = id;
   // Its address is set before it is in the page, so its first load is the view's own.
-  frame.src = url;
-  hostAppView(frame, id, v);
+  frame.src = page.url;
+  hostAppView(frame, id, v, origin);
   slot.replaceWith(frame);
 }
 // The chat as an MCP Apps host for one view: it answers only its own
-// frame's page, and stops when the frame leaves that page.
-function hostAppView(frame, id, v) {
-  const send = m => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...m }, "*");
+// frame's page, and stops when the frame leaves that page. A view with an
+// origin of its own is written to at that origin and heard only from it.
+function hostAppView(frame, id, v, origin = null) {
+  const send = m => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...m }, origin || "*");
   const reply = (rid, result) => send({ id: rid, result });
   const fail = (rid, message, code = -32000) => send({ id: rid, error: { code, message } });
   const context = () => ({ theme: window.Theme?.look?.mode === "dark" ? "dark" : "light", displayMode: "inline", availableDisplayModes: ["inline"], locale: navigator.language, platform: Magnus.kind === "app" ? "desktop" : "web", containerDimensions: { maxHeight: HtmlFrame.MAX_INLINE_HEIGHT_PX } });
@@ -225,7 +232,7 @@ function hostAppView(frame, id, v) {
   const onTheme = () => { if (!frame.isConnected) return stop(); send({ method: "ui/notifications/host-context-changed", params: context() }); };
   const onMessage = e => {
     if (!frame.isConnected) return stop();
-    if (gone || e.source !== frame.contentWindow || !e.data || e.data.jsonrpc !== "2.0") return;
+    if (gone || e.source !== frame.contentWindow || (origin && e.origin !== origin) || !e.data || e.data.jsonrpc !== "2.0") return;
     const { id: rid, method, params } = e.data;
     if (method === "ui/initialize") reply(rid, { protocolVersion: params?.protocolVersion, hostInfo: { name: "Magnus", version: "1" }, hostCapabilities: { serverTools: {}, openLinks: {}, logging: {} }, hostContext: context() });
     else if (method === "ui/notifications/initialized") {

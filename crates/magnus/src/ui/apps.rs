@@ -12,7 +12,7 @@ use crate::boundary::Action;
 use crate::extract::Caller;
 use crate::kernel::{new_id, Kernel};
 use axum::extract::{Path as UrlPath, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -58,14 +58,26 @@ async fn view(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): UrlP
     }
 }
 
-/// A browser's frame for the view: its page, served once under the view's
-/// own policy and a sandbox (`frames`). The policy is the server's, never
-/// the client's. The desktop app serves the same page and policy itself.
-async fn frame(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): UrlPath<String>) -> Response {
+/// The view's frame: its page, served once under the view's own policy and
+/// a sandbox (`frames`). The policy is the server's, never the client's.
+/// With a view site (`[server] view_origin`), the page is served on its
+/// app's view host, with an origin of its own (`own_origin`); without one,
+/// on this server with an opaque origin, and the desktop app may serve the
+/// same page and policy itself.
+async fn frame(State(k): State<Arc<Kernel>>, Caller(p): Caller, h: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
     let Some(v) = stored(&k, &p.id, &id) else { return err(StatusCode::NOT_FOUND, "no such view") };
     let html = format!("<!doctype html>{}", v["html"].as_str().unwrap_or_default());
-    match super::frames::page(policy_of(&v), html) {
-        Some(url) => Json(json!({ "url": url })).into_response(),
+    let app = v["app"].as_str().unwrap_or_default();
+    let made = match &k.cfg.server.view_origin {
+        Some(site) if !app.is_empty() => {
+            let here = h.get(header::HOST).and_then(|v| v.to_str().ok());
+            let on = super::frames::ViewHost { host: site.host_for(app), ancestors: super::view_host::ancestors(&k, here) };
+            super::frames::page_on(policy_of(&v), html, on).map(|url| json!({ "url": url, "own_origin": true }))
+        }
+        _ => super::frames::page(policy_of(&v), html).map(|url| json!({ "url": url, "own_origin": false })),
+    };
+    match made {
+        Some(answer) => Json(answer).into_response(),
         None => err(StatusCode::TOO_MANY_REQUESTS, "too many pages are waiting"),
     }
 }

@@ -12,4 +12,5 @@ pub mod frames;
 pub mod images;
 pub mod routes;
 pub mod spec;
+pub mod view_host;
 pub mod view_policy;
