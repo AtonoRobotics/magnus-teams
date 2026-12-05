@@ -65,12 +65,14 @@ pub fn signal(run: &Run, t: &Thresholds) -> Option<(String, u32)> {
     // Finished calls, newest last, with the reply each came from.
     let mut calls: Vec<(usize, Call)> = vec![];
     for (i, r) in replies.iter().enumerate() {
-        for (id, name, input) in r.calls() {
-            if crate::tools::RECORDS.contains(&name.as_str()) {
+        for c in r.calls() {
+            if crate::tools::RECORDS.contains(&c.shown()) {
                 continue;
             }
-            let Some(res) = run.results.get(&id) else { continue };
-            calls.push((from + i, Call { tool: name, input, result: res.text.clone(), error: res.is_error }));
+            let Some(res) = run.results.get(&c.id) else { continue };
+            // A call that names no tool is the same call however it was put.
+            let input = c.input().cloned().unwrap_or_default();
+            calls.push((from + i, Call { tool: c.shown().to_string(), input, result: res.text.clone(), error: res.is_error }));
         }
     }
     let n = calls.len();
@@ -148,7 +150,7 @@ impl crate::kernel::Kernel {
         // What the cut replies did still happened: say so, by tool.
         let mut done: std::collections::BTreeMap<String, usize> = Default::default();
         for r in run.replies.get(from as usize..to as usize).unwrap_or_default() {
-            for (_, name, _) in r.calls() {
+            for (_, name, _) in r.calls().into_iter().filter_map(crate::tool_registry::Call::into_tool) {
                 if !crate::tools::RECORDS.contains(&name.as_str()) {
                     *done.entry(name).or_default() += 1;
                 }

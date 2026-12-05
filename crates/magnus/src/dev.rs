@@ -230,21 +230,28 @@ fn shrink(v: &Value) -> Value {
     }
 }
 
-/// Which tool each call of these events is, from the intents and replies
-/// that name them, so a result (which carries no name) can be judged.
-fn call_tools(events: &[crate::log::Event]) -> HashMap<String, String> {
+/// What one call of a run's log is: the name it is shown under, and
+/// whether its words are its person's alone.
+struct CallTool {
+    shown: String,
+    person_only: bool,
+}
+
+/// What each call of these events is, so a result (which carries no name)
+/// can be judged: a model's call read as the tool it is
+/// (`tool_registry::Call`), and a call the kernel made itself by the tool
+/// its intent names.
+fn call_tools(events: &[crate::log::Event]) -> HashMap<String, CallTool> {
     let mut out = HashMap::new();
     for e in events {
         match &e.ev {
-            Ev::Intent(crate::events::IntentPayload { call_id, tool, .. }) => {
-                out.entry(call_id.clone()).or_insert_with(|| tool.clone());
-            }
             Ev::ModelReply(crate::events::ModelReplyPayload { blocks, .. }) => {
-                for b in blocks {
-                    if let magnus_adapter_proto::Block::ToolCall { id, name, .. } = b {
-                        out.entry(id.clone()).or_insert_with(|| name.clone());
-                    }
+                for c in blocks.iter().filter_map(crate::tool_registry::Call::of) {
+                    out.insert(c.id.clone(), CallTool { shown: c.shown().to_string(), person_only: c.person_only() });
                 }
+            }
+            Ev::Intent(crate::events::IntentPayload { call_id, tool, .. }) => {
+                out.entry(call_id.clone()).or_insert_with(|| CallTool { shown: tool.clone(), person_only: crate::tools::person_only_tool(tool) });
             }
             _ => {}
         }
@@ -255,26 +262,26 @@ fn call_tools(events: &[crate::log::Event]) -> HashMap<String, String> {
 /// Hide one person's relationship notes and disagreement words from another
 /// developer reading this run's log (#257): the calls stay listed, with
 /// their names and decisions, but their words do not come back.
-fn redact_event_body(body: &mut Value, call_tool: &HashMap<String, String>) {
-    let only = crate::tools::person_only_tool;
+fn redact_event_body(body: &mut Value, call_tool: &HashMap<String, CallTool>) {
+    let only = |call: Option<&str>| call.and_then(|c| call_tool.get(c)).is_some_and(|t| t.person_only);
     match body["kind"].as_str().unwrap_or_default() {
         "model_reply" => {
             if let Some(blocks) = body["blocks"].as_array_mut() {
                 for b in blocks {
-                    if b["type"] == "tool_call" && only(b["name"].as_str().unwrap_or_default()) {
+                    if b["type"] == "tool_call" && only(b["id"].as_str()) {
                         b["input"] = json!(crate::tools::REDACTED_CALL);
                     }
                 }
             }
         }
         "intent" => {
-            if only(body["tool"].as_str().unwrap_or_default()) {
+            // An intent's tool is the kernel's own reading of the call.
+            if only(body["call_id"].as_str()) || crate::tools::person_only_tool(body["tool"].as_str().unwrap_or_default()) {
                 body["input"] = json!(crate::tools::REDACTED_CALL);
             }
         }
         "tool_result" => {
-            let tool = body["call_id"].as_str().and_then(|c| call_tool.get(c));
-            if tool.is_some_and(|t| only(t)) {
+            if only(body["call_id"].as_str()) {
                 body["text"] = json!(crate::tools::REDACTED_CALL);
                 body["data"] = Value::Null;
             }
@@ -292,6 +299,15 @@ fn redact_event_body(body: &mut Value, call_tool: &HashMap<String, String>) {
         }
         _ => {}
     }
+}
+
+/// A reply's block as the inspector lists it, if it is a call: the tool it
+/// is and its input, which `redact` hides when its words are its person's
+/// alone.
+fn shown_call(b: &magnus_adapter_proto::Block, redact: bool) -> Option<Value> {
+    let c = crate::tool_registry::Call::of(b)?;
+    let input = if redact && c.person_only() { json!(crate::tools::REDACTED_CALL) } else { json!(c.input()) };
+    Some(json!({ "call_id": c.id, "tool": c.shown(), "input": input }))
 }
 
 fn issuer_of(actor: &str) -> &'static str {
@@ -387,17 +403,13 @@ async fn inspect(AxState(k): K, Developer(req): Developer, Path(id): Path<String
                 let mut calls = vec![];
                 let mut chars = 0usize;
                 for b in blocks {
-                    match b {
-                        magnus_adapter_proto::Block::Text { text: t } => {
-                            text.push_str(t);
-                            chars += t.len();
-                        }
-                        magnus_adapter_proto::Block::ToolCall { id, name, input } => {
-                            chars += name.len() + input.to_string().len();
-                            let input = if redact && crate::tools::person_only_tool(name) { json!(crate::tools::REDACTED_CALL) } else { input.clone() };
-                            calls.push(json!({ "call_id": id, "tool": name, "input": input }));
-                        }
-                        _ => {}
+                    if let magnus_adapter_proto::Block::Text { text: t } = b {
+                        text.push_str(t);
+                        chars += t.len();
+                    }
+                    if let Some(c) = shown_call(b, redact) {
+                        chars += serde_json::to_string(b).map(|j| j.len()).unwrap_or(0);
+                        calls.push(c);
                     }
                 }
                 let st = steps.entry(*step).or_default();
@@ -431,9 +443,10 @@ async fn inspect(AxState(k): K, Developer(req): Developer, Path(id): Path<String
                 }
             }
             Ev::ToolResult { call_id, status, text, is_error, label, .. } => {
-                let tool = call_tool.get(call_id).cloned().unwrap_or_else(|| "run records".into());
+                let call = call_tool.get(call_id);
+                let tool = call.map_or("run records", |c| c.shown.as_str());
                 seen.add(&format!("tool results: {tool}"), text.len().min(crate::run::MAX_RESULT_IN_CONTEXT));
-                let shown = if redact && crate::tools::person_only_tool(&tool) { crate::tools::REDACTED_CALL } else { text.as_str() };
+                let shown = if redact && call.is_some_and(|c| c.person_only) { crate::tools::REDACTED_CALL } else { text.as_str() };
                 let res = json!({ "seq": e.seq, "status": status, "is_error": is_error, "label": label, "text": clip(shown, 4000), "recorded_by": who });
                 match action_ix.get(call_id) {
                     Some(ix) => actions[*ix]["result"] = res,
@@ -549,3 +562,7 @@ async fn grade(AxState(k): K, Developer(p): Developer, Path(id): Path<String>, B
         Err(e) => internal(e),
     })
 }
+
+#[cfg(test)]
+#[path = "dev_tests.rs"]
+mod tests;

@@ -21,8 +21,9 @@
 //! it deletes.
 
 use magnus::apps::{CallError, CallOutput};
-use magnus::brokered::Brokered;
+use magnus::brokered::{Brokered, Whose};
 use magnus::config;
+use magnus::connectors::AccountRef;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -89,11 +90,11 @@ async fn chat_s_tools_do_what_they_say_against_chat() {
 
     // Chat itself, reached from the microVM over TLS it checks: a token
     // Google does not know is said as a sign-in to do again.
-    let r = b.call(&c, "contract", Some("ya29.not-a-token"), None, "search_conversations", &json!({}), &|| Ok(())).await.unwrap();
+    let r = b.call(&c, &AccountRef::primary("contract"), Some("ya29.not-a-token"), None, "search_conversations", &json!({}), &|| Ok(())).await.unwrap();
     assert!(r.is_error && r.text.contains("Google Chat rejected the sign-in"), "{}", r.text);
 
     let Some([refresh, secret, space]) = account else {
-        b.stop(None, None).await;
+        b.stop(None, Whose::Everyone).await;
         return;
     };
 
@@ -101,7 +102,7 @@ async fn chat_s_tools_do_what_they_say_against_chat() {
     let call = |tool: &'static str, args: Value| {
         let (b, c, token) = (&b, &c, token.clone());
         async move {
-            let r: Result<CallOutput, CallError> = b.call(c, "contract", Some(&token), None, tool, &args, &|| Ok(())).await;
+            let r: Result<CallOutput, CallError> = b.call(c, &AccountRef::primary("contract"), Some(&token), None, tool, &args, &|| Ok(())).await;
             let r = r.unwrap_or_else(|e| panic!("{tool}: {e:?}"));
             assert!(!r.is_error, "{tool}: {}", r.text);
             r.structured.unwrap_or_else(|| panic!("{tool}: no structured answer"))
@@ -123,5 +124,5 @@ async fn chat_s_tools_do_what_they_say_against_chat() {
     let edited = call("update_message", json!({ "message_id": id, "text": format!("{words} (edited)") })).await;
     assert!(edited["text"].as_str().unwrap().ends_with("(edited)"), "{edited}");
     assert_eq!(call("delete_message", json!({ "message_id": id })).await["deleted"], true);
-    b.stop(None, None).await;
+    b.stop(None, Whose::Everyone).await;
 }

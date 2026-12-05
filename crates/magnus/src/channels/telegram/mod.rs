@@ -129,11 +129,13 @@ impl Outbound for Telegram {
         CHANNEL
     }
 
-    async fn say(&self, to: &Binding, text: &str) -> anyhow::Result<()> {
-        for piece in api::pieces(text, api::MESSAGE_MAX_UTF16) {
-            self.bot.send(&to.chat, &piece, &[]).await?;
-        }
-        Ok(())
+    fn pieces(&self, text: &str) -> Vec<String> {
+        api::pieces(text, api::MESSAGE_MAX_UTF16)
+    }
+
+    /// A private chat has no threads: `thread` is never set here.
+    async fn say(&self, to: &Binding, _thread: Option<&str>, piece: &str) -> anyhow::Result<()> {
+        self.bot.send(&to.chat, piece, &[]).await.map(|_| ())
     }
 
     async fn ask(&self, to: &Binding, ask: &Ask) -> anyhow::Result<String> {

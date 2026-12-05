@@ -25,8 +25,6 @@ pub(crate) enum Op {
     Suggest,
     RevokeGrant,
     FindTools,
-    UseTool,
-    Actions,
     FindApps,
     AppDetails,
     OfferApp,
@@ -61,7 +59,7 @@ pub(crate) enum Op {
 
 /// Every op, for the test that each is declared: a new one is added here too.
 #[cfg(test)]
-pub(crate) const ALL: [Op; 39] = [
+pub(crate) const ALL: [Op; 37] = [
     Op::WebFetch,
     Op::WebSearch,
     Op::CreateTask,
@@ -69,8 +67,6 @@ pub(crate) const ALL: [Op; 39] = [
     Op::Suggest,
     Op::RevokeGrant,
     Op::FindTools,
-    Op::UseTool,
-    Op::Actions,
     Op::FindApps,
     Op::AppDetails,
     Op::OfferApp,
@@ -131,10 +127,6 @@ impl Kernel {
                 let v = self.find_tools(&run, a.input["query"].as_str().unwrap_or_default()).await;
                 Ok((v.to_string(), false, Some(v)))
             }
-            // A call `tool_registry::called` could not read: well-formed, it is the named tool's own call.
-            Op::UseTool => Ok(("use_tool takes name, a tool find_tools found, and input, that tool's input as its definition gives it.".into(), true, None)),
-            // A call `tool_registry::called` could not read as one of the tool's actions.
-            Op::Actions => Ok((crate::tool_registry::actions::takes(&a.tool), true, None)),
             Op::FindApps | Op::AppDetails | Op::OfferApp => {
                 let person = self.read(|s| s.runs.get(&a.run).map(|r| r.person.clone())).and_then(|p| self.person(&p));
                 let Some(person) = person else { return Ok(("no such person".into(), true, None)) };

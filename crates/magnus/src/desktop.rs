@@ -11,9 +11,7 @@
 //! The server never names an address: the app holds the port for each
 //! program it enabled and refuses anything else.
 use crate::boundary::{Action, Facts};
-use crate::config::Person;
 use crate::kernel::Kernel;
-use crate::policy::{Outcome, ToolFacts};
 use crate::tools::{obj, Audience, Builtin, Label, Risk};
 use anyhow::Result;
 use magnus_adapter_proto::ToolSpec;
@@ -26,10 +24,6 @@ use tokio::sync::{oneshot, Notify};
 
 /// A program's app name is this and its id: `desktop_blender`.
 pub const APP_PREFIX: &str = "desktop_";
-/// Set on an ask that only a person can answer: the person's own rule
-/// (policy asks first) or a tool that runs code inside a program. Case 4 of
-/// the four asks.
-pub const ASK_RULE: &str = "kernel:local_program";
 /// How long a call waits for the computer to answer.
 pub(crate) const JOB_WAIT_SECS: Duration = Duration::from_secs(120);
 /// Within this of its last poll or report, a computer counts as online.
@@ -403,37 +397,9 @@ pub fn pick(views: &[DeviceView], program: &str, named: Option<&str>) -> std::re
     }
 }
 
-/// What a policy decision means for a program's tool. Policy's own ask
-/// stands here as a person's ask: the default asks before code runs, and
-/// a person's forbid of `execute` makes a program's tool ask them first.
-pub fn ask_of(outcome: &Outcome, f: &Facts) -> Option<std::result::Result<(String, Option<String>), String>> {
-    let p = program_of_app(&f.app)?;
-    match outcome {
-        Outcome::Allow { .. } => None,
-        Outcome::Deny { reason, .. } => Some(Err(reason.clone())),
-        Outcome::Ask { .. } if executes_code(p, &f.remote) => Some(Ok((format!("{} runs code inside {} on the person's computer", f.remote, p.title), Some(ASK_RULE.to_string())))),
-        Outcome::Ask { .. } => Some(Ok((format!("policy asks before {} in {}", f.remote, p.title), Some(ASK_RULE.to_string())))),
-    }
-}
-
 impl Kernel {
     pub(crate) fn desktop_views(&self, person: &str) -> Vec<DeviceView> {
         self.read(|s| s.local.desktop.of(person)).iter().map(|d| view(d, online(&d.id), &line(&d.id, |l| l.reported.clone()))).collect()
-    }
-
-    /// For a program's tool: no computer to take it refuses it, and the
-    /// policy's ask asks the person.
-    pub(crate) fn desktop_gate(&self, a: &Action, f: &Facts, person: &Person) -> Option<std::result::Result<(String, Option<String>), String>> {
-        let p = program_of_app(&f.app)?;
-        if let Err(why) = pick(&self.desktop_views(&person.id), p.id, a.input["computer"].as_str()) {
-            return Some(Err(why));
-        }
-        let run = self.read(|s| s.runs.get(&a.run).cloned())?;
-        let policies = self.read(|s| s.org.policies().clone());
-        match crate::policy::decide(&policies, person, Some(&run.task), &ToolFacts::from(f), run.untrusted, run.private) {
-            Ok(outcome) => ask_of(&outcome, f),
-            Err(e) => Some(Err(format!("policy could not decide: {e:#}"))),
-        }
     }
 
     /// Carry out a program's tool, or say where each program stands.

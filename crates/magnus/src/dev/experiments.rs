@@ -53,9 +53,10 @@ pub(super) async fn add_trial(AxState(k): K, Developer(p): Developer, Path(id): 
         return refuse(StatusCode::CONFLICT, "this trial already exists");
     }
     if b["via"] == "chat" {
-        return Ok(match k.chat_say(&p.id, text, b["thread"].as_str().map(String::from), model, Some(tag), vec![], None).await {
-            Ok(Some((thread, task))) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task }))).into_response(),
-            Ok(None) => err(StatusCode::NOT_FOUND, "no such thread"),
+        let m = crate::chat::Message { text, thread: b["thread"].as_str().map(String::from), model, experiment: Some(tag), ..Default::default() };
+        return Ok(match k.chat_say(&p.id, m).await {
+            Ok(Ok((thread, task))) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task }))).into_response(),
+            Ok(Err(c)) => err(StatusCode::NOT_FOUND, c.to_string()),
             Err(e) => internal(e),
         });
     }

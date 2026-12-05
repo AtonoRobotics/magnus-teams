@@ -237,7 +237,7 @@ fn watch_of(input: Option<Value>) -> Watch {
 /// 2026-12-02: an Auto Review allow in text became "could not be reached",
 /// and the person was asked).
 pub(crate) fn tool_input(blocks: &[Block], tool: &str) -> Option<Value> {
-    let called = blocks.iter().find_map(|b| if let Block::ToolCall { name, input, .. } = b { (name == tool).then(|| input.clone()) } else { None });
+    let called = blocks.iter().filter_map(crate::tool_registry::Call::of).find(|c| c.tool() == Some(tool)).and_then(|c| c.input().cloned());
     called.or_else(|| blocks.iter().rev().find_map(|b| if let Block::Text { text } = b { written_answer(text) } else { None }))
 }
 
@@ -326,7 +326,7 @@ impl Kernel {
             .nth(1)
             .into_iter()
             .flat_map(|r| r.calls())
-            .filter_map(|(id, _, _)| run.results.get(&id).map(|r| r.text.chars().take(MAX_MONITORED_RESULT_BYTES).collect()))
+            .filter_map(|c| run.results.get(&c.id).map(|r| r.text.chars().take(MAX_MONITORED_RESULT_BYTES).collect()))
             .collect();
         let doc = json!({ "reply": reply.blocks, "last_read": read, "run_untrusted": run.untrusted, "run_private": run.private }).to_string();
         let watch = self.ask_monitor(run, doc).await?;

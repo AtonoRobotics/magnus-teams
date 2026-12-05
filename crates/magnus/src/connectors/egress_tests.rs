@@ -70,7 +70,7 @@ async fn the_server_refuses_an_apps_private_endpoints_unless_its_config_allows_t
                          "client": { "token_endpoint": format!("{base}/token"), "client_id": "magnus", "resource": "r" } });
     s.k.vault.put(&super::connection_name("crm", "mo"), &stored.to_string()).unwrap();
     let c = s.k.connector("crm").unwrap();
-    assert!(s.k.connector_secret(&c, "mo").await.unwrap().is_none(), "a refresh at a private token endpoint");
+    assert!(s.k.connector_secret(&c, &crate::connectors::AccountRef::primary("mo")).await.unwrap().is_none(), "a refresh at a private token endpoint");
     assert!(s.k.register_client("registered_client test", &format!("{base}/register"), "http://127.0.0.1:1/callback").await.is_err());
     assert_eq!(hits.load(Ordering::SeqCst), 0, "the server reached the app's private endpoint");
     s.done().await;

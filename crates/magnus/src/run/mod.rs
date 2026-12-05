@@ -14,6 +14,8 @@ mod loop_calls;
 pub mod lost;
 mod memory;
 mod records;
+#[cfg(test)]
+mod unresolved_calls_tests;
 pub(crate) use records::validate_plan;
 pub(crate) mod reviewer;
 mod transcript;
@@ -381,7 +383,7 @@ impl Kernel {
                 if cut(i) {
                     return 0;
                 }
-                r.calls().iter().filter(|(_, name, _)| name != "find_tools").filter_map(|(id, _, _)| run.results.get(id)).map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum()
+                r.calls().iter().filter(|c| c.tool() != Some("find_tools")).filter_map(|c| run.results.get(&c.id)).map(|r| r.text.len().min(MAX_RESULT_IN_CONTEXT)).sum()
             })
             .collect();
         let compacted = compaction::compacted_before(&read);
@@ -400,14 +402,14 @@ impl Kernel {
             }
             msgs.push(Message { role: Role::Assistant, content: reply.blocks.clone(), state: reply.state.clone() });
             let mut user = vec![];
-            for (id, name, _) in reply.calls() {
-                if let Some(r) = run.results.get(&id) {
-                    let old = i < compacted && name != "find_tools";
+            for c in reply.calls() {
+                if let Some(r) = run.results.get(&c.id) {
+                    let old = i < compacted && c.tool() != Some("find_tools");
                     let mut content = vec![Block::Text { text: if old { compaction::compact(&clip(&r.text)) } else { clip(&r.text) } }];
                     if let Some(img) = r.data.as_ref().and_then(|d| d["image_b64"].as_str()).filter(|_| !old) {
                         content.push(Block::Image { media_type: crate::attachment::image_media(img).into(), data_b64: img.to_string() });
                     }
-                    user.push(Block::ToolResult { call_id: id, content, is_error: r.is_error });
+                    user.push(Block::ToolResult { call_id: c.id, content, is_error: r.is_error });
                 }
             }
             for (_, _, text) in run.notices.iter().filter(|(s, _, _)| *s as usize == i + 1) {
@@ -531,14 +533,17 @@ impl Kernel {
                 if !self.connected(&c, &owner) || self.lapsed(&c, &owner) {
                     return None;
                 }
-                Some((c, owner))
+                // Listed through an account of theirs the app still accepts:
+                // a primary it refused hides nothing another account can use.
+                let account = self.listing_account(&c, &owner);
+                Some((c, owner, account))
             })
             .collect();
-        let fetched = futures::future::join_all(eligible.iter().map(|(c, owner)| self.live_app_tools(c, owner))).await;
-        for ((c, owner), live) in eligible.into_iter().zip(fetched) {
+        let fetched = futures::future::join_all(eligible.iter().map(|(c, _, account)| self.live_app_tools(c, account))).await;
+        for ((c, owner, account), live) in eligible.into_iter().zip(fetched) {
             // An app refusing Magnus its tools offers none, not even those
             // pinned before: the index says it refuses (app_tools.rs).
-            if live.is_none() && self.refused_apps.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&crate::connectors::connection_name(&c.name, &owner)) {
+            if live.is_none() && self.refused_apps.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&account.name(&c.name)) {
                 continue;
             }
             // Tools a third-party server added since it was connected.
@@ -578,10 +583,10 @@ impl Kernel {
         specs
     }
 
-    /// An app's tools as it lists them now, to `person` (through their own
-    /// sign-in, for an app people sign in to).
-    async fn live_app_tools(&self, c: &crate::config::Connector, person: &str) -> Option<Vec<crate::apps::AppTool>> {
-        let key = crate::connectors::connection_name(&c.name, person);
+    /// An app's tools as it lists them now, through this account's sign-in
+    /// (for an app people sign in to).
+    async fn live_app_tools(&self, c: &crate::config::Connector, account: &crate::connectors::AccountRef) -> Option<Vec<crate::apps::AppTool>> {
+        let key = account.name(&c.name);
         {
             let cache = self.live_tools.lock().await;
             if let Some((at, tools)) = cache.get(&key) {
@@ -592,7 +597,7 @@ impl Kernel {
         }
         // An app that takes a credential lists nothing without it; one that
         // takes none is listed as it is.
-        let secret = self.connector_secret(c, person).await.ok().flatten();
+        let secret = self.connector_secret(c, account).await.ok().flatten();
         if c.credential.is_some() && secret.is_none() {
             return None;
         }

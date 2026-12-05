@@ -58,17 +58,9 @@ impl Reply {
             .to_string()
     }
 
-    pub fn calls(&self) -> Vec<(String, String, Value)> {
-        self.blocks
-            .iter()
-            .filter_map(|b| match b {
-                Block::ToolCall { id, name, input } => {
-                    let (name, input) = crate::tool_registry::called(name, input);
-                    Some((id.clone(), name, input))
-                }
-                _ => None,
-            })
-            .collect()
+    /// Its tool calls, each read as the tool it is (`tool_registry::Call`).
+    pub(crate) fn calls(&self) -> Vec<crate::tool_registry::Call> {
+        self.blocks.iter().filter_map(crate::tool_registry::Call::of).collect()
     }
 }
 
@@ -230,15 +222,12 @@ impl Run {
         self.config.reasoning.as_deref().or(self.auto_reasoning.as_ref().and_then(Option::as_deref))
     }
 
-    /// Tool calls from the latest reply that have no result yet, in order.
     /// Every tool call with its result, in the order the model made them.
     pub fn results_in_order(&self) -> Vec<Value> {
         self.replies
             .iter()
             .flat_map(|r| r.calls())
-            .filter_map(|(id, name, _)| {
-                self.results.get(&id).map(|x| serde_json::json!({ "tool": name, "text": x.text, "is_error": x.is_error, "status": x.status, "seq": x.seq }))
-            })
+            .filter_map(|c| self.results.get(&c.id).map(|x| serde_json::json!({ "tool": c.shown(), "text": x.text, "is_error": x.is_error, "status": x.status, "seq": x.seq })))
             .collect()
     }
 
@@ -248,14 +237,15 @@ impl Run {
         self.replies
             .iter()
             .flat_map(|r| r.calls())
-            .filter(|(id, name, _)| name == "show" && self.results.get(id).is_some_and(|x| !x.is_error))
-            .map(|(_, _, input)| input["components"].clone())
+            .filter(|c| c.tool() == Some("show") && self.results.get(&c.id).is_some_and(|x| !x.is_error))
+            .filter_map(|c| c.input().map(|i| i["components"].clone()))
             .next_back()
     }
 
-    pub fn pending_calls(&self) -> Vec<(usize, String, String, Value)> {
+    /// The latest reply's calls that have no result yet, with their places in it.
+    pub(crate) fn pending_calls(&self) -> Vec<(usize, crate::tool_registry::Call)> {
         let Some(r) = self.replies.last() else { return vec![] };
-        r.calls().into_iter().enumerate().filter(|(_, (id, _, _))| !self.results.contains_key(id)).map(|(i, (id, n, v))| (i, id, n, v)).collect()
+        r.calls().into_iter().enumerate().filter(|(_, c)| !self.results.contains_key(&c.id)).collect()
     }
 }
 

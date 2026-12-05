@@ -85,7 +85,7 @@ pub(super) fn answered_by_handback(s: &State, computer: &str, runs: &[String]) -
 /// Who is driving: a person holding the screen, the agent while a run is
 /// using it, or no one. With the runs on it and an open request, if any.
 pub(super) fn driving(s: &State, c: &Computer) -> Value {
-    let uses = |r: &Run| r.replies.iter().any(|reply| reply.calls().iter().any(|(_, name, _)| super::takeover::is_capture(name)));
+    let uses = |r: &Run| r.replies.iter().any(|reply| reply.calls().iter().any(|c| c.tool().is_some_and(super::takeover::is_capture)));
     let on_it: Vec<&Run> = runs_on(s, &c.owner).filter(|r| !r.status.terminal() && uses(r)).collect();
     let agent = on_it.iter().any(|r| r.status == RunStatus::Running);
     let by = match (&c.controller, agent) {

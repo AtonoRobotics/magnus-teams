@@ -71,7 +71,8 @@ impl Kernel {
 
     /// Start a sign-in through the relay for `c` and any companion `also` apps:
     /// the address to open in the person's browser, and its `state`, `<server id>.<nonce>`.
-    pub(crate) async fn relay_sign_in(&self, c: &Connector, also: &[Connector], person: &str, s: &Settings) -> Result<(String, String)> {
+    pub(crate) async fn relay_sign_in(&self, c: &Connector, also: &[Connector], account: &crate::connectors::AccountRef, s: &Settings) -> Result<(String, String)> {
+        let person = &account.key();
         let Some(provider) = c.registration.clone() else { bail!("{} has no provider registration to sign in through the relay", c.name) };
         let SignInTarget { asm, scopes, issuer, resource } = sign_in_target(&self.app_egress(), c).await?;
         let field = |k: &str| asm[k].as_str().map(String::from);
@@ -89,7 +90,7 @@ impl Kernel {
         let nonce = random();
         let state = format!("{}.{nonce}", s.server_id);
         let verifier = c.pkce.then(random);
-        let scopes = suite_scopes(self, c, also, &scopes, person);
+        let scopes = suite_scopes(self, c, also, &scopes, account);
         let ask = Authorize { endpoint: &authorize, redirect_uri: &s.callback, state: &state, verifier: verifier.as_deref(), resource: &resource, scopes: &scopes };
         let u = authorize_url(&ask, &client_id)?;
         let client = Client { token_endpoint: token, revocation_endpoint: field("revocation_endpoint"), client_id, client_secret: None, resource, relay: Some(provider.clone()) };
@@ -192,12 +193,13 @@ pub(crate) async fn handoff(k: &Arc<Kernel>, env: &Signed) -> Result<(), String>
     }
     let mut t = fresh_tokens(granted(&tokens.as_answer())?, w.client);
     t.account = tokens.account.or(t.account);
-    let base_person = super::super::split_slot(&w.person).0;
+    let account = crate::connectors::AccountRef::of_key(&w.person).ok_or_else(|| format!("the sign-in is for no account: {}", w.person))?;
+    let owner = account.owner.key();
     for target in &targets {
-        k.keep_sign_in(target, &w.person, t.clone()).await.map_err(|e| format!("{e:#}"))?;
+        k.keep_sign_in(target, &account, t.clone()).await.map_err(|e| format!("{e:#}"))?;
         // As a sign-in completed from the desktop app.
-        k.open_after_connect(base_person, target);
-        k.signed_in_after_consent(target, base_person).await;
+        k.open_after_connect(&owner, target);
+        k.signed_in_after_consent(target, &owner).await;
     }
     tracing::info!("{} connected {} through the relay", w.person, targets.join(", "));
     Ok(())

@@ -127,7 +127,7 @@ fn validate_model_candidate(prompt: &str, candidate: &str) -> Option<Destination
 }
 
 fn parsed_from_model(blocks: &[Block]) -> Option<(Vec<String>, Vec<String>)> {
-    let input = blocks.iter().find_map(|b| if let Block::ToolCall { name, input, .. } = b { (name == "extract_targets").then_some(input) } else { None })?;
+    let input = blocks.iter().filter_map(crate::tool_registry::Call::of).find(|c| c.tool() == Some("extract_targets")).and_then(|c| c.input().cloned())?;
     let dests = input["destinations"].as_array()?.iter().filter_map(Value::as_str).map(String::from).collect();
     let apps = input["apps"].as_array()?.iter().filter_map(Value::as_str).map(String::from).collect();
     Some((dests, apps))

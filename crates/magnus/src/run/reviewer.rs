@@ -120,7 +120,7 @@ impl Kernel {
     }
 
     fn review_input(blocks: &[Block]) -> Option<Value> {
-        blocks.iter().find_map(|b| if let Block::ToolCall { name, input, .. } = b { (name == "review").then(|| input.clone()) } else { None })
+        blocks.iter().filter_map(crate::tool_registry::Call::of).find(|c| c.tool() == Some("review")).and_then(|c| c.input().cloned())
     }
 
     /// Judge a send: where it goes and what it carries, against what the

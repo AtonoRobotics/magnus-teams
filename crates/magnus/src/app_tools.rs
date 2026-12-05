@@ -25,7 +25,7 @@ impl Kernel {
             .map(|c| {
                 let state = if self.lapsed(&c, &person.id) {
                     State::Lapsed
-                } else if !self.wanted_scopes(&c, &person.id).is_empty() {
+                } else if self.wants_more_access(&c, &person.id) {
                     State::MoreAccess
                 } else if self.connected(&c, &person.id) {
                     State::Connected

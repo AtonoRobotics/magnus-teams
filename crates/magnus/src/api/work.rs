@@ -291,19 +291,27 @@ pub(super) async fn chat_post(State(k): K, Caller(p): Caller, Body(b): Body<Valu
     if text.is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "the message has no text");
     }
-    if let Some((ws, channel)) = b["thread"].as_str().and_then(|t| k.read(|s| s.shared.shared_chat(&p.id, t))) {
-        return Ok(
-            (StatusCode::CONFLICT, Json(json!({ "error": "this chat is shared now: carry it on where it was shared", "workspace": ws, "channel": channel }))).into_response()
-        );
-    }
     let said = say.check(&k, &p).await?;
     let project = crate::library::chosen_project(&k, &p, &b)?;
-    let (model, reasoning) = (said.pick.model, said.pick.reasoning);
-    // Said aloud in a voice conversation: the answer is heard as it is written.
-    let spoken = b["voice"].as_bool().unwrap_or(false);
-    Ok(match k.chat_say_with_reasoning(&p.id, text.clone(), b["thread"].as_str().map(String::from), model, reasoning, None, said.files, project, spoken).await {
-        Ok(Some((thread, task))) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task, "hidden": crate::typed_secrets::mask(&text).hidden }))).into_response(),
-        Ok(None) => err(StatusCode::NOT_FOUND, "no such thread"),
+    let m = crate::chat::Message {
+        text: text.clone(),
+        thread: b["thread"].as_str().map(String::from),
+        model: said.pick.model,
+        reasoning: said.pick.reasoning,
+        files: said.files,
+        project,
+        // Said aloud in a voice conversation: the answer is heard as it is written.
+        spoken: b["voice"].as_bool().unwrap_or(false),
+        ..Default::default()
+    };
+    Ok(match k.chat_say(&p.id, m).await {
+        Ok(Ok((thread, task))) => (StatusCode::CREATED, Json(json!({ "thread": thread, "task_id": task, "hidden": crate::typed_secrets::mask(&text).hidden }))).into_response(),
+        Ok(Err(c)) => match &c {
+            crate::chat::Closed::Missing => err(StatusCode::NOT_FOUND, c.to_string()),
+            crate::chat::Closed::Shared { workspace, channel } => {
+                (StatusCode::CONFLICT, Json(json!({ "error": c.to_string(), "workspace": workspace, "channel": channel }))).into_response()
+            }
+        },
         Err(e) => internal(e),
     })
 }
@@ -399,23 +407,21 @@ pub(crate) fn timeline_of(run: &Run, redact_private: bool) -> Value {
         let mut calls = vec![];
         let mut said = String::new();
         for b in &reply.blocks {
-            match b {
-                magnus_adapter_proto::Block::Text { text } => said.push_str(text),
-                magnus_adapter_proto::Block::ToolCall { id, name, input } => {
-                    let (name, input) = crate::tool_registry::called(name, input);
-                    let (name, input) = (name.as_str(), &input);
-                    let r = run.results.get(id);
-                    let decisions: Vec<Value> = run.decisions.iter().filter(|d| &d.call_id == id).map(|d| json!({ "stage": d.stage, "outcome": d.outcome })).collect();
-                    let hidden = redact_private && crate::tools::person_only_tool(name);
-                    calls.push(json!({
-                        "call_id": id, "tool": name, "doing": crate::tool_registry::doing_words(name), "input": if hidden { json!(crate::tools::REDACTED_CALL) } else { input.clone() },
-                        "issuer": run.intents.get(id).map(|i| i.issuer.clone()).unwrap_or_else(|| "model".into()),
-                        "decisions": decisions,
-                        "result": r.map(|r| if hidden { crate::tools::REDACTED_CALL.to_string() } else { r.text.chars().take(4000).collect::<String>() }),
-                        "is_error": r.map(|r| r.is_error), "status": r.map(|r| r.status.clone()),
-                    }));
-                }
-                _ => {}
+            if let magnus_adapter_proto::Block::Text { text } = b {
+                said.push_str(text);
+            }
+            if let Some(c) = crate::tool_registry::Call::of(b) {
+                let (id, name) = (&c.id, c.shown());
+                let r = run.results.get(id);
+                let decisions: Vec<Value> = run.decisions.iter().filter(|d| &d.call_id == id).map(|d| json!({ "stage": d.stage, "outcome": d.outcome })).collect();
+                let hidden = redact_private && c.person_only();
+                calls.push(json!({
+                    "call_id": id, "tool": name, "doing": crate::tool_registry::doing_words(name), "input": if hidden { json!(crate::tools::REDACTED_CALL) } else { json!(c.input()) },
+                    "issuer": run.intents.get(id).map(|i| i.issuer.clone()).unwrap_or_else(|| "model".into()),
+                    "decisions": decisions,
+                    "result": r.map(|r| if hidden { crate::tools::REDACTED_CALL.to_string() } else { r.text.chars().take(4000).collect::<String>() }),
+                    "is_error": r.map(|r| r.is_error), "status": r.map(|r| r.status.clone()),
+                }));
             }
         }
         steps.push(json!({ "step": reply.step, "text": said, "calls": calls }));

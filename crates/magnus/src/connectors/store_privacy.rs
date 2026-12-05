@@ -10,7 +10,6 @@
 //! details. A store's redaction comes 48 hours after the store removes the
 //! app. It ends every sign-in to that store, which is all Magnus keeps of it.
 
-use super::SignInOwner;
 use crate::config::Connector;
 use crate::events::{AdminActionPayload, Ev};
 use crate::kernel::Kernel;
@@ -87,18 +86,8 @@ impl Kernel {
     pub(crate) async fn store_privacy(&self, c: &Connector, store: &str, topic: &str, v: &Value) -> Result<()> {
         let mut ended = 0;
         if topic == STORE_GONE {
-            for name in self.vault.names()? {
-                let Some((app, whose, slot)) = SignInOwner::parse_slot(&name) else { continue };
-                let full_key = super::slot_owner(&whose.key(), slot.as_ref());
-                let raw_store = self
-                    .connecting
-                    .store
-                    .get(&self.vault, &name)
-                    .ok()
-                    .flatten()
-                    .and_then(|raw| serde_json::from_str::<super::sign_in::Tokens>(raw.expose()).ok())
-                    .and_then(|t| t.store);
-                if app == c.name && raw_store.as_deref() == Some(store) && self.disconnect(&app, &full_key, ACTOR).await?.is_some() {
+            for (app, account) in self.connecting.store.sign_ins(&self.vault, Some(&c.name), None)? {
+                if self.connection_store(&app, &account).as_deref() == Some(store) && self.disconnect(&app, &account, ACTOR).await?.is_some() {
                     ended += 1;
                 }
             }

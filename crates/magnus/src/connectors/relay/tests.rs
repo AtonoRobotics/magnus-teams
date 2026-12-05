@@ -252,12 +252,12 @@ async fn a_relayed_sign_in_refreshes_and_revokes_through_the_relay() {
     // Expired on arrival, so the first use refreshes.
     let nonce = claimed(&s, &f, "sam").await;
     assert_eq!(send(&s, "/v1/relay/handoff", &signed(RELAY_SEED, &handoff_of(&nonce, "relayed", "sam", tokens("access-1", Some("refresh-1"), Some(0))))).await.0, 204);
-    let secret = s.k.connector_secret(&c, "sam").await.unwrap().expect("refreshed");
+    let secret = s.k.connector_secret(&c, &crate::connectors::AccountRef::primary("sam")).await.unwrap().expect("refreshed");
     assert_eq!(secret.expose(), "fresh-access");
     assert_eq!(*f.refreshed.lock().unwrap(), vec!["refresh-1".to_string()]);
     assert_eq!(stored(&s, "sam").unwrap()["refresh_token"], "rotated");
 
-    let (at_provider, _) = s.k.disconnect("relayed", "sam", "person:sam").await.unwrap().expect("was signed in");
+    let (at_provider, _) = s.k.disconnect("relayed", &crate::connectors::AccountRef::primary("sam"), "person:sam").await.unwrap().expect("was signed in");
     assert!(at_provider);
     assert_eq!(*f.revoked.lock().unwrap(), vec!["rotated".to_string(), "fresh-access".to_string()]);
     assert!(stored(&s, "sam").is_none());
@@ -266,7 +266,7 @@ async fn a_relayed_sign_in_refreshes_and_revokes_through_the_relay() {
     *f.refuse_refresh.lock().unwrap() = true;
     let nonce = claimed(&s, &f, "mo").await;
     assert_eq!(send(&s, "/v1/relay/handoff", &signed(RELAY_SEED, &handoff_of(&nonce, "relayed", "mo", tokens("access-2", Some("refresh-2"), Some(0))))).await.0, 204);
-    assert!(s.k.connector_secret(&c, "mo").await.unwrap().is_none());
+    assert!(s.k.connector_secret(&c, &crate::connectors::AccountRef::primary("mo")).await.unwrap().is_none());
     assert!(s.k.lapsed(&c, "mo"));
     s.done().await;
 }

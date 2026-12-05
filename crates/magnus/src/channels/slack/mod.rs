@@ -230,12 +230,13 @@ impl Outbound for Slack {
         CHANNEL
     }
 
-    async fn say(&self, to: &Binding, text: &str) -> anyhow::Result<()> {
+    fn pieces(&self, text: &str) -> Vec<String> {
+        super::telegram::api::pieces(text, api::SECTION_MAX_CHARS)
+    }
+
+    async fn say(&self, to: &Binding, thread: Option<&str>, piece: &str) -> anyhow::Result<()> {
         let token = self.token_for(&to.account)?;
-        for piece in super::telegram::api::pieces(text, api::SECTION_MAX_CHARS) {
-            self.web.say(token, &to.chat, None, &piece, None).await?;
-        }
-        Ok(())
+        self.web.say(token, &to.chat, thread, piece, None).await.map(|_| ())
     }
 
     async fn ask(&self, to: &Binding, ask: &Ask) -> anyhow::Result<String> {
@@ -269,8 +270,9 @@ pub fn schedule(k: Arc<Kernel>) {
             tick.tick().await;
             match Slack::now(&k) {
                 Ok(Some(slack)) if !slack.installs.is_empty() => {
-                    super::deliver::sweep(&k, &slack, &mut seen, chrono::Utc::now()).await;
-                    mention::sweep(&k, &slack).await;
+                    let now = chrono::Utc::now();
+                    super::deliver::sweep(&k, &slack, &mut seen, now).await;
+                    mention::sweep(&k, &slack, now).await;
                 }
                 Ok(_) => {}
                 Err(e) => tracing::warn!("slack: {e:#}"),

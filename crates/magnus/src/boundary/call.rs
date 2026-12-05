@@ -3,6 +3,7 @@
 
 use super::{Action, Facts};
 use crate::config::Connector;
+use crate::connectors::AccountRef;
 use crate::halts;
 use crate::kernel::Kernel;
 use crate::policy::{self, ToolFacts};
@@ -22,16 +23,17 @@ pub(crate) enum CallFailure {
 impl Kernel {
     /// Whether a brokered call may still send, checked once it has its
     /// microVM: nothing was stopped since its token was taken, the kill
-    /// switch is off and the person is still signed in.
-    fn may_send(&self, c: &Connector, person: &str, stops: u64, app: &str) -> std::result::Result<(), String> {
-        if self.brokered.generation(&c.name, person) != stops {
-            return Err(format!("{app}'s microVM for {person} was stopped while this call waited. Nothing was sent"));
+    /// switch is off and the account is still signed in.
+    fn may_send(&self, c: &Connector, account: &AccountRef, stops: u64, app: &str) -> std::result::Result<(), String> {
+        let who = account.key();
+        if self.brokered.generation(&c.name, account) != stops {
+            return Err(format!("{app}'s microVM for {who} was stopped while this call waited. Nothing was sent"));
         }
         if self.read(|s| s.vault.kill_switch()) {
             return Err("the kill switch is engaged. Nothing was sent".into());
         }
-        if !self.connected(c, person) {
-            return Err(format!("{person} is no longer signed in to {app}. Nothing was sent"));
+        if !self.signed_in(c, account) {
+            return Err(format!("{who} is no longer signed in to {app}. Nothing was sent"));
         }
         Ok(())
     }
@@ -86,15 +88,15 @@ impl Kernel {
     pub(crate) async fn connector_call(
         &self,
         c: &Connector,
-        person: &str,
+        account: &AccountRef,
         app: &str,
         bearer: Option<&str>,
         read: &str,
         args: &Value,
     ) -> std::result::Result<crate::apps::CallOutput, crate::apps::CallError> {
-        let stops = self.brokered.generation(&c.name, person);
-        let fence = || self.may_send(c, person, stops, app);
-        self.transport(c).call(person, bearer, read, args, &fence, None).await
+        let stops = self.brokered.generation(&c.name, account);
+        let fence = || self.may_send(c, account, stops, app);
+        self.transport(c).call(account, bearer, read, args, &fence, None).await
     }
 
     pub(super) async fn call(
@@ -102,16 +104,13 @@ impl Kernel {
         a: &Action,
         f: &Facts,
         bearer: Option<&str>,
+        account: &AccountRef,
         key: &str,
         stops: u64,
     ) -> std::result::Result<(String, bool, Option<Value>), CallFailure> {
         if let Some(c) = &f.connector {
             // A person turned off has no apps until they are back; a switch
             // pulled since the gate's last look holds the call too.
-            let person = match self.read(|s| s.runs.get(&a.run).cloned()) {
-                Some(r) => self.action_app_owner(&r, c, Some(&a.input)).map_err(|why| CallFailure::NotDone(format!("{why}. Nothing was sent to {}.", f.app)))?,
-                None => String::new(),
-            };
             if let Some(h) = self.read(|s| s.runs.get(&a.run).and_then(|r| halts::may_proceed(s, &halts::Subject::of_run(r, Some(&a.tool)), halts::Phase::Call))) {
                 let why = match h {
                     halts::Hold::TurnedOff(_) => format!("{}, so their apps answer no calls for them until they are back", h.said()),
@@ -129,7 +128,7 @@ impl Kernel {
             // before it sends: nothing was stopped since its token was taken,
             // the kill switch is off, the person is still signed in and the
             // run is still running.
-            let fence = || self.may_send(c, &person, stops, &f.app).and_then(|()| self.still_running(a, &f.app));
+            let fence = || self.may_send(c, account, stops, &f.app).and_then(|()| self.still_running(a, &f.app));
             let t = self.transport(c);
             let mut outbound_args = a.input.clone();
             if let Some(obj) = outbound_args.as_object_mut() {
@@ -138,17 +137,19 @@ impl Kernel {
             if let Some(schema) = self.read(|s| s.tools.pins.get(&a.tool).map(|p| p.input_schema.clone())) {
                 without_blank_optionals(&mut outbound_args, &schema);
             }
-            let out = t.call(&person, bearer, &f.remote, &outbound_args, &fence, k).await;
+            let out = t.call(account, bearer, &f.remote, &outbound_args, &fence, k).await;
             return match out {
                 Ok(o) => {
                     // A watched read answered: diff for new items that
                     // wake a review. Only watched tools pay for the
                     // answer's clone (#369). The app's own watches, the
                     // catalog's included.
-                    let base_person = crate::connectors::split_slot(&person).0;
-                    if !o.is_error && c.watch.iter().any(|w| w.tool == f.remote) && !crate::shared::sign_in::is_workspace_owner(&person) {
+                    // Only through the account the app's watches read (its
+                    // default): another account's items are not its news.
+                    let watched = account.person().filter(|p| self.default_account(&c.name, p).as_ref() == Some(account));
+                    if let Some(person) = watched.filter(|_| !o.is_error && c.watch.iter().any(|w| w.tool == f.remote)) {
                         let data = o.structured.clone().or_else(|| serde_json::from_str(&o.text).ok()).unwrap_or(Value::Null);
-                        self.note_watched(base_person, &f.app, &f.remote, &c.watch, &data).await;
+                        self.note_watched(person, &f.app, &f.remote, &c.watch, &data).await;
                     }
                     Ok(self.with_app_view(a, &t, bearer, &f.remote, o).await)
                 }
@@ -165,8 +166,7 @@ impl Kernel {
                 // Remote MCP connectors: a scope challenge becomes a card
                 // asking for it). Nothing happened at the app.
                 Err(crate::apps::CallError::NeedsScope(scopes)) => {
-                    let person = self.read(|s| s.runs.get(&a.run).cloned()).map(|r| self.app_owner(&r, c)).unwrap_or_default();
-                    if let Err(e) = self.want_scopes(&c.name, &person, &scopes) {
+                    if let Err(e) = self.want_scopes(&c.name, account, &scopes) {
                         return Err(CallFailure::NotDone(format!("{} wants more access, which could not be kept: {e:#}", f.app)));
                     }
                     let title = c.title.clone().unwrap_or_else(|| crate::connectors::title(&c.name));

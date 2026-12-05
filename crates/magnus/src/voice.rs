@@ -65,25 +65,59 @@ fn at(cfg: &Voice, path: &str) -> Result<url::Url> {
 
 /// Concurrent transcriptions allowed at once, matching `SPEAKING`.
 const TRANSCRIBING: usize = 4;
+/// The most audio one transcription takes, from the app or a channel.
+pub const AUDIO_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+/// Why audio was not written down. Every place that hears audio (the app's
+/// dictation and voice conversations, a Telegram voice note, a Slack clip)
+/// tells the person the same thing for each.
+#[derive(Debug)]
+pub enum HearError {
+    /// This server has no voice service.
+    Off,
+    /// Every transcription slot is taken: try again in a moment.
+    Busy,
+    /// More than `AUDIO_MAX_BYTES`.
+    TooLong,
+    /// The service could not be reached or failed.
+    Failed(anyhow::Error),
+}
+
+impl std::fmt::Display for HearError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HearError::Off => write!(f, "voice is not installed on this server"),
+            HearError::Busy => write!(f, "speech to text is busy; try again in a moment"),
+            HearError::TooLong => write!(f, "the audio is over {} MB", AUDIO_MAX_BYTES / 1024 / 1024),
+            HearError::Failed(e) => write!(f, "speech to text failed: {e:#}"),
+        }
+    }
+}
 
 /// The words in `audio` (any format ffmpeg reads), written down by the
 /// voice service.
-pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>) -> Result<String> {
+pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>) -> std::result::Result<String, HearError> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(TRANSCRIBING);
-    let cfg = voice.ok_or_else(|| anyhow!("voice is not installed on this server"))?;
-    let _slot = SLOTS.try_acquire().map_err(|_| anyhow!("speech to text is busy; try again in a moment"))?;
-    let r = client()
-        .post(at(cfg, "transcribe")?)
-        .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-        .timeout(Duration::from_secs(cfg.timeout_s))
-        .body(audio)
-        .send()
-        .await
-        .context("reach the voice service")?;
-    let status = r.status();
-    anyhow::ensure!(status.is_success(), "speech to text failed: {status} {}", r.text().await.unwrap_or_default());
-    let v: serde_json::Value = r.json().await.context("the voice service's answer")?;
-    Ok(v["text"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "))
+    let cfg = voice.ok_or(HearError::Off)?;
+    if audio.len() > AUDIO_MAX_BYTES {
+        return Err(HearError::TooLong);
+    }
+    let _slot = SLOTS.try_acquire().map_err(|_| HearError::Busy)?;
+    let asked = async {
+        let r = client()
+            .post(at(cfg, "transcribe")?)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .timeout(Duration::from_secs(cfg.timeout_s))
+            .body(audio)
+            .send()
+            .await
+            .context("reach the voice service")?;
+        let status = r.status();
+        anyhow::ensure!(status.is_success(), "speech to text failed: {status} {}", r.text().await.unwrap_or_default());
+        let v: serde_json::Value = r.json().await.context("the voice service's answer")?;
+        Ok(v["text"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "))
+    };
+    asked.await.map_err(HearError::Failed)
 }
 
 /// Why a piece was not spoken.

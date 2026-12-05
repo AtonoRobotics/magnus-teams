@@ -72,7 +72,7 @@ fn stored(s: &Server, person: &str) -> Option<Value> {
 async fn refreshing(s: &Server, a: &App) -> tokio::task::JoinHandle<Option<String>> {
     sign_in(s, "mo", tokens(a, "old", 0));
     let (k, c) = (s.k.clone(), s.k.connector("crm").unwrap());
-    let refresh = tokio::spawn(async move { k.connector_secret(&c, "mo").await.unwrap().map(|t| t.expose().to_string()) });
+    let refresh = tokio::spawn(async move { k.connector_secret(&c, &crate::connectors::AccountRef::primary("mo")).await.unwrap().map(|t| t.expose().to_string()) });
     a.arrived.notified().await;
     refresh
 }
@@ -82,7 +82,7 @@ async fn a_disconnect_during_a_refresh_stays_disconnected() {
     let s = server_with(APPS, |_| Router::new()).await;
     let a = app().await;
     let refresh = refreshing(&s, &a).await;
-    assert!(s.k.disconnect("crm", "mo", "person:mo").await.unwrap().is_some());
+    assert!(s.k.disconnect("crm", &crate::connectors::AccountRef::primary("mo"), "person:mo").await.unwrap().is_some());
     a.go.notify_one();
     assert_eq!(refresh.await.unwrap(), None, "a refresh gave out a token after Disconnect");
     assert!(stored(&s, "mo").is_none(), "a refresh wrote the sign-in back after Disconnect");
@@ -99,7 +99,7 @@ async fn a_new_sign_in_during_a_refresh_is_kept() {
     let refresh = refreshing(&s, &a).await;
     let later = chrono::Utc::now().timestamp() + 3600;
     let fresh: Tokens = serde_json::from_value(tokens(&a, "new, with more access", later)).unwrap();
-    s.k.keep_sign_in("crm", "mo", fresh).await.unwrap();
+    s.k.keep_sign_in("crm", &crate::connectors::AccountRef::primary("mo"), fresh).await.unwrap();
     a.go.notify_one();
     assert_eq!(refresh.await.unwrap().as_deref(), Some("new, with more access"));
     assert_eq!(stored(&s, "mo").unwrap()["access_token"], "new, with more access", "a refresh wrote the old sign-in over the new one");
@@ -112,7 +112,7 @@ async fn access_asked_for_during_a_refresh_is_kept() {
     let s = server_with(APPS, |_| Router::new()).await;
     let a = app().await;
     let refresh = refreshing(&s, &a).await;
-    s.k.want_scopes("crm", "mo", &["write".to_string()]).unwrap();
+    s.k.want_scopes("crm", &crate::connectors::AccountRef::primary("mo"), &["write".to_string()]).unwrap();
     a.go.notify_one();
     assert_eq!(refresh.await.unwrap().as_deref(), Some("refreshed"));
     let t = stored(&s, "mo").unwrap();
@@ -127,7 +127,7 @@ async fn one_slow_refresh_holds_up_no_other_sign_in() {
     let refresh = refreshing(&s, &a).await;
     sign_in(&s, "ana", tokens(&a, "ana's", chrono::Utc::now().timestamp() + 3600));
     let c = s.k.connector("crm").unwrap();
-    let other = tokio::time::timeout(Duration::from_secs(5), s.k.connector_secret(&c, "ana")).await;
+    let other = tokio::time::timeout(Duration::from_secs(5), s.k.connector_secret(&c, &crate::connectors::AccountRef::primary("ana"))).await;
     let other = other.expect("one person's slow refresh held up another's app call").unwrap();
     assert_eq!(other.map(|t| t.expose().to_string()).as_deref(), Some("ana's"));
     a.go.notify_one();
@@ -147,15 +147,36 @@ async fn disconnecting_one_suite_app_keeps_provider_grant_until_last_ends() {
     s.k.connecting.store.replace(&s.k.vault, &connection_name("cal", "mo"), &shared.to_string()).unwrap();
 
     // Disconnecting `cal` removes `cal` locally without revoking `crm`'s shared grant at the provider.
-    let (done, detail) = s.k.disconnect("cal", "mo", "person:mo").await.unwrap().unwrap();
+    let (done, detail) = s.k.disconnect("cal", &crate::connectors::AccountRef::primary("mo"), "person:mo").await.unwrap().unwrap();
     assert!(!done && detail.starts_with(super::KEPT_FOR_SUITE), "{detail}");
     assert_eq!(a.revoked.load(Ordering::SeqCst), 0, "provider grant was revoked while sibling app still used it");
     assert!(s.k.connecting.store.get(&s.k.vault, &connection_name("cal", "mo")).unwrap().is_none());
     assert!(s.k.connecting.store.get(&s.k.vault, &connection_name("crm", "mo")).unwrap().is_some());
 
     // Disconnecting the last sibling (`crm`) revokes both refresh and access tokens at the provider.
-    let (done, detail) = s.k.disconnect("crm", "mo", "person:mo").await.unwrap().unwrap();
+    let (done, detail) = s.k.disconnect("crm", &crate::connectors::AccountRef::primary("mo"), "person:mo").await.unwrap().unwrap();
     assert!(done, "{detail}");
     assert_eq!(a.revoked.load(Ordering::SeqCst), 2, "provider grant was not revoked when the last app disconnected");
+    s.done().await;
+}
+
+/// Removing an app ends every sign-in to it, but a grant a sibling app of
+/// the same sign-in still uses is kept at the provider, as a Disconnect
+/// keeps it: `cal` goes on working after `crm` is removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_an_app_keeps_a_grant_its_sibling_still_uses() {
+    let cfg = format!(
+        "{APPS}[[connectors]]\nname = \"cal\"\nurl = \"https://cal.example/mcp\"\ncredential = \"connector_cal\"\nauth = \"oauth\"\naudience = \"internal\"\nlabel = \"private\"\n"
+    );
+    let s = server_with(&cfg, |_| Router::new()).await;
+    let a = app().await;
+    let shared = tokens(&a, "suite-access", chrono::Utc::now().timestamp() + 3600);
+    s.k.connecting.store.replace(&s.k.vault, &connection_name("crm", "mo"), &shared.to_string()).unwrap();
+    s.k.connecting.store.replace(&s.k.vault, &connection_name("cal", "mo"), &shared.to_string()).unwrap();
+    let crm = s.k.connector("crm").unwrap();
+    assert_eq!(s.k.revoke_all(&crm).await.ok(), Some(1));
+    assert_eq!(a.revoked.load(Ordering::SeqCst), 0, "the grant cal still uses was revoked at the provider");
+    assert!(s.k.connecting.store.get(&s.k.vault, &connection_name("crm", "mo")).unwrap().is_none());
+    assert!(s.k.connecting.store.get(&s.k.vault, &connection_name("cal", "mo")).unwrap().is_some());
     s.done().await;
 }

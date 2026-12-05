@@ -106,7 +106,7 @@ async fn audit(State(k): K, _: Member<at::Owner>, Path(ws): Path<String>) -> Api
             .into_iter()
             .map(|r| {
                 let run = s.tasks.get(&r.task).and_then(|t| s.runs.get(&t.run_id));
-                let actions: Vec<Value> = run.into_iter().flat_map(|run| run.replies.iter().flat_map(|reply| reply.calls().into_iter().map(|(_, name, _)| json!(name)))).collect();
+                let actions: Vec<Value> = run.into_iter().flat_map(|run| run.replies.iter().flat_map(|reply| reply.calls().into_iter().map(|c| json!(c.shown())))).collect();
                 json!({ "workspace": ws, "agent": if r.sub { "shared project sub-agent" } else { "shared project agent" }, "requester": r.requester, "task": r.task, "channel": r.channel, "actions": actions })
             })
             .collect()

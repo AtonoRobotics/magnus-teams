@@ -56,7 +56,7 @@ fn shrinking_averages_what_each_pixel_covers() {
     assert_eq!(&small.rgb[small.rgb.len() - 3..], &[255, 255, 255]);
     let out = jpeg(&small).unwrap();
     assert_eq!(&out[..2], &[0xFF, 0xD8], "a JPEG");
-    assert!(out.len() <= crate::capture::MAX_IMAGE_BYTES);
+    assert!(out.len() <= magnus_local_proto::MAX_IMAGE_BYTES);
 }
 
 #[test]

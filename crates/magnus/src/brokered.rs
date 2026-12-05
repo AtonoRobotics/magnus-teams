@@ -20,6 +20,7 @@
 
 use crate::apps::{AppTool, CallError, CallOutput, Mcp};
 use crate::config::{Brokered as Cfg, Connector, Sandbox};
+use crate::connectors::{AccountRef, SignInOwner};
 use anyhow::{anyhow, Context, Result};
 use magnus_brokered_kit::{schema, BAD_ANSWER, HOST_META, MCP_PORT, OUTCOME_META, PROTOCOL, PROXY_PORT, ROOTS_ENV, SCOPES_META, TOKEN_META};
 use serde_json::{json, Value};
@@ -77,7 +78,7 @@ pub fn admits(hosts: &[String], target: &str) -> bool {
 }
 
 /// The most one label of a store's host may be (RFC 1035).
-const STORE_LABEL_MAX: usize = 63;
+pub(crate) const STORE_LABEL_MAX: usize = 63;
 
 /// Whether `d` can be a per-store app's domain: lowercase labels of
 /// letters, digits and hyphens, two at least, no wildcard.
@@ -186,9 +187,43 @@ impl Drop for Instance {
     }
 }
 
-/// (connector, person)
-type Key = (String, String);
-type StopScope = (Option<String>, Option<String>);
+/// (connector, the account it acts for)
+type Key = (String, AccountRef);
+type StopScope = (Option<String>, Covered);
+
+/// Whose instances a `stop` covers: everyone's, every account of one
+/// owner's (a person erased or halted), or one account's (a Disconnect).
+#[derive(Clone, Copy)]
+pub enum Whose<'a> {
+    Everyone,
+    Owner(&'a SignInOwner),
+    Account(&'a AccountRef),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Covered {
+    Everyone,
+    Owner(SignInOwner),
+    Account(AccountRef),
+}
+
+impl Whose<'_> {
+    fn covers(self, a: &AccountRef) -> bool {
+        match self {
+            Whose::Everyone => true,
+            Whose::Owner(o) => *o == a.owner,
+            Whose::Account(x) => x == a,
+        }
+    }
+
+    fn covered(self) -> Covered {
+        match self {
+            Whose::Everyone => Covered::Everyone,
+            Whose::Owner(o) => Covered::Owner(o.clone()),
+            Whose::Account(a) => Covered::Account(a.clone()),
+        }
+    }
+}
 
 /// Whether a call may still go ahead, and why not.
 pub type Fence<'a> = dyn Fn() -> std::result::Result<(), String> + Send + Sync + 'a;
@@ -300,20 +335,20 @@ impl Brokered {
             .collect())
     }
 
-    /// How many stops have covered `person`'s instance of `app`: a call
-    /// takes it before its token, and sends nothing if it has changed.
-    pub fn generation(&self, app: &str, person: &str) -> u64 {
+    /// How many stops have covered this account's instance of `app`: a
+    /// call takes it before its token, and sends nothing if it has changed.
+    pub fn generation(&self, app: &str, account: &AccountRef) -> u64 {
         let s = self.stops.lock().unwrap_or_else(|e| e.into_inner());
-        let (a, p) = (Some(app.to_string()), Some(person.to_string()));
-        [(None, None), (a.clone(), None), (None, p.clone()), (a, p)].iter().map(|k| s.get(k).copied().unwrap_or(0)).sum()
+        let whose = [Whose::Everyone, Whose::Owner(&account.owner), Whose::Account(account)];
+        [None, Some(app.to_string())].into_iter().flat_map(|a| whose.iter().map(move |w| (a.clone(), w.covered()))).map(|k| s.get(&k).copied().unwrap_or(0)).sum()
     }
 
     /// The person's instance, running and reaching `hosts`: the one they
     /// have, or a new one, once `fence` says the call may still go ahead.
     /// One that reaches other hosts (the person connected another store)
     /// is stopped first.
-    async fn instance(&self, c: &Connector, person: &str, hosts: Vec<String>, fence: &Fence<'_>) -> Result<Arc<Instance>> {
-        let key = (c.name.clone(), person.to_string());
+    async fn instance(&self, c: &Connector, account: &AccountRef, hosts: Vec<String>, fence: &Fence<'_>) -> Result<Arc<Instance>> {
+        let key = (c.name.clone(), account.clone());
         let mut m = self.instances.lock().await;
         // A stop that took the lock first has run by now.
         fence().map_err(|e| anyhow!(e))?;
@@ -326,7 +361,7 @@ impl Brokered {
         }
         let i = Arc::new(self.launch(c, Some(hosts)).await?);
         m.insert(key.clone(), i.clone());
-        tracing::info!("{}: started {person}'s microVM", c.name);
+        tracing::info!("{}: started {}'s microVM", c.name, account.key());
         self.watch(key, Arc::downgrade(&i));
         Ok(i)
     }
@@ -346,7 +381,7 @@ impl Brokered {
                     if left.is_zero() && i.busy.load(Ordering::SeqCst) == 0 {
                         m.remove(&key);
                         i.stop();
-                        tracing::info!("{}: stopped {}'s microVM, unused for {}s", key.0, key.1, idle.as_secs());
+                        tracing::info!("{}: stopped {}'s microVM, unused for {}s", key.0, key.1.key(), idle.as_secs());
                         return;
                     }
                     if left.is_zero() {
@@ -360,12 +395,21 @@ impl Brokered {
         });
     }
 
-    /// Call a tool for `person` with their current access token, and for a
+    /// Call a tool for this account with its current access token, and for a
     /// per-store app the store their sign-in is for (`host`), unless
     /// `fence` says otherwise once the call has its microVM and again just
     /// before it sends.
     #[allow(clippy::too_many_arguments)]
-    pub async fn call(&self, c: &Connector, person: &str, bearer: Option<&str>, host: Option<&str>, tool: &str, args: &Value, fence: &Fence<'_>) -> Result<CallOutput, CallError> {
+    pub async fn call(
+        &self,
+        c: &Connector,
+        account: &AccountRef,
+        bearer: Option<&str>,
+        host: Option<&str>,
+        tool: &str,
+        args: &Value,
+        fence: &Fence<'_>,
+    ) -> Result<CallOutput, CallError> {
         let Some(token) = bearer else { return Err(CallError::NotSent(format!("{} has no sign-in of the person's to call with", c.name))) };
         let hosts = hosts_for(c, host).map_err(CallError::NotSent)?;
         let listing = self.listing(c).await.map_err(|e| CallError::NotSent(format!("{e:#}")))?;
@@ -373,7 +417,7 @@ impl Brokered {
         if let Err(e) = schema::check(def.get("inputSchema").unwrap_or(&json!({})), args) {
             return Err(CallError::NotSent(format!("{tool}: the input does not match its schema: {e}")));
         }
-        let inst = self.instance(c, person, hosts, fence).await.map_err(|e| CallError::NotSent(format!("{e:#}")))?;
+        let inst = self.instance(c, account, hosts, fence).await.map_err(|e| CallError::NotSent(format!("{e:#}")))?;
         inst.busy.fetch_add(1, Ordering::SeqCst);
         let out = tokio::time::timeout(CALL_WAIT_SECS, async {
             let mut s = Session::open(&inst.vsock).await?;
@@ -426,24 +470,24 @@ impl Brokered {
         Ok(CallOutput { text: Mcp::clean(&text, Some(token)), structured: structured.map(|v| Mcp::clean_value(v, Some(token))), is_error })
     }
 
-    /// Stop the instances of one connector, of one person, of both, or
-    /// (with neither) all of them. How many were stopped.
-    pub async fn stop(&self, app: Option<&str>, person: Option<&str>) -> usize {
+    /// Stop the instances of one connector (or every one) that `whose`
+    /// covers. How many were stopped.
+    pub async fn stop(&self, app: Option<&str>, whose: Whose<'_>) -> usize {
         let mut m = self.instances.lock().await;
-        *self.stops.lock().unwrap_or_else(|e| e.into_inner()).entry((app.map(String::from), person.map(String::from))).or_default() += 1;
-        let gone: Vec<Key> = m.keys().filter(|(a, p)| app.is_none_or(|x| x == a) && person.is_none_or(|x| x == p)).cloned().collect();
+        *self.stops.lock().unwrap_or_else(|e| e.into_inner()).entry((app.map(String::from), whose.covered())).or_default() += 1;
+        let gone: Vec<Key> = m.keys().filter(|(a, acct)| app.is_none_or(|x| x == a) && whose.covers(acct)).cloned().collect();
         for k in &gone {
             if let Some(i) = m.remove(k) {
                 i.stop();
-                tracing::info!("{}: stopped {}'s microVM", k.0, k.1);
+                tracing::info!("{}: stopped {}'s microVM", k.0, k.1.key());
             }
         }
         gone.len()
     }
 
-    /// The instances running now: (connector, person).
+    /// The instances running now: (connector, account key).
     pub async fn running(&self) -> Vec<(String, String)> {
-        self.instances.lock().await.iter().filter(|(_, i)| i.alive()).map(|(k, _)| k.clone()).collect()
+        self.instances.lock().await.iter().filter(|(_, i)| i.alive()).map(|((c, a), _)| (c.clone(), a.key())).collect()
     }
 }
 
@@ -576,210 +620,5 @@ async fn dial(to: &str, resolve: &std::collections::BTreeMap<String, String>) ->
 }
 
 #[cfg(test)]
-mod tests {
-    /// A connector's answer line past the limit is refused, not read on.
-    #[tokio::test]
-    async fn an_endless_answer_is_no_answer() {
-        let mut ok: &[u8] = b"{\"id\":1}\nrest";
-        assert_eq!(super::answer_line(&mut ok, 16).await.ok().as_deref(), Some("{\"id\":1}\n"));
-        let mut long: &[u8] = b"0123456789abcdefghij\n";
-        assert!(super::answer_line(&mut long, 16).await.is_err(), "a line over the limit was read");
-    }
-    use super::*;
-
-    /// A call that has its token and waits for the instances while a stop
-    /// covering it takes them first (the kill switch, Disconnect, deletion)
-    /// boots nothing and sends nothing once the stop has run. Here the
-    /// lock is held, the stop waits on it first and the call after, as the
-    /// lock's queue is first come, first served; this server has no
-    /// sandbox, so a call that went on to boot would say so.
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_call_waiting_while_its_microvm_is_stopped_boots_nothing() {
-        let d = tempfile::tempdir().unwrap();
-        let b = Arc::new(Brokered::new(None, Cfg::default(), d.path()));
-        let hex = "0a".repeat(32);
-        let c: Connector = toml::from_str(&format!(
-            "name = \"mail\"\ntransport = \"brokered\"\nurl = \"sha256:{hex}\"\naudience = \"private\"\nlabel = \"private+untrusted\"\nhosts = [\"api.example\"]"
-        ))
-        .unwrap();
-        b.listed.lock().await.insert(hex, vec![json!({ "name": "fetch", "inputSchema": { "type": "object" } })]);
-        // Another person's microVM is booting.
-        let booting = b.instances.lock().await;
-        // Alice's call took her token (and the count of stops) first.
-        let stops = b.generation("mail", "alice");
-        let (b1, b2) = (b.clone(), b.clone());
-        let stop = tokio::spawn(async move { b1.stop(Some("mail"), Some("alice")).await });
-        tokio::task::yield_now().await;
-        let call = tokio::spawn(async move {
-            let fence = || if b2.generation("mail", "alice") == stops { Ok(()) } else { Err("stopped while this call waited".to_string()) };
-            b2.call(&c, "alice", Some("tok"), None, "fetch", &json!({}), &fence).await
-        });
-        tokio::task::yield_now().await;
-        drop(booting);
-        stop.await.unwrap();
-        match call.await.unwrap() {
-            Err(CallError::NotSent(e)) => assert!(e.contains("stopped while this call waited") && !e.contains("[sandbox]"), "{e}"),
-            other => panic!("{:?}", other.err()),
-        }
-        assert!(b.instances.lock().await.is_empty());
-        // Another person's calls are not fenced by her stop.
-        assert_eq!(b.generation("mail", "bob"), 0);
-        assert_eq!(b.generation("mail", "alice"), 1);
-        b.stop(None, None).await;
-        assert_eq!((b.generation("mail", "bob"), b.generation("drive", "alice"), b.generation("mail", "alice")), (1, 1, 2));
-    }
-
-    /// A server that answers a tool call with an error may have acted
-    /// before it failed: the outcome is unknown, never "not sent". An error
-    /// answer to the handshake or the list changed nothing. Before, every
-    /// error answer was "not sent", and a send could be tried again.
-    #[tokio::test]
-    async fn a_tool_call_answered_with_an_error_has_an_unknown_outcome() {
-        for (method, unknown) in [("tools/call", true), ("tools/list", false), ("initialize", false)] {
-            let (ours, mut theirs) = UnixStream::pair().unwrap();
-            let (r, w) = ours.into_split();
-            let mut s = Session { r: BufReader::new(r), w, n: 0 };
-            let server = tokio::spawn(async move {
-                let mut asked = String::new();
-                BufReader::new(&mut theirs).read_line(&mut asked).await.unwrap();
-                let id = serde_json::from_str::<Value>(&asked).unwrap()["id"].clone();
-                let answer = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "upstream timed out after sending" } });
-                theirs.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
-                theirs
-            });
-            let out = s.rpc(method, json!({})).await;
-            let _theirs = server.await.unwrap();
-            match out {
-                Err(CallError::Unknown(m)) if unknown => assert!(m.contains("upstream timed out"), "{m}"),
-                Err(CallError::NotSent(m)) if !unknown => assert!(m.contains("upstream timed out"), "{m}"),
-                other => panic!("{method}: {:?}", other.err()),
-            }
-        }
-    }
-
-    /// A store is one label directly under its app's domain, however the
-    /// person names it; anything that would reach another host is not one.
-    #[test]
-    fn a_store_is_one_name_under_its_apps_domain() {
-        let d = "myshopify.com";
-        for (named, host) in [("acme", "acme.myshopify.com"), ("Acme-Coffee.myshopify.com", "acme-coffee.myshopify.com"), (" https://acme2.myshopify.com/ ", "acme2.myshopify.com")]
-        {
-            assert_eq!(store_host(d, named).as_deref(), Some(host), "{named}");
-        }
-        for named in [
-            "",
-            "a.b.myshopify.com",
-            "acme.myshopify.com:8443",
-            "acme.myshopify.com/admin",
-            "evil.com",
-            "acme.myshopify.com.evil.com",
-            "-acme",
-            "acme_x",
-            "*.myshopify.com",
-            "127.0.0.1",
-            "acme@evil.com",
-            &"a".repeat(64),
-        ] {
-            assert_eq!(store_host(d, named), None, "{named}");
-        }
-        assert!(store_domain_ok(d) && !store_domain_ok("com") && !store_domain_ok("*.myshopify.com") && !store_domain_ok("MyShopify.com"));
-    }
-
-    /// A per-store app's microVM reaches its manifest's hosts and the one
-    /// store the person's sign-in is for, checked again; with no store, or
-    /// a host that is not one, it reaches nothing and the call is not sent.
-    /// The proxy then refuses every other store.
-    #[test]
-    fn a_store_apps_microvm_reaches_only_its_store() {
-        let c: Connector = toml::from_str(&format!(
-            "name = \"shopify\"\ntransport = \"brokered\"\nurl = \"sha256:{}\"\naudience = \"private\"\nlabel = \"private+untrusted\"\nstore_domain = \"myshopify.com\"",
-            "0a".repeat(32)
-        ))
-        .unwrap();
-        let hosts = hosts_for(&c, Some("acme.myshopify.com")).unwrap();
-        assert_eq!(hosts, ["acme.myshopify.com"]);
-        assert!(admits(&hosts, "acme.myshopify.com:443"));
-        for t in ["other.myshopify.com:443", "myshopify.com:443", "admin.shopify.com:443", "acme.myshopify.com:80"] {
-            assert!(!admits(&hosts, t), "{t}");
-        }
-        for h in [None, Some("evil.com"), Some("a.b.myshopify.com"), Some("ACME.myshopify.com")] {
-            assert!(hosts_for(&c, h).is_err(), "{h:?}");
-        }
-    }
-
-    #[test]
-    fn the_proxy_admits_only_the_manifests_hosts_exactly() {
-        let hosts = vec!["gmail.googleapis.com".to_string(), "127.0.0.1:8080".to_string()];
-        assert!(admits(&hosts, "gmail.googleapis.com:443"));
-        assert!(admits(&hosts, "GMAIL.googleapis.com:443"));
-        assert!(admits(&hosts, "127.0.0.1:8080"));
-        for t in ["gmail.googleapis.com:80", "googleapis.com:443", "evil.gmail.googleapis.com:443", "gmail.googleapis.com.evil:443", "127.0.0.1:8081", "127.0.0.1:443", ""] {
-            assert!(!admits(&hosts, t), "{t}");
-        }
-    }
-
-    /// What the egress proxy answers a microVM's CONNECT to `target`.
-    async fn proxy_answer(target: &str, hosts: &[&str], resolve: &[(&str, String)]) -> String {
-        let (mut vm, host_side) = UnixStream::pair().unwrap();
-        let hosts = hosts.iter().map(|h| h.to_string()).collect();
-        let resolve = Arc::new(resolve.iter().map(|(k, v)| (k.to_string(), v.clone())).collect());
-        let t = tokio::spawn(tunnel(host_side, hosts, "mail".into(), resolve));
-        vm.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").as_bytes()).await.unwrap();
-        let mut line = String::new();
-        BufReader::new(&mut vm).read_line(&mut line).await.unwrap();
-        drop(vm);
-        t.await.unwrap();
-        line
-    }
-
-    /// A manifest host whose name DNS points inside the server's network
-    /// (here `localhost`, or an address literal) is refused at the proxy,
-    /// even with a listener there; one the config pins to an internal
-    /// address (a stand-in, an operator's own server) is reached.
-    #[tokio::test(flavor = "current_thread")]
-    async fn the_proxy_refuses_a_private_address_unless_configured() {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = l.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            while let Ok((s, _)) = l.accept().await {
-                drop(s);
-            }
-        });
-        for target in [format!("localhost:{port}"), format!("127.0.0.1:{port}"), format!("[::1]:{port}"), format!("[::ffff:127.0.0.1]:{port}")] {
-            let got = proxy_answer(&target, &[&target], &[]).await;
-            assert!(got.starts_with("HTTP/1.1 502"), "{target}: {got}");
-        }
-        let target = format!("api.example:{port}");
-        let got = proxy_answer(&target, &[&target], &[(&target, format!("127.0.0.1:{port}"))]).await;
-        assert!(got.starts_with("HTTP/1.1 200"), "{got}");
-        assert!(dial("api.example", &Default::default()).await.is_err(), "a target with no port");
-    }
-
-    #[test]
-    fn an_instance_has_no_network_device_and_no_disk() {
-        let sb = Sandbox { firecracker: "/fc".into(), kernel_image: "/k".into(), rootfs: "/r".into(), jailer: None, vcpus: 1, memory_mib: 512, workspace_mib: 1 };
-        let c = vm_config(&sb, &Cfg::default(), Path::new("/i.cpio"), Path::new("/v.sock"));
-        assert!(c.get("network-interfaces").is_none());
-        assert_eq!(c["drives"], json!([]));
-        assert_eq!(c["boot-source"]["initrd_path"], "/i.cpio");
-    }
-
-    /// The images are the release's unless the config names others.
-    #[test]
-    fn a_release_brings_its_server_images() {
-        let install = tempfile::tempdir().unwrap();
-        assert_eq!(images(&Cfg::default(), Some(install.path())), None);
-        std::fs::create_dir(install.path().join(IMAGES)).unwrap();
-        assert_eq!(images(&Cfg::default(), Some(install.path())), Some(install.path().join(IMAGES)));
-        let cfg = Cfg { images: Some("/elsewhere".into()), ..Cfg::default() };
-        assert_eq!(images(&cfg, Some(install.path())), Some(PathBuf::from("/elsewhere")));
-    }
-
-    #[test]
-    fn an_image_is_named_by_its_full_digest() {
-        assert!(digest(&format!("sha256:{}", "0a".repeat(32))).is_ok());
-        for e in ["https://a.example/mcp", "sha256:abc", &format!("sha256:{}", "0A".repeat(32)), &format!("sha512:{}", "0a".repeat(32))] {
-            assert!(digest(e).is_err(), "{e}");
-        }
-    }
-}
+#[path = "brokered_tests.rs"]
+mod tests;

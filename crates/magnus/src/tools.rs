@@ -190,6 +190,7 @@ pub fn builtin_specs(sandbox: bool, search: bool, browser: bool, computer: bool)
             Need::Sandbox => sandbox,
             Need::Browser => browser,
             Need::Computer => computer,
+            Need::Screen => sandbox || computer,
         },
         _ => false,
     })

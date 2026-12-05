@@ -53,7 +53,7 @@ async fn each_origin_names_who_starts_the_run_and_where_it_sits() {
     let a = admitted(&s, Start::new("mo", "read it", Origin::Sub { parent: "r_parent".into() })).await;
     assert_eq!(a.by, "run:r_parent");
 
-    let a = admitted(&s, Start::new("mo", "hello", Origin::Message { thread: "th_new".into(), spoken: true })).await;
+    let a = admitted(&s, Start::new("mo", "hello", Origin::Message { thread: "th_new".into(), new: true, spoken: true })).await;
     let c = a.chat.expect("a message is a turn in its thread");
     assert_eq!((a.by.as_str(), c.thread.as_str(), c.turn, c.spoken, a.config.instructions.as_str()), ("person:mo", "th_new", true, true, chat.as_str()));
 

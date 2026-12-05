@@ -104,7 +104,7 @@ fn holds(v: &Value, person: &str) -> Vec<String> {
         }
     }
     let vault: BTreeMap<String, Value> = serde_json::from_str(v["vault"]["secrets"].as_str().unwrap()).unwrap();
-    out.extend(vault.into_keys().filter(|n| owner_of(n) == Some(person)));
+    out.extend(vault.into_keys().filter(|n| owner_of(n).as_deref() == Some(person)));
     if v["devices"].as_object().unwrap().values().any(|d| d["person"] == person) {
         out.push("devices".into());
     }
@@ -156,7 +156,7 @@ async fn a_backup_from_before_an_erasure_brings_back_nothing_of_the_erased_perso
         }
         assert!(r.people("account_passwords").await.contains(&"sam".to_string()), "sam's password did not come back");
         let vault = r.vault();
-        assert!(vault.iter().all(|n| owner_of(n) != Some("vi") && n != "connector_vi_tool_1a2b3c4d"), "vi's vault entries came back: {vault:?}");
+        assert!(vault.iter().all(|n| owner_of(n).as_deref() != Some("vi") && n != "connector_vi_tool_1a2b3c4d"), "vi's vault entries came back: {vault:?}");
         assert!(vault.contains(&"payments/card/sam".to_string()), "sam's card did not come back");
         assert_eq!(r.devices(), vec!["sam".to_string()], "the devices came back wrong");
         r.done().await;
@@ -243,4 +243,19 @@ fn an_erasure_reaches_only_backups_made_before_it() {
     assert!(!erased.holds_secret("payments/card/sam", before));
     // The record names no one.
     assert!(!erased.to_json().to_string().contains("vi"));
+}
+
+/// A person's named slots are theirs as much as their primary: an older
+/// backup restores none of Vi's sign-ins, `work`'s refresh token included,
+/// and none of a project's or of another person whose id starts the same.
+#[test]
+fn an_erasure_reaches_every_account_of_the_person_in_backups() {
+    let at = Utc::now();
+    let mut erased = Erased::default();
+    erased.person("vi", at);
+    let before = Some(at - chrono::Duration::minutes(1));
+    assert!(erased.holds_secret("connector_mail__vi", before));
+    assert!(erased.holds_secret("connector_microsoft__vi__work", before), "vi's work slot came back from an older backup");
+    assert!(!erased.holds_secret("connector_microsoft__sam__work", before));
+    assert!(!erased.holds_secret("connector_microsoft__workspace:vi", before));
 }

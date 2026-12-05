@@ -66,7 +66,7 @@ pub trait Forget {
 /// Their own sign-in to one of the organisation's apps:
 /// `connector_<app>__<person>[__<slot>]`, where an app's name holds no `__`.
 pub fn their_sign_in(name: &str, person: &str) -> bool {
-    matches!(crate::connectors::SignInOwner::parse_slot(name), Some((_, crate::connectors::SignInOwner::Person(p), _)) if p == person)
+    crate::connectors::AccountRef::of_name(name).is_some_and(|(_, a)| a.person() == Some(person))
 }
 
 /// A vault secret of theirs alone: a sign-in, their card or Link wallet.

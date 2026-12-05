@@ -22,7 +22,7 @@ pub(crate) const REFUSED: &str = "that is a person's own secret: only they set i
 /// token of a connector a person built for themselves.
 pub(crate) fn personal(k: &Kernel, name: &str) -> bool {
     PERSONAL_PREFIXES.iter().any(|p| name.starts_with(p))
-        || (name.starts_with("connector_") && name.contains("__"))
+        || crate::connectors::AccountRef::of_name(name).is_some()
         || k.read(|s| s.apps.connectors().values().any(|c| c.owner.is_some() && c.credential.as_deref() == Some(name)))
 }
 
@@ -51,7 +51,7 @@ mod tests {
         own.registration = None;
         own.credential = Some(crate::connectors::credential_name(&own.name));
         s.k.emit("person:mo", Ev::ConnectorAdded { connector: own.clone() }).await.unwrap();
-        let mine = ["connector_gmail__mo", "payments/card/mo", "payments/link/mo", "connector_mo_tool_1a2b3c4d"];
+        let mine = ["connector_gmail__mo", "connector_gmail__mo__work", "payments/card/mo", "payments/link/mo", "connector_mo_tool_1a2b3c4d"];
         for n in mine {
             s.k.vault.put(n, "mo's").unwrap();
         }

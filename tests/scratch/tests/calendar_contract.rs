@@ -16,8 +16,9 @@
 //! tells no one; the one event it adds it deletes.
 
 use magnus::apps::{CallError, CallOutput};
-use magnus::brokered::Brokered;
+use magnus::brokered::{Brokered, Whose};
 use magnus::config;
+use magnus::connectors::AccountRef;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -84,11 +85,11 @@ async fn calendar_s_tools_do_what_they_say_against_calendar() {
 
     // Calendar itself, reached from the microVM over TLS it checks: a token
     // Google does not know is said as a sign-in to do again.
-    let r = b.call(&c, "contract", Some("ya29.not-a-token"), None, "list_calendars", &json!({}), &|| Ok(())).await.unwrap();
+    let r = b.call(&c, &AccountRef::primary("contract"), Some("ya29.not-a-token"), None, "list_calendars", &json!({}), &|| Ok(())).await.unwrap();
     assert!(r.is_error && r.text.contains("Google Calendar rejected the sign-in"), "{}", r.text);
 
     let Some([refresh, secret]) = account else {
-        b.stop(None, None).await;
+        b.stop(None, Whose::Everyone).await;
         return;
     };
 
@@ -96,7 +97,7 @@ async fn calendar_s_tools_do_what_they_say_against_calendar() {
     let call = |tool: &'static str, args: Value| {
         let (b, c, token) = (&b, &c, token.clone());
         async move {
-            let r: Result<CallOutput, CallError> = b.call(c, "contract", Some(&token), None, tool, &args, &|| Ok(())).await;
+            let r: Result<CallOutput, CallError> = b.call(c, &AccountRef::primary("contract"), Some(&token), None, tool, &args, &|| Ok(())).await;
             let r = r.unwrap_or_else(|e| panic!("{tool}: {e:?}"));
             assert!(!r.is_error, "{tool}: {}", r.text);
             r.structured.unwrap_or_else(|| panic!("{tool}: no structured answer"))
@@ -127,5 +128,5 @@ async fn calendar_s_tools_do_what_they_say_against_calendar() {
     let free = call("suggest_time", json!({ "start_time": start, "end_time": end, "duration_minutes": 30 })).await;
     assert!(free["suggestions"].as_array().unwrap().is_empty(), "the hour it holds is not busy: {free}");
     assert_eq!(call("delete_event", json!({ "event_id": id, "notify": false })).await["deleted"], true);
-    b.stop(None, None).await;
+    b.stop(None, Whose::Everyone).await;
 }

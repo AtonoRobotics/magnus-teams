@@ -19,3 +19,5 @@ local_voice 0
 new_run 0
 shared_place_tests 0
 fact_refusal 0
+slotted_owner_keys 0
+channel_copies 0

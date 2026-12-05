@@ -296,11 +296,11 @@ impl Kernel {
         if let Some(c) = &f.connector {
             // Compare the live definition with the pin right before acting, so
             // a definition changed after it was listed cannot run (B10).
-            let person = match self.action_app_owner(&run, c, Some(&a.input)) {
+            let person = match self.resolve_account(&run, c, Some(&a.input)) {
                 Ok(o) => o,
                 Err(why) => return self.deny(a, "policy", &why, false, None).await,
             };
-            if !self.connected(c, &person) {
+            if !self.signed_in(c, &person) {
                 return self
                     .deny(
                         a,
@@ -385,11 +385,11 @@ impl Kernel {
         }
         // The person's own sign-in (or selected account slot), or in a shared thread the workspace's, never anyone else's.
         let person = match f.connector.as_ref() {
-            Some(c) => match self.action_app_owner(&run, c, Some(&a.input)) {
+            Some(c) => match self.resolve_account(&run, c, Some(&a.input)) {
                 Ok(o) => o,
                 Err(why) => return self.deny(a, "policy", &why, false, None).await,
             },
-            None => run.person.clone(),
+            None => crate::connectors::AccountRef::primary(&run.person),
         };
         // Taken before the sign-in is: a brokered call that waits while its
         // microVM is stopped (Disconnect, deletion, the kill switch) sees it
@@ -399,7 +399,7 @@ impl Kernel {
             Some(c) => match self.connector_secret(c, &person).await? {
                 Some(s) => Some(s),
                 None => {
-                    let why = if self.lapsed(c, &person) {
+                    let why = if self.account_lapsed(c, &person) {
                         format!("{} no longer accepts the sign-in of the person this task is for: offer_app puts its card in front of them to sign in again", f.app)
                     } else {
                         format!("{} is not connected for the person this task is for (or their sign-in expired): they sign in again in the Library, or offer_app puts its card in front of them", f.app)
@@ -441,7 +441,7 @@ impl Kernel {
                 Ok(Answer { taint: Some(memory_taint(&hits)), ..Answer::of(memory_result(&hits)) })
             }
         } else {
-            self.call(a, &f, bearer, &key, stops).await.map(Answer::of)
+            self.call(a, &f, bearer, &person, &key, stops).await.map(Answer::of)
         };
         let clean = |t: &str| match bearer {
             Some(s) => redact(t, s),
@@ -477,7 +477,7 @@ impl Kernel {
                 match self.reconcile(a, &f, &key).await? {
                     Gate::Pass => {
                         // The resend's answer is finished as a first try's is.
-                        match self.call(a, &f, bearer, &key, stops).await {
+                        match self.call(a, &f, bearer, &person, &key, stops).await {
                             Ok(answer) => self.finish(a, &f, shown.as_ref(), bearer, key, Answer::of(answer)).await,
                             Err(e) => {
                                 let m = match e {
@@ -497,14 +497,14 @@ impl Kernel {
     /// The live definition, screened right before acting, so one changed
     /// after it was listed cannot run unscreened (spec rev 140). The error
     /// says whether trying again may work.
-    pub(crate) async fn check_pin(&self, c: &Connector, f: &Facts, person: &str, run: &str) -> std::result::Result<(), (String, bool)> {
-        let secret = self.connector_secret(c, person).await.ok().flatten();
+    pub(crate) async fn check_pin(&self, c: &Connector, f: &Facts, account: &crate::connectors::AccountRef, run: &str) -> std::result::Result<(), (String, bool)> {
+        let secret = self.connector_secret(c, account).await.ok().flatten();
         let live = self.app_tools(c, secret.as_ref().map(|s| s.expose())).await.map_err(|e| (format!("could not read {}'s tool definitions ({e})", f.app), true))?;
         let Some(t) = live.iter().find(|t| t.name == f.remote) else { return Err((format!("{} no longer offers {}", f.app, f.remote), true)) };
         if let Err(e) = self.pin(c, &f.name, t, Some(run).filter(|r| !r.is_empty())).await {
             return Err((format!("could not screen the tool definition: {e}"), true));
         }
-        self.tool_refusal(&f.name, person).map_or(Ok(()), |why| Err((why, false)))
+        self.tool_refusal(&f.name, &account.key()).map_or(Ok(()), |why| Err((why, false)))
     }
 
     async fn lease(&self, a: &Action, f: &Facts) -> Result<Gate> {
@@ -578,12 +578,13 @@ impl Kernel {
         let facts = ToolFacts::from(f);
         let outcome = policy::decide(&policies, person, Some(&run.task), &facts, untrusted, private)?;
         // A policy's ask is no longer an ask of its own (spec rev 140): Auto
-        // Review judges every boundary action. Only its denials stand here.
-        if let Outcome::Deny { reason, rule } = outcome {
-            return Ok(Err(self.deny(a, "policy", &reason, false, rule).await?));
+        // Review judges every boundary action. Only its denials stand here,
+        // except on the person's own computer, whose gate asks the person.
+        if let Outcome::Deny { reason, rule } = &outcome {
+            return Ok(Err(self.deny(a, "policy", reason, false, rule.clone()).await?));
         }
         let mut ask = None;
-        match self.local_gate(a, f, person) {
+        match self.their_computer_gate(a, f, person, &outcome) {
             Some(Err(why)) => return Ok(Err(self.deny(a, "policy", &why, false, None).await?)),
             Some(Ok(asked)) => ask = Some(asked),
             None => {}

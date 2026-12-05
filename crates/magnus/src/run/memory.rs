@@ -121,7 +121,7 @@ impl Kernel {
         let mut n = 0;
         for b in blocks {
             // Only what it was offered; the boundary refuses anything else too.
-            if let Block::ToolCall { name, input, .. } = b {
+            if let Some((_, name, input)) = crate::tool_registry::Call::of(&b).and_then(crate::tool_registry::Call::into_tool) {
                 if name != "memory_write" && name != "memory_forget" {
                     continue;
                 }

@@ -95,9 +95,9 @@ pub(crate) fn jpeg(p: &Picture) -> Result<Vec<u8>> {
     for q in QUALITIES {
         let mut out = Vec::new();
         jpeg_encoder::Encoder::new(&mut out, q).encode(&p.rgb, w, h, jpeg_encoder::ColorType::Rgb).context("the picture could not be made a JPEG")?;
-        if out.len() <= crate::capture::MAX_IMAGE_BYTES {
+        if out.len() <= magnus_local_proto::MAX_IMAGE_BYTES {
             return Ok(out);
         }
     }
-    bail!("the picture of the screen is larger than {} bytes even at the lowest quality", crate::capture::MAX_IMAGE_BYTES)
+    bail!("the picture of the screen is larger than {} bytes even at the lowest quality", magnus_local_proto::MAX_IMAGE_BYTES)
 }

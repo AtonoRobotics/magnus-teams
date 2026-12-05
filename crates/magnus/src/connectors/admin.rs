@@ -5,8 +5,8 @@
 use super::discovery::{asks_sign_in, discover, own_name};
 use super::requests::AddConnector;
 use super::routes::name_from;
-use super::standing::revoke;
-use super::{credential_name, is_sign_in_of, title, SignInOwner, OAUTH};
+use super::standing::{revoke, KEPT_FOR_SUITE};
+use super::{credential_name, is_sign_in_of, title, AccountRef, OAUTH};
 use crate::config::Connector;
 use crate::events::Ev;
 use crate::kernel::Kernel;
@@ -76,7 +76,7 @@ impl Kernel {
                 };
                 let at = key.as_ref().and_then(|k| changed.get(k)).map(|(_, at)| *at);
                 // People only: a shared project's own sign-in is not a person's.
-                let signed_in = vault.iter().filter(|n| matches!(SignInOwner::of_name(n, &c.name), Some(SignInOwner::Person(_)))).count();
+                let signed_in = vault.iter().filter(|n| AccountRef::of_name(n).is_some_and(|(app, a)| app == c.name && a.person().is_some())).count();
                 let last_used = people.iter().filter_map(|p| self.recent_uses(&c.name, p, 1).first().and_then(|u| u["at"].as_str().map(String::from))).max();
                 // Its tools are accepted when someone connects it (spec rev
                 // 140): nothing waits on an admin's review.
@@ -234,7 +234,10 @@ impl Kernel {
             let removed = if is_sign_in_of(&cred, &c.name) { self.connecting.store.end(&self.vault, &cred) } else { self.vault.remove(&cred) };
             match removed.map_err(failed)? {
                 Some(s) if c.auth.as_deref() == Some(OAUTH) => {
-                    let (done, detail) = revoke(self, s.expose()).await;
+                    // A grant another of the owner's apps still signs in
+                    // with is kept at the provider, as `disconnect` keeps it.
+                    let shared = AccountRef::of_name(&cred).is_some_and(|(app, a)| self.shares_grant(&app, &a, s.expose()));
+                    let (done, detail) = if shared { (false, format!("{KEPT_FOR_SUITE}: another connected app still uses this sign-in")) } else { revoke(self, s.expose()).await };
                     tracing::info!("{}: revoked {cred} {done}: {detail}", c.name);
                     n += 1;
                 }

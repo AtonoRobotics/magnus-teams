@@ -128,7 +128,8 @@ fn read(path: &Path) -> Result<String> {
     if size > MAX_FILE_BYTES {
         bail!("{} is {size} bytes, over the limit of {MAX_FILE_BYTES}", path.display());
     }
-    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
+    // Within what one answer may carry, and saying so where cut.
+    Ok(magnus_local_proto::cut(&String::from_utf8_lossy(&std::fs::read(path)?)))
 }
 
 /// A write that cannot overwrite: this is the one a reviewer may clear alone.
@@ -207,7 +208,8 @@ async fn exec(command: &str, cwd: &Path, folders: &Folders, bwrap: &Path, networ
 /// One at a time also means no job's symlink can race another job's check.
 pub async fn serve(cfg: Config) -> Result<()> {
     let http = tls::apply(reqwest::Client::builder().timeout(REQUEST_TIMEOUT_SECS), &cfg.trust)?.build()?;
-    let register = json!({ "name": cfg.name, "mode": cfg.mode, "folders": cfg.folders.list() });
+    // The system names the rules its folders' paths follow.
+    let register = json!({ "name": cfg.name, "mode": cfg.mode, "folders": cfg.folders.list(), "os": std::env::consts::OS });
     let reply: Value = http.post(format!("{}/v1/local/computers", cfg.server)).bearer_auth(&cfg.token).json(&register).send().await?.error_for_status()?.json().await?;
     let id = reply["id"].as_str().context("the server gave no id")?.to_string();
     loop {
@@ -299,6 +301,17 @@ mod tests {
         std::fs::write(granted.join("real"), "x").unwrap();
         symlink(granted.join("real"), granted.join("link")).unwrap();
         assert_eq!(f.resolve(&granted.join("link")).unwrap(), granted.join("real"));
+    }
+
+    /// A file longer than one answer may carry arrives cut, and says so.
+    #[test]
+    fn a_long_file_is_read_cut_and_says_so() {
+        let (_d, granted, _o, _f) = setup();
+        let file = granted.join("long.txt");
+        std::fs::write(&file, "x".repeat(magnus_local_proto::MAX_TEXT_BYTES + 10)).unwrap();
+        let text = read(&file).unwrap();
+        assert!(text.len() < magnus_local_proto::MAX_TEXT_BYTES + 200);
+        assert!(text.ends_with("are shown]"), "{}", &text[text.len() - 100..]);
     }
 
     #[test]
