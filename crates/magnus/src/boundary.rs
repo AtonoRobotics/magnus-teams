@@ -435,7 +435,7 @@ impl Kernel {
             // Where others read what the run says, the person's memory is
             // not searched (`audience`).
             if let Some(closed) = self.memory_closed(&a.run) {
-                Ok(Answer::of((closed.into(), false, None)))
+                Ok(Answer::of((closed.into(), true, None)))
             } else {
                 let hits = self.memory_hits(&a.run, a.input["query"].as_str().unwrap_or_default()).await?;
                 Ok(Answer { taint: Some(memory_taint(&hits)), ..Answer::of(memory_result(&hits)) })

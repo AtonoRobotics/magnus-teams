@@ -114,7 +114,8 @@ fn says_the_same(f: &Filing<'_>, m: &Remembered) -> bool {
 
 impl Kernel {
     /// File a fact of `f.person`'s. The same fact already kept at least as
-    /// clean is the one kept. The same fact kept only from a less clean run
+    /// clean, or tainted in another way, is the one kept. The same fact kept
+    /// only from a strictly less clean run
     /// (one that read a page, or private data) does not stand in for this
     /// one: it is filed, and the tainted copy goes to the person's trash, so
     /// their own words are loaded into later runs and searched as clean.
@@ -134,7 +135,11 @@ impl Kernel {
         };
         let known = self.remembered(f.person, |_| true).await?;
         let same: Vec<&Remembered> = known.iter().filter(|m| says_the_same(&f, m)).collect();
-        if let Some(kept) = same.iter().find(|m| m.entry.label.join(label) == label) {
+        // A copy stands in for this one unless it is strictly less clean:
+        // one tainted in another way (private where this one read a page)
+        // is kept as it is, so no copy loses a label to a later write.
+        let stands_in = |m: &Remembered| m.entry.label == label || m.entry.label.join(label) != m.entry.label;
+        if let Some(kept) = same.iter().find(|m| m.entry.label.join(label) == label).or_else(|| same.iter().find(|m| stands_in(m))) {
             return Ok(Filed::Known(kept.entry.id.clone()));
         }
         let id = new_id("mem");

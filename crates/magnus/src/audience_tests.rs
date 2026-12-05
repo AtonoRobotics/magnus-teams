@@ -193,7 +193,7 @@ async fn memory_search_in_a_slack_mention_does_not_reach_the_thread_at() {
     peanuts(&s).await;
     let run = asked_in(&s, in_thread()).await;
     let (found, is_error) = act(&s, &run, 1, "memory_search", json!({ "query": "allergies" })).await;
-    assert_eq!((found.as_str(), is_error), (MEMORY_NOT_HERE, false));
+    assert_eq!((found.as_str(), is_error), (MEMORY_NOT_HERE, true), "every memory tool refuses alike where others read");
     assert!(s.k.memory_hits(&run, "peanuts").await.unwrap().is_empty(), "the person's memory was searched in a Slack mention");
     let r = run_of(&s, &run);
     assert!(!r.private && !r.read_private, "{r:?}");

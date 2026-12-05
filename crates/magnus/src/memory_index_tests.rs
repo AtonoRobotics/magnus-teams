@@ -75,6 +75,25 @@ async fn a_fact_is_the_same_only_as_one_at_least_as_clean() {
     s.done().await;
 }
 
+/// A run that read a page filed the same fact as a copy from the person's
+/// private mail: neither is cleaner, yet the private copy went to the trash
+/// and the fact lived on labelled not private. A copy tainted in another way
+/// now stands in, and keeps its label.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_tainted_another_way_keeps_its_label() {
+    let s = server_with("", |_| Router::new()).await;
+    filed_by_a_run(&s, "m_mail", PEANUTS, Label { untrusted: false, private: true }).await;
+    let run = idle_run(&s).await;
+    let mut r = s.k.read(|st| st.runs[&run].clone());
+    (r.untrusted, r.private) = (true, false);
+    let filed = s.k.file_fact(Filing { teller: Teller::Run { run: &r, pass: false }, ..person(PEANUTS) }).await.unwrap();
+    assert_eq!(filed, Filed::Known("m_mail".into()));
+    let kept = s.k.read(|st| st.current_memory("mo").into_iter().map(|m| (m.id, m.label)).collect::<Vec<_>>());
+    assert_eq!(kept, vec![("m_mail".to_string(), Label { untrusted: false, private: true })]);
+    assert!(!s.k.read(|st| st.trash.contains("m_mail")), "the private copy went to the trash");
+    s.done().await;
+}
+
 /// The model's memory_write took 300 characters, the API 4,000 and About
 /// you had no rule of its own: a fact too long to load was remembered and
 /// never shown. One rule now, for every writer.

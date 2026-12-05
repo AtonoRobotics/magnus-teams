@@ -256,7 +256,7 @@ impl Kernel {
             // execute() answers memory_search itself, with its taint from the same lookup.
             Op::MemoryForget => Ok(self.memory_forget(&a.run, &s("id")).await?),
             Op::MemorySearch => match self.memory_closed(&a.run) {
-                Some(closed) => Ok((closed.into(), false, None)),
+                Some(closed) => Ok((closed.into(), true, None)),
                 None => Ok(crate::boundary::memory_result(&self.memory_hits(&a.run, &s("query")).await?)),
             },
             Op::KnowledgeSearch => Ok(self.knowledge_search(&a.run, &s("query")).await?),
