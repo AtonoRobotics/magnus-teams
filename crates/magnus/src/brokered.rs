@@ -194,7 +194,7 @@ type StopScope = (Option<String>, Covered);
 /// Whose instances a `stop` covers: everyone's, every account of one
 /// owner's (a person erased or halted), or one account's (a Disconnect).
 #[derive(Clone, Copy)]
-pub(crate) enum Whose<'a> {
+pub enum Whose<'a> {
     Everyone,
     Owner(&'a SignInOwner),
     Account(&'a AccountRef),
@@ -337,7 +337,7 @@ impl Brokered {
 
     /// How many stops have covered this account's instance of `app`: a
     /// call takes it before its token, and sends nothing if it has changed.
-    pub(crate) fn generation(&self, app: &str, account: &AccountRef) -> u64 {
+    pub fn generation(&self, app: &str, account: &AccountRef) -> u64 {
         let s = self.stops.lock().unwrap_or_else(|e| e.into_inner());
         let whose = [Whose::Everyone, Whose::Owner(&account.owner), Whose::Account(account)];
         [None, Some(app.to_string())].into_iter().flat_map(|a| whose.iter().map(move |w| (a.clone(), w.covered()))).map(|k| s.get(&k).copied().unwrap_or(0)).sum()
@@ -400,7 +400,7 @@ impl Brokered {
     /// `fence` says otherwise once the call has its microVM and again just
     /// before it sends.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn call(
+    pub async fn call(
         &self,
         c: &Connector,
         account: &AccountRef,
@@ -472,7 +472,7 @@ impl Brokered {
 
     /// Stop the instances of one connector (or every one) that `whose`
     /// covers. How many were stopped.
-    pub(crate) async fn stop(&self, app: Option<&str>, whose: Whose<'_>) -> usize {
+    pub async fn stop(&self, app: Option<&str>, whose: Whose<'_>) -> usize {
         let mut m = self.instances.lock().await;
         *self.stops.lock().unwrap_or_else(|e| e.into_inner()).entry((app.map(String::from), whose.covered())).or_default() += 1;
         let gone: Vec<Key> = m.keys().filter(|(a, acct)| app.is_none_or(|x| x == a) && whose.covers(acct)).cloned().collect();

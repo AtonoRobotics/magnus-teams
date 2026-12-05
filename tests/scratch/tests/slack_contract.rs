@@ -14,8 +14,9 @@
 //! `MAGNUS_REQUIRE_CONTRACTS` it fails instead (`magnus_scratch::contract`).
 
 use magnus::apps::{CallError, CallOutput};
-use magnus::brokered::Brokered;
+use magnus::brokered::{Brokered, Whose};
 use magnus::config;
+use magnus::connectors::AccountRef;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -82,18 +83,18 @@ async fn slacks_tools_do_what_they_say_against_slack() {
     classed.sort();
     assert_eq!(l, classed);
 
-    let r = b.call(&c, "contract", Some("xoxp-not-a-token"), None, "lookup_user", &json!({ "user": "USLACKBOT" }), &|| Ok(())).await.unwrap();
+    let r = b.call(&c, &AccountRef::primary("contract"), Some("xoxp-not-a-token"), None, "lookup_user", &json!({ "user": "USLACKBOT" }), &|| Ok(())).await.unwrap();
     assert!(r.is_error && r.text.contains("Sign in again"), "{}", r.text);
 
     let Some([refresh, secret, channel]) = account else {
-        b.stop(None, None).await;
+        b.stop(None, Whose::Everyone).await;
         return;
     };
     let token = access_token(&refresh, &secret).await;
     let call = |tool: &'static str, args: Value| {
         let (b, c, token) = (&b, &c, token.clone());
         async move {
-            let r: Result<CallOutput, CallError> = b.call(c, "contract", Some(&token), None, tool, &args, &|| Ok(())).await;
+            let r: Result<CallOutput, CallError> = b.call(c, &AccountRef::primary("contract"), Some(&token), None, tool, &args, &|| Ok(())).await;
             let r = r.unwrap_or_else(|e| panic!("{tool}: {e:?}"));
             assert!(!r.is_error, "{tool}: {}", r.text);
             r.structured.unwrap_or_else(|| panic!("{tool}: no structured answer"))
@@ -110,5 +111,5 @@ async fn slacks_tools_do_what_they_say_against_slack() {
     let text = format!("Magnus contract test {}", uuid::Uuid::new_v4());
     let posted = call("post_message", json!({ "channel": channel, "text": text })).await;
     assert!(posted["ts"].as_str().is_some_and(|t| !t.is_empty()), "{posted}");
-    b.stop(None, None).await;
+    b.stop(None, Whose::Everyone).await;
 }

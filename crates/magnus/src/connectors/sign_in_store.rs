@@ -72,7 +72,7 @@ impl AccountSlot {
 
 /// Whose a sign-in to an app is: a person's own, or a shared project's.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum SignInOwner {
+pub enum SignInOwner {
     Person(String),
     Project(String),
 }
@@ -100,24 +100,24 @@ impl SignInOwner {
 /// (the primary, or a named slot). Every sign-in's vault name is made from
 /// one and read back into one here, so no caller reads a name itself.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct AccountRef {
-    pub(crate) owner: SignInOwner,
-    pub(crate) slot: Option<AccountSlot>,
+pub struct AccountRef {
+    pub owner: SignInOwner,
+    pub slot: Option<AccountSlot>,
 }
 
 impl AccountRef {
-    pub(crate) fn new(owner: SignInOwner, slot: Option<AccountSlot>) -> AccountRef {
+    pub fn new(owner: SignInOwner, slot: Option<AccountSlot>) -> AccountRef {
         AccountRef { owner, slot }
     }
 
     /// The primary account of the owner whose key this is.
-    pub(crate) fn primary(owner_key: &str) -> AccountRef {
+    pub fn primary(owner_key: &str) -> AccountRef {
         AccountRef::new(SignInOwner::of_key(owner_key), None)
     }
 
     /// The owner's key with the slot, as it stands in a vault name and in
     /// a sign-in waiting for its code: `mo`, `mo__work`, `workspace:w1__eu`.
-    pub(crate) fn key(&self) -> String {
+    pub fn key(&self) -> String {
         match &self.slot {
             Some(s) => format!("{}__{}", self.owner.key(), s.as_str()),
             None => self.owner.key(),
