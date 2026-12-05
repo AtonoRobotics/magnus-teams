@@ -50,10 +50,41 @@ async fn read_head(from: &mut (impl AsyncBufRead + Unpin)) -> Result<Option<Head
     }
     let text = String::from_utf8(raw).context("a request head is not text")?;
     let mut lines = text.split("\r\n").flat_map(|l| l.split('\n'));
-    let mut first = lines.next().unwrap_or_default().split(' ');
+    let request_line = lines.next().unwrap_or_default();
+    anyhow::ensure!(!request_line.contains('\r'), "a bare CR in a request head");
+    let mut first = request_line.split(' ');
     let (Some(method), Some(target), Some(_)) = (first.next(), first.next(), first.next()) else { bail!("not an HTTP request") };
-    let headers = lines.filter_map(|l| l.split_once(':')).map(|(n, v)| (n.trim().to_string(), v.trim().to_string())).collect();
+    let mut headers = Vec::new();
+    for line in lines {
+        anyhow::ensure!(!line.contains('\r'), "a bare CR in a request head");
+        if let Some((n, v)) = line.split_once(':') {
+            headers.push((n.trim().to_string(), v.trim().to_string()));
+        }
+    }
     Ok(Some(Head { method: method.to_string(), target: target.to_string(), headers }))
+}
+
+fn validated_content_length(head: &Head) -> Result<u64> {
+    anyhow::ensure!(head.header("transfer-encoding").is_none(), "a Transfer-Encoding request body is not carried");
+    let mut lengths = head.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.as_str());
+    let Some(first) = lengths.next() else { return Ok(0) };
+    anyhow::ensure!(lengths.next().is_none(), "multiple Content-Length headers");
+    let length: u64 = first.parse().context("a bad Content-Length")?;
+    anyhow::ensure!(length <= MAX_BODY_BYTES, "a request body is too long");
+    Ok(length)
+}
+
+fn host_header(host: &str, port: u16, tls: bool) -> String {
+    let formatted = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
+    if (tls && port == 443) || (!tls && port == 80) {
+        formatted
+    } else {
+        format!("{formatted}:{port}")
+    }
+}
+
+fn rewrite_response_head(without_connection: &str) -> String {
+    format!("{}\r\nConnection: close\r\n\r\n", without_connection.trim_end_matches(['\r', '\n']))
 }
 
 async fn respond(to: &mut (impl AsyncWrite + Unpin), status: &str, extra: &str, body: &str) -> Result<()> {
@@ -137,7 +168,7 @@ async fn request<S: AsyncRead + AsyncWrite + Unpin>(proxy: &Proxy, computer: &st
         tracing::error!("egress of computer {computer} not sent, its record failed: {e:#}");
         return respond(stream.get_mut(), "502 Bad Gateway", "", "the request could not be recorded, so it was not sent\n").await;
     }
-    let result = forward(proxy, computer, stream, &head, Upstream { host, address, tls }, scrubber).await;
+    let result = forward(proxy, computer, stream, &head, Upstream { host, port, address, tls }, scrubber).await;
     let detail = match &result {
         Ok(status) => status.clone(),
         Err(e) => format!("{e:#}"),
@@ -167,6 +198,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
 struct Upstream<'a> {
     host: &'a str,
+    port: u16,
     address: SocketAddr,
     tls: bool,
 }
@@ -180,14 +212,17 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     to: Upstream<'_>,
     mut scrubber: surrogate::Scrubber,
 ) -> Result<String> {
-    let Upstream { host, address, tls } = to;
-    let length: u64 = head.header("content-length").map(str::parse).transpose().context("a bad Content-Length")?.unwrap_or(0);
-    anyhow::ensure!(length <= MAX_BODY_BYTES, "a request body is too long");
-    anyhow::ensure!(!head.header("transfer-encoding").is_some_and(|v| v.to_ascii_lowercase().contains("chunked")), "a chunked request body is not carried");
+    let Upstream { host, port, address, tls } = to;
+    let length = validated_content_length(head)?;
     let tcp = tokio::time::timeout(UPSTREAM_WAIT_SECS, TcpStream::connect(address)).await.context("connecting took too long")??;
     let mut upstream: Box<dyn Stream> = if tls {
         let name = rustls::pki_types::ServerName::try_from(host.to_string()).context("a bad host name")?;
-        Box::new(tokio_rustls::TlsConnector::from(proxy.client_tls.clone()).connect(name, tcp).await.context("the destination's TLS")?)
+        Box::new(
+            tokio::time::timeout(HEAD_WAIT_SECS, tokio_rustls::TlsConnector::from(proxy.client_tls.clone()).connect(name, tcp))
+                .await
+                .context("the destination's TLS took too long")?
+                .context("the destination's TLS")?,
+        )
     } else {
         Box::new(tcp)
     };
@@ -207,7 +242,8 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     } else {
         None
     };
-    let mut out = format!("{} {} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n", head.method, head.target);
+    let host_value = host_header(host, port, tls);
+    let mut out = format!("{} {} HTTP/1.1\r\nHost: {host_value}\r\nConnection: close\r\n", head.method, head.target);
     for (name, value) in &head.headers {
         let lower = name.to_ascii_lowercase();
         // Plain text, so a page's markup or referenced script/style can be read
@@ -221,7 +257,7 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     upstream.write_all(out.as_bytes()).await?;
     if length > 0 {
         let mut body = (&mut *stream).take(length);
-        tokio::io::copy(&mut body, &mut upstream).await?;
+        tokio::time::timeout(UPSTREAM_WAIT_SECS, tokio::io::copy(&mut body, &mut upstream)).await.context("sending the request body took too long")??;
     }
     upstream.flush().await?;
 
@@ -246,8 +282,7 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     // Putting a surrogate back changes the length; the closing connection ends it.
     let keep = |l: &&str| !l.to_ascii_lowercase().starts_with("connection:") && !(scrubber.active() && l.to_ascii_lowercase().starts_with("content-length:"));
     let without_connection: String = scrubber.text(&text.split_inclusive('\n').filter(keep).collect::<String>());
-    let header_end = without_connection.len().saturating_sub(2);
-    stream.get_mut().write_all(format!("{}Connection: close\r\n\r\n", &without_connection[..header_end]).as_bytes()).await?;
+    stream.get_mut().write_all(rewrite_response_head(&without_connection).as_bytes()).await?;
 
     let mut seen = Vec::new();
     let code = status.split_whitespace().nth(1).unwrap_or_default();
@@ -323,6 +358,43 @@ mod tests {
         assert_eq!((head.method.as_str(), head.target.as_str(), head.header("x-y")), ("GET", "http://a.test/x", Some("z")));
         let mut bad = BufReader::new(&b"nonsense\r\n\r\n"[..]);
         assert!(read_head(&mut bad).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn bare_cr_in_request_head_is_rejected() {
+        let mut bad_line = BufReader::new(&b"GET /a\rb HTTP/1.1\r\nHost: a.test\r\n\r\n"[..]);
+        assert!(read_head(&mut bad_line).await.is_err());
+        let mut bad_header = BufReader::new(&b"GET / HTTP/1.1\r\nHost: a.test\r\nX-A: one\rtwo\r\n\r\n"[..]);
+        assert!(read_head(&mut bad_header).await.is_err());
+    }
+
+    #[test]
+    fn duplicate_content_length_and_transfer_encoding_are_rejected() {
+        let dup = Head { method: "POST".into(), target: "/".into(), headers: vec![("Content-Length".into(), "4".into()), ("content-length".into(), "8".into())] };
+        assert!(validated_content_length(&dup).is_err());
+
+        let te = Head { method: "POST".into(), target: "/".into(), headers: vec![("Transfer-Encoding".into(), "gzip".into())] };
+        assert!(validated_content_length(&te).is_err());
+
+        let ok = Head { method: "POST".into(), target: "/".into(), headers: vec![("Content-Length".into(), "12".into())] };
+        assert_eq!(validated_content_length(&ok).unwrap(), 12);
+    }
+
+    #[test]
+    fn rewrite_response_head_handles_crlf_lf_and_utf8() {
+        assert_eq!(rewrite_response_head("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n"), "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n");
+        assert_eq!(rewrite_response_head("HTTP/1.1 200 OK\nContent-Type: text/plain\n\n"), "HTTP/1.1 200 OK\nContent-Type: text/plain\r\nConnection: close\r\n\r\n");
+        assert_eq!(rewrite_response_head("HTTP/1.1 200 OK\r\nX-Note: caf\u{00e9}"), "HTTP/1.1 200 OK\r\nX-Note: caf\u{00e9}\r\nConnection: close\r\n\r\n");
+    }
+
+    #[test]
+    fn host_header_keeps_non_default_ports() {
+        assert_eq!(host_header("a.test", 80, false), "a.test");
+        assert_eq!(host_header("a.test", 443, true), "a.test");
+        assert_eq!(host_header("a.test", 8080, false), "a.test:8080");
+        assert_eq!(host_header("a.test", 8443, true), "a.test:8443");
+        assert_eq!(host_header("::1", 8080, false), "[::1]:8080");
+        assert_eq!(host_header("::1", 443, true), "[::1]");
     }
 
     #[test]
