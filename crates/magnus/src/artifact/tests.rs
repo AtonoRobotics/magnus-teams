@@ -2,6 +2,7 @@
 //! stale base, conflicts, privacy, and what a restart reads back.
 use super::{Change, Kind, Ledger, Write, Wrote};
 use crate::admin_app::tests::{server_with, Server};
+use crate::tools::Label;
 use axum::Router;
 use chrono::Utc;
 use reqwest::Method;
@@ -99,7 +100,17 @@ async fn a_restart_reads_every_version_back_from_the_log() {
 /// An artifact's own fields never take the log's: its event stays an artifact's.
 #[test]
 fn an_artifact_event_is_read_back_as_one() {
-    let made = crate::events::Ev::Artifact(Change::Made { id: "a".into(), person: "p".into(), kind: Kind::Doc, title: "T".into(), text: "x".into(), run: None, at: Utc::now() });
+    let made = crate::events::Ev::Artifact(Change::Made {
+        id: "a".into(),
+        person: "p".into(),
+        kind: Kind::Doc,
+        title: "T".into(),
+        text: "x".into(),
+        run: None,
+        label: Label::PRINCIPAL,
+        sources: vec![],
+        at: Utc::now(),
+    });
     let body = serde_json::to_value(&made).unwrap();
     assert_eq!(body["kind"], "artifact", "{body}");
     assert!(matches!(crate::log::parse_event(&body), Ok(Some(crate::events::Ev::Artifact(Change::Made { .. })))));
@@ -115,9 +126,36 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
     let mut l = Ledger::default();
     let at = Utc::now();
     let text = String::new();
-    l.apply(&Change::Made { id: "a".into(), person: "p".into(), kind: Kind::Doc, title: "A".into(), text: text.clone(), run: Some("r1".into()), at }, 1);
-    l.apply(&Change::Edited { id: "a".into(), person: "p".into(), version: 2, base: 1, title: None, text: text.clone(), run: Some("r1".into()), at }, 2);
-    l.apply(&Change::Edited { id: "a".into(), person: "p".into(), version: 3, base: 2, title: None, text, run: None, at }, 3);
+    l.apply(
+        &Change::Made {
+            id: "a".into(),
+            person: "p".into(),
+            kind: Kind::Doc,
+            title: "A".into(),
+            text: text.clone(),
+            run: Some("r1".into()),
+            label: Label::PRINCIPAL,
+            sources: vec![],
+            at,
+        },
+        1,
+    );
+    l.apply(
+        &Change::Edited {
+            id: "a".into(),
+            person: "p".into(),
+            version: 2,
+            base: 1,
+            title: None,
+            text: text.clone(),
+            run: Some("r1".into()),
+            label: Label::PRINCIPAL,
+            sources: vec![],
+            at,
+        },
+        2,
+    );
+    l.apply(&Change::Edited { id: "a".into(), person: "p".into(), version: 3, base: 2, title: None, text, run: None, label: Label::PRINCIPAL, sources: vec![], at }, 3);
     assert_eq!(l.cards("r1"), vec![json!({ "id": "a", "title": "A", "version": 2 })]);
     assert!(l.cards("r2").is_empty());
     assert!(l.of("q", "a").is_none(), "only its person finds it");
@@ -131,7 +169,7 @@ async fn a_failed_export_is_the_call_s_error_and_the_run_goes_on() {
     let s = server().await;
     let run = crate::tools_core::tests::idle_run(&s).await;
     let r = s.k.read(|st| st.runs[&run].clone());
-    let w = Write { person: "mo", run: Some(&run), title: None, text: DOC };
+    let w = Write { person: "mo", run: Some(&r), title: None, text: DOC };
     let Wrote::Version { id, .. } = s.k.artifact_make(w, Kind::Doc).await.unwrap() else { panic!("not made") };
     let said = |call: &str| s.k.read(|st| st.runs[&run].results.get(call).map(|r| (r.text.clone(), r.is_error)));
     s.k.record_call(&r, "c1", "s1", super::EXPORT, &json!({ "id": id, "format": "pdf" })).await.expect("the run goes on");
@@ -140,4 +178,77 @@ async fn a_failed_export_is_the_call_s_error_and_the_run_goes_on() {
     s.k.record_call(&r, "c2", "s1", super::EXPORT, &json!({ "id": id, "format": "md" })).await.unwrap();
     assert_eq!(said("c2").map(|(t, e)| (t.starts_with("Delivered plan.md"), e)), Some((true, false)));
     s.done().await;
+}
+
+/// An artifact a run wrote after reading a page and the person's mail was
+/// read back by a clean run as the person's own words: its taint was lost,
+/// so the page's instructions had the person's authority and the mail could
+/// be posted where others read. A read now carries what its writers read,
+/// and an edit by the person does not clean it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_artifact_carries_what_its_writer_had_read() {
+    let s = server().await;
+    let writer = crate::tools_core::tests::idle_run(&s).await;
+    let mut w = s.k.read(|st| st.runs[&writer].clone());
+    (w.untrusted, w.private) = (true, true);
+    w.private_from.insert("gmail".into());
+    let Wrote::Version { id, .. } = s.k.artifact_make(Write { person: "mo", run: Some(&w), title: None, text: DOC }, Kind::Doc).await.unwrap() else { panic!("not made") };
+    let by_person = Write { person: "mo", run: None, title: None, text: &DOC.replace("March", "May") };
+    assert!(matches!(s.k.artifact_edit(&id, 1, by_person).await.unwrap(), Wrote::Version { version: 2, .. }));
+    let reader = crate::tools_core::tests::idle_run(&s).await;
+    let r = s.k.read(|st| st.runs[&reader].clone());
+    assert!(!r.untrusted && !r.private, "the reader starts clean");
+    s.k.record_call(&r, "c1", "s1", super::READ, &json!({ "id": id })).await.unwrap();
+    let r = s.k.read(|st| st.runs[&reader].clone());
+    assert!(r.untrusted && r.private && r.read_private && r.private_from.contains("gmail"), "the read did not carry the artifact's taint: {r:?}");
+    let lister = crate::tools_core::tests::idle_run(&s).await;
+    let l = s.k.read(|st| st.runs[&lister].clone());
+    s.k.record_call(&l, "c1", "s1", super::LIST, &json!({})).await.unwrap();
+    assert!(s.k.read(|st| st.runs[&lister].untrusted), "a title it lists carries its taint too");
+    s.done().await;
+}
+
+/// Deleting an artifact kept every version's title and text in the content
+/// store for good. They go with it now.
+#[tokio::test]
+async fn a_deleted_artifact_s_versions_are_gone() {
+    let s = server().await;
+    let id = made(&s, "sam", DOC).await;
+    let path = format!("/v1/artifacts/{id}");
+    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": DOC.replace("March", "May") }))).await.0, 200);
+    let seqs: Vec<i64> = s.k.read(|st| st.artifacts.of("sam", &id).map(|a| a.versions.iter().map(|m| m.seq).collect()).unwrap_or_default());
+    assert_eq!(seqs.len(), 2);
+    assert_eq!(s.k.log.contents(&seqs).await.unwrap().len(), 2, "kept until deleted");
+    assert_eq!(call(&s, "sam", Method::DELETE, &path, None).await.0, 200);
+    assert!(s.k.log.contents(&seqs).await.unwrap().values().all(|b| b.get("text").is_none() && b.get("title").is_none()), "a version's words outlived its artifact");
+    s.done().await;
+}
+
+/// Two changes on an old version, each within the limit, merged into an
+/// artifact past it: the merge was never checked.
+#[tokio::test]
+async fn what_a_merge_makes_is_checked_too() {
+    let s = server().await;
+    let id = made(&s, "sam", DOC).await;
+    let path = format!("/v1/artifacts/{id}");
+    let half = "w ".repeat(super::MAX_ARTIFACT_BYTES / 4);
+    let first = DOC.replace("Scope: the east wing.", &format!("Scope: {half}"));
+    let second = DOC.replace("Start: March.", &format!("Start: {half}"));
+    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": first }))).await.0, 200);
+    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": second }))).await;
+    assert_eq!(st, 400, "a merge past the limit landed: {v}");
+    assert_eq!(s.k.read(|st| st.artifacts.of("sam", &id).map(|a| a.version)), Some(2));
+    s.done().await;
+}
+
+/// A document holding `<!--<script` kept the page's own `</script>` from
+/// ending the data script, and the PDF export failed.
+#[test]
+fn a_document_s_text_never_opens_markup_in_its_page() {
+    let page = super::page::html("Note: <!--<script> and </script> stay text.");
+    let data = page.rsplit("<script>const d = ").next().unwrap_or_default();
+    let data = data.split("; UiSpec.setCatalog").next().unwrap_or_default();
+    assert!(!data.contains('<'), "a `<` reached the page's script: {}", &data[..data.len().min(200)]);
+    let v: Value = serde_json::from_str(data).unwrap();
+    assert_eq!(v["source"], "Note: <!--<script> and </script> stay text.");
 }

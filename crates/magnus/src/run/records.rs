@@ -18,6 +18,21 @@ impl Kernel {
 
     /// A record's result, with what the app draws from it (`data`).
     pub(crate) async fn result_with(&self, run: &str, call_id: &str, text: impl Into<String>, is_error: bool, data: Option<Value>) -> Result<()> {
+        self.result_labelled(run, call_id, text, is_error, data, Label::PRINCIPAL, vec![]).await
+    }
+
+    /// A result whose text carries `label`, as the content it shows came in
+    /// (an artifact a tainted run wrote): the run reading it takes it on.
+    pub(crate) async fn result_labelled(
+        &self,
+        run: &str,
+        call_id: &str,
+        text: impl Into<String>,
+        is_error: bool,
+        data: Option<Value>,
+        label: Label,
+        sources: Vec<String>,
+    ) -> Result<()> {
         self.emit(
             "kernel",
             Ev::ToolResult {
@@ -27,9 +42,9 @@ impl Kernel {
                 status: if is_error { "failed".into() } else { "done".into() },
                 text: text.into(),
                 is_error,
-                label: Label::PRINCIPAL,
+                label,
                 data,
-                sources: vec![],
+                sources,
                 check: false,
             },
         )

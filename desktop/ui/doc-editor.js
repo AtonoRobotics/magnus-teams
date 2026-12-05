@@ -9,6 +9,8 @@ const DocEditor = (() => {
 
   /**
    * Open the document editor modal.
+   * onSave may resolve to the text the document holds now (a save merged
+   * with changes made since): the editor then shows that text.
    * @param {{ title?: string, content?: string, onSave?: (text: string) => Promise<any>, onAsk?: (prompt: string, text: string) => void }} [o]
    */
   function open(o = {}) {
@@ -65,7 +67,8 @@ const DocEditor = (() => {
       saving = true;
       syncStatus();
       try {
-        await o.onSave(docText);
+        const now = await o.onSave(docText);
+        if (typeof now === "string") { docText = now; if (ed) ed.value = now; }
         savedText = docText;
         if (typeof toast === "function") toast("Saved.");
       } catch (err) {

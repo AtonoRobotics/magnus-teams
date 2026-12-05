@@ -8,7 +8,7 @@ use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use crate::run::Flow;
 use crate::state::Run;
-use crate::tools::obj;
+use crate::tools::{obj, Label};
 use crate::ui::docs;
 use anyhow::Result;
 use base64::Engine;
@@ -60,6 +60,10 @@ fn said(w: Wrote) -> Said {
     }
 }
 
+fn s_id(input: &Value) -> &str {
+    input["id"].as_str().unwrap_or_default()
+}
+
 /// The file name an artifact exports as.
 fn file_name(title: &str, ext: &str) -> String {
     let slug: String = title.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
@@ -72,15 +76,25 @@ impl Kernel {
     pub(crate) async fn artifact_record(&self, run: &Run, call_id: &str, name: &str, input: &Value) -> Option<Result<Flow>> {
         let s = |k: &str| input[k].as_str().unwrap_or_default();
         let done = match name {
-            CREATE => self.artifact_make(Write { person: &run.person, run: Some(&run.id), title: input["title"].as_str(), text: s("text") }, Kind::Doc).await.map(said),
+            CREATE => self.artifact_make(Write { person: &run.person, run: Some(run), title: input["title"].as_str(), text: s("text") }, Kind::Doc).await.map(said),
             docs::EDIT_TOOL => self.edit_called(run, s("id"), s("find"), s("replace")).await,
             READ => Ok(self.read_called(&run.person, s("id"), input["section"].as_str())),
             LIST => Ok(self.list_called(&run.person)),
             EXPORT => self.export_called(run, s("id"), s("format")).await,
             _ => return None,
         };
+        // What the model is shown of an artifact carries what its writers
+        // had read: a read of one a tainted run wrote taints this run too.
+        let (label, sources) = match name {
+            READ => self.read(|s| s.artifacts.of(&run.person, s_id(input)).map(|a| (a.label, a.sources.iter().cloned().collect())).unwrap_or_default()),
+            LIST => self.read(|s| {
+                let all = s.artifacts.list(&run.person);
+                (all.iter().fold(Label::PRINCIPAL, |l, a| l.join(a.label)), all.iter().flat_map(|a| a.sources.iter().cloned()).collect())
+            }),
+            _ => (Label::PRINCIPAL, vec![]),
+        };
         Some(match done {
-            Ok((text, is_error, data)) => self.result_with(&run.id, call_id, text, is_error, data).await.map(|()| Flow::Continue),
+            Ok((text, is_error, data)) => self.result_labelled(&run.id, call_id, text, is_error, data, label, sources).await.map(|()| Flow::Continue),
             Err(e) => Err(e),
         })
     }
@@ -90,7 +104,7 @@ impl Kernel {
             return Ok(self.block_edit(&run.person, id, find, replace));
         };
         Ok(match docs::edited(&text, find, replace) {
-            Ok(new) => said(self.artifact_edit(id, head, Write { person: &run.person, run: Some(&run.id), title: None, text: &new }).await?),
+            Ok(new) => said(self.artifact_edit(id, head, Write { person: &run.person, run: Some(run), title: None, text: &new }).await?),
             Err(why) => refused(why),
         })
     }

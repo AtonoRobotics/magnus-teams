@@ -6,6 +6,8 @@ use super::{Change, Kind, MAX_ARTIFACT_BYTES, MAX_TITLE_CHARS};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use crate::shared::coedit::merge::{self, Choices, Conflict, Format, Merged};
+use crate::state::Run;
+use crate::tools::Label;
 use anyhow::{Context, Result};
 use chrono::Utc;
 
@@ -27,7 +29,7 @@ pub enum Wrote {
 /// A write: whose, from which run if Magnus's, and what.
 pub struct Write<'a> {
     pub person: &'a str,
-    pub run: Option<&'a str>,
+    pub run: Option<&'a Run>,
     pub title: Option<&'a str>,
     pub text: &'a str,
 }
@@ -38,6 +40,16 @@ impl Write<'_> {
             Some(_) => "kernel".into(),
             None => format!("person:{}", self.person),
         }
+    }
+
+    fn run_id(&self) -> Option<String> {
+        self.run.map(|r| r.id.clone())
+    }
+
+    /// What the writer had read: its run's taint and private sources, or
+    /// nothing for the person's own words.
+    fn taint(&self) -> (Label, Vec<String>) {
+        self.run.map_or((Label::PRINCIPAL, vec![]), |r| (Label { untrusted: r.untrusted, private: r.private }, r.private_from.iter().cloned().collect()))
     }
 }
 
@@ -71,7 +83,8 @@ impl Kernel {
         }
         let title = w.title.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| title_of(w.text), String::from);
         let id = new_id("art");
-        let made = Change::Made { id: id.clone(), person: w.person.into(), kind, title, text: w.text.into(), run: w.run.map(String::from), at: Utc::now() };
+        let (label, sources) = w.taint();
+        let made = Change::Made { id: id.clone(), person: w.person.into(), kind, title, text: w.text.into(), run: w.run_id(), label, sources, at: Utc::now() };
         self.emit(&w.actor(), Ev::Artifact(made)).await?;
         Ok(Wrote::Version { id, version: 1, merged: false })
     }
@@ -94,12 +107,17 @@ impl Kernel {
                 Merged::Conflicts(conflicts) => return Ok(Wrote::Conflicts { head, conflicts }),
             }
         };
+        // What lands is the merge, which neither side's check saw whole.
+        if let Some(why) = merged.then(|| refusal(&Write { text: &text, ..w })).flatten() {
+            return Ok(Wrote::Refused(why));
+        }
         let title = w.title.map(str::trim).filter(|t| !t.is_empty() && *t != head_title).map(String::from);
         if text == head_text && title.is_none() {
             return Ok(Wrote::Version { id: id.into(), version: head, merged });
         }
         let version = head + 1;
-        let edited = Change::Edited { id: id.into(), person: w.person.into(), version, base, title, text, run: w.run.map(String::from), at: Utc::now() };
+        let (label, sources) = w.taint();
+        let edited = Change::Edited { id: id.into(), person: w.person.into(), version, base, title, text, run: w.run_id(), label, sources, at: Utc::now() };
         self.emit(&w.actor(), Ev::Artifact(edited)).await?;
         Ok(Wrote::Version { id: id.into(), version, merged })
     }
@@ -110,13 +128,22 @@ impl Kernel {
         Ok(bodies.get(&seq).and_then(|b| b["text"].as_str()).map(String::from))
     }
 
-    /// Deletes `person`'s artifact `id`: false when there is none.
+    /// Deletes `person`'s artifact `id` and every version's title and text:
+    /// false when there is none. The removal's record and the deletion are
+    /// written together, before any content goes, so a removal cut short
+    /// finishes at the next start (`Log::finish_removals`).
     pub(crate) async fn artifact_delete(&self, person: &str, id: &str) -> Result<bool> {
         let _held = WRITES.lock().await;
-        if self.read(|s| s.artifacts.of(person, id).is_none()) {
+        let Some(seqs) = self.read(|s| s.artifacts.of(person, id).map(|a| a.versions.iter().map(|m| m.seq).collect::<Vec<i64>>())) else {
             return Ok(false);
+        };
+        let actor = format!("person:{person}");
+        let deleted = Change::Deleted { id: id.into(), person: person.into(), at: Utc::now() };
+        self.emit_all(vec![(actor.as_str(), Ev::Removed { item: id.into(), seqs: seqs.clone() }), (actor.as_str(), Ev::Artifact(deleted))]).await?;
+        self.log.delete_content(&seqs).await?;
+        if let Err(e) = self.scrub_backups().await {
+            tracing::error!("taking a deleted artifact out of the backups: {e:#}");
         }
-        self.emit(&format!("person:{person}"), Ev::Artifact(Change::Deleted { id: id.into(), person: person.into(), at: Utc::now() })).await?;
         Ok(true)
     }
 }

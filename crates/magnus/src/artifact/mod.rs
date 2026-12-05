@@ -18,9 +18,10 @@ pub use routes::router;
 pub use store::{Write, Wrote};
 pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, READ};
 
+use crate::tools::Label;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The most an artifact's source may hold: about 120 pages of prose.
 pub const MAX_ARTIFACT_BYTES: usize = 512 * 1024;
@@ -52,6 +53,12 @@ pub enum Change {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<String>,
+        /// What the writer had read: a run's taint, or clean for the person.
+        #[serde(default)]
+        label: Label,
+        /// Where private data in it came from (a run's `private_from`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<String>,
         at: DateTime<Utc>,
     },
     /// Version `version`, made on `base`. A title is set only when it changed.
@@ -66,6 +73,10 @@ pub enum Change {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<String>,
+        #[serde(default)]
+        label: Label,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<String>,
         at: DateTime<Utc>,
     },
     Deleted {
@@ -102,6 +113,12 @@ pub struct Artifact {
     pub changed: DateTime<Utc>,
     #[serde(skip)]
     pub versions: Vec<Mark>,
+    /// Everything any version's writer had read, joined: an edit never
+    /// cleans what an earlier writer brought in.
+    #[serde(skip)]
+    pub label: Label,
+    #[serde(skip)]
+    pub sources: BTreeSet<String>,
 }
 
 #[derive(Default, Clone, Debug)]
@@ -112,7 +129,7 @@ pub struct Ledger {
 impl Ledger {
     pub fn apply(&mut self, c: &Change, seq: i64) {
         match c {
-            Change::Made { id, person, kind, title, text, run, at } => {
+            Change::Made { id, person, kind, title, text, run, label, sources, at } => {
                 let mark = Mark { number: 1, base: 0, seq, run: run.clone(), at: *at };
                 let a = Artifact {
                     id: id.clone(),
@@ -124,11 +141,15 @@ impl Ledger {
                     made: *at,
                     changed: *at,
                     versions: vec![mark],
+                    label: *label,
+                    sources: sources.iter().cloned().collect(),
                 };
                 self.by_id.insert(id.clone(), a);
             }
-            Change::Edited { id, version, base, title, text, run, at, .. } => {
+            Change::Edited { id, version, base, title, text, run, label, sources, at, .. } => {
                 let Some(a) = self.by_id.get_mut(id) else { return };
+                a.label = a.label.join(*label);
+                a.sources.extend(sources.iter().cloned());
                 a.versions.push(Mark { number: *version, base: *base, seq, run: run.clone(), at: *at });
                 a.version = *version;
                 a.text = text.clone();

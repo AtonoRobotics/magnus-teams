@@ -14,7 +14,11 @@ const RENDER: &str = include_str!("../../../../desktop/ui/artifact-render.js");
 /// The page: the renderer's scripts, then a script that writes the artifact
 /// drawn in their place. Nothing in it loads from anywhere.
 pub fn html(source: &str) -> String {
-    let data = json!({ "catalog": crate::ui::catalog::as_json(), "source": source }).to_string().replace("</", "<\\/");
+    // Every `<` is escaped, not only `</`: `<!--<script` in a document
+    // would put the parser in a state where the real `</script>` no longer
+    // ends the script. `<` only occurs inside JSON strings, where `\u003c`
+    // reads back as it.
+    let data = json!({ "catalog": crate::ui::catalog::as_json(), "source": source }).to_string().replace('<', "\\u003c");
     let csp = crate::ui::docs::HTML_CSP;
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\"></head><body>\

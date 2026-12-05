@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 const here = new URL(".", import.meta.url).pathname;
 
 const writes = [], toasts = [];
-let editor = null, version = 1;
+let editor = null, version = 1, theirs = false;
 const el = () => ({ innerHTML: "", srcdoc: "", listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {} });
 const main = el();
 const scope = vm.createContext({
@@ -16,8 +16,15 @@ const scope = vm.createContext({
   ArtifactRender: { documentOf: () => "<p>page</p>" },
   DocEditor: { open: o => { editor = o; } },
   Server: { artifacts: {
-    get: async () => ({ artifact: { id: "a1", title: "Plan", version, changed: "2026-12-05T00:00:00Z" }, text: "# Plan" }),
-    write: async (id, body) => { writes.push(body); if (body.base !== version) { const e = new Error("changed since"); e.status = 409; throw e; } version += 1; return { id, version, merged: false }; },
+    get: async () => ({ artifact: { id: "a1", title: "Plan", version, changed: "2026-12-05T00:00:00Z" }, text: `# Plan v${version}` }),
+    write: async (id, body) => {
+      writes.push(body);
+      // `theirs`: Magnus changed another part since, so a stale base merges.
+      if (body.base !== version && !theirs) { const e = new Error("changed since"); e.status = 409; throw e; }
+      const merged = body.base !== version;
+      version += 1;
+      return { id, version, merged };
+    },
   } },
   Date, console, setTimeout, location: { hash: "" },
 });
@@ -31,5 +38,12 @@ await editor.onSave("# Plan\n\nsix operations");
 assert.deepEqual(writes.map(w => w.base), [1, 2], "the second save is made on the version the first left");
 assert.equal(version, 3);
 assert.deepEqual(toasts, [], "a save says nothing of its own: the editor says Saved");
-await assert.rejects(() => (version = 9, editor.onSave("# Other")), /changed in the same places/, "a conflict is the editor's one message");
+// A merged save: the editor shows the merged text and the next save is made
+// on the version it became, so it does not conflict with the person's own.
+theirs = true; version += 1;
+assert.equal(await editor.onSave("# Plan\n\nseven"), "# Plan v5", "the editor shows what the merge made");
+theirs = false;
+assert.equal(await editor.onSave("# Plan\n\neight"), undefined);
+assert.deepEqual(writes.slice(-2).map(w => w.base), [3, 5], "the save after a merge is made on the merged version");
+await assert.rejects(() => (version = 9, editor.onSave("# Other")), /did not land/, "a conflict is the editor's one message");
 console.log("artifacts page ok");
