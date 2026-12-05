@@ -63,20 +63,24 @@ const Artifacts = (() => {
     frame.onload = () => sizeComposedFrame(frame);
     frame.srcdoc = pageOf(text);
     const act = (/** @type {string} */ k, /** @type {() => void} */ f) => main.querySelector(`[data-art="${k}"]`)?.addEventListener("click", f);
+    // The version the editor's text was made on: each save lands on the one
+    // before it, so a person's own saves never conflict. A merged save keeps
+    // it, so the next one merges again rather than drops what was merged in.
+    let base = a.version;
     act("edit", () => DocEditor.open({
       title: a.title,
       content: text,
       onSave: async next => {
-        try {
-          const r = await Server.artifacts.write(id, { base: a.version, text: next });
-          toast(r.merged ? `Saved as version ${r.version}, merged with changes made since.` : `Saved as version ${r.version}.`);
+        let r;
+        try { r = await Server.artifacts.write(id, { base, text: next }); }
+        catch (e) {
+          if (e.status !== 409) throw e;
           show(main, id);
-        } catch (e) {
-          // Changed since in the same places: what is there now is shown, and nothing was lost but the conflicting edit.
-          toast(e.status === 409 ? "It was changed in the same places since you opened it. Reopened on the latest version." : e.message);
-          if (e.status === 409) show(main, id);
-          throw e;
+          throw new Error("It was changed in the same places since you opened it. Close this and edit the latest version.");
         }
+        if (!r.merged) base = r.version;
+        else toast(`Merged with changes made since, as version ${r.version}.`);
+        show(main, id);
       },
       onAsk: prompt => { location.hash = "#/chat/new"; setTimeout(() => { const box = $("#msg"); if (box) { box.value = `About artifact ${id}: ${prompt}`; box.dispatchEvent(new Event("input", { bubbles: true })); } }, 0); },
     }));
