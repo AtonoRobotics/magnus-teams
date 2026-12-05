@@ -1,17 +1,30 @@
-//! What a memory may be and when two facts are the same: the write caps,
-//! the refusals and the deduplication of `memory_write` and of a fact the
-//! person adds themselves.
+//! What a memory may be, when two facts are the same, and filing one
+//! (`Kernel::file_fact`): every writer of a fact files it here, the model's
+//! `memory_write` and the memory pass, a fact the person adds in Settings
+//! or through the API, and their About you answers
+//! (decisions/2026-12-04-file-a-fact.md).
 //! Memory is `Ev::Memory` events with their content rows; recall searches
 //! it where it is kept (`recall::Recall::search`).
 
+use crate::events::{Ev, MemoryPayload};
+use crate::kernel::{new_id, Kernel};
+use crate::recall::Remembered;
+use crate::state::Run;
+use crate::tools::Label;
+use anyhow::Result;
 use std::collections::HashSet;
 
 /// Named constants with explicit units (AGENTS.md Code Standard).
 pub const MAX_MEMORY_WRITES_PER_RUN: usize = 12;
-/// A memory is one short sentence about the person. The longest the
-/// person-taught facts in production ran was under 400 characters; the
-/// longer entries were run checkpoints and status reports.
+/// A memory is one short sentence about the person, whoever files it. The
+/// longest the person-taught facts in production ran was under 400
+/// characters; the longer entries were run checkpoints and status reports.
 pub const MAX_MEMORY_FACT_CHARS: usize = 300;
+/// The most bytes a character takes in UTF-8.
+const MAX_UTF8_BYTES_PER_CHAR: usize = 4;
+// The longest fact fits the facts loaded into a run: a fact too long to
+// load would be remembered and never shown.
+const _: () = assert!(MAX_MEMORY_FACT_CHARS * MAX_UTF8_BYTES_PER_CHAR <= crate::memory_context::MAX_LOADED_MEMORY_BYTES);
 pub const DEDUP_TOKEN_OVERLAP_THRESHOLD: f32 = 0.85;
 
 /// Jaccard overlap of the words of two texts, for near-duplicate facts.
@@ -47,26 +60,98 @@ pub fn same_fact(fact: &str, existing: &str) -> bool {
 }
 
 /// Why `fact` may not be remembered, if it may not: memory keeps short
-/// facts the person taught, so not an empty one, not a paragraph (a run's
-/// checkpoint or report), and nothing from a run the person said nothing
-/// in, which is the system's dialog with itself (a review, a heartbeat, a
-/// schedule's run).
-pub fn fact_refusal(fact: &str, person_spoke: bool) -> Option<String> {
-    if fact.is_empty() {
-        return Some("memory_write needs a fact.".into());
+/// facts, so not an empty one and not a paragraph (a run's checkpoint or
+/// report). The one length rule for every writer.
+pub fn length_refusal(fact: &str) -> Option<String> {
+    let n = fact.trim().chars().count();
+    if n == 0 {
+        return Some("Not remembered: there is no fact.".into());
     }
-    let n = fact.chars().count();
-    if n > MAX_MEMORY_FACT_CHARS {
-        return Some(format!("Not remembered: a memory is one short sentence about the person (at most {MAX_MEMORY_FACT_CHARS} characters), and this is {n}. Run notes, checkpoints and reports are not memories."));
-    }
-    if !person_spoke {
-        return Some(
-            "Not remembered: memory keeps what the person told Magnus, and the person said nothing in this run (a review, a schedule's run or a check Magnus started itself)."
-                .into(),
-        );
-    }
-    None
+    (n > MAX_MEMORY_FACT_CHARS).then(|| format!("Not remembered: a fact is one short sentence about the person, at most {MAX_MEMORY_FACT_CHARS} characters, and this is {n}."))
 }
+
+/// Who tells Magnus a fact, which decides its taint and whom it is by.
+pub(crate) enum Teller<'a> {
+    /// The person themselves: in Settings, through the API, in About you,
+    /// or a noticed fact they kept. Their own words are clean.
+    Person,
+    /// A run's model (`memory_write`) or, with `pass`, its memory pass: the
+    /// fact carries the run's taint and private sources.
+    Run { run: &'a Run, pass: bool },
+}
+
+/// A fact to file.
+pub(crate) struct Filing<'a> {
+    pub person: &'a str,
+    pub fact: &'a str,
+    pub topic: Option<&'a str>,
+    pub teller: Teller<'a>,
+    /// A new answer under `topic` (About you): only a fact under the same
+    /// topic that says exactly this is the same one. A near duplicate is the
+    /// old answer it replaces ("… at Acme Berlin" for "… at Acme Munich").
+    pub answers_topic: bool,
+}
+
+/// What filing a fact did.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Filed {
+    /// Filed as this new memory.
+    New(String),
+    /// This memory, at least as clean, already says it.
+    Known(String),
+    /// Not filed, and why.
+    Refused(String),
+}
+
+/// Whether `fact` says what `m` says, as `f` is filed.
+fn says_the_same(f: &Filing<'_>, m: &Remembered) -> bool {
+    if f.answers_topic {
+        let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        return m.topic.as_deref() == f.topic && line(f.fact) == line(&m.fact);
+    }
+    same_fact(f.fact.trim(), &m.fact)
+}
+
+impl Kernel {
+    /// File a fact of `f.person`'s. The same fact already kept at least as
+    /// clean is the one kept. The same fact kept only from a less clean run
+    /// (one that read a page, or private data) does not stand in for this
+    /// one: it is filed, and the tainted copy goes to the person's trash, so
+    /// their own words are loaded into later runs and searched as clean.
+    pub(crate) async fn file_fact(&self, f: Filing<'_>) -> Result<Filed> {
+        if let Some(why) = length_refusal(f.fact) {
+            return Ok(Filed::Refused(why));
+        }
+        let (label, sources, run, by, actor) = match &f.teller {
+            Teller::Person => (Label::PRINCIPAL, vec![], String::new(), Some("person".to_string()), format!("person:{}", f.person)),
+            Teller::Run { run, pass } => (
+                Label { untrusted: run.untrusted, private: run.private },
+                run.private_from.iter().cloned().collect(),
+                run.id.clone(),
+                pass.then(|| "memory_pass".to_string()),
+                "kernel".to_string(),
+            ),
+        };
+        let known = self.remembered(f.person, |_| true).await?;
+        let same: Vec<&Remembered> = known.iter().filter(|m| says_the_same(&f, m)).collect();
+        if let Some(kept) = same.iter().find(|m| m.entry.label.join(label) == label) {
+            return Ok(Filed::Known(kept.entry.id.clone()));
+        }
+        let id = new_id("mem");
+        let payload = MemoryPayload { id: id.clone(), person: f.person.into(), run, fact: f.fact.trim().into(), topic: f.topic.map(String::from), label, sources, by };
+        self.emit(&actor, Ev::Memory(payload)).await?;
+        for old in same {
+            if !matches!(self.trash(f.person, false, &old.entry.id).await, Ok(Ok(()))) {
+                tracing::warn!("could not put {}'s less clean copy {} of {id} in the trash", f.person, old.entry.id);
+            }
+        }
+        Ok(Filed::New(id))
+    }
+}
+
+#[cfg(test)]
+#[path = "memory_index_tests.rs"]
+mod filing_tests;
 
 #[cfg(test)]
 mod tests {
@@ -106,11 +191,10 @@ mod tests {
     }
 
     #[test]
-    fn memory_refuses_paragraphs_and_the_systems_own_runs() {
-        assert_eq!(fact_refusal("The person is allergic to peanuts.", true), None);
+    fn memory_refuses_paragraphs() {
+        assert_eq!(length_refusal("The person is allergic to peanuts."), None);
         let checkpoint = "RUN 1 CHECKPOINT phase=awaiting_continuity_check ".repeat(8);
-        assert!(fact_refusal(&checkpoint, true).is_some_and(|r| r.contains("short sentence")), "a run's checkpoint is not a memory");
-        assert!(fact_refusal("The person's latest review found a promotion.", false).is_some_and(|r| r.contains("said nothing")), "a review's report is not a memory");
-        assert!(fact_refusal("", true).is_some());
+        assert!(length_refusal(&checkpoint).is_some_and(|r| r.contains("short sentence")), "a run's checkpoint is not a memory");
+        assert!(length_refusal("  ").is_some());
     }
 }

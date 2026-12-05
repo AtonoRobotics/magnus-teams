@@ -73,9 +73,7 @@ impl Kernel {
         let Some(run) = self.read(|s| s.runs.get(run_id).cloned()) else { return Ok(()) };
         // What it may spend is the run's allowance for an extra call, asked
         // below; a grant's and the month's limits bound it too.
-        // Nor a person's agent in a project's channel: the project is its
-        // people's, and their memory outlasts their place in it.
-        if !run.config.module("memory_pass") || self.read(|s| s.in_project_channel(&run.id) || s.asked_in_shared_place(&run.id)) {
+        if !run.config.module("memory_pass") {
             return Ok(());
         }
         let Some(text) = self.exchange(&run).await? else { return Ok(()) };
@@ -140,6 +138,12 @@ impl Kernel {
     /// goal (the model's), a schedule's text, a teammate's ask nor the
     /// server's instruction, which would be filed as facts about them.
     pub(crate) async fn exchange(&self, run: &Run) -> anyhow::Result<Option<String>> {
+        // Nor where others read what it says (`audience`): what was said
+        // there is theirs as much as the person's, and the person's memory
+        // outlasts their place in it.
+        if !self.read(|s| s.audience(&run.id)).alone() {
+            return Ok(None);
+        }
         let words = self.run_words(run).await?;
         // A run the person said nothing in (a review, a heartbeat, a
         // schedule's run, a sub-agent) is the system talking to itself:

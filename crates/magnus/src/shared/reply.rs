@@ -13,7 +13,7 @@
 //! Files the agent made or changed in the project wait with the answer and
 //! land with it (`coedit::Coedits::of_ask`).
 
-use super::post_check::{Gate, Send, POST_TOOL};
+use super::post_check::Gate;
 use super::routes::new_id;
 use super::{Change, Message};
 use crate::compartment::query_gate::scrub_check;
@@ -21,9 +21,8 @@ use crate::events::Ev;
 use crate::kernel::Kernel;
 use crate::start::{Given, Origin, Start};
 use crate::state::Status;
-use crate::tools::{Audience, Label};
+use crate::tools::Label;
 use anyhow::Result;
-use serde_json::json;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -36,8 +35,6 @@ const REPLY_WATCH_POLL_MS: Duration = Duration::from_millis(250);
 /// waited on an ask still posts (2026-11-28-projects-without-hoops).
 const REPLY_WATCH_FAST_SECS: Duration = Duration::from_secs(15 * 60);
 const REPLY_WATCH_SLOW_POLL_SECS: Duration = Duration::from_secs(5);
-/// Audience description passed to Auto Review for a post into a shared chat.
-const ROOM_AUDIENCE: &str = "it is posted into a shared conversation, where its other members, who are other people, read it";
 
 impl Kernel {
     /// Runs `person`'s own personal Magnus for a shared conversation ask.
@@ -227,7 +224,7 @@ impl Kernel {
                         return;
                     }
                     let summary = reply_summary(&r);
-                    let gate = k.reply_release_checks(&workspace, &channel, &person, &task, &r, &summary).await;
+                    let gate = k.reply_release_checks(&workspace, &task, &r, &summary).await;
                     match gate {
                         Gate::Post => {
                             if !super::routes::has_channel(&k, &workspace, &channel, &person) {
@@ -257,16 +254,7 @@ impl Kernel {
         });
     }
 
-    async fn reply_release_checks(&self, workspace: &str, channel: &str, person: &str, task: &str, run: &crate::state::Run, summary: &str) -> Gate {
-        let place = self.read(|s| {
-            let w = s.shared.workspace(workspace)?;
-            let room = w.channels.get(channel)?;
-            let readers: Vec<String> = w.members.keys().filter(|p| p.as_str() != person && w.sees(channel, p)).cloned().collect();
-            Some((w.name.clone(), room.name.clone(), readers))
-        });
-        let Some((ws_name, room_name, readers)) = place else {
-            return Gate::Hold { why: "its conversation could not be found".into(), scrub_flagged: false };
-        };
+    async fn reply_release_checks(&self, workspace: &str, task: &str, run: &crate::state::Run, summary: &str) -> Gate {
         // The files it made or changed in the project go out with it, and
         // are judged with it.
         let content: Vec<(String, String)> = self.read(|s| {
@@ -275,22 +263,7 @@ impl Kernel {
         if let Some((name, reason)) = content.iter().find_map(|(name, text)| scrub_check(text).map(|r| (name, r))) {
             return Gate::Hold { why: format!("the scrubber flagged what your Magnus wrote in {name}: {reason}"), scrub_flagged: true };
         }
-        let send = Send {
-            run,
-            call_id: format!("reply:{task}"),
-            tool: POST_TOOL,
-            app: "team",
-            audience: Audience::Internal,
-            input: json!({ "workspace": ws_name, "room": room_name, "text": summary }),
-            readers: ("room_members", readers),
-            text: summary,
-            content,
-            to: "the conversation",
-            covered: false,
-            within: Some(workspace),
-            standing: format!("the person asked for this in the conversation themselves; {ROOM_AUDIENCE}"),
-        };
-        self.checked_send(send).await
+        self.release_answer(run, task, summary, content).await
     }
 }
 

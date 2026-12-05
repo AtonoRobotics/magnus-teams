@@ -3,10 +3,15 @@
 use crate::boundary::{computer_command, media_type_for, Action, Issuer};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
+use crate::memory_index::Filed;
 use crate::tools::Label;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use std::sync::Arc;
+
+/// What `memory_write` answers in a run the person said nothing in.
+const NOT_SPOKEN: &str =
+    "Not remembered: memory keeps what the person told Magnus, and the person said nothing in this run (a review, a schedule's run or a check Magnus started itself).";
 
 /// What carries out a core tool. Every core built-in names one in its
 /// declaration, every op is named by one (a test holds both), and the match
@@ -235,42 +240,33 @@ impl Kernel {
                 Ok((format!("Delivered {name} ({size} bytes) from {} to the person.", from.said()), false, Some(json!({ "output_id": id }))))
             }
             Op::MemoryWrite => {
+                if let Some(closed) = self.memory_closed(&a.run) {
+                    return Ok((closed.into(), true, None));
+                }
                 let run = self.read(|st| st.runs.get(&a.run).cloned()).ok_or_else(|| anyhow!("run"))?;
                 if memories_written(&run) >= crate::memory_index::MAX_MEMORY_WRITES_PER_RUN {
                     return Ok((format!("memory write limit ({}) reached for this run; skip further writes.", crate::memory_index::MAX_MEMORY_WRITES_PER_RUN), true, None));
                 }
-                let fact = s("fact").trim().to_string();
-                let person_spoke = self.run_words(&run).await?.said(&[crate::run_words::Source::Person]).iter().any(|t| !t.trim().is_empty());
-                if let Some(refusal) = crate::memory_index::fact_refusal(&fact, person_spoke) {
-                    return Ok((refusal, true, None));
+                // Memory keeps what the person told Magnus: nothing from a
+                // run they said nothing in, the system's dialog with itself.
+                if !self.run_words(&run).await?.said(&[crate::run_words::Source::Person]).iter().any(|t| !t.trim().is_empty()) {
+                    return Ok((NOT_SPOKEN.into(), true, None));
                 }
-                if let Ok(existing) = self.remembered(&run.person, |_| true).await {
-                    if let Some(dup) = existing.iter().find(|m| crate::memory_index::same_fact(&fact, &m.fact)) {
-                        return Ok((format!("already remembered ({})", dup.entry.id), false, None));
-                    }
-                }
-                let label = Label { untrusted: run.untrusted, private: run.private };
-                let sources: Vec<String> = run.private_from.iter().cloned().collect();
-                let id = new_id("mem");
-                self.emit(
-                    "kernel",
-                    Ev::Memory(crate::events::MemoryPayload {
-                        id: id.clone(),
-                        person: run.person.clone(),
-                        run: a.run.clone(),
-                        fact,
-                        topic: a.input["topic"].as_str().map(String::from),
-                        label,
-                        sources,
-                        by: (a.issuer == Issuer::Memory).then(|| "memory_pass".to_string()),
-                    }),
-                )
-                .await?;
-                Ok((format!("remembered ({id})"), false, None))
+                let teller = crate::memory_index::Teller::Run { run: &run, pass: a.issuer == Issuer::Memory };
+                let fact = s("fact");
+                let filing = crate::memory_index::Filing { person: &run.person, fact: &fact, topic: a.input["topic"].as_str(), teller, answers_topic: false };
+                Ok(match self.file_fact(filing).await? {
+                    Filed::New(id) => (format!("remembered ({id})"), false, None),
+                    Filed::Known(id) => (format!("already remembered ({id})"), false, None),
+                    Filed::Refused(why) => (why, true, None),
+                })
             }
             // execute() answers memory_search itself, with its taint from the same lookup.
             Op::MemoryForget => Ok(self.memory_forget(&a.run, &s("id")).await?),
-            Op::MemorySearch => Ok(crate::boundary::memory_result(&self.memory_hits(&a.run, &s("query")).await?)),
+            Op::MemorySearch => match self.memory_closed(&a.run) {
+                Some(closed) => Ok((closed.into(), false, None)),
+                None => Ok(crate::boundary::memory_result(&self.memory_hits(&a.run, &s("query")).await?)),
+            },
             Op::KnowledgeSearch => Ok(self.knowledge_search(&a.run, &s("query")).await?),
             Op::Bundle => Ok(self.bundle_tool(&a.run, &a.tool, &a.input).await?),
             Op::Relationship => Ok(self.relationship_tool(&a.run, &a.input).await?),

@@ -25,6 +25,7 @@ pub mod asks;
 pub mod attachment;
 pub mod attachment_hold;
 pub mod attachment_ref;
+pub mod audience;
 pub(crate) mod authorised_read;
 pub mod auto_review;
 pub mod background_work;

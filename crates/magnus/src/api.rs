@@ -22,7 +22,7 @@ use crate::api_error::{refuse, session_unread, ApiResult};
 use crate::config::Person;
 use crate::events::Ev;
 use crate::extract::{Body, Caller};
-use crate::kernel::{new_id, Kernel, HARNESS_VERSION};
+use crate::kernel::{Kernel, HARNESS_VERSION};
 use crate::{api_bodies as req, people::rights};
 use axum::{
     extract::{ConnectInfo, Path, Request, State},
@@ -323,36 +323,17 @@ async fn memory(State(k): K, Caller(p): Caller) -> ApiResult {
 }
 
 async fn add_memory(State(k): K, Caller(p): Caller, Body(b): Body<Value>) -> ApiResult {
-    let fact = b["fact"].as_str().unwrap_or_default().trim();
-    if fact.is_empty() || fact.chars().count() > crate::compose::MAX_TEXT {
-        return refuse(StatusCode::BAD_REQUEST, "memory fact is required");
-    }
-    let topic = b["topic"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
-    // The same fact again is the one already kept, as for memory_write.
-    let known = match k.remembered(&p.id, |_| true).await {
-        Ok(known) => known,
-        Err(e) => return Ok(internal(e)),
-    };
-    if let Some(dup) = known.iter().find(|m| crate::memory_index::same_fact(fact, &m.fact)) {
-        return Ok(Json(json!({ "id": dup.entry.id, "already_remembered": true })).into_response());
-    }
-    let id = new_id("mem");
-    let actor = format!("person:{}", p.id);
-    k.emit(
-        &actor,
-        Ev::Memory(crate::events::MemoryPayload {
-            id: id.clone(),
-            person: p.id.clone(),
-            run: String::new(),
-            fact: fact.to_string(),
-            topic,
-            label: crate::tools::Label::PRINCIPAL,
-            sources: vec![],
-            by: Some("person".into()),
-        }),
-    )
-    .await?;
-    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+    use crate::memory_index::{Filed, Filing, Teller};
+    let fact = b["fact"].as_str().unwrap_or_default();
+    let topic = b["topic"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let filing = Filing { person: &p.id, fact, topic, teller: Teller::Person, answers_topic: false };
+    Ok(match k.file_fact(filing).await {
+        Ok(Filed::New(id)) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+        // The same fact again is the one already kept, as for memory_write.
+        Ok(Filed::Known(id)) => Json(json!({ "id": id, "already_remembered": true })).into_response(),
+        Ok(Filed::Refused(why)) => return refuse(StatusCode::BAD_REQUEST, why),
+        Err(e) => internal(e),
+    })
 }
 
 /// The person's active playbook lessons (user-facing, not gated behind Developer).

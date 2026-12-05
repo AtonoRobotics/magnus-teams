@@ -432,8 +432,14 @@ impl Kernel {
         // miss a fact forgotten in between and label its text clean.
         let bearer = secret.as_ref().map(|s| s.expose());
         let out = if crate::tool_registry::taint(&a.tool) == Taint::Memory {
-            let hits = self.memory_hits(&a.run, a.input["query"].as_str().unwrap_or_default()).await?;
-            Ok(Answer { taint: Some(memory_taint(&hits)), ..Answer::of(memory_result(&hits)) })
+            // Where others read what the run says, the person's memory is
+            // not searched (`audience`).
+            if let Some(closed) = self.memory_closed(&a.run) {
+                Ok(Answer::of((closed.into(), false, None)))
+            } else {
+                let hits = self.memory_hits(&a.run, a.input["query"].as_str().unwrap_or_default()).await?;
+                Ok(Answer { taint: Some(memory_taint(&hits)), ..Answer::of(memory_result(&hits)) })
+            }
         } else {
             self.call(a, &f, bearer, &key, stops).await.map(Answer::of)
         };

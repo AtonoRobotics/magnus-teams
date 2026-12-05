@@ -309,17 +309,6 @@ impl Ledger {
     }
 }
 
-impl crate::state::State {
-    /// Whether `run`, or the run it is a sub-agent of, answers an ask made
-    /// in a place other people read (a Slack thread): as in a shared
-    /// project's channel, the person's own memory is neither loaded nor
-    /// added to there.
-    pub(crate) fn asked_in_shared_place(&self, run: &str) -> bool {
-        let top = self.sub_agents.top(run).unwrap_or_else(|| run.to_string());
-        self.runs.get(&top).is_some_and(|r| self.channels.asked_in(&r.task).is_some())
-    }
-}
-
 /// A conversation's title when it is a channel's: the channel's name.
 pub fn thread_title(s: &crate::state::State, thread: &str) -> Option<&'static str> {
     s.channels.channel_of_thread(thread).map(title)

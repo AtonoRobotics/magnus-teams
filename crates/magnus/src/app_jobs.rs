@@ -198,8 +198,8 @@ impl Kernel {
     /// chat, and say what was shown; None when the answer names nothing made.
     pub(crate) async fn show_made(self: &Arc<Self>, a: &Action, f: &Facts, show: &Show, text: &str, data: Option<&Value>) -> Option<String> {
         let input = input_from(&show.input, &as_json(text, data))?;
-        if self.read(|s| s.in_project_channel(&a.run)) {
-            return Some(format!("Not shown in this chat: it is a project's channel, and what {} made is the person's own.", f.app));
+        if !self.read(|s| s.audience(&a.run)).alone() {
+            return Some(format!("Not shown in this chat: other people read it, and what {} made is the person's own.", f.app));
         }
         let Some((found_text, found)) = self.read_after(a, f, &show.read, "show", input).await else {
             return Some(format!("Not shown in this chat: {} could not be read.", show.read));

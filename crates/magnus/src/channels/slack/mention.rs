@@ -2,10 +2,10 @@
 //! project: the asker's own Magnus does the work and answers in the thread
 //! with what is fit for everyone there. It reads that thread and nothing
 //! else of the channel, everyone's words but the asker's request are
-//! evidence, its person's memory is neither loaded nor added to
-//! (`State::asked_in_shared_place`), and an answer that used anything
-//! private of theirs, or that the outbound checks hold, goes to the asker
-//! alone in their DM instead.
+//! evidence, its person's memory is neither read nor changed (`audience`),
+//! and an answer that used anything private of theirs, or that the outbound
+//! checks hold (`Kernel::release_answer`), goes to the asker alone in their DM
+//! instead.
 //!
 //! Send to Magnus (the message shortcut) hands a message and its thread to
 //! the person's Magnus as a new task in their Slack conversation.
@@ -16,19 +16,17 @@ use super::{Slack, CHANNEL};
 use crate::channels::{turn, Change};
 use crate::events::Ev;
 use crate::kernel::Kernel;
-use crate::shared::post_check::{Gate, Send, POST_TOOL};
+use crate::shared::post_check::Gate;
 use crate::start::{Given, Origin, Start};
-use crate::tools::{Audience, Label};
+use crate::tools::Label;
 use anyhow::Result;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::Arc;
 
 /// The longest request taken from a mention, in characters.
 pub const REQUEST_MAX_CHARS: usize = 2_000;
 /// The most of a thread given to the work, in characters (the newest kept).
 pub const THREAD_MAX_CHARS: usize = 12_000;
-/// What the checks are told about where the answer goes.
-const THREAD_AUDIENCE: &str = "it is posted in a Slack thread of the person's company, where the other people in that channel read it";
 
 fn s<'a>(v: &'a Value, p: &str) -> &'a str {
     v.pointer(p).and_then(Value::as_str).unwrap_or_default()
@@ -127,30 +125,8 @@ async fn answer(k: &Arc<Kernel>, slack: &Slack, task: &str, a: &crate::channels:
     let summary = crate::shared::reply::reply_summary(run);
     let gate = if run.status != crate::state::Status::Completed {
         Gate::Hold { why: "it could not finish, so nothing was posted; ask again".into(), scrub_flagged: false }
-    } else if run.private || run.read_private {
-        Gate::Hold { why: "it used something private of yours, which stays with you".into(), scrub_flagged: false }
     } else {
-        let messages = slack.web.thread(token, &a.chat, &a.thread).await.unwrap_or_default();
-        let (_, asker) = super::split(&b.account).unwrap_or_default();
-        let mut readers: Vec<String> = messages.iter().map(|m| m.user.clone()).filter(|u| u != asker && *u != install.bot_user && !u.is_empty()).collect();
-        readers.sort();
-        readers.dedup();
-        let send = Send {
-            run,
-            call_id: format!("slack:{task}"),
-            tool: POST_TOOL,
-            app: "slack",
-            audience: Audience::Internal,
-            input: json!({ "channel": a.chat, "thread": a.thread, "text": summary }),
-            readers: ("thread_members", readers),
-            text: &summary,
-            content: vec![],
-            to: "the Slack thread",
-            covered: false,
-            within: None,
-            standing: format!("the person asked for this in the Slack thread themselves; {THREAD_AUDIENCE}"),
-        };
-        k.checked_send(send).await
+        k.release_answer(run, task, &summary, vec![]).await
     };
     let (posted, why) = match gate {
         Gate::Post => {

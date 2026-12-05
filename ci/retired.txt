@@ -26,3 +26,5 @@ reasoning_pill | nova-reason|NovaReasoning|REASON_POLL_MS|REASON_KEPT_MAX|isTask
 split_suite_connectors | google-(gmail|calendar|drive|chat)|microsoft-(outlook|calendar|onedrive) | ^progress/ | unified google and microsoft connectors (2026-12-01-unified-google-and-microsoft-connectors)
 local_voice | \[read_aloud\]|\.read_aloud\b|"read_aloud"|\[speech\]|install-voice\.sh|install-whisper\.sh|config/speak\.py|\bcfg\.speech\b|crate::speech::(transcribe|speak)|config::(Speech|ReadAloud)|speak_limited | ^progress/ | the voice service, voice/ and [voice] url (2026-12-03-voice-conversations)
 new_run | \bNewRun\b|\bcreate_run\b|\badmit_new\b|\btask_budget\b|\.create_task\( | ^progress/ | a run starts from its origin: start::Start, Kernel::admit, Kernel::start (2026-12-04-a-run-starts-from-its-origin)
+shared_place_tests | \bin_project_channel\b|\basked_in_shared_place\b | ^progress/ | one audience for a run: State::audience (2026-12-04-one-audience-for-a-run)
+fact_refusal | \bfact_refusal\b | ^progress/ | filing a fact: memory_index::file_fact and length_refusal (2026-12-04-file-a-fact)

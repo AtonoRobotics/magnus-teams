@@ -15,10 +15,9 @@
 //! into it is marked kept by the same save.
 
 use super::noticed::ANSWERING;
-use crate::kernel::{new_id, Kernel};
-use crate::memory_index::{same_fact, MAX_MEMORY_FACT_CHARS};
+use crate::kernel::Kernel;
+use crate::memory_index::{Filed, Filing, Teller, MAX_MEMORY_FACT_CHARS};
 use crate::relationship::Edit;
-use crate::tools::Label;
 use serde::{Deserialize, Serialize};
 
 /// The most priorities the screen keeps.
@@ -161,42 +160,20 @@ impl Kernel {
     }
 
     /// Make `texts` facts of the person's under `topic`, as their own: each
-    /// is the fact already remembered that says the same, or a new one.
-    /// With `replace`, the topic's other facts go to the trash, as Forget
-    /// sends them. The ids, in the order of `texts`.
+    /// is the fact already remembered that says the same, or a new one
+    /// (`file_fact`). With `replace`, the topic's other facts go to the
+    /// trash, as Forget sends them. The ids, in the order of `texts`.
     pub(super) async fn write_facts(&self, person: &str, topic: Option<&str>, texts: &[String], replace: bool) -> anyhow::Result<Vec<String>> {
-        let known = self.remembered(person, |_| true).await?;
-        let actor = format!("person:{person}");
-        let (mut ids, mut evs) = (vec![], vec![]);
-        // A replacing write keeps only a fact that says exactly this: a near
-        // duplicate is the old answer it replaces ("… at Acme Berlin" for
-        // "… at Acme Munich").
-        let same = |t: &str, m: &str| if replace { one_line(t).eq_ignore_ascii_case(&one_line(m)) } else { same_fact(t, m) };
+        let mut ids = vec![];
         for t in texts {
-            if let Some(dup) = known.iter().find(|m| same(t, &m.fact) && (!replace || m.topic.as_deref() == topic)) {
-                ids.push(dup.entry.id.clone());
-                continue;
+            let filing = Filing { person, fact: t, topic, teller: Teller::Person, answers_topic: replace };
+            match self.file_fact(filing).await? {
+                Filed::New(id) | Filed::Known(id) => ids.push(id),
+                Filed::Refused(why) => anyhow::bail!("{why}"),
             }
-            let id = new_id("mem");
-            ids.push(id.clone());
-            let fact = crate::events::MemoryPayload {
-                id,
-                person: person.into(),
-                run: String::new(),
-                fact: t.clone(),
-                topic: topic.map(String::from),
-                // The person's own words, as a fact they add is.
-                label: Label::PRINCIPAL,
-                sources: vec![],
-                by: Some("person".into()),
-            };
-            evs.push((actor.as_str(), crate::events::Ev::Memory(fact)));
-        }
-        if !evs.is_empty() {
-            self.emit_all(evs).await?;
         }
         if replace {
-            for old in known.iter().filter(|m| m.topic.as_deref() == topic && !ids.contains(&m.entry.id)) {
+            for old in self.remembered(person, |_| true).await?.iter().filter(|m| m.topic.as_deref() == topic && !ids.contains(&m.entry.id)) {
                 if self.trash(person, false, &old.entry.id).await?.is_err() {
                     tracing::warn!("could not put {}'s replaced fact {} in the trash", person, old.entry.id);
                 }

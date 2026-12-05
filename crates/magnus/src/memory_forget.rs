@@ -3,6 +3,7 @@
 //! model should be able to forget or correct a fact itself: "Yes, add it".
 //!
 //! It has the same bounds as `memory_write`:
+//! - only in a run that answers its person alone (`audience`);
 //! - only in a run the person spoke in;
 //! - only their own current facts;
 //! - under the same per-run cap.
@@ -17,6 +18,9 @@ use serde_json::Value;
 
 impl Kernel {
     pub(crate) async fn memory_forget(&self, run_id: &str, id: &str) -> anyhow::Result<(String, bool, Option<Value>)> {
+        if let Some(closed) = self.memory_closed(run_id) {
+            return Ok((closed.into(), true, None));
+        }
         let Some(run) = self.read(|s| s.runs.get(run_id).cloned()) else { return Ok(("no such run".into(), true, None)) };
         let cap = crate::memory_index::MAX_MEMORY_WRITES_PER_RUN;
         if crate::tools_core::memories_written(&run) >= cap {

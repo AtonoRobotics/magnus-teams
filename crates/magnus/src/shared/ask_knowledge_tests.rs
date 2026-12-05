@@ -79,11 +79,13 @@ async fn an_ask_in_a_projects_channel_has_its_knowledge_only_while_its_people_ma
     assert!(!told.contains(fact) && !told.contains(theirs), "a project's knowledge reached someone no longer in it: {told}");
 }
 
-/// What a person's agent does in a project's channel is the project's, and
-/// is not filed into their own memory, which outlasts their place in it
-/// (2026-11-23-project-lanes-file-no-memory). Elsewhere it still is.
+/// What a person's agent does in a shared conversation is read by others,
+/// and is not filed into their own memory, which outlasts their place in it
+/// (2026-11-23-project-lanes-file-no-memory): in a project's channel, a
+/// whisper there, and a conversation with no project, such as the first one
+/// (2026-12-04-one-audience-for-a-run).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_persons_agent_in_a_projects_channel_files_nothing_into_their_memory() {
+async fn a_persons_agent_in_a_shared_conversation_files_nothing_into_their_memory() {
     let s = server_with("", |_| Router::new()).await;
     let sam = s.token("sam").await;
     let ws = s.post(&sam, "/v1/workspaces", json!({ "name": "Launch" })).await.1["id"].as_str().unwrap().to_string();
@@ -91,16 +93,16 @@ async fn a_persons_agent_in_a_projects_channel_files_nothing_into_their_memory()
     let project = s.post(&sam, &format!("/v1/workspaces/{ws}/projects"), json!({ "name": "Apollo" })).await.1["id"].as_str().unwrap().to_string();
     let deal = s.post(&sam, &format!("/v1/workspaces/{ws}/channels"), json!({ "name": "deal" })).await.1["id"].as_str().unwrap().to_string();
     assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{deal}/project"), json!({ "project": project })).await.0, 200);
-    let in_project = |task: &str| {
+    let alone = |task: &str| {
         let run = run_of(&s, task);
-        s.k.read(|st| st.in_project_channel(&run.id))
+        s.k.read(|st| st.audience(&run.id)).alone()
     };
 
     let here = ask(&s, &sam, &ws, &deal, "What did we decide?").await;
-    assert!(in_project(&here), "an ask in a project's channel would file into its person's memory");
+    assert!(!alone(&here), "an ask in a project's channel would file into its person's memory");
     let (st, v) = s.post(&sam, &format!("/v1/workspaces/{ws}/channels/{deal}/messages"), json!({ "text": "Just between us?", "whisper": true })).await;
     assert_eq!(st, 200, "{v}");
-    assert!(in_project(v["task_id"].as_str().unwrap()), "a whisper in a project's channel would file into its person's memory");
+    assert!(!alone(v["task_id"].as_str().unwrap()), "a whisper in a project's channel would file into its person's memory");
     let elsewhere = ask(&s, &sam, &ws, &general, "What did we decide?").await;
-    assert!(!in_project(&elsewhere), "an ask outside any project lost its memory pass");
+    assert!(!alone(&elsewhere), "an ask in a conversation with no project would file into its person's memory");
 }

@@ -445,7 +445,7 @@ fn a_mention_answers_in_its_thread_with_shared_scope() {
         assert_eq!((a.person.as_str(), a.chat.as_str(), a.thread.as_str()), ("mo", "C1", "100.1"));
         let run = s.k.read(|st| st.tasks[&task].run_id.clone());
         // Others' words in it, and none of mo's own memory.
-        assert!(s.k.read(|st| st.runs[&run].untrusted && st.asked_in_shared_place(&run)));
+        assert!(s.k.read(|st| st.runs[&run].untrusted && matches!(st.audience(&run), crate::audience::Audience::Thread { .. })));
         assert_eq!(s.k.memory_section(&s.k.read(|st| st.runs[&run].clone())).await.unwrap(), "");
         for _ in 0..WAIT_TICKS {
             if s.k.read(|st| st.runs.get(&run).is_some_and(|r| r.status.terminal())) {

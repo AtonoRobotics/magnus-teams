@@ -190,6 +190,10 @@ impl Kernel {
     /// best match first. No words to match ("what do you remember?"): the
     /// newest.
     pub(crate) async fn memory_hits(&self, run: &str, query: &str) -> Result<Vec<crate::recall::Remembered>> {
+        // Nothing of the person's memory where others read (`audience`).
+        if self.memory_closed(run).is_some() {
+            return Ok(vec![]);
+        }
         let Some(person) = self.read(|s| s.runs.get(run).map(|r| r.person.clone())) else { return Ok(vec![]) };
         let current = self.read(|s| s.current_memory(&person));
         let Some(q) = crate::recall::tsquery(query) else {
