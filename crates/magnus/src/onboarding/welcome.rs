@@ -20,9 +20,10 @@ use super::readings::{follow_up_ids, Trigger};
 use super::{cold_start_key, discovery_ids, is_cold, is_discovery, is_mail_or_calendar, is_welcome_turn, DISCOVERY, DISCOVERY_NOTICE, STILL_READING, YOU_PAGE};
 use crate::chat::CardRefusal;
 use crate::chat_thread::{Body, Entry, Kind};
-use crate::events::{ChatOrigin, Ev, Opener, WelcomeOpenedPayload};
+use crate::events::{Ev, WelcomeOpenedPayload};
 use crate::inbox::Answer;
-use crate::kernel::{Admitted, Kernel, NewRun};
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::state::{Item, Run, State, Task};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -51,14 +52,13 @@ impl Kernel {
     /// the welcome turn and its mark, in one write.
     pub(crate) async fn open_welcome(self: &Arc<Self>, person: &str, task: String, run: String) -> anyhow::Result<()> {
         let thread = crate::chat::derived("thread", &cold_start_key(person));
-        let chat = ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation: vec![], opener: Some(Box::new(Opener::default())), spoken: false };
-        let o = NewRun { chat: Some(chat), ids: Some((task, run)), ..Default::default() };
         let reads = self.reads_work(person);
         let text = crate::run::WELCOME_INSTRUCTION.replace("{closing}", &closing(reads));
-        let Admitted { task, run, actor, mut evs } = self.admit_new("kernel", person, text, vec![], o).await?;
-        evs.push(Ev::WelcomeOpened(WelcomeOpenedPayload { person: person.into(), thread, task, reads }));
-        self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
-        self.wake(&run);
+        let origin = Origin::Welcome { thread: thread.clone() };
+        let mut ready = self.admit(Start::new(person, text, origin).given(Given { ids: Some((task, run)), ..Default::default() })).await?;
+        let task = ready.task.clone();
+        ready.after("kernel", Ev::WelcomeOpened(WelcomeOpenedPayload { person: person.into(), thread, task, reads }));
+        self.go(ready).await?;
         Ok(())
     }
 
@@ -124,14 +124,14 @@ impl Kernel {
             (false, Some((app, called))) => (follow_up_ids(person, &app), format!("{DISCOVERY_TITLE}: {called}"), Some(called)),
             (false, None) => return Ok(()),
         };
-        let o = NewRun { ids: Some(ids), title: Some(title), ..Default::default() };
+        let given = Given { ids: Some(ids), title: Some(title), ..Default::default() };
         let company = if self.administers(person).await { crate::run::DISCOVERY_COMPANY } else { crate::run::DISCOVERY_NO_COMPANY };
         let mut text = crate::run::DISCOVERY_INSTRUCTION.replace("{company}", company.trim_end());
         if let Some(app) = only {
             text = format!("{}\n\n{text}", crate::run::DISCOVERY_APP.trim_end().replace("{app}", &app));
         }
         // Magnus's own background work, as a review is: no conversation.
-        match self.create_run("review", person, text, vec![], o).await {
+        match self.start(Start::new(person, text, Origin::Background).given(given)).await {
             Err(e) if !crate::halts::is_refusal(&e) => Err(e),
             _ => Ok(()),
         }

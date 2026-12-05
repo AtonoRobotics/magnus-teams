@@ -6,7 +6,6 @@
 
 use crate::admin_app::tests::{server_with, Server};
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use crate::shared::Change;
 use axum::Router;
 use serde_json::json;
@@ -74,7 +73,7 @@ async fn someone_taken_off_a_project_no_longer_posts_in_its_conversation() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, sam, mo) = workspace(&s).await;
     let (project, channel) = project_room(&s, &ws, &sam, &["mo"]).await;
-    let (task, run) = s.k.create_run("person:mo", "mo", "what does it say".into(), vec![], NewRun::default()).await.unwrap();
+    let (task, run) = s.k.start(crate::start::Start::new("mo", "what does it say", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     s.k.emit("kernel", Ev::Completed { run, summary: "It says the price is 4m.".into(), view: None, spoken: None }).await.unwrap();
     let whisper = Change::Whisper { workspace: ws.clone(), channel: channel.clone(), thread: None, task: task.clone(), owner: "mo".into(), history: String::new() };
     s.k.emit("person:mo", Ev::Shared(whisper)).await.unwrap();

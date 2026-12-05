@@ -60,8 +60,10 @@ pub(super) async fn add_trial(AxState(k): K, Developer(p): Developer, Path(id): 
         });
     }
     let attachments = b["attachments"].as_array().cloned().unwrap_or_default();
-    let opts = crate::kernel::NewRun { experiment: Some(tag), model, modules, ..Default::default() };
-    Ok(match k.create_run(&format!("person:{}", p.id), &p.id, text, attachments, opts).await {
+    let given = crate::start::Given { experiment: Some(tag), model, modules, ..Default::default() };
+    let mut start = crate::start::Start::new(&p.id, text, crate::start::Origin::Request { by: p.id.clone() }).given(given);
+    start.attachments = attachments;
+    Ok(match k.start(start).await {
         Ok((task, run)) => (StatusCode::CREATED, Json(json!({ "task_id": task, "run_id": run }))).into_response(),
         Err(e) => internal(e),
     })

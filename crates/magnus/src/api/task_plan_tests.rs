@@ -2,13 +2,12 @@
 
 use crate::admin_app::tests::{server_with, Server};
 use crate::events::Ev;
-use crate::kernel::NewRun;
 use axum::Router;
 use serde_json::json;
 
 /// mo's task, paused before its first step, with the agent's plan, version 1.
 async fn paused_task(s: &Server) -> (String, String) {
-    let (task, run) = s.k.create_run("person:mo", "mo", "follow up with Edward".into(), vec![], NewRun::default()).await.unwrap();
+    let (task, run) = s.k.start(crate::start::Start::new("mo", "follow up with Edward", crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     s.k.emit("person:mo", Ev::Suspended { run: run.clone(), reason: "paused_by_user".into(), item: None }).await.unwrap();
     let plan = json!({ "units": [{ "id": "u1", "goal": "Read the Nov 23 thread", "status": "active" }, { "id": "u2", "goal": "Draft the follow-up" }] });
     s.k.emit("model", Ev::Plan { run: run.clone(), version: 1, plan }).await.unwrap();

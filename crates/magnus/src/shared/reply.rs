@@ -18,7 +18,8 @@ use super::routes::new_id;
 use super::{Change, Message};
 use crate::compartment::query_gate::scrub_check;
 use crate::events::Ev;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::state::Status;
 use crate::tools::{Audience, Label};
 use anyhow::Result;
@@ -54,21 +55,22 @@ impl Kernel {
         pick: crate::say::Pick,
         hold: bool,
     ) -> Result<(String, String)> {
-        self.reply_in_room_as(&format!("person:{person}"), workspace, channel, person, objective, thread, pick, hold).await
+        self.reply_in_room_as(Origin::Request { by: person.into() }, workspace, channel, person, objective, thread, pick, hold).await
     }
 
     /// Runs `person`'s own Magnus on an approved `@<Member>'s Magnus` peer ask,
     /// marking the run untrusted because another collaborator wrote the prompt.
     pub(crate) async fn reply_in_room_peer(self: &Arc<Self>, workspace: &str, channel: &str, person: &str, objective: &str, thread: Option<String>) -> Result<(String, String)> {
-        self.reply_in_room_inner(&format!("person:{person}"), workspace, channel, person, objective, thread, crate::say::Pick::default(), false, true).await
+        self.reply_in_room_inner(Origin::Request { by: person.into() }, workspace, channel, person, objective, thread, crate::say::Pick::default(), false, true).await
     }
 
-    /// Runs `person`'s own personal Magnus in a shared conversation on behalf
-    /// of `actor` (`person:<id>` or `"poll"` for quiet-thread follow-ups).
+    /// Runs `person`'s own personal Magnus in a shared conversation, asked
+    /// by them (`Origin::Request`) or following up a quiet thread on its own
+    /// (`Origin::FollowUp`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn reply_in_room_as(
         self: &Arc<Self>,
-        actor: &str,
+        origin: Origin,
         workspace: &str,
         channel: &str,
         person: &str,
@@ -77,13 +79,13 @@ impl Kernel {
         pick: crate::say::Pick,
         hold: bool,
     ) -> Result<(String, String)> {
-        self.reply_in_room_inner(actor, workspace, channel, person, objective, thread, pick, hold, false).await
+        self.reply_in_room_inner(origin, workspace, channel, person, objective, thread, pick, hold, false).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn reply_in_room_inner(
         self: &Arc<Self>,
-        actor: &str,
+        origin: Origin,
         workspace: &str,
         channel: &str,
         person: &str,
@@ -103,11 +105,6 @@ impl Kernel {
         if !super::routes::has_channel(self, workspace, channel, person) || self.person(person).is_none() {
             anyhow::bail!("{person} is not a member in this conversation of workspace {workspace}");
         }
-        if let Some(e) = self.refuse_new(person) {
-            return Err(e);
-        }
-        self.admit_run(person, pick.model.clone(), self.cfg.budget.clone()).await?;
-
         let (ws_name, room, ws_instructions, instructions_from_other, shared_docs) = self.read(|s| {
             let Some(w) = s.shared.workspace(workspace) else {
                 return (workspace.to_string(), channel.to_string(), None, false, vec![]);
@@ -128,25 +125,24 @@ impl Kernel {
         prompt.push_str("\n\nReturn a concise, scrubbed reply containing only what was requested—never raw credentials, private emails, or unrelated personal records.");
         let others_base = self.read(|s| super::agent::ask_base_from_others(s, workspace, channel, person, person));
         let label = Label { untrusted: force_untrusted || others_base || instructions_from_other, private: true };
-        let (task, run) = self.create_run(actor, person, prompt, vec![], NewRun { label: Some(label), model: pick.model, reasoning: pick.reasoning, ..Default::default() }).await?;
-
-        self.emit(
-            actor,
-            Ev::Shared(Change::Whisper {
-                workspace: workspace.to_string(),
-                channel: channel.to_string(),
-                thread: thread.clone(),
-                task: task.clone(),
-                owner: person.to_string(),
-                history: String::new(),
-            }),
-        )
-        .await?;
-
+        let given = Given { label: Some(label), model: pick.model, reasoning: pick.reasoning, ..Default::default() };
+        let mut ready = self.admit(Start::new(person, prompt, origin).given(given)).await?;
+        // The whisper, and that its answer is awaited, in the same write as
+        // the run: its first step already reads where it is asked.
+        let (task, by) = (ready.task.clone(), ready.by().to_string());
+        let whisper = Change::Whisper {
+            workspace: workspace.to_string(),
+            channel: channel.to_string(),
+            thread: thread.clone(),
+            task: task.clone(),
+            owner: person.to_string(),
+            history: String::new(),
+        };
+        ready.after(&by, Ev::Shared(whisper));
         if !hold {
-            self.emit(actor, Ev::Shared(Change::AnswerAwaited { workspace: workspace.to_string(), task: task.clone() })).await?;
+            ready.after(&by, Ev::Shared(Change::AnswerAwaited { workspace: workspace.to_string(), task: task.clone() }));
         }
-        self.wake(&run);
+        let (task, run) = self.go(ready).await?;
         if !hold {
             self.spawn_reply_watcher(workspace.to_string(), channel.to_string(), person.to_string(), task.clone(), run.clone(), thread);
         }

@@ -7,7 +7,8 @@
 //! own tools. Its spend is the parent's, and its reading taints the parent.
 use crate::boundary::Action;
 use crate::config::Budget;
-use crate::kernel::{Kernel, NewRun};
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::state::{Run, State, Task};
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
@@ -349,22 +350,20 @@ impl Kernel {
         };
         // What the parent has read comes along in the goal it writes.
         let taint = crate::tools::Label { untrusted: parent.untrusted, private: parent.private };
-        let (task, child) = (crate::kernel::new_id("task"), crate::kernel::new_id("run"));
-        let o = NewRun {
+        let given = Given {
             label: (taint.untrusted || taint.private).then_some(taint),
             budget: Some(self.read(|s| child_budget_for(s, &parent, ask.budget_share))),
             model: Some((parent.config.adapter.clone(), parent.config.model.clone())),
             // The parent's level, picked or chosen on Auto (`auto_reasoning`).
             reasoning: parent.reasoning().map(String::from),
-            ids: Some((task.clone(), child.clone())),
             scope,
             ..Default::default()
         };
-        // Recorded before the child starts: its first call already acts
-        // within the parent's authority and its own limits.
-        self.emit("kernel", crate::events::Ev::SubAgent(SubAgent { child: child.clone(), parent: a.run.clone(), tools })).await?;
-        self.create_run(&format!("run:{}", a.run), &parent.person, ask.goal, vec![], o).await?;
-        self.wake(&child);
+        let mut ready = self.admit(Start::new(&parent.person, ask.goal, Origin::Sub { parent: a.run.clone() }).given(given)).await?;
+        // Recorded with it, ahead of it: its first call already acts within
+        // the parent's authority and its own limits.
+        ready.before("kernel", crate::events::Ev::SubAgent(SubAgent { child: ready.run.clone(), parent: a.run.clone(), tools }));
+        let (task, child) = self.go(ready).await?;
         if ask.background {
             let meta = json!({ "untrusted": false, "private": false, "child_run": child, "task": task, "background": true });
             return Ok((format!("Started background sub-agent task {task} (run {child}). It is running concurrently."), false, Some(meta)));

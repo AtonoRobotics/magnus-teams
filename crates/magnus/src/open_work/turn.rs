@@ -12,11 +12,10 @@
 //! attention or the task is done").
 
 use super::{Change, Status, Why};
-use crate::chat::derived;
-use crate::events::{ChatOrigin, Ev};
-use crate::kernel::{Kernel, NewRun};
+use crate::events::Ev;
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::state::{Run, State};
-use crate::tools::Label;
 use std::sync::Arc;
 
 /// The conversation a woken item carries on in: the one it came from, when
@@ -50,43 +49,31 @@ impl Kernel {
             None => return false,
         };
         let key = format!("open_work:{id}:{n}");
-        let (task, run) = (derived("task", &key), derived("run", &key));
-        if self.read(|s| s.tasks.contains_key(&task)) {
+        if self.read(|s| s.tasks.contains_key(&crate::start::keyed(&key).0)) {
             return false;
         }
         let woke = self.open_work_woke(person, id, why, "turn").await;
-        let conversation = match self.conversation(person, &thread).await {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!("open work {id} for {person}: its conversation: {e:#}");
-                return false;
-            }
-        };
-        let label = self.thread_label(person, &thread, None).join(label);
-        let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.clone(), turn: true, from_run: None, conversation, opener: None, spoken: false }),
-            label: (label != Label::PRINCIPAL).then_some(label),
-            ids: Some((task, run)),
-            budget: Some(crate::task_budget::for_wake(&self.cfg.budget)),
-            project: self.read(|s| s.project_of(&thread)),
-            ..Default::default()
-        };
-        let admitted = match self.admit_new(&key, person, turn_text(&woke), vec![], o).await {
-            Ok(a) => a,
-            Err(e) => {
+        let origin = Origin::Work { key, thread };
+        // What woke it may come from mail: the turn starts with the item's taint too.
+        let given = Given { label: Some(label), ..Default::default() };
+        let mut ready = match self.admit(Start::new(person, turn_text(&woke), origin).given(given)).await {
+            Ok(r) => r,
+            Err(e) if crate::halts::is_refusal(&e) => {
                 tracing::debug!("no turn for open work {id} of {person}: {e:#}");
                 return false;
             }
+            Err(e) => {
+                tracing::warn!("open work {id} for {person}: its turn: {e:#}");
+                return false;
+            }
         };
-        let run = admitted.run.clone();
-        let mut evs: Vec<(&str, Ev)> = admitted.evs.into_iter().map(|e| (admitted.actor.as_str(), e)).collect();
         // In the same write as the turn, so it is a work turn from its start.
-        evs.push(("kernel", Ev::OpenWork(Change::TurnStarted { id: id.into(), person: person.into(), run: run.clone(), why })));
-        if let Err(e) = self.emit_all(evs).await {
+        let turn = Ev::OpenWork(Change::TurnStarted { id: id.into(), person: person.into(), run: ready.run.clone(), why });
+        ready.after("kernel", turn);
+        if let Err(e) = self.go(ready).await {
             tracing::warn!("open work {id} for {person}: its turn: {e:#}");
             return false;
         }
-        self.wake(&run);
         true
     }
 }

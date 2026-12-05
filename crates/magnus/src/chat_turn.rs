@@ -7,20 +7,19 @@
 //! own work ends.
 
 use crate::chat_thread::{Entry, Kind};
-use crate::events::{ChatOrigin, Ev};
-use crate::kernel::{Admitted, Kernel, NewRun};
+use crate::events::Ev;
+use crate::kernel::Kernel;
+use crate::start::{Given, Origin, Start};
 use crate::state::State;
-use crate::tools::Label;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// How a message goes again: its words, the model that answered it, the
-/// files it had, and the thread's project.
+/// How a message goes again: its words, the model that answered it, and
+/// the files it had.
 pub(crate) struct Again {
     pub text: String,
     pub model: Option<(String, String)>,
     pub files: Vec<String>,
-    pub project: Option<String>,
 }
 
 impl Kernel {
@@ -45,27 +44,21 @@ impl Kernel {
             .filter(|e| e.has_id())
             .map(|e| e.id.clone())
             .collect();
-        // The new turn reads the thread as it will show, and carries the
-        // taint of the runs that wrote that (I2).
+        // The new turn reads the thread as it will show (`Origin::Again`).
         let shown: Vec<Entry> = entries.iter().filter(|e| !(e.has_id() && gone.contains(&e.id))).cloned().collect();
-        let label = self.label_of(&shown);
-        let o = NewRun {
-            chat: Some(ChatOrigin { thread: thread.into(), turn: true, from_run: None, conversation: Self::transcript_of(&shown), opener: None, spoken: false }),
-            label: (label != Label::PRINCIPAL).then_some(label),
-            model: again.model,
-            files: again.files,
-            project: again.project,
-            ..Default::default()
-        };
+        let origin = Origin::Again { thread: thread.into(), shown };
+        let given = Given { model: again.model, files: again.files, ..Default::default() };
         let actor = format!("person:{person}");
-        let Admitted { task, run, actor: by, evs: started } = self.admit_new(&actor, person, again.text.clone(), vec![], o).await?;
+        let ready = self.admit(Start::new(person, again.text.clone(), origin).given(given)).await?;
+        let (task, run) = (ready.task.clone(), ready.run.clone());
         // Superseded work stops: a turn still running or waiting, and the
         // tasks it started, would otherwise act on a message no longer
         // shown, and the new turn may start them again.
         let stop = self.read(|s| superseded(s, thread, &turns));
         let mut evs: Vec<(&str, Ev)> = vec![(actor.as_str(), Ev::ChatHidden { person: person.into(), thread: thread.into(), entries: gone })];
         evs.extend(stop.iter().map(|r| (actor.as_str(), Ev::Cancelled { run: r.clone(), source: Some("button".into()), turn: None })));
-        evs.extend(started.into_iter().map(|e| (by.as_str(), e)));
+        let (by, started): (Vec<String>, Vec<Ev>) = ready.events().into_iter().unzip();
+        evs.extend(by.iter().map(String::as_str).zip(started));
         self.cancel_trees(&stop, evs).await?;
         self.wake(&run);
         self.tell_working(person, thread, &task, &again.text).await;

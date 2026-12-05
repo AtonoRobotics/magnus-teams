@@ -4,6 +4,7 @@
 use crate::config::Person;
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
+use crate::start::{Given, Origin, Start};
 use crate::state::{Item, State, Status};
 use crate::tools::Label;
 use anyhow::Result;
@@ -178,6 +179,7 @@ impl Kernel {
         // The decision and everything it causes go to the log in one write
         // (#194): a crash leaves all of it or none, never a decided card
         // whose grant, result or resumption is missing.
+        let start: Vec<(String, Ev)>;
         let mut evs: Vec<(&str, Ev)> = Vec::new();
         // The run ends with this decision: its resources go once it is written.
         let mut ended = false;
@@ -411,67 +413,30 @@ impl Kernel {
             // title, the suggesting run's model and taint, and it starts now
             // (#393).
             ("suggestion", "accept") => {
-                match self.hold(&crate::halts::Subject::new_work(&item.person), crate::halts::Phase::Start) {
-                    Some(crate::halts::Hold::Server) => return Ok(Answer::Conflict("the kill switch is engaged")),
-                    Some(_) => return Ok(Answer::Conflict("a kill switch or a pause holds this person's agent")),
-                    None => {}
-                }
                 let from = self.read(|s| {
                     item.run.as_ref().and_then(|r| s.runs.get(r)).map(|r| (r.config.adapter.clone(), r.config.model.clone(), Label { untrusted: r.untrusted, private: r.private }))
                 });
-                let budget = crate::task_budget::approved(&self.cfg.budget, &item.details["budget"]);
-                // Admitted as any start is: the person's models and month limit.
-                let chosen = from.as_ref().map(|f| (f.0.clone(), f.1.clone()));
-                let ((adapter, model), budget) = match self.admit_run(&item.person, chosen, budget).await {
-                    Ok(admitted) => admitted,
+                let given = Given {
+                    model: from.as_ref().map(|f| (f.0.clone(), f.1.clone())),
+                    label: from.map(|f| f.2),
+                    title: item.details["title"].as_str().map(String::from),
+                    scope: item.details["scope"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from),
+                    ..Default::default()
+                };
+                let text = item.details["text"].as_str().unwrap_or_default();
+                // Admitted as any start is: a switch or a pause, the person's
+                // models and the month's limit.
+                let ready = match self.admit(Start::new(&item.person, text, Origin::Request { by: p.id.clone() }).given(given)).await {
+                    Ok(r) => r,
+                    Err(e) if e.is::<crate::kernel::KillSwitchOn>() => return Ok(Answer::Conflict("the kill switch is engaged")),
+                    Err(e) if crate::halts::is_refusal(&e) => return Ok(Answer::Conflict("a kill switch or a pause holds this person's agent")),
                     Err(e) => return Ok(Answer::Invalid(e.to_string())),
                 };
-                let (modules, escalate_to) = self.modules_for(&adapter, &model);
-                let escalate_to = self.escalation_for(&item.person, escalate_to).await;
-                let m = &self.cfg.model;
-                let fresh = new_id("run");
-                let task_id = new_id("task");
                 evs.push((&actor, resolve(None)));
-                let pb_ver = self.read(|s| s.library.playbook_version());
-                let start_label = self.clean_starting_label(&item.person, pb_ver, from.map(|f| f.2));
-                evs.push((
-                    &actor,
-                    Ev::TaskCreated {
-                        task: task_id.clone(),
-                        run: fresh.clone(),
-                        person: item.person.clone(),
-                        text: item.details["text"].as_str().unwrap_or_default().into(),
-                        attachments: vec![],
-                        config: crate::events::RunConfig {
-                            adapter,
-                            model,
-                            reasoning: None,
-                            max_retries: m.max_retries,
-                            max_tokens: m.max_tokens,
-                            budget,
-                            verifier: modules.get("verifier").copied().unwrap_or(false),
-                            modules,
-                            escalate_to,
-                            lost: self.cfg.modules.lost.clone(),
-                            verifier_model: self.cfg.verifier.model.clone(),
-                            instructions: crate::run::instructions_version(),
-                            harness: crate::kernel::HARNESS_VERSION.into(),
-                            playbook: pb_ver,
-                            quarantine: None,
-                        },
-                        experiment: None,
-                        chat: None,
-                        label: Some(start_label),
-                        explicit_label: true,
-                        title: item.details["title"].as_str().map(String::from),
-                        files: vec![],
-                        project: None,
-                        scope: item.details["scope"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from),
-                        grant: None,
-                    },
-                ));
-                started = Some(fresh);
-                started_task = Some(task_id);
+                started = Some(ready.run.clone());
+                started_task = Some(ready.task.clone());
+                start = ready.events();
+                evs.extend(start.iter().map(|(by, e)| (by.as_str(), e.clone())));
             }
             // An entry becomes a company fact; its source stays attached, and
             // who endorsed it, from which card, is in the log.

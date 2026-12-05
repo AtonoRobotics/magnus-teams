@@ -79,10 +79,11 @@ async fn quarantined_run(k: &Arc<Kernel>) -> String {
     // As `fire_schedule` starts it; the harness's database cannot recall the
     // schedule's words, so its text is given here.
     let sc = k.read(|s| s.arrangements.schedules().get("sq").cloned()).unwrap();
-    let quarantine = k.unattended_quarantine(&Unattended::schedule(&sc, set["text"].as_str().unwrap()));
-    assert!(quarantine.is_some(), "an unattended schedule that emails someone else was not quarantined");
-    let o = crate::kernel::NewRun { quarantine, ..Default::default() };
-    k.create_run("schedule:sq", "mo", set["text"].as_str().unwrap().into(), vec![], o).await.unwrap().1
+    let text = set["text"].as_str().unwrap();
+    assert!(k.unattended_quarantine(&Unattended::schedule(&sc, text)).is_some(), "an unattended schedule that emails someone else was not quarantined");
+    let (_, run) = k.start(crate::start::Start::new("mo", text, crate::start::Origin::Schedule(Box::new(sc)))).await.unwrap();
+    assert!(k.read(|s| s.runs.get(&run).is_some_and(|r| r.config.quarantine.is_some())), "the schedule's run did not start quarantined");
+    run
 }
 
 /// The state the log folds to, through the event `upto` (all of it: None),
@@ -112,8 +113,8 @@ async fn a_quarantined_run_is_quarantined_from_its_first_step_and_after_a_restar
     let at_birth = replayed(&s.k, created).await;
     assert!(quarantine_of(&at_birth, &run).is_some(), "the run was created unquarantined: its first step could read raw untrusted text");
     s.k.emit("kernel", serde_json::from_value(json!({ "kind": "sub_agent", "child": "rq_child", "parent": run, "tools": [] })).unwrap()).await.unwrap();
-    let child = crate::kernel::NewRun { ids: Some(("tq_child".into(), "rq_child".into())), ..Default::default() };
-    s.k.create_run(&format!("run:{run}"), "mo", "Read the page.".into(), vec![], child).await.unwrap();
+    let child = crate::start::Given { ids: Some(("tq_child".into(), "rq_child".into())), ..Default::default() };
+    s.k.start(crate::start::Start::new("mo", "Read the page.", crate::start::Origin::Sub { parent: run.clone() }).given(child)).await.unwrap();
     let after = replayed(&s.k, |_| false).await;
     assert!(quarantine_of(&after, &run).is_some(), "a restart forgot the run was quarantined");
     assert!(quarantine_of(&after, "rq_child").is_some(), "a sub-agent of a quarantined run reads unquarantined");
@@ -238,8 +239,8 @@ async fn siblings_of_a_quarantined_tree_never_share_a_handle() {
     for n in [1, 2] {
         let child = format!("rq_sib{n}");
         s.k.emit("kernel", serde_json::from_value(json!({ "kind": "sub_agent", "child": child, "parent": run, "tools": [] })).unwrap()).await.unwrap();
-        let ids = crate::kernel::NewRun { ids: Some((format!("tq_sib{n}"), child.clone())), ..Default::default() };
-        s.k.create_run(&format!("run:{run}"), "mo", "Read the page.".into(), vec![], ids).await.unwrap();
+        let ids = crate::start::Given { ids: Some((format!("tq_sib{n}"), child.clone())), ..Default::default() };
+        s.k.start(crate::start::Start::new("mo", "Read the page.", crate::start::Origin::Sub { parent: run.clone() }).given(ids)).await.unwrap();
         assert!(s.k.run_is_quarantined(&child));
         let (t, data) = s.k.planner_text(&child, "web_fetch", format!("page {n}"), None, crate::tools::Label::UNTRUSTED, false).await;
         let handle = serde_json::from_str::<Value>(&t).unwrap()["opaque_body_handle"].as_str().unwrap().to_string();

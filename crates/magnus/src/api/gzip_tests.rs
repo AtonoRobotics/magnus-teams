@@ -59,7 +59,7 @@ async fn others_go_as_they_are() {
 async fn the_task_list_comes_gzipped() {
     let s = crate::admin_app::tests::server_with("", |_| Router::new()).await;
     for i in 0..6 {
-        s.k.create_run("person:mo", "mo", format!("Write the weekly report for team {i}."), vec![], crate::kernel::NewRun::default()).await.unwrap();
+        s.k.start(crate::start::Start::new("mo", format!("Write the weekly report for team {i}."), crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     }
     let token = s.token("mo").await;
     let r = reqwest::Client::new().get(format!("{}/v1/tasks", s.base)).bearer_auth(&token).header("accept-encoding", "gzip").send().await.unwrap();

@@ -228,13 +228,13 @@ async fn an_erased_requesters_words_leave_the_lane_tasks_of_others() {
     let s = server_with("", |_| Router::new()).await;
     let (ws, c) = workspace(&s).await;
     let objective = "list the plum orchard invoices";
-    let (task, _) = s.k.create_run("person:mo", "sam", objective.into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    let (task, _) = s.k.start(crate::start::Start::new("sam", objective, crate::start::Origin::Request { by: "mo".into() })).await.unwrap();
     mission(&s, started(&ws, &c, "mo", "Invoices")).await;
     mission(&s, lane_of_task(&ws, "l1", "sam", objective, Some(task))).await;
     let steer = format!("{STEER_OPENING}\n\nCurrent draft:\nTwo invoices.\n\nOwner's edit:\nshorter");
-    s.k.create_run("person:sam", "sam", steer, vec![], crate::kernel::NewRun::default()).await.unwrap();
+    s.k.start(crate::start::Start::new("sam", steer, crate::start::Origin::Request { by: "sam".into() })).await.unwrap();
     // A task of sam's own, written after, that only mentions the same words.
-    s.k.create_run("person:sam", "sam", "book the plum orchard picnic".into(), vec![], crate::kernel::NewRun::default()).await.unwrap();
+    s.k.start(crate::start::Start::new("sam", "book the plum orchard picnic", crate::start::Origin::Request { by: "sam".into() })).await.unwrap();
     assert_eq!(tasks_holding(&s, "plum orchard").await, 3, "sam's lane task and steer do not hold mo's request");
 
     s.k.erase_person("person:sam", "mo").await.unwrap();
