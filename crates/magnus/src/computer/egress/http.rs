@@ -69,9 +69,25 @@ fn validated_content_length(head: &Head) -> Result<u64> {
     let mut lengths = head.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.as_str());
     let Some(first) = lengths.next() else { return Ok(0) };
     anyhow::ensure!(lengths.next().is_none(), "multiple Content-Length headers");
+    // Digits only: `u64::from_str` also takes "+12", which a server behind
+    // may read otherwise.
+    anyhow::ensure!(!first.is_empty() && first.bytes().all(|b| b.is_ascii_digit()), "a bad Content-Length");
     let length: u64 = first.parse().context("a bad Content-Length")?;
     anyhow::ensure!(length <= MAX_BODY_BYTES, "a request body is too long");
     Ok(length)
+}
+
+/// A response's head, through the blank line that ends it, written `\r\n`
+/// or a bare `\n`, as a request's head may be (`read_head`).
+async fn read_response_head(from: &mut (impl AsyncBufRead + Unpin)) -> Result<Vec<u8>> {
+    let mut head = Vec::new();
+    loop {
+        let before = head.len();
+        if from.read_until(b'\n', &mut head).await? == 0 || head[before..] == *b"\r\n" || head[before..] == *b"\n" {
+            return Ok(head);
+        }
+        anyhow::ensure!(head.len() <= MAX_HEAD_BYTES, "a response head is too long");
+    }
 }
 
 fn host_header(host: &str, port: u16, tls: bool) -> String {
@@ -248,10 +264,18 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
         let lower = name.to_ascii_lowercase();
         // Plain text, so a page's markup or referenced script/style can be read
         // for what it loads. A compressed answer could repeat a credential where it cannot be seen.
-        if lower == "host" || HOP_BY_HOP.contains(&lower.as_str()) || ((page.is_some() || asset_page.is_some() || scrubber.active()) && lower == "accept-encoding") {
+        if lower == "host"
+            || lower == "content-length"
+            || HOP_BY_HOP.contains(&lower.as_str())
+            || ((page.is_some() || asset_page.is_some() || scrubber.active()) && lower == "accept-encoding")
+        {
             continue;
         }
         out.push_str(&format!("{name}: {value}\r\n"));
+    }
+    // The length as read, not as the computer wrote it.
+    if head.header("content-length").is_some() {
+        out.push_str(&format!("Content-Length: {length}\r\n"));
     }
     out.push_str("\r\n");
     upstream.write_all(out.as_bytes()).await?;
@@ -262,18 +286,7 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     upstream.flush().await?;
 
     let mut from_upstream = BufReader::new(upstream);
-    let mut response_head = Vec::new();
-    tokio::time::timeout(HEAD_WAIT_SECS, async {
-        loop {
-            let before = response_head.len();
-            if from_upstream.read_until(b'\n', &mut response_head).await? == 0 || response_head[before..] == *b"\r\n" {
-                return Ok::<(), anyhow::Error>(());
-            }
-            anyhow::ensure!(response_head.len() <= MAX_HEAD_BYTES, "a response head is too long");
-        }
-    })
-    .await
-    .context("the destination took too long to answer")??;
+    let response_head = tokio::time::timeout(HEAD_WAIT_SECS, read_response_head(&mut from_upstream)).await.context("the destination took too long to answer")??;
     let text = String::from_utf8_lossy(&response_head).into_owned();
     let status = text.lines().next().unwrap_or_default().to_string();
     let ctype_line = text.lines().find(|l| l.to_ascii_lowercase().starts_with("content-type:")).map(|l| l.to_ascii_lowercase()).unwrap_or_default();
@@ -378,6 +391,32 @@ mod tests {
 
         let ok = Head { method: "POST".into(), target: "/".into(), headers: vec![("Content-Length".into(), "12".into())] };
         assert_eq!(validated_content_length(&ok).unwrap(), 12);
+    }
+
+    /// A Content-Length is ASCII digits and nothing else: `u64::from_str`
+    /// alone takes a sign.
+    #[test]
+    fn a_content_length_is_digits_only() {
+        for bad in ["+12", "-0", "", " 12", "1_2", "١٢"] {
+            let h = Head { method: "POST".into(), target: "/".into(), headers: vec![("Content-Length".into(), bad.into())] };
+            assert!(validated_content_length(&h).is_err(), "{bad:?} was taken as a length");
+        }
+    }
+
+    /// A response head ends at its blank line, written either way, and the
+    /// body after it is left to be read.
+    #[tokio::test]
+    async fn a_response_head_ends_at_a_bare_blank_line_too() {
+        for (raw, head) in [
+            (&b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nbody"[..], &b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n"[..]),
+            (&b"HTTP/1.1 200 OK\nContent-Type: text/plain\n\nbody"[..], &b"HTTP/1.1 200 OK\nContent-Type: text/plain\n\n"[..]),
+        ] {
+            let mut from = BufReader::new(raw);
+            assert_eq!(read_response_head(&mut from).await.unwrap(), head);
+            let mut rest = String::new();
+            from.read_to_string(&mut rest).await.unwrap();
+            assert_eq!(rest, "body", "the head took the body");
+        }
     }
 
     #[test]

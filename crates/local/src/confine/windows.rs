@@ -259,7 +259,7 @@ mod win32 {
         }
     }
 
-    pub(crate) async fn exec_confined(command: &str, cwd: &Path, folders: &Folders, network: bool, limit: Duration, max_output_bytes: usize) -> Result<String> {
+    pub(crate) async fn exec_confined(command: &str, cwd: &Path, folders: &Folders, network: bool, limit: Duration) -> Result<String> {
         let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
         let plan = build_plan(command, cwd, folders, &sys_root, network);
         let sandbox_dir = cwd.join(".magnus-sandbox");
@@ -295,11 +295,7 @@ mod win32 {
         drop(job);
         let _ = std::fs::remove_dir_all(&sandbox_dir);
 
-        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-        text.push_str(&String::from_utf8_lossy(&out.stderr));
-        if text.len() > max_output_bytes {
-            text = text.chars().take(max_output_bytes).collect();
-        }
+        let text = crate::output_text(&out.stdout, &out.stderr);
         if !out.status.success() {
             bail!("exit {}: {text}", out.status.code().unwrap_or(-1));
         }

@@ -83,13 +83,20 @@ impl Call {
 }
 
 fn called(name: &str, input: &Value) -> Called {
-    let (name, input) = if name == USE_TOOL {
+    let (name, input, takes) = if name == USE_TOOL {
         match input["name"].as_str() {
-            Some(named) if !named.is_empty() && named != USE_TOOL => (named.to_string(), input.get("input").cloned().unwrap_or_else(|| json!({}))),
+            Some(named) if !named.is_empty() && named != USE_TOOL => (named.to_string(), input.get("input").cloned().unwrap_or(Value::Null), USE_TOOL_TAKES.to_string()),
             _ => return Called::Unresolved { named: USE_TOOL.into(), takes: USE_TOOL_TAKES.into() },
         }
     } else {
-        (name.to_string(), input.clone())
+        (name.to_string(), input.clone(), format!("{name} takes its input as an object, as its definition gives it."))
+    };
+    // A tool's input is an object; none at all is an empty one. A string, a
+    // number or a list is no tool's input, and no tool is handed one.
+    let input = match input {
+        Value::Null => json!({}),
+        Value::Object(_) => input,
+        _ => return Called::Unresolved { takes: actions::merged(&name).map_or(takes, |m| m.takes()), named: name },
     };
     let Some(m) = actions::merged(&name) else { return Called::Tool { name, input } };
     match m.resolve(&input) {

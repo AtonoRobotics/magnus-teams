@@ -208,6 +208,16 @@ pub struct Query<'a> {
     pub reason: Option<Reason>,
     pub destinations: &'a [String],
     pub now: chrono::DateTime<chrono::Utc>,
+    /// Only an approval of this very action covers it (`one_action_only`).
+    pub one_action: bool,
+}
+
+/// Whether an ask about the action an item holds may be allowed for this one
+/// action only: an action on the person's own computer, or in a program on
+/// it, once the work has read untrusted input. Words that came in from
+/// outside may be steering it, so no Allow for the task and no Allow always.
+pub fn one_action_only(d: &Value) -> bool {
+    d["taint"]["untrusted"] == true && crate::their_computer::computer_app(d["app"].as_str().unwrap_or_default())
 }
 
 /// Whether one approval covers this action. Allow ("task") covers the rest
@@ -220,7 +230,7 @@ pub fn covers(ap: &Approval, q: &Query) -> bool {
     }
     let given = Reason::of(ap.reason.as_deref());
     let same_case = q.reason != Some(Reason::NewDestination) || given == Some(Reason::NewDestination);
-    let wide = same_case && q.reason.is_none_or(Reason::task_wide) && given.is_none_or(Reason::task_wide);
+    let wide = !q.one_action && same_case && q.reason.is_none_or(Reason::task_wide) && given.is_none_or(Reason::task_wide);
     match ap.scope.as_str() {
         "once" => !ap.used && q.tasks.contains(&ap.task) && ap.input_hash.as_deref() == Some(q.hash),
         "task" => wide && q.tasks.contains(&ap.task) && same_destinations(ap.destinations.as_deref(), q.destinations),
@@ -345,9 +355,10 @@ pub fn card(s: &State, viewer: &Person, i: &Item) -> Value {
     let reason = Reason::of(d["rule"].as_str());
     let dests = item_destinations(d);
     let say = item_sentence(d, &dests);
-    let task_wide = reason.is_some_and(Reason::task_wide);
+    let one = one_action_only(d);
+    let task_wide = !one && reason.is_some_and(Reason::task_wide);
     let mut offers = vec!["allow"];
-    if always_offered(d["rule"].as_str()) && viewer.id == i.person && d["app"].as_str().is_some_and(|a| !a.is_empty()) {
+    if !one && always_offered(d["rule"].as_str()) && viewer.id == i.person && d["app"].as_str().is_some_and(|a| !a.is_empty()) {
         offers.push("allow_always");
     }
     offers.push("dont_allow");
@@ -385,6 +396,7 @@ impl Kernel {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn person_cover(&self, run: &Run, a: &Action, f: &Facts, shown: Option<&Shown>, hash: &str, dests: &[String], rule: Option<&str>) -> Option<Cover> {
         let reason = Reason::of(rule);
+        let one_action = run.untrusted && f.connector.is_none() && crate::their_computer::computer_app(&f.app);
         let found: Vec<Approval> = self.read(|s| {
             // A sub-agent holds what was approved for each run above it, and
             // a chat turn what was approved in its conversation.
@@ -392,7 +404,7 @@ impl Kernel {
             let mut tasks = s.lineage(&run.id);
             let threads: Vec<String> = tasks.iter().filter_map(|t| thread(t)).collect();
             tasks.extend(s.inbox.approvals().iter().filter(|ap| thread(&ap.task).is_some_and(|t| threads.contains(&t))).map(|ap| ap.task.clone()));
-            let q = Query { person: &run.person, tasks: &tasks, tool: &a.tool, risk: f.risk.as_str(), hash, reason, destinations: dests, now: chrono::Utc::now() };
+            let q = Query { person: &run.person, tasks: &tasks, tool: &a.tool, risk: f.risk.as_str(), hash, reason, destinations: dests, now: chrono::Utc::now(), one_action };
             s.inbox.approvals().iter().filter(|ap| covers(ap, &q)).cloned().collect()
         });
         // An approval stands for the work only when the person whose work it
@@ -412,7 +424,7 @@ impl Kernel {
         if !may {
             return None;
         }
-        self.covering_rule(a, run, f, shown).map(Cover::Rule)
+        self.covering_rule(a, run, f, shown, reason == Some(Reason::NewDestination)).map(Cover::Rule)
     }
 
     async fn record_cover(&self, a: &Action, cover: Cover, rule: Option<String>) -> Result<()> {

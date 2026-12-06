@@ -179,6 +179,11 @@ impl Kernel {
     }
 }
 
+/// Whether `app` is the person's own computer or a program on it.
+pub(crate) fn computer_app(app: &str) -> bool {
+    app == "local" || program_of_app(app).is_some()
+}
+
 /// The folder an action touches, when it names one.
 fn touched(a: &Action) -> Option<&str> {
     a.input["path"].as_str().or_else(|| a.input["cwd"].as_str())
@@ -239,14 +244,26 @@ pub(crate) fn answer(tool: &str, ok: bool, text: &str) -> (String, bool, Option<
     (words, false, Some(json!({ "image_b64": image })))
 }
 
-/// The tools of the person's own computer, offered once one is connected.
-/// An irreversible one says that the person is asked.
-pub(crate) fn specs() -> Vec<ToolSpec> {
+/// What a path is, with the folders each of `computers` granted, so the
+/// model knows them before its first call.
+fn path_described(computers: &[crate::local::Computer]) -> String {
+    let granted: Vec<String> =
+        computers.iter().filter(|c| !c.removed).map(|c| format!("{}: {}", c.name, c.folders.iter().map(|f| c.os.shown(f)).collect::<Vec<_>>().join(", "))).collect();
+    if granted.is_empty() {
+        return "an absolute path inside a granted folder".into();
+    }
+    format!("an absolute path inside a granted folder. The folders granted, by computer: {}", granted.join("; "))
+}
+
+/// The tools of the person's own computer, offered once one is connected,
+/// with the folders `computers` granted. An irreversible one says that the
+/// person is asked.
+pub(crate) fn specs(computers: &[crate::local::Computer]) -> Vec<ToolSpec> {
     let tool = |name: &str, description: &str, props: Value, needs: &[&str]| {
         let asks = BUILTINS.iter().any(|b| b.name == name && b.risk == Risk::Irreversible);
         ToolSpec { name: name.into(), description: format!("{description}{}", if asks { ASKED } else { "" }), input_schema: obj(props, needs) }
     };
-    let path = json!({ "type": "string", "description": "an absolute path inside a granted folder" });
+    let path = json!({ "type": "string", "description": path_described(computers) });
     let text = json!({ "type": "string" });
     let on = json!({ "type": "string", "description": "which computer, when there is more than one" });
     let xy = json!({ "type": "integer", "description": "pixels in the last picture of the screen" });

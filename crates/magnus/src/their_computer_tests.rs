@@ -82,12 +82,12 @@ fn long_words_are_cut_and_say_so() {
 /// Every irreversible tool of the computer says that the person is asked, and none other does.
 #[test]
 fn the_descriptions_say_who_is_asked() {
-    for s in specs() {
+    for s in specs(&[]) {
         let b = BUILTINS.iter().find(|b| b.name == s.name).unwrap();
         assert_eq!(s.description.ends_with(ASKED), b.risk == Risk::Irreversible, "{}", s.name);
         assert_ne!(doing(&s.name), "acting", "{} has no words for its ask", s.name);
     }
-    assert_eq!(specs().len(), BUILTINS.len());
+    assert_eq!(specs(&[]).len(), BUILTINS.len());
 }
 
 async fn connect(s: &Server, token: &str, body: Value) -> (u16, Value) {
@@ -185,4 +185,34 @@ async fn an_answer_crosses_the_wire_whole_and_is_judged_after() {
         }
     }
     s.done().await;
+}
+
+/// The model is told the folders each computer granted before its first
+/// call: in the path field of the computer's tools, and so of
+/// `their_computer`, written as the person would write them.
+#[test]
+fn the_tools_name_the_granted_folders() {
+    let computer = |name: &str, folders: &[&str], os, removed| crate::local::Computer {
+        id: name.into(),
+        person: "mo".into(),
+        name: name.into(),
+        folders: folders.iter().map(|f| f.to_string()).collect(),
+        mode: crate::local::Mode::Allow,
+        removed,
+        os,
+    };
+    let computers = [
+        computer("desk", &[r"\\?\C:\Users\mo\Documents", r"\\?\D:\Work"], Os::Windows, false),
+        computer("laptop", &["/home/mo/work"], Os::Unix, false),
+        computer("old", &["/home/mo/gone"], Os::Unix, true),
+    ];
+    let offered = specs(&computers);
+    let path = |t: &ToolSpec| t.input_schema["properties"]["path"]["description"].as_str().unwrap_or_default().to_string();
+    let read = offered.iter().find(|t| t.name == "local_read_file").unwrap();
+    assert!(path(read).contains(r"desk: C:\Users\mo\Documents, D:\Work; laptop: /home/mo/work"), "{}", path(read));
+    assert!(!path(read).contains("gone"), "a removed computer's folders were named: {}", path(read));
+    let merged = crate::tool_registry::actions::merge(offered.clone());
+    let their = merged.iter().find(|t| t.name == "their_computer").unwrap();
+    assert!(path(their).contains("laptop: /home/mo/work"), "{}", path(their));
+    assert_eq!(path(specs(&[]).iter().find(|t| t.name == "local_read_file").unwrap()), "an absolute path inside a granted folder");
 }

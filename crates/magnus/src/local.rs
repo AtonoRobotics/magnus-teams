@@ -251,10 +251,11 @@ impl Kernel {
     }
 
     pub(crate) fn local_specs(&self, person: &str) -> Vec<ToolSpec> {
-        if self.read(|s| s.local.of(person)).is_empty() {
+        let computers = self.read(|s| s.local.of(person));
+        if computers.is_empty() {
             return vec![];
         }
-        crate::their_computer::specs()
+        crate::their_computer::specs(&computers)
     }
 }
 
