@@ -133,6 +133,11 @@ pub fn element_named(name: &str) -> Option<&'static Element> {
     ELEMENTS.iter().find(|e| e.name == name)
 }
 
+/// Every element's name: what a document made on the server may hold.
+pub fn names() -> Vec<&'static str> {
+    ELEMENTS.iter().map(|e| e.name).collect()
+}
+
 /// By person: the elements their client says it can draw.
 static ADVERTISED: Mutex<Option<HashMap<String, BTreeSet<String>>>> = Mutex::new(None);
 

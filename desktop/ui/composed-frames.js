@@ -27,7 +27,7 @@ function patchLive(el, text) {
     Object.assign(node.dataset, { uiKind: p.kind, uiId: p.id || "", uiBody: p.body, uiClosed: p.closed ? "1" : "0" });
   });
 }
-// Wire table Copy/CSV export and deck PPTX/PDF export inside any composed frame.
+// Wire table Copy/CSV/Excel export and deck PPTX/PDF export inside any composed frame.
 function wireFrameExports(frame, docId) {
   const doc = frame.contentDocument;
   if (!doc) return;
@@ -51,6 +51,10 @@ function wireFrameExports(frame, docId) {
     const wrap = b.closest(".tw");
     const tsv = wrap ? rowsOf(wrap).map(r => r.join("\t")).join("\n") : "";
     if (tsv && navigator.clipboard?.writeText) { await navigator.clipboard.writeText(tsv); toast("Table copied."); }
+  }));
+  doc.querySelectorAll("[data-table-xlsx]").forEach(b => b.addEventListener("click", () => {
+    const table = b.closest(".tw, .markdown-table")?.querySelector("table");
+    if (table) ExportFile.save({ format: "xlsx", title: "Table", rows: ExportFile.rowsOf(table) }, b);
   }));
   doc.querySelectorAll(".table-csv").forEach(b => b.addEventListener("click", () => {
     const wrap = b.closest(".tw");
@@ -95,7 +99,8 @@ function drawUiBlocks(root) {
     if (kind === "html") {
       if (!closed) { block.innerHTML = `<div class="small faint">Writing…</div>`; return; }
       const editBtn = docId ? `<button type="button" class="link small" data-ui-edit-block="${esc(docId)}">Edit with Magnus</button>` : "";
-      drawLiveHtml(block, body, "Made by Magnus", editBtn);
+      drawLiveHtml(block, body, "Made by Magnus", `${ExportFile.buttons("html")}${editBtn}`);
+      ExportFile.wireBlock(block, "html", body);
       block.querySelector("[data-ui-edit-block]")?.addEventListener("click", () => {
         const box = $("#msg");
         if (box) { box.value = `Update block ${docId}: `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); }
@@ -112,8 +117,11 @@ function drawUiBlocks(root) {
     if (block._view === drawn) return;
     block._view = drawn;
     const files = {};
-    const editBar = docId ? `<div class="row small" style="justify-content:flex-end;margin-bottom:4px"><button type="button" class="link small" data-ui-edit-block="${esc(docId)}">Edit with Magnus</button></div>` : "";
+    const editBtn = docId ? `<button type="button" class="link small" data-ui-edit-block="${esc(docId)}">Edit with Magnus</button>` : "";
+    const exportBtns = closed ? ExportFile.buttons("ui") : "";
+    const editBar = editBtn || exportBtns ? `<div class="row small" style="justify-content:flex-end;margin-bottom:4px">${exportBtns}${editBtn}</div>` : "";
     const wireEditBtn = () => {
+      if (closed) ExportFile.wireBlock(block, "ui", body);
       block.querySelector("[data-ui-edit-block]")?.addEventListener("click", () => {
         const box = $("#msg");
         if (box) { box.value = `Update block ${docId}: `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); }

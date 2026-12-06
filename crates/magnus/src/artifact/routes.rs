@@ -1,12 +1,13 @@
 //! A person's artifacts over HTTP, for the app: listed, read, written on a
-//! base version, and deleted. Nobody reaches anyone else's.
+//! base version, deleted by its owner, and made into a Word file. Nobody
+//! reaches one that is neither theirs nor shared with them.
 use super::store::Write;
 use super::{Kind, Wrote};
 use crate::api::err;
 use crate::extract::Caller;
 use crate::kernel::Kernel;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -21,25 +22,46 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/artifacts", get(list).post(make))
         .route("/v1/artifacts/{id}", get(one).put(write).delete(remove))
         .route("/v1/artifacts/{id}/versions/{n}", get(version))
+        .route("/v1/artifacts/{id}/docx", get(docx))
+        .merge(super::exports::router())
+}
+
+/// An artifact as the app lists it, with whose it is when it was shared
+/// with the person rather than made for them.
+fn listed(k: &Kernel, person: &str, a: &super::Artifact) -> serde_json::Value {
+    let mut v = json!(a);
+    if a.person != person {
+        v["owner"] = json!(k.person(&a.person).map_or_else(|| a.person.clone(), |o| o.name));
+    }
+    v["shared"] = json!(!a.shared.is_empty());
+    v
+}
+
+/// The artifact as a Word document, made here from its text.
+async fn docx(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
+    let Some((title, text)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.text.clone()))) else { return err(StatusCode::NOT_FOUND, NONE) };
+    let name = super::tool::file_name(&title, "docx");
+    let disposition = format!("attachment; filename=\"{name}\"");
+    ([(header::CONTENT_TYPE, super::ooxml::DOCX_TYPE.to_string()), (header::CONTENT_DISPOSITION, disposition)], super::ooxml::docx(&title, &text)).into_response()
 }
 
 const NONE: &str = "no such artifact";
 
 async fn list(State(k): K, Caller(p): Caller) -> Response {
-    let artifacts = k.read(|s| s.artifacts.list(&p.id).into_iter().cloned().collect::<Vec<_>>());
+    let artifacts = k.read(|s| s.artifacts_of(&p.id).into_iter().map(|a| listed(&k, &p.id, a)).collect::<Vec<_>>());
     Json(json!({ "artifacts": artifacts })).into_response()
 }
 
 async fn one(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
-    match k.read(|s| s.artifacts.of(&p.id, &id).cloned()) {
-        Some(a) => Json(json!({ "artifact": a, "text": a.text, "versions": a.versions })).into_response(),
+    match k.read(|s| s.artifact(&p.id, &id).cloned()) {
+        Some(a) => Json(json!({ "artifact": listed(&k, &p.id, &a), "text": a.text, "versions": a.versions })).into_response(),
         None => err(StatusCode::NOT_FOUND, NONE),
     }
 }
 
 /// The text of one version, from its event.
 async fn version(State(k): K, Caller(p): Caller, Path((id, n)): Path<(String, u32)>) -> Response {
-    let Some(seq) = k.read(|s| s.artifacts.of(&p.id, &id).and_then(|a| a.versions.iter().find(|m| m.number == n).map(|m| m.seq))) else {
+    let Some(seq) = k.read(|s| s.artifact(&p.id, &id).and_then(|a| a.versions.iter().find(|m| m.number == n).map(|m| m.seq))) else {
         return err(StatusCode::NOT_FOUND, "no such version");
     };
     match k.artifact_text_at(seq).await {

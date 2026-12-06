@@ -1,6 +1,6 @@
 //! The `artifact` tool's actions (decisions/2026-12-03-one-tool-per-kind-of-work.md):
 //! records the loop writes itself, as the rich-answer tools are, since an
-//! artifact is the person's own and goes nowhere. `edit` is `ui_edit`, which
+//! artifact goes nowhere but to the people its chat was shared with. `edit` is `ui_edit`, which
 //! changes an artifact or a named block of an answer by search and replace.
 use super::store::Write;
 use super::{outline, Kind, Wrote};
@@ -25,8 +25,8 @@ pub const ACTIONS: [&str; 5] = [CREATE, docs::EDIT_TOOL, READ, LIST, EXPORT];
 const MADE: &str = "Make an artifact: a document the person keeps, opens and edits in the app, and can have as a PDF. text is Markdown with magnus-ui blocks, as an answer is; title defaults to its first heading.";
 const EDITED: &str = "Change an artifact, or a named magnus-ui or magnus-html block of an answer, by search and replace: find must appear exactly once in it.";
 const READS: &str = "An artifact's outline, its headings and named blocks with their sizes; with section, the text under that heading.";
-const LISTS: &str = "The person's artifacts, the last changed first.";
-const EXPORTS: &str = "Put an artifact in the person's files as a pdf or md file.";
+const LISTS: &str = "The person's artifacts and those shared with them, the last changed first.";
+const EXPORTS: &str = "Put an artifact in the person's files as a pdf, docx (Word) or md file.";
 
 pub fn specs() -> Vec<ToolSpec> {
     let s = json!({ "type": "string" });
@@ -36,7 +36,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(docs::EDIT_TOOL, EDITED, json!({ "id": s, "find": s, "replace": s }), &["id", "find", "replace"]),
         spec(READ, READS, json!({ "id": s, "section": s }), &["id"]),
         spec(LIST, LISTS, json!({}), &[]),
-        spec(EXPORT, EXPORTS, json!({ "id": s, "format": { "type": "string", "enum": ["pdf", "md"] } }), &["id", "format"]),
+        spec(EXPORT, EXPORTS, json!({ "id": s, "format": { "type": "string", "enum": ["pdf", "docx", "md"] } }), &["id", "format"]),
     ]
 }
 
@@ -60,12 +60,20 @@ fn said(w: Wrote) -> Said {
     }
 }
 
+/// What a run is shown of an artifact carries: what its writers had read,
+/// and someone else's words when anyone else wrote part of it, as a
+/// co-edited file's read does.
+fn seen(a: &super::Artifact, person: &str) -> Label {
+    let others = Label { untrusted: a.written_by_others(person), private: false };
+    a.label.join(others)
+}
+
 fn s_id(input: &Value) -> &str {
     input["id"].as_str().unwrap_or_default()
 }
 
 /// The file name an artifact exports as.
-fn file_name(title: &str, ext: &str) -> String {
+pub(super) fn file_name(title: &str, ext: &str) -> String {
     let slug: String = title.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     let slug = slug.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
     format!("{}.{ext}", if slug.is_empty() { "artifact" } else { &slug })
@@ -86,10 +94,10 @@ impl Kernel {
         // What the model is shown of an artifact carries what its writers
         // had read: a read of one a tainted run wrote taints this run too.
         let taint = match name {
-            READ => self.read(|s| s.artifacts.of(&run.person, s_id(input)).map(|a| (a.label, a.sources.iter().cloned().collect())).unwrap_or_default()),
+            READ => self.read(|s| s.artifact(&run.person, s_id(input)).map(|a| (seen(a, &run.person), a.sources.iter().cloned().collect())).unwrap_or_default()),
             LIST => self.read(|s| {
-                let all = s.artifacts.list(&run.person);
-                (all.iter().fold(Label::PRINCIPAL, |l, a| l.join(a.label)), all.iter().flat_map(|a| a.sources.iter().cloned()).collect())
+                let all = s.artifacts_of(&run.person);
+                (all.iter().fold(Label::PRINCIPAL, |l, a| l.join(seen(a, &run.person))), all.iter().flat_map(|a| a.sources.iter().cloned()).collect())
             }),
             _ => (Label::PRINCIPAL, vec![]),
         };
@@ -100,7 +108,7 @@ impl Kernel {
     }
 
     async fn edit_called(&self, run: &Run, id: &str, find: &str, replace: &str) -> Result<Said> {
-        let Some((head, text)) = self.read(|s| s.artifacts.of(&run.person, id).map(|a| (a.version, a.text.clone()))) else {
+        let Some((head, text)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.version, a.text.clone()))) else {
             return Ok(self.block_edit(&run.person, id, find, replace));
         };
         Ok(match docs::edited(&text, find, replace) {
@@ -125,7 +133,7 @@ impl Kernel {
     }
 
     fn read_called(&self, person: &str, id: &str, section: Option<&str>) -> Said {
-        let Some((title, version, text)) = self.read(|s| s.artifacts.of(person, id).map(|a| (a.title.clone(), a.version, a.text.clone()))) else {
+        let Some((title, version, text)) = self.read(|s| s.artifact(person, id).map(|a| (a.title.clone(), a.version, a.text.clone()))) else {
             return (format!("There is no artifact {id}."), true, None);
         };
         match section {
@@ -138,12 +146,12 @@ impl Kernel {
     }
 
     fn list_called(&self, person: &str) -> Said {
-        let lines: Vec<String> = self.read(|s| s.artifacts.list(person).iter().map(|a| format!("{} · {} · version {}", a.id, a.title, a.version)).collect());
+        let lines: Vec<String> = self.read(|s| s.artifacts_of(person).iter().map(|a| format!("{} · {} · version {}", a.id, a.title, a.version)).collect());
         (if lines.is_empty() { "The person has no artifacts.".into() } else { lines.join("\n") }, false, None)
     }
 
     async fn export_called(&self, run: &Run, id: &str, format: &str) -> Result<Said> {
-        let Some((title, text)) = self.read(|s| s.artifacts.of(&run.person, id).map(|a| (a.title.clone(), a.text.clone()))) else {
+        let Some((title, text)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.title.clone(), a.text.clone()))) else {
             return Ok((format!("There is no artifact {id}."), true, None));
         };
         let (bytes, media_type) = match format {
@@ -151,8 +159,9 @@ impl Kernel {
                 Ok(pdf) => (pdf, "application/pdf"),
                 Err(e) => return Ok((format!("The PDF could not be made: {e:#}."), true, None)),
             },
+            "docx" => (super::ooxml::docx(&title, &text), super::ooxml::DOCX_TYPE),
             "md" => (text.into_bytes(), "text/markdown"),
-            other => return Ok((format!("An artifact exports as pdf or md, not {other:?}."), true, None)),
+            other => return Ok((format!("An artifact exports as pdf, docx or md, not {other:?}."), true, None)),
         };
         let (out, name, size) = (new_id("out"), file_name(&title, format), bytes.len());
         let data_b64 = base64::engine::general_purpose::STANDARD.encode(bytes);

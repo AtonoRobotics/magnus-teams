@@ -136,3 +136,112 @@ async fn a_chat_in_a_shared_project_goes_into_it() {
     assert_eq!(s.k.read(|st| st.shared.workspace(&ws).and_then(|w| w.chat_of.clone())), None, "a shared project became one chat's");
     s.done().await;
 }
+
+/// sam's documents in `th1`: a plan the first turn wrote, and notes the
+/// second wrote, which read sam's mail.
+async fn documents(s: &Server) -> (String, String) {
+    let made = |run: &str, text: &'static str| {
+        let k = s.k.clone();
+        let run = k.read(|st| st.runs[run].clone());
+        async move {
+            match k.artifact_make(crate::artifact::Write { person: "sam", run: Some(&run), title: None, text }, crate::artifact::Kind::Doc).await.unwrap() {
+                crate::artifact::Wrote::Version { id, .. } => id,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    (made("r1", "# Launch plan\n\nStep one.\n").await, made("r2", "# Supplier notes\n\nThey can deliver.\n").await)
+}
+
+/// A chat's documents go with it (2026-12-06): the review lists them, one
+/// that used sam's private data stays out with the private answers, and
+/// the people it went to open the rest and edit them as co-editors. Only
+/// sam deletes one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chats_documents_go_with_it_and_its_people_co_edit_them() {
+    use reqwest::Method;
+    let s = server_with("", |_| Router::new()).await;
+    chat(&s).await;
+    let (plan, notes) = documents(&s).await;
+    let (sam, mo) = (s.token("sam").await, s.token("mo").await);
+
+    let (_, preview) = s.get(&sam, "/v1/chat/th1/share").await;
+    let docs = preview["documents"].as_array().unwrap();
+    assert_eq!(docs.len(), 2, "{preview}");
+    assert!(docs.iter().any(|d| d["id"] == json!(notes) && d["apps"] == json!(["mail"])), "{preview}");
+    assert!(docs.iter().any(|d| d["id"] == json!(plan) && d["apps"] == json!([])), "{preview}");
+    assert_eq!(s.get(&mo, &format!("/v1/artifacts/{plan}")).await.0, 404, "mo opened sam's plan before it was shared");
+
+    let (st, v) = s.post(&sam, "/v1/chat/th1/share", json!({ "people": ["mo"], "leave_out": true })).await;
+    assert_eq!(st, 200, "{v}");
+    let (ws, channel) = (v["workspace"].as_str().unwrap().to_string(), v["channel"].as_str().unwrap().to_string());
+    let words = said(&s, &mo, &ws, &channel).await;
+    assert!(words.contains("Launch plan") && words.contains(&format!("#/artifact/{plan}")), "{words}");
+    assert!(words.contains("Supplier notes (left out"), "{words}");
+
+    let (st, got) = s.get(&mo, &format!("/v1/artifacts/{plan}")).await;
+    assert_eq!(st, 200, "{got}");
+    assert_eq!(got["artifact"]["owner"], "Sam");
+    assert_eq!(s.get(&mo, &format!("/v1/artifacts/{notes}")).await.0, 404, "the private notes went with it");
+    let (_, listed) = s.get(&mo, "/v1/artifacts").await;
+    assert_eq!(listed["artifacts"].as_array().map(|a| a.iter().map(|x| x["id"].clone()).collect::<Vec<_>>()), Some(vec![json!(plan)]));
+
+    let (st, v) = s.call(&mo, Method::PUT, &format!("/v1/artifacts/{plan}"), Some(json!({ "base": 1, "text": "# Launch plan\n\nStep one.\n\nStep two, from Mo.\n" }))).await;
+    assert_eq!((st, v["version"].clone()), (200, json!(2)), "{v}");
+    assert!(s.get(&sam, &format!("/v1/artifacts/{plan}")).await.1["text"].as_str().unwrap().contains("from Mo"), "sam does not see mo's edit");
+    assert_eq!(s.call(&mo, Method::GET, &format!("/v1/artifacts/{plan}/docx"), None).await.0, 200, "mo downloads it as Word");
+    assert_eq!(s.call(&mo, Method::DELETE, &format!("/v1/artifacts/{plan}"), None).await.0, 404, "mo deleted sam's document");
+    assert!(s.k.read(|st| st.artifact("sam", &plan).is_some()));
+    s.done().await;
+}
+
+/// A run that read the person's private data does not write it into a
+/// shared document, where it would reach everyone it is shared with; a run
+/// that read none edits it as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_with_private_data_does_not_write_into_a_shared_document() {
+    let s = server_with("", |_| Router::new()).await;
+    chat(&s).await;
+    let (plan, _) = documents(&s).await;
+    let sam = s.token("sam").await;
+    assert_eq!(s.post(&sam, "/v1/chat/th1/share", json!({ "people": ["mo"], "leave_out": true })).await.0, 200);
+    let edit = |run: &str| {
+        let (k, plan, run) = (s.k.clone(), plan.clone(), s.k.read(|st| st.runs[run].clone()));
+        async move { k.artifact_edit(&plan, 1, crate::artifact::Write { person: "sam", run: Some(&run), title: None, text: "# Launch plan\n\nStep one, edited.\n" }).await.unwrap() }
+    };
+    match edit("r2").await {
+        crate::artifact::Wrote::Refused(why) => assert!(why.contains("shared") && why.contains("mail"), "{why}"),
+        other => panic!("a run that read sam's mail wrote into the shared plan: {other:?}"),
+    }
+    assert!(matches!(edit("r1").await, crate::artifact::Wrote::Version { version: 2, .. }));
+    s.done().await;
+}
+
+/// Magnus finds people on the server by name, and `share_chat` puts a card
+/// in the conversation that opens its share review with them picked: it
+/// shares nothing itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn share_chat_puts_up_a_card_and_shares_nothing() {
+    let s = server_with("", |_| Router::new()).await;
+    chat(&s).await;
+    // Each turn here is allowed one action.
+    for n in 1..=3 {
+        s.k.emit("person:sam", turn(&format!("t3.{n}"), &format!("r3.{n}"), "Create a shared document with mo")).await.unwrap();
+    }
+    let act = |n: usize, tool: &'static str, input: Value| {
+        let s = &s;
+        async move { crate::tools_core::tests::act(s, &format!("r3.{n}"), n, tool, input).await }
+    };
+
+    let (found, failed) = act(1, "find_people", json!({ "name": "mo" })).await;
+    assert!(!failed && found.contains("Mo (id mo)") && !found.contains("Sam"), "{found}");
+    let (none, _) = act(2, "share_chat", json!({ "people": ["Jillian"] })).await;
+    assert!(none.contains("no one else on this server is named \"Jillian\""), "{none}");
+    let (put, failed) = act(3, "share_chat", json!({ "people": ["Mo"] })).await;
+    assert!(!failed && put.contains("card to share this conversation with Mo"), "{put}");
+
+    assert_eq!(s.k.read(|st| st.shared.shared_chat("sam", "th1")), None, "the tool shared the chat");
+    let entries = serde_json::to_string(&s.k.thread_entries("sam", "th1").await.unwrap().unwrap()).unwrap();
+    assert!(entries.contains(r#""kind":"share_card""#) && entries.contains(r#""state":"open""#) && entries.contains(r#""id":"mo""#), "{entries}");
+    s.done().await;
+}

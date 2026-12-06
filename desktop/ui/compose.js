@@ -203,7 +203,7 @@ const Compose = (() => {
         while (i < lines.length && lines[i].trim() && lines[i].includes("|")) { if (rows.length < maxRows) rows.push(rawCells(lines[i])); total++; i++; }
         const ths = head.map((c, idx) => `<th scope="col" data-sort-col="${idx}" aria-sort="none">${c}</th>`).join("");
         const trs = rows.map(row => `<tr>${head.map((_, n) => { const raw = row[n] || ""; return `<td${n > 0 && isNum(raw) ? ' class="num"' : ""}>${markdownInline(raw)}</td>`; }).join("")}</tr>`).join("");
-        out.push(`<div class="markdown-table" tabindex="0" role="region" aria-label="Table"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table><div class="table-bar">${total > rows.length ? `<span class="cap">The first ${rows.length} of ${total} rows; the rest are in the file.</span>` : "<span></span>"}<button type="button" class="table-csv-btn" data-table-csv>Copy CSV</button></div></div>`);
+        out.push(`<div class="markdown-table" tabindex="0" role="region" aria-label="Table"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table><div class="table-bar">${total > rows.length ? `<span class="cap">The first ${rows.length} of ${total} rows; the rest are in the file.</span>` : "<span></span>"}<button type="button" class="table-csv-btn" data-table-csv>Copy CSV</button><button type="button" class="table-csv-btn" data-table-xlsx>Excel</button></div></div>`);
       } else if (/^\s{0,3}>/.test(line)) {
         const quote = []; while (i < lines.length && /^\s{0,3}>/.test(lines[i])) quote.push(lines[i++].replace(/^\s{0,3}>\s?/, ""));
         const callout = quote[0]?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i);
@@ -290,7 +290,7 @@ const Compose = (() => {
         const head = c.columns.some(h => String(h).trim()) ? `<thead><tr>${c.columns.map((h, idx) => `<th data-sort-col="${idx}" aria-sort="none">${esc(h)}</th>`).join("")}</tr></thead>` : "";
         // A cell reads as prose: a link shows its words, not its Markdown source.
         const cell = (v, i) => `<td class="${typeof v === "number" || (i > 0 && /^[-+]?[$€£]?[\d,.]+%?$/.test(String(v).trim())) ? "num" : ""}">${typeof v === "number" ? fmt(v) : markdownInline(String(v ?? ""))}</td>`;
-        return frame(c, `<div class="tw"><div class="table-acts"><button type="button" class="table-btn table-copy">Copy</button><button type="button" class="table-btn table-csv table-csv-btn" data-table-csv>CSV</button></div><table>${head}<tbody>${c.rows.map(r => `<tr${/^total\b/i.test(String(r[0])) ? ` class="total"` : ""}>${r.map(cell).join("")}</tr>`).join("")}</tbody></table></div>`);
+        return frame(c, `<div class="tw"><div class="table-acts"><button type="button" class="table-btn table-copy">Copy</button><button type="button" class="table-btn table-csv table-csv-btn" data-table-csv>CSV</button><button type="button" class="table-btn table-csv-btn" data-table-xlsx>Excel</button></div><table>${head}<tbody>${c.rows.map(r => `<tr${/^total\b/i.test(String(r[0])) ? ` class="total"` : ""}>${r.map(cell).join("")}</tr>`).join("")}</tbody></table></div>`);
       }
       case "stat": {
         const delta = c.delta ? `<span class="stat-delta ${String(c.delta).trim().startsWith("-") ? "down" : "up"}">${esc(c.delta)}</span>` : "";

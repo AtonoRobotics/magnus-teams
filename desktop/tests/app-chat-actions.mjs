@@ -78,7 +78,7 @@ await d.step("retry an answer", async () => {
 await d.step("save to Files and export as a file", async () => {
   await act("answer", "Answer to: Second, edited", "Save to Files");
   await d.seen("Saved to Files.");
-  await savedPath(d, () => act("answer", "Answer to: Second, edited", "Export"));
+  await savedPath(d, () => act("answer", "Answer to: Second, edited", "Export as Markdown"));
 });
 
 await d.step("make a task", async () => {

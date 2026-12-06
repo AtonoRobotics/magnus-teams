@@ -45,7 +45,7 @@
 const MessageControls = (() => {
   /** Actions whose adapter method is named otherwise. */
   const METHODS = {
-    "share-send": "shareSend", "share-cancel": "shareCancel", "edit-send": "editSend", "edit-cancel": "editCancel",
+    "share-send": "shareSend", "share-cancel": "shareCancel", "edit-send": "editSend", "edit-cancel": "editCancel", "export-docx": "exportDocx", "export-pdf": "exportPdf",
     "refine-shorter": "refineShorter", "refine-direct": "refineDirect", "refine-table": "refineTable",
     "refine-schedule": "refineSchedule", "refine-edit": "refineEdit",
   };
@@ -79,7 +79,9 @@ const MessageControls = (() => {
     if (may.retry) add("retry", "Retry");
     add("branch", "Branch");
     if (may.share) add("share", "Share");
-    add("export", "Export");
+    add("export-docx", "Export as Word");
+    add("export-pdf", "Export as PDF");
+    add("export", "Export as Markdown");
     if (may.save) add("save", "Save to Files");
     if (may.task) add("task", "Make a task");
     if (may.pin) add("pin", m.pinned ? "Unpin" : "Pin");
@@ -183,6 +185,9 @@ const MessageControls = (() => {
         toast(`Shared with ${ui.people.find(p => p.id === to)?.name || to}.`); return view.draw();
       },
       export: async () => toast(`Saved ${await Magnus.download(t.exportPath(e), t.exportName(e))}`),
+      // Made on the server, as the app draws it (`artifact::exports`).
+      exportDocx: async () => { b.disabled = true; try { toast(`Saved ${await Magnus.download(`${t.exportPath(e)}?format=docx`, t.exportName(e).replace(/\.md$/, ".docx"))}`); } finally { b.disabled = false; } },
+      exportPdf: async () => { b.disabled = true; toast("Making the PDF…"); try { toast(`Saved ${await Magnus.download(`${t.exportPath(e)}?format=pdf`, t.exportName(e).replace(/\.md$/, ".pdf"))}`); } finally { b.disabled = false; } },
       save: async () => { await t.save(e); toast("Saved to Files."); },
       task: () => t.task(e),
       pin: async () => { await t.pin(e); return t.after(view, "pin"); },

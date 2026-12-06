@@ -31,12 +31,14 @@ pub enum Kind {
     ScheduleCard,
     GrantCard,
     ConnectorCard,
+    /// A card that opens the chat's share review with people picked.
+    ShareCard,
     /// A kind this server does not make: only in a branch's copy.
     Other,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Message,
         Kind::Opener,
         Kind::Answer,
@@ -48,6 +50,7 @@ impl Kind {
         Kind::ScheduleCard,
         Kind::GrantCard,
         Kind::ConnectorCard,
+        Kind::ShareCard,
         Kind::Other,
     ];
 
@@ -64,6 +67,7 @@ impl Kind {
             Kind::ScheduleCard => "schedule_card",
             Kind::GrantCard => "grant_card",
             Kind::ConnectorCard => "connector_card",
+            Kind::ShareCard => "share_card",
             Kind::Other => "other",
         }
     }
@@ -78,7 +82,19 @@ impl Kind {
     /// a reaction and what the person may judge. The person's own messages
     /// are not Magnus's to be judged on.
     pub fn is_magnus(self) -> bool {
-        matches!(self, Kind::Answer | Kind::Turn | Kind::Result | Kind::Tasks | Kind::GrantCard | Kind::SuggestionCard | Kind::ScheduleCard | Kind::ConnectorCard | Kind::Opener)
+        matches!(
+            self,
+            Kind::Answer
+                | Kind::Turn
+                | Kind::Result
+                | Kind::Tasks
+                | Kind::GrantCard
+                | Kind::SuggestionCard
+                | Kind::ScheduleCard
+                | Kind::ConnectorCard
+                | Kind::ShareCard
+                | Kind::Opener
+        )
     }
 }
 
@@ -496,6 +512,10 @@ fn map_line(kind: Kind, m: &Map<String, Value>) -> Option<(&'static str, String)
             )
         }
         Kind::ConnectorCard => ("you", format!("Offered the app {} ({}): {}", text("title"), text("state"), text("why"))),
+        Kind::ShareCard => {
+            let people: Vec<&str> = e("people").as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
+            ("you", format!("Put up a card to share this conversation with {} ({})", people.join(", "), text("state")))
+        }
         Kind::Turn | Kind::SubAgents | Kind::Other => return None,
     })
 }

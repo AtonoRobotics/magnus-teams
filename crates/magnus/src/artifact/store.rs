@@ -10,6 +10,7 @@ use crate::state::Run;
 use crate::tools::Label;
 use anyhow::{Context, Result};
 use chrono::Utc;
+use std::collections::BTreeSet;
 
 static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -68,6 +69,24 @@ fn refusal(w: &Write<'_>) -> Option<String> {
     crate::ui::docs::problems(w.text, w.person, &[])
 }
 
+/// Why a run may not write into a shared artifact: it read the person's
+/// private data, which would reach everyone the artifact is shared with
+/// without the person's say. The person's own edits are theirs to make.
+/// What it read of the spaces it is shared into is theirs already.
+fn private_into_shared(w: &Write<'_>, shared: &BTreeSet<String>) -> Option<String> {
+    let run = w.run.filter(|r| r.private)?;
+    let theirs: BTreeSet<String> = shared.iter().map(|ws| crate::shared::project_source(ws)).collect();
+    let apps: Vec<&str> = run.private_from.iter().filter(|a| !theirs.contains(*a)).map(String::as_str).collect();
+    if !run.private_from.is_empty() && apps.is_empty() {
+        return None;
+    }
+    let named: Vec<&str> = apps.iter().copied().filter(|a| !a.is_empty() && !crate::shared::is_project_source(a)).collect();
+    let from = if named.is_empty() { "private data".to_string() } else { format!("private data from {}", named.join(", ")) };
+    Some(format!(
+        "this artifact is shared, and this run has read the person's {from}, which would reach everyone it is shared with; the person can make this edit in the app themselves"
+    ))
+}
+
 /// A title from the text: its first heading, else its first line.
 pub(super) fn title_of(text: &str) -> String {
     let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("```"));
@@ -85,16 +104,24 @@ impl Kernel {
         let id = new_id("art");
         let (label, sources) = w.taint();
         let made = Change::Made { id: id.clone(), person: w.person.into(), kind, title, text: w.text.into(), run: w.run_id(), label, sources, at: Utc::now() };
-        self.emit(&w.actor(), Ev::Artifact(made)).await?;
+        let mut evs = vec![Ev::Artifact(made)];
+        // One made in a shared chat is that chat's, as everything said there is.
+        if let Some(workspace) = w.run.and_then(|r| self.read(|s| s.shared.run_of(&r.task).map(|x| x.workspace.clone()))) {
+            evs.push(Ev::Artifact(Change::Shared { id: id.clone(), workspace, person: w.person.into(), at: Utc::now() }));
+        }
+        let actor = w.actor();
+        self.emit_all(evs.into_iter().map(|e| (actor.as_str(), e)).collect()).await?;
         Ok(Wrote::Version { id, version: 1, merged: false })
     }
 
     /// A new version of `id`, made on `base`.
     pub(crate) async fn artifact_edit(&self, id: &str, base: u32, w: Write<'_>) -> Result<Wrote> {
         let _held = WRITES.lock().await;
-        let found = self.read(|s| s.artifacts.of(w.person, id).map(|a| (a.version, a.text.clone(), a.title.clone(), a.versions.iter().find(|m| m.number == base).map(|m| m.seq))));
-        let Some((head, head_text, head_title, base_seq)) = found else { return Ok(Wrote::Missing) };
-        if let Some(why) = refusal(&w) {
+        let found = self.read(|s| {
+            s.artifact(w.person, id).map(|a| (a.version, a.text.clone(), a.title.clone(), a.versions.iter().find(|m| m.number == base).map(|m| m.seq), a.shared.clone()))
+        });
+        let Some((head, head_text, head_title, base_seq, shared)) = found else { return Ok(Wrote::Missing) };
+        if let Some(why) = refusal(&w).or_else(|| (!shared.is_empty()).then(|| private_into_shared(&w, &shared)).flatten()) {
             return Ok(Wrote::Refused(why));
         }
         let (text, merged) = if base == head {
@@ -134,7 +161,8 @@ impl Kernel {
     /// finishes at the next start (`Log::finish_removals`).
     pub(crate) async fn artifact_delete(&self, person: &str, id: &str) -> Result<bool> {
         let _held = WRITES.lock().await;
-        let Some(seqs) = self.read(|s| s.artifacts.of(person, id).map(|a| a.versions.iter().map(|m| m.seq).collect::<Vec<i64>>())) else {
+        // Only its owner deletes it, for everyone it is shared with.
+        let Some(seqs) = self.read(|s| s.artifact(person, id).filter(|a| a.person == person).map(|a| a.versions.iter().map(|m| m.seq).collect::<Vec<i64>>())) else {
             return Ok(false);
         };
         let actor = format!("person:{person}");

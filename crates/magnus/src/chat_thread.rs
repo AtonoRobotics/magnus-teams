@@ -198,6 +198,12 @@ impl Kernel {
         for (seq, d) in cards {
             let card = d["card"].as_str().unwrap_or_default().to_string();
             let id = format!("c:{card}");
+            // A share card: open, or the chat shared and where it went.
+            if d["share"].is_string() {
+                let e = fields(self.share_card(person, &d));
+                out.push((t.created_at, seq, Entry::card(id, Kind::ShareCard, t.task_id.clone(), e)));
+                continue;
+            }
             // An app's card: the app as the person stands with it now.
             if d["connector"].is_string() {
                 let e = fields(self.offered_card(person, &d));

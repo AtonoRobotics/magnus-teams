@@ -87,7 +87,7 @@ fn magnus_has_one_list_of_its_kinds() {
         assert_eq!(Kind::parse(k.as_str()), k, "{k:?} does not travel as itself");
     }
     let magnus: Vec<&str> = Kind::ALL.into_iter().filter(|k| k.is_magnus()).map(Kind::as_str).collect();
-    assert_eq!(magnus, ["opener", "answer", "turn", "result", "tasks", "suggestion_card", "schedule_card", "grant_card", "connector_card"]);
+    assert_eq!(magnus, ["opener", "answer", "turn", "result", "tasks", "suggestion_card", "schedule_card", "grant_card", "connector_card", "share_card"]);
     assert_eq!(Kind::parse("work"), Kind::Other);
 }
 

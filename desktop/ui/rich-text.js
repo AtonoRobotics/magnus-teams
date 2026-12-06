@@ -231,6 +231,12 @@ const RichText = (() => {
         }
         return;
       }
+      const xlsxBtn = t.closest?.("[data-table-xlsx]");
+      if (xlsxBtn) {
+        const tbl = xlsxBtn.closest(".markdown-table, figure, .tw")?.querySelector("table");
+        if (tbl && typeof ExportFile !== "undefined") { e.preventDefault(); await ExportFile.save({ format: "xlsx", title: "Table", rows: ExportFile.rowsOf(tbl) }, xlsxBtn); }
+        return;
+      }
       const csvBtn = t.closest?.("[data-table-csv]");
       if (csvBtn) {
         const tbl = csvBtn.closest(".markdown-table, figure")?.querySelector("table");

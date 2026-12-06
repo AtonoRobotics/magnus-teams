@@ -91,7 +91,7 @@ async fn a_restart_reads_every_version_back_from_the_log() {
     let w = Write { person: "sam", run: None, title: Some("Fit-out plan"), text: &DOC.replace("March", "May") };
     assert_eq!(s.k.artifact_edit(&id, 1, w).await.unwrap(), Wrote::Version { id: id.clone(), version: 2, merged: false });
     let again = s.restarted("").await;
-    let a = again.k.read(|st| st.artifacts.of("sam", &id).cloned()).expect("kept");
+    let a = again.k.read(|st| st.artifact("sam", &id).cloned()).expect("kept");
     assert_eq!((a.version, a.title.as_str(), a.text.contains("May")), (2, "Fit-out plan", true));
     again.done().await;
     s.done().await;
@@ -158,7 +158,6 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
     l.apply(&Change::Edited { id: "a".into(), person: "p".into(), version: 3, base: 2, title: None, text, run: None, label: Label::PRINCIPAL, sources: vec![], at }, 3);
     assert_eq!(l.cards("r1"), vec![json!({ "id": "a", "title": "A", "version": 2 })]);
     assert!(l.cards("r2").is_empty());
-    assert!(l.of("q", "a").is_none(), "only its person finds it");
 }
 
 /// Production, test.560: the browser made no PDF, and the export's error
@@ -216,7 +215,7 @@ async fn a_deleted_artifact_s_versions_are_gone() {
     let id = made(&s, "sam", DOC).await;
     let path = format!("/v1/artifacts/{id}");
     assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": DOC.replace("March", "May") }))).await.0, 200);
-    let seqs: Vec<i64> = s.k.read(|st| st.artifacts.of("sam", &id).map(|a| a.versions.iter().map(|m| m.seq).collect()).unwrap_or_default());
+    let seqs: Vec<i64> = s.k.read(|st| st.artifact("sam", &id).map(|a| a.versions.iter().map(|m| m.seq).collect()).unwrap_or_default());
     assert_eq!(seqs.len(), 2);
     assert_eq!(s.k.log.contents(&seqs).await.unwrap().len(), 2, "kept until deleted");
     assert_eq!(call(&s, "sam", Method::DELETE, &path, None).await.0, 200);
@@ -237,7 +236,7 @@ async fn what_a_merge_makes_is_checked_too() {
     assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": first }))).await.0, 200);
     let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": second }))).await;
     assert_eq!(st, 400, "a merge past the limit landed: {v}");
-    assert_eq!(s.k.read(|st| st.artifacts.of("sam", &id).map(|a| a.version)), Some(2));
+    assert_eq!(s.k.read(|st| st.artifact("sam", &id).map(|a| a.version)), Some(2));
     s.done().await;
 }
 
@@ -267,6 +266,6 @@ async fn a_delete_answers_without_waiting_on_the_backups() {
     let answered = tokio::time::timeout(std::time::Duration::from_secs(WAIT_SECS), call(&s, "sam", Method::DELETE, &path, None)).await;
     drop(busy);
     assert_eq!(answered.expect("the delete waited on the backups").0, 200);
-    assert!(s.k.read(|st| st.artifacts.of("sam", &id).is_none()), "the artifact was not deleted");
+    assert!(s.k.read(|st| st.artifact("sam", &id).is_none()), "the artifact was not deleted");
     s.done().await;
 }

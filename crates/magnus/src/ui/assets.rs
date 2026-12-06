@@ -51,6 +51,7 @@ const UI: &[(&str, &str, &[u8])] = &[
     ("app-library.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/app-library.js")),
     ("app-settings.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/app-settings.js")),
     ("app-boot.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/app-boot.js")),
+    ("export-file.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/export-file.js")),
     ("composed-frames.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/composed-frames.js")),
     ("signin.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/signin.js")),
     ("tasks-schedules.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/tasks-schedules.js")),

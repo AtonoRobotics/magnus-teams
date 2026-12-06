@@ -23,6 +23,7 @@ mod change;
 pub mod chat;
 mod chat_routes;
 pub(crate) mod chat_share;
+mod chat_share_card;
 #[cfg(test)]
 mod chat_share_tests;
 pub(crate) mod coedit;

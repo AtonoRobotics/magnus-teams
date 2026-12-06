@@ -12,7 +12,7 @@ use crate::api_error::{refuse, ApiResult};
 use crate::config::Person;
 use crate::conversation::{channel as conv, Conversation, NO_SUCH_MESSAGE};
 use crate::kernel::Kernel;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
@@ -116,11 +116,17 @@ pub(super) fn when(item: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>
 /// One message as a Markdown file, as this person sees it: the shared chat
 /// has the personal chat's message controls, Export among them (owner,
 /// 2026-11-13).
-async fn export(State(k): K, Member { person: p, .. }: Member<at::Guest>, Path((ws, channel, id)): Path<(String, String, String)>) -> ApiResult {
+async fn export(
+    State(k): K,
+    Member { person: p, .. }: Member<at::Guest>,
+    Path((ws, channel, id)): Path<(String, String, String)>,
+    Query(f): Query<crate::conversation::ExportFormat>,
+) -> ApiResult {
     let names = conv::names(&k, &ws);
-    conv::read(&k, &ws, &p.id, &channel, &names, |c| {
+    let said = conv::read(&k, &ws, &p.id, &channel, &names, |c| {
         c.entry(&id).and_then(|e| if c.text(&e).is_empty() { refuse(StatusCode::NOT_FOUND, NO_SUCH_MESSAGE) } else { c.export(&e.id) })
-    })
+    })?;
+    said.file(&k, &p.id, f).await
 }
 
 /// A channel as it reads now: messages with their reactions, edits, pins

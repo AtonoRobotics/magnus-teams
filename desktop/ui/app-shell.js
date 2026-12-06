@@ -520,7 +520,7 @@ function wireDocument() {
     const np = e.target.closest("[data-nav-project]");
     if (np) { e.preventDefault(); e.stopPropagation(); navProjectShown(np.dataset.navProject || "", np.getAttribute("aria-expanded") !== "true"); return; }
     const cs = e.target.closest("[data-conv-share]");
-    if (cs && typeof ChatShare !== "undefined") { e.preventDefault(); ChatShare.open(cs.dataset.convShare || "", cs.dataset.convTitle || ""); return; }
+    if (cs && typeof ChatShare !== "undefined") { e.preventDefault(); ChatShare.open(cs.dataset.convShare || "", cs.dataset.convTitle || "", (cs.dataset.sharePeople || "").split(",").filter(Boolean)); return; }
     const ps = e.target.closest("[data-project-share]");
     if (ps && typeof ProjectShare !== "undefined") { e.preventDefault(); ProjectShare.open(ps.dataset.projectShare || "", ps.dataset.projectName || ""); return; }
     const dm = e.target.closest("[data-start-dm]");

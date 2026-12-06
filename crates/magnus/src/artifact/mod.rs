@@ -6,6 +6,8 @@
 //! what landed since by paragraph (`shared::coedit::merge`), and one that
 //! conflicts lands nowhere and says where.
 
+pub(crate) mod exports;
+pub(crate) mod ooxml;
 mod outline;
 mod page;
 mod routes;
@@ -84,6 +86,14 @@ pub enum Change {
         person: String,
         at: DateTime<Utc>,
     },
+    /// It went with a shared chat: the members of `workspace` open it and
+    /// edit it as co-editors. `person` is its owner, who shared it.
+    Shared {
+        id: String,
+        workspace: String,
+        person: String,
+        at: DateTime<Utc>,
+    },
 }
 
 /// One version: where its event is, so its text can be read back, and who made it.
@@ -93,6 +103,9 @@ pub struct Mark {
     pub base: u32,
     #[serde(skip)]
     pub seq: i64,
+    /// Who wrote it: the owner, or a co-editor of a shared one.
+    #[serde(skip)]
+    pub by: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
     pub at: DateTime<Utc>,
@@ -119,6 +132,16 @@ pub struct Artifact {
     pub label: Label,
     #[serde(skip)]
     pub sources: BTreeSet<String>,
+    /// The shared spaces it went to with a chat: their members co-edit it.
+    #[serde(skip)]
+    pub shared: BTreeSet<String>,
+}
+
+impl Artifact {
+    /// Whether anyone but `person` wrote a version of it.
+    pub fn written_by_others(&self, person: &str) -> bool {
+        self.versions.iter().any(|m| m.by != person)
+    }
 }
 
 #[derive(Default, Clone, Debug)]
@@ -130,7 +153,7 @@ impl Ledger {
     pub fn apply(&mut self, c: &Change, seq: i64) {
         match c {
             Change::Made { id, person, kind, title, text, run, label, sources, at } => {
-                let mark = Mark { number: 1, base: 0, seq, run: run.clone(), at: *at };
+                let mark = Mark { number: 1, base: 0, seq, by: person.clone(), run: run.clone(), at: *at };
                 let a = Artifact {
                     id: id.clone(),
                     person: person.clone(),
@@ -143,14 +166,15 @@ impl Ledger {
                     versions: vec![mark],
                     label: *label,
                     sources: sources.iter().cloned().collect(),
+                    shared: BTreeSet::new(),
                 };
                 self.by_id.insert(id.clone(), a);
             }
-            Change::Edited { id, version, base, title, text, run, label, sources, at, .. } => {
+            Change::Edited { id, person, version, base, title, text, run, label, sources, at } => {
                 let Some(a) = self.by_id.get_mut(id) else { return };
                 a.label = a.label.join(*label);
                 a.sources.extend(sources.iter().cloned());
-                a.versions.push(Mark { number: *version, base: *base, seq, run: run.clone(), at: *at });
+                a.versions.push(Mark { number: *version, base: *base, seq, by: person.clone(), run: run.clone(), at: *at });
                 a.version = *version;
                 a.text = text.clone();
                 a.changed = *at;
@@ -161,19 +185,17 @@ impl Ledger {
             Change::Deleted { id, .. } => {
                 self.by_id.remove(id);
             }
+            Change::Shared { id, workspace, .. } => {
+                if let Some(a) = self.by_id.get_mut(id) {
+                    a.shared.insert(workspace.clone());
+                }
+            }
         }
     }
 
-    /// `person`'s artifact `id`. Nobody else's is ever found by them.
-    pub fn of(&self, person: &str, id: &str) -> Option<&Artifact> {
-        self.by_id.get(id).filter(|a| a.person == person)
-    }
-
-    /// `person`'s artifacts, the last changed first.
-    pub fn list(&self, person: &str) -> Vec<&Artifact> {
-        let mut v: Vec<&Artifact> = self.by_id.values().filter(|a| a.person == person).collect();
-        v.sort_by(|a, b| b.changed.cmp(&a.changed).then_with(|| a.id.cmp(&b.id)));
-        v
+    /// The artifacts any of whose versions `runs` wrote: what a chat made.
+    pub fn written_in<'a>(&'a self, runs: &'a BTreeSet<String>) -> impl Iterator<Item = &'a Artifact> + 'a {
+        self.by_id.values().filter(|a| a.versions.iter().any(|m| m.run.as_ref().is_some_and(|r| runs.contains(r))))
     }
 
     /// The artifacts a run made or changed, each with the version it left
@@ -181,6 +203,25 @@ impl Ledger {
     pub fn cards(&self, run: &str) -> Vec<serde_json::Value> {
         let left = |a: &Artifact| a.versions.iter().rev().find(|m| m.run.as_deref() == Some(run)).map(|m| m.number);
         self.by_id.values().filter_map(|a| left(a).map(|n| serde_json::json!({ "id": a.id, "title": a.title, "version": n }))).collect()
+    }
+}
+
+impl crate::state::State {
+    /// Artifact `id` as `person` may open it: theirs, or shared into a space
+    /// they are a member of. Nobody else's is ever found by them.
+    pub fn artifact(&self, person: &str, id: &str) -> Option<&Artifact> {
+        self.artifacts.by_id.get(id).filter(|a| self.may_open_artifact(person, a))
+    }
+
+    /// The artifacts `person` may open, the last changed first.
+    pub fn artifacts_of(&self, person: &str) -> Vec<&Artifact> {
+        let mut v: Vec<&Artifact> = self.artifacts.by_id.values().filter(|a| self.may_open_artifact(person, a)).collect();
+        v.sort_by(|a, b| b.changed.cmp(&a.changed).then_with(|| a.id.cmp(&b.id)));
+        v
+    }
+
+    fn may_open_artifact(&self, person: &str, a: &Artifact) -> bool {
+        a.person == person || a.shared.iter().any(|w| self.shared.workspace(w).is_some_and(|w| w.members.contains_key(person)))
     }
 }
 

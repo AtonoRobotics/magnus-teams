@@ -98,17 +98,49 @@ pub trait Conversation {
         Ok(e)
     }
 
-    /// The entry as a Markdown file to save on this computer.
-    fn export(&self, id: &str) -> ApiResult<Response> {
+    /// The entry as it is exported: who said it, when, and its words.
+    fn export(&self, id: &str) -> ApiResult<Exported> {
         let e = self.entry(id)?;
-        Ok(markdown_file(&self.speaker_name(&e), self.said_at(&e), &self.text(&e)))
+        Ok(Exported { who: self.speaker_name(&e), at: self.said_at(&e), text: self.text(&e) })
     }
 }
 
-/// One entry as a Markdown file, the same from either conversation.
-pub fn markdown_file(who: &str, at: Option<At>, text: &str) -> Response {
-    let when = at.map(crate::message_file::at_text).unwrap_or_default();
-    let body = crate::message_file::markdown(who, &when, text);
-    let name = crate::message_file::file_name(text);
-    ([(CONTENT_TYPE, "text/markdown; charset=utf-8".to_string()), (CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))], body).into_response()
+/// One entry to save on this computer, the same from either conversation.
+pub struct Exported {
+    pub who: String,
+    pub at: Option<At>,
+    pub text: String,
+}
+
+/// The formats an entry exports as, `md` when none is asked for.
+#[derive(serde::Deserialize, Default)]
+pub struct ExportFormat {
+    #[serde(default)]
+    pub format: Option<String>,
+}
+
+impl Exported {
+    /// The file's name in `format`: its first words.
+    pub fn name(&self, format: &str) -> String {
+        let md = crate::message_file::file_name(&self.text);
+        format!("{}.{format}", md.trim_end_matches(".md"))
+    }
+
+    /// The entry as a file: Markdown, a Word document, or a PDF of it as
+    /// the app draws it (`artifact::exports`).
+    pub async fn file(self, k: &crate::kernel::Kernel, person: &str, format: ExportFormat) -> ApiResult<Response> {
+        let format = format.format.unwrap_or_else(|| "md".into());
+        if !matches!(format.as_str(), "md" | "docx" | "pdf") {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "an entry exports as md, docx or pdf"));
+        }
+        let when = self.at.map(crate::message_file::at_text).unwrap_or_default();
+        let body = crate::message_file::markdown(&self.who, &when, &self.text);
+        let name = self.name(&format);
+        let stem = name.trim_end_matches(&format!(".{format}")).to_string();
+        let made = k.source_file(person, &stem, &body, &format).await.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("the file could not be made: {e:#}")))?;
+        let Some((bytes, media_type)) = made else {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "an entry exports as md, docx or pdf"));
+        };
+        Ok(([(CONTENT_TYPE, media_type.to_string()), (CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))], bytes).into_response())
+    }
 }

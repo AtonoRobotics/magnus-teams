@@ -22,6 +22,8 @@ pub(crate) enum Op {
     WebSearch,
     CreateTask,
     CreateSchedule,
+    FindPeople,
+    ShareChat,
     Suggest,
     RevokeGrant,
     FindTools,
@@ -59,11 +61,13 @@ pub(crate) enum Op {
 
 /// Every op, for the test that each is declared: a new one is added here too.
 #[cfg(test)]
-pub(crate) const ALL: [Op; 37] = [
+pub(crate) const ALL: [Op; 39] = [
     Op::WebFetch,
     Op::WebSearch,
     Op::CreateTask,
     Op::CreateSchedule,
+    Op::FindPeople,
+    Op::ShareChat,
     Op::Suggest,
     Op::RevokeGrant,
     Op::FindTools,
@@ -118,6 +122,8 @@ impl Kernel {
             Op::Unsubscribe => Box::pin(self.unsubscribe_tool(a)).await,
             Op::CreateTask => self.chat_task(a, key).await,
             Op::CreateSchedule => self.chat_schedule(a, key).await,
+            Op::FindPeople => Ok(self.find_people(a)),
+            Op::ShareChat => Ok(self.share_chat_card(a, key)),
             Op::Suggest => self.suggest(a, key).await,
             Op::NoticeFact => self.notice_fact(a).await,
             Op::NoticeSchedule => self.notice_schedule(a).await,

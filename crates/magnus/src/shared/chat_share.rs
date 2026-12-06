@@ -5,7 +5,9 @@
 //! it: they see that chat and nothing of the project it was in. Its words
 //! move: they are posted there and the chat leaves its owner's own list.
 //! Before it goes, the answers in it that used the owner's private data are
-//! listed, and the owner shares them or leaves them out. Someone a chat was
+//! listed, and the owner shares them or leaves them out. The documents made
+//! in it go with it, under the same rule: its members open and co-edit them
+//! (decisions/2026-12-06-share-a-chat-from-chat.md). Someone a chat was
 //! shared with does not open it to more people: adding someone asks its
 //! owner, in their Approvals.
 
@@ -74,6 +76,36 @@ async fn said(k: &Kernel, person: &str, thread: &str) -> anyhow::Result<Option<V
     Ok(Some(said))
 }
 
+/// A document made in the chat: the owner's artifacts any of its turns
+/// wrote, with the apps of the owner's whose private data went into it.
+struct Doc {
+    id: String,
+    title: String,
+    private: Vec<String>,
+}
+
+fn docs(k: &Kernel, person: &str, thread: &str) -> Vec<Doc> {
+    k.read(|s| {
+        let runs: std::collections::BTreeSet<String> = s
+            .runs
+            .values()
+            .filter(|r| r.person == person && s.tasks.get(&r.task).and_then(|t| t.chat.as_ref()).is_some_and(|c| c.thread == thread))
+            .map(|r| r.id.clone())
+            .collect();
+        s.artifacts
+            .written_in(&runs)
+            .filter(|a| a.person == person)
+            .map(|a| {
+                let mut private: Vec<String> = a.sources.iter().cloned().collect();
+                if private.is_empty() && a.label.private {
+                    private.push(String::new());
+                }
+                Doc { id: a.id.clone(), title: a.title.clone(), private }
+            })
+            .collect()
+    })
+}
+
 /// An app's name as the person knows it; private data from no one app is
 /// "private data".
 fn app_name(k: &Kernel, app: &str) -> String {
@@ -113,8 +145,10 @@ async fn preview(State(k): K, h: HeaderMap, Path(thread): Path<String>) -> ApiRe
         .filter(|x| x.magnus && !x.private.is_empty())
         .map(|x| json!({ "id": x.id, "excerpt": excerpt(&x.text), "apps": x.private.iter().map(|a| app_name(&k, a)).collect::<Vec<_>>() }))
         .collect();
+    let documents: Vec<Value> =
+        docs(&k, &p.id, &thread).iter().map(|d| json!({ "id": d.id, "title": d.title, "apps": d.private.iter().map(|a| app_name(&k, a)).collect::<Vec<_>>() })).collect();
     let project = project_of(&k, &thread).map(|(id, name)| json!({ "id": id, "name": name }));
-    Ok(Json(json!({ "private_answers": private, "project": project })).into_response())
+    Ok(Json(json!({ "private_answers": private, "documents": documents, "project": project })).into_response())
 }
 
 #[derive(Deserialize)]
@@ -171,7 +205,10 @@ async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): J
             .collect()
     };
     let going: Vec<&Said> = said.iter().filter(|x| !(b.leave_out && x.magnus && !x.private.is_empty())).collect();
-    if let Some(why) = barred(&k, &readers, &going) {
+    let documents = docs(&k, &p.id, &thread);
+    let (docs_going, docs_out): (Vec<&Doc>, Vec<&Doc>) = documents.iter().partition(|d| !(b.leave_out && !d.private.is_empty()));
+    let doc_apps: Vec<String> = docs_going.iter().flat_map(|d| d.private.iter().cloned()).collect();
+    if let Some(why) = barred(&k, &readers, going.iter().flat_map(|x| x.private.iter()).chain(doc_apps.iter())) {
         return refuse(StatusCode::FORBIDDEN, why);
     }
 
@@ -192,25 +229,43 @@ async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): J
         let message = Message { id: new_id(), sender, text, thread: None, at: x.at };
         send(&k, &p, Change::Message { workspace: ws.clone(), channel: channel.clone(), message }).await?;
     }
+    // Its documents go with it: the members open and co-edit them there.
+    let lines: Vec<String> = docs_going
+        .iter()
+        .map(|d| format!("- [{}](#/artifact/{})", d.title, d.id))
+        .chain(docs_out.iter().map(|d| format!("- {} (left out: it used {}'s private data)", d.title, p.name)))
+        .collect();
+    if !lines.is_empty() {
+        let message = Message { id: new_id(), sender: p.id.clone(), text: format!("Documents in this chat:\n{}", lines.join("\n")), thread: None, at: chrono::Utc::now() };
+        send(&k, &p, Change::Message { workspace: ws.clone(), channel: channel.clone(), message }).await?;
+    }
     if made {
         for person in &readers {
             membership(&k, &p, Role::Owner, &ws, &person.id, Some(Role::Member)).await?;
         }
     }
+    let actor = format!("person:{}", p.id);
+    let shared: Vec<(&str, Ev)> = docs_going
+        .iter()
+        .map(|d| (actor.as_str(), Ev::Artifact(crate::artifact::Change::Shared { id: d.id.clone(), workspace: ws.clone(), person: p.id.clone(), at: chrono::Utc::now() })))
+        .collect();
+    if !shared.is_empty() {
+        k.emit_all(shared).await?;
+    }
     send(&k, &p, Change::ChatShared { workspace: ws.clone(), channel: channel.clone(), person: p.id.clone(), thread, alone: made }).await?;
     Ok(Json(json!({ "workspace": ws, "channel": channel })).into_response())
 }
 
-/// Why the chat may not go to these readers: an answer going with it used
-/// an app one of them may not use.
-fn barred(k: &Kernel, readers: &[Person], going: &[&Said]) -> Option<String> {
-    let apps: Vec<&String> = going.iter().flat_map(|x| x.private.iter()).filter(|a| !a.is_empty()).collect();
+/// Why the chat may not go to these readers: an answer or a document going
+/// with it used an app one of them may not use.
+fn barred<'a>(k: &Kernel, readers: &[Person], private: impl Iterator<Item = &'a String>) -> Option<String> {
+    let apps: Vec<&String> = private.filter(|a| !a.is_empty()).collect();
     for to in readers {
         let mut no: Vec<String> = apps.iter().filter_map(|a| k.connector(a)).filter(|c| !crate::policy::may_use_app(to, c)).map(|c| c.name).collect();
         no.sort();
         no.dedup();
         if !no.is_empty() {
-            return Some(format!("{} may not use {}, which answers in this chat come from: leave those answers out, or share it without {}", to.name, no.join(", "), to.name));
+            return Some(format!("{} may not use {}, which answers or documents in this chat come from: leave those out, or share it without {}", to.name, no.join(", "), to.name));
         }
     }
     None

@@ -15,7 +15,7 @@ use crate::events::Ev;
 use crate::extract::Caller;
 use crate::kernel::{new_id, Kernel};
 use crate::start::{Given, Origin, Start};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -182,8 +182,8 @@ async fn share(State(k): K, Caller(p): Caller, Path((thread, entry)): Path<(Stri
 }
 
 /// The entry as a Markdown file to save on this computer.
-async fn export(State(k): K, Caller(p): Caller, Path((thread, entry)): Path<(String, String)>) -> ApiResult {
-    Personal::open(&k, &p.id, &thread).await?.export(&entry)
+async fn export(State(k): K, Caller(p): Caller, Path((thread, entry)): Path<(String, String)>, Query(f): Query<crate::conversation::ExportFormat>) -> ApiResult {
+    Personal::open(&k, &p.id, &thread).await?.export(&entry)?.file(&k, &p.id, f).await
 }
 
 /// The entry as a Markdown file in the person's library, from this chat.

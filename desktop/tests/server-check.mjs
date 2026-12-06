@@ -62,6 +62,7 @@ const table = [
   ["files.info", ["f 1"], "GET", "/v1/files/f%201/info", undefined],
   ["files.upload", [{ name: "a.md", media_type: "text/markdown", data_b64: "" }], "POST", "/v1/files", { name: "a.md", media_type: "text/markdown", data_b64: "" }],
   ["files.move", ["f1", null], "POST", "/v1/moves", { item: "f1", project: null }],
+  ["exports.make", [{ format: "xlsx", rows: [["a"]] }], "POST", "/v1/exports", { format: "xlsx", rows: [["a"]] }],
   ["artifacts.list", [], "GET", "/v1/artifacts", undefined],
   ["artifacts.get", ["a 1"], "GET", "/v1/artifacts/a%201", undefined],
   ["artifacts.write", ["a 1", { base: 2, text: "# T" }], "PUT", "/v1/artifacts/a%201", { base: 2, text: "# T" }],

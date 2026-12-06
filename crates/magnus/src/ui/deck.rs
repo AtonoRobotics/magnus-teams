@@ -1,5 +1,6 @@
 //! Slides drawn by deterministic code: the agent fills the template's slots
 //! and these write the file. PPTX is a zip of XML; PDF is written directly.
+use crate::artifact::ooxml::{rels, xml, zip, HEAD};
 use serde_json::Value;
 
 const SLIDE_WIDTH_EMU: u64 = 12_192_000;
@@ -52,56 +53,8 @@ fn slides_of(deck: &Value) -> &[Value] {
     deck["slides"].as_array().map_or(&[], Vec::as_slice)
 }
 
-fn xml(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
-/// A zip with nothing compressed, which every reader accepts.
-fn zip(entries: &[(String, String)]) -> Vec<u8> {
-    let (mut out, mut central, count) = (Vec::new(), Vec::new(), entries.len() as u16);
-    for (name, body) in entries {
-        let offset = out.len() as u32;
-        let crc = crc32fast::hash(body.as_bytes());
-        let size = body.len() as u32;
-        let shared = |sig: &[u8], extra: &[u8], to: &mut Vec<u8>| {
-            to.extend_from_slice(sig);
-            to.extend_from_slice(extra);
-            to.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 33, 0]);
-            for v in [crc, size, size] {
-                to.extend_from_slice(&v.to_le_bytes());
-            }
-            to.extend_from_slice(&(name.len() as u16).to_le_bytes());
-            to.extend_from_slice(&[0, 0]);
-        };
-        shared(&[0x50, 0x4b, 3, 4], &[], &mut out);
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(body.as_bytes());
-        shared(&[0x50, 0x4b, 1, 2], &[20, 0], &mut central);
-        central.extend_from_slice(&[0; 10]);
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name.as_bytes());
-    }
-    let start = out.len() as u32;
-    let size = central.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(&[0x50, 0x4b, 5, 6, 0, 0, 0, 0]);
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&size.to_le_bytes());
-    out.extend_from_slice(&start.to_le_bytes());
-    out.extend_from_slice(&[0, 0]);
-    out
-}
-
 const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main""#;
-const HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
-const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const GROUP: &str = r#"<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"#;
-
-fn rels(items: &[(&str, String)]) -> String {
-    let all: String = items.iter().enumerate().map(|(i, (kind, to))| format!(r#"<Relationship Id="rId{}" Type="{REL}/{kind}" Target="{to}"/>"#, i + 1)).collect();
-    format!(r#"{HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{all}</Relationships>"#)
-}
 
 fn text_box(id: u32, y: u64, height: u64, size_pt: u32, bold: bool, lines: &[String]) -> String {
     let paragraphs: String =

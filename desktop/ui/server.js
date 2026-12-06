@@ -158,6 +158,11 @@ const Server = (() => {
       move: (item, project) => post("/v1/moves", { item, project }),
     },
 
+    /** A file made on the server from what the app shows (export-file.js): its id, to download. */
+    exports: {
+      /** @param {{format: string, title?: string, text?: string, html?: string, rows?: string[][]}} body */
+      make: body => post("/v1/exports", body),
+    },
     artifacts: {
       list: () => get("/v1/artifacts"),
       get: (/** @type {Id} */ id) => get(`/v1/artifacts/${enc(id)}`),

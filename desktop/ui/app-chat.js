@@ -240,6 +240,17 @@ function cardOutcome(e) {
   return "";
 }
 
+/** Magnus's card for sharing this chat: it opens the share review with the
+ * people picked, and nothing is shared until the person confirms there.
+ * @param {{share: string, state: string, people?: {id: string, name: string}[], workspace?: string, channel?: string}} e */
+function shareCard(e) {
+  const names = (e.people || []).map(p => p.name).join(", ");
+  if (e.state === "shared" && e.workspace && e.channel) return `<p class="small" data-share-card="${esc(e.share)}"><span class="chip ok">Shared</span> This chat is shared. <a href="${esc(ChatShare.href({ workspace: e.workspace, channel: e.channel }))}">Open it</a></p>`;
+  return `<div class="confirm chatcard share-card" data-share-card="${esc(e.share)}"><div class="cc-head"><span class="st sch">${icon("people")}</span><strong>Share this chat with ${esc(names)}</strong></div>
+    <p class="cc-text">They see this chat and its documents, and edit the documents with you. You choose what goes before anything is shared.</p>
+    <div class="row cc-act"><button type="button" class="primary" data-conv-share="${esc(e.share)}" data-conv-title="" data-share-people="${esc((e.people || []).map(p => p.id).join(","))}">Review and share</button></div></div>`;
+}
+
 function scheduleLine(e) {
   if (e.state !== "confirmed") return cardOutcome(e);
   const sc = App.schedules.find(x => x.id === e.schedule);
@@ -376,6 +387,7 @@ function entry(e, ui = {}) {
       return `<div class="msg magnus result" data-result="${esc(e.task_id)}">${ui.movedOn?.has(e.task_id) ? `<blockquote class="asked small"><span class="faint">You asked:</span> ${esc(firstLine(e.text))}</blockquote>` : ""}<div class="pre">${esc(e.summary || "")}</div>${e.view ? shownFrame(e.id, "The deliverable") : ""}${Artifacts.cards(e.artifacts)}${e.files?.length ? `<div class="previews">${e.files.map(f => filePreview(f, livePages(e))).join("")}</div>` : ""}${link}</div>`;
     }
     case "connector_card": return appOfferCard(e);
+    case "share_card": return shareCard(e);
     case "suggestion_card": {
       // Put off ("Not now"), it is kept, to accept or delete later.
       const later = e.state === "later";

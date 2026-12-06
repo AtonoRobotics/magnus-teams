@@ -5,7 +5,7 @@
 // server, and one that conflicts is reopened on what is there now.
 "use strict";
 
-/** @typedef {{ id: string, title: string, kind: string, version: number, made: string, changed: string }} Artifact */
+/** @typedef {{ id: string, title: string, kind: string, version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
 /** @typedef {{ id: string, title: string, version: number }} ArtifactCard */
 
 const Artifacts = (() => {
@@ -17,12 +17,12 @@ const Artifacts = (() => {
 
   /** @param {HTMLElement} main */
   async function showList(main) {
-    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>Artifacts</h1><p>Documents Magnus made for you. Open one to read, edit or print it.</p></div></header><div data-artifact-list><p class="small faint">Loading…</p></div></div>`;
+    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>Artifacts</h1><p>Documents Magnus made for you, and those shared with you. Open one to read, edit, print or download it.</p></div></header><div data-artifact-list><p class="small faint">Loading…</p></div></div>`;
     const list = /** @type {HTMLElement} */ (main.querySelector("[data-artifact-list]"));
     try {
       /** @type {{ artifacts: Artifact[] }} */
       const { artifacts } = await Server.artifacts.list();
-      list.innerHTML = artifacts.length ? artifacts.map(a => line(a.id, a.title, `Version ${a.version} · ${new Date(a.changed).toLocaleDateString()}`)).join("")
+      list.innerHTML = artifacts.length ? artifacts.map(a => line(a.id, a.title, `${a.owner ? `Shared by ${a.owner} · ` : a.shared ? "Shared · " : ""}Version ${a.version} · ${new Date(a.changed).toLocaleDateString()}`)).join("")
         : `<p class="small faint">None yet. Ask Magnus for a document, a report or a plan, and it is kept here.</p>`;
     } catch (e) { list.innerHTML = `<p class="small bad">${esc(e.message)}</p>`; }
   }
@@ -56,8 +56,8 @@ const Artifacts = (() => {
     const a = got.artifact;
     const text = String(got.text || "");
     const slug = (a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "artifact");
-    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>${esc(a.title)}</h1><p>Version ${a.version} · changed ${esc(new Date(a.changed).toLocaleString())}</p></div>
-      <div class="row small"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="small" data-art="ask">Ask Magnus</button><button type="button" class="small" data-art="print">Print or save as PDF</button><button type="button" class="small" data-art="md">Download Markdown</button><button type="button" class="link small" data-art="delete">Delete</button><a class="small" href="#/artifacts">All artifacts</a></div></header>
+    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>${esc(a.title)}</h1><p>${a.owner ? `Shared by ${esc(a.owner)} · ` : a.shared ? "Shared · " : ""}Version ${a.version} · changed ${esc(new Date(a.changed).toLocaleString())}</p></div>
+      <div class="row small"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="small" data-art="ask">Ask Magnus</button><button type="button" class="small" data-art="print">Print or save as PDF</button><button type="button" class="small" data-art="docx">Download Word</button><button type="button" class="small" data-art="md">Download Markdown</button>${a.owner ? "" : `<button type="button" class="link small" data-art="delete">Delete</button>`}<a class="small" href="#/artifacts">All artifacts</a></div></header>
       <iframe class="composed" sandbox="allow-same-origin" title="${esc(a.title)}" data-sized=""></iframe></div>`;
     const frame = /** @type {HTMLIFrameElement} */ (main.querySelector("iframe.composed"));
     frame.onload = () => sizeComposedFrame(frame);
@@ -88,8 +88,9 @@ const Artifacts = (() => {
     act("ask", () => { location.hash = "#/chat/new"; setTimeout(() => { const box = $("#msg"); if (box) { box.value = `About artifact ${id} ("${a.title}"): `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); } }, 0); });
     act("print", () => print(text));
     act("md", () => download(`${slug}.md`, text));
+    act("docx", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/docx`, `${slug}.docx`)}`); } catch (e) { toast(e.message); } });
     act("delete", async () => {
-      if (!await ask(`Delete “${a.title}” and all its versions?`, "Delete", true)) return;
+      if (!await ask(a.shared ? `Delete “${a.title}” and all its versions, for everyone it is shared with?` : `Delete “${a.title}” and all its versions?`, "Delete", true)) return;
       try { await Server.artifacts.remove(id); toast("Deleted."); location.hash = "#/artifacts"; } catch (e) { toast(e.message); }
     });
   }

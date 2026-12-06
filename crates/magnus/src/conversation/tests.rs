@@ -40,7 +40,8 @@ fn an_entry_not_had_is_404_and_one_not_allowed_403() {
     assert_eq!(c.act("theirs", |m| m.delete, "no").map(|_| ()).unwrap_err().status(), StatusCode::FORBIDDEN);
     assert_eq!(c.act("mine", |m| m.delete, "no").map(|e| e.0).ok(), Some("mine"));
     let file = c.export("theirs").unwrap();
-    assert_eq!(file.headers()[CONTENT_DISPOSITION], "attachment; filename=\"the-theirs-words.md\"");
+    assert_eq!(file.name("md"), "the-theirs-words.md");
+    assert_eq!(file.name("docx"), "the-theirs-words.docx");
 }
 
 /// The personal chat has one person in it; a channel has several, and a

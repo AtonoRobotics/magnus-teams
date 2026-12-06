@@ -22,24 +22,24 @@ const M = words => Object.fromEntries(["edit", "retry", "feedback", "share", "sa
 const personal = { canReadAloud: true };
 const shared = { canReadAloud: true };
 const table = [
-  ["personal: my message", { mine: true, may: M("edit share save task delete") }, personal, "*edit copy branch share export save task delete"],
-  ["personal: Magnus's answer", { agent: true, readable: true, may: M("retry feedback share save task delete") }, personal, "*copy *listen retry branch share export save task feedback delete"],
-  ["personal: Magnus's answer, being read", { agent: true, readable: true, may: M("retry feedback share save task delete") }, { ...personal, reading: true }, "*copy *hush retry branch share export save task feedback delete"],
-  ["personal: a task's result, nothing to read aloud", { agent: true, may: M("feedback share save task delete") }, { canReadAloud: false }, "*copy branch share export save task feedback delete"],
-  ["shared: my message", { mine: true, may: M("edit share save task pin delete") }, shared, "*edit copy branch share export save task pin delete"],
-  ["shared: someone else's message", { may: M("share save task pin") }, shared, "*copy branch share export save task pin"],
-  ["shared: someone else's message, pinned, as its owner", { pinned: true, may: M("share save task pin delete") }, shared, "*copy branch share export save task pin delete"],
-  ["shared: the agent's answer to me", { agent: true, readable: true, may: M("retry feedback share save task pin delete") }, shared, "*copy *listen retry branch share export save task pin feedback delete"],
-  ["shared: the agent's answer to someone else", { agent: true, readable: true, may: M("share save task pin") }, shared, "*copy *listen branch share export save task pin"],
-  ["shared: an answer only I may see", { agent: true, readable: true, may: M("retry feedback task pin delete") }, shared, "*copy *listen retry branch export task pin feedback delete"],
-  ["shared: an answer only its requester may see, to me as another", { agent: true, readable: true, may: M("task pin") }, shared, "*copy *listen branch export task pin"],
-  ["shared: a guest, someone else's message", { may: M("share") }, shared, "*copy branch share export"],
-  ["shared: a guest's own message", { mine: true, may: M("edit share delete") }, shared, "*edit copy branch share export delete"],
-  ["no word from the server: nothing but what anyone who sees it may do", { mine: true }, shared, "*copy branch export"],
+  ["personal: my message", { mine: true, may: M("edit share save task delete") }, personal, "*edit copy branch share export-docx export-pdf export save task delete"],
+  ["personal: Magnus's answer", { agent: true, readable: true, may: M("retry feedback share save task delete") }, personal, "*copy *listen retry branch share export-docx export-pdf export save task feedback delete"],
+  ["personal: Magnus's answer, being read", { agent: true, readable: true, may: M("retry feedback share save task delete") }, { ...personal, reading: true }, "*copy *hush retry branch share export-docx export-pdf export save task feedback delete"],
+  ["personal: a task's result, nothing to read aloud", { agent: true, may: M("feedback share save task delete") }, { canReadAloud: false }, "*copy branch share export-docx export-pdf export save task feedback delete"],
+  ["shared: my message", { mine: true, may: M("edit share save task pin delete") }, shared, "*edit copy branch share export-docx export-pdf export save task pin delete"],
+  ["shared: someone else's message", { may: M("share save task pin") }, shared, "*copy branch share export-docx export-pdf export save task pin"],
+  ["shared: someone else's message, pinned, as its owner", { pinned: true, may: M("share save task pin delete") }, shared, "*copy branch share export-docx export-pdf export save task pin delete"],
+  ["shared: the agent's answer to me", { agent: true, readable: true, may: M("retry feedback share save task pin delete") }, shared, "*copy *listen retry branch share export-docx export-pdf export save task pin feedback delete"],
+  ["shared: the agent's answer to someone else", { agent: true, readable: true, may: M("share save task pin") }, shared, "*copy *listen branch share export-docx export-pdf export save task pin"],
+  ["shared: an answer only I may see", { agent: true, readable: true, may: M("retry feedback task pin delete") }, shared, "*copy *listen retry branch export-docx export-pdf export task pin feedback delete"],
+  ["shared: an answer only its requester may see, to me as another", { agent: true, readable: true, may: M("task pin") }, shared, "*copy *listen branch export-docx export-pdf export task pin"],
+  ["shared: a guest, someone else's message", { may: M("share") }, shared, "*copy branch share export-docx export-pdf export"],
+  ["shared: a guest's own message", { mine: true, may: M("edit share delete") }, shared, "*edit copy branch share export-docx export-pdf export delete"],
+  ["no word from the server: nothing but what anyone who sees it may do", { mine: true }, shared, "*copy branch export-docx export-pdf export"],
 ];
 for (const [what, m, caps, want] of table) assert.equal(acts(controls(m, caps)), want, what);
 const labels = Object.fromEntries(controls({ agent: true, pinned: true, readable: true, may: M("retry feedback share save task pin delete") }, shared).map(c => [c.act, c.label]));
-assert.deepEqual(labels, { copy: "Copy response", listen: "Read aloud", retry: "Retry", branch: "Branch", share: "Share", export: "Export", save: "Save to Files", task: "Make a task", pin: "Unpin", feedback: "Feedback", delete: "Delete message" });
+assert.deepEqual(labels, { copy: "Copy response", listen: "Read aloud", retry: "Retry", branch: "Branch", share: "Share", "export-docx": "Export as Word", "export-pdf": "Export as PDF", export: "Export as Markdown", save: "Save to Files", task: "Make a task", pin: "Unpin", feedback: "Feedback", delete: "Delete message" });
 assert.equal(controls({}, shared)[0].label, "Copy message", "a person's message is not a response");
 
 // Drawn: what is at hand as icons, the rest in the menu, the surface's own
@@ -58,8 +58,8 @@ const fake = names => {
   return { adapter, called };
 };
 const surfaces = {
-  personal: ["copy", "edit", "editCancel", "editSend", "retry", "branch", "share", "shareCancel", "shareSend", "export", "save", "listen", "hush", "task", "delete"],
-  shared: ["copy", "edit", "retry", "branch", "share", "shareCancel", "shareSend", "export", "save", "listen", "hush", "task", "pin", "delete"],
+  personal: ["copy", "edit", "editCancel", "editSend", "retry", "branch", "share", "shareCancel", "shareSend", "export", "exportDocx", "exportPdf", "save", "listen", "hush", "task", "delete"],
+  shared: ["copy", "edit", "retry", "branch", "share", "shareCancel", "shareSend", "export", "exportDocx", "exportPdf", "save", "listen", "hush", "task", "pin", "delete"],
 };
 for (const [surface, names] of Object.entries(surfaces)) {
   const offered = new Set(table.filter(([what]) => what.startsWith(surface)).flatMap(([, m, caps]) => controls(m, caps).map(c => c.act)).filter(a => a !== "feedback"));

@@ -7,7 +7,7 @@ import vm from "node:vm";
 import assert from "node:assert/strict";
 const here = new URL(".", import.meta.url).pathname;
 
-const writes = [], toasts = [];
+const writes = [], toasts = [], downloads = [];
 let editor = null, version = 1, theirs = false;
 const el = () => ({ innerHTML: "", srcdoc: "", listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {} });
 const main = el();
@@ -26,6 +26,7 @@ const scope = vm.createContext({
       return { id, version, merged };
     },
   } },
+  Magnus: { download: async (path, name) => { downloads.push([path, name]); return `Downloads/${name}`; } },
   Date, console, setTimeout, location: { hash: "" },
 });
 vm.runInContext(readFileSync(`${here}../ui/artifacts.js`, "utf8"), scope, { filename: "artifacts.js" });
@@ -46,4 +47,9 @@ theirs = false;
 assert.equal(await editor.onSave("# Plan\n\neight"), undefined);
 assert.deepEqual(writes.slice(-2).map(w => w.base), [3, 5], "the save after a merge is made on the merged version");
 await assert.rejects(() => (version = 9, editor.onSave("# Other")), /did not land/, "a conflict is the editor's one message");
+// The Word file is made on the server and saved where downloads go.
+assert.match(main.innerHTML, /Download Word/);
+await main.found['[data-art="docx"]'].listeners.click();
+assert.deepEqual(downloads, [["/v1/artifacts/a1/docx", "plan.docx"]]);
+assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 console.log("artifacts page ok");
