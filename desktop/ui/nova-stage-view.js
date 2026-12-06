@@ -5,7 +5,7 @@
 "use strict";
 
 const NovaStageView = (() => {
-  const STAGE_VIEW_WIDE_CANVAS = new Set(["computer", "file", "task", "schedule", "files", "shared"]);
+  const STAGE_VIEW_WIDE_CANVAS = new Set(["computer", "file", "artifact", "task", "schedule", "files", "shared"]);
   const STAGE_VIEW_PREVIEW_HEADER_RE = /^(to|recipient|recipients|cc|bcc|channel|room|destination|url|host|site|file|path|calendar|event|subject|title|summary|amount|total|price|max_usd)$/i;
   const STAGE_VIEW_PREVIEW_BODY_RE = /^(body|message|text|content|note|description|html|draft)$/i;
   const STAGE_VIEW_PREVIEW_ROWS_MAX = 6;

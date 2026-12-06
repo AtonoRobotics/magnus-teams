@@ -25,10 +25,13 @@ const scope = vm.createContext({
       version += 1;
       return { id, version, merged };
     },
+    remove: async () => {},
   } },
   Magnus: { download: async (path, name) => { downloads.push([path, name]); return `Downloads/${name}`; } },
   Date, console, setTimeout, location: { hash: "" },
+  Panel: { what: null }, drawPanel: () => { panelDraws += 1; }, closePanel: () => { panelClosed = true; }, ask: async () => true,
 });
+let panelDraws = 0, panelClosed = false;
 vm.runInContext(readFileSync(`${here}../ui/artifacts.js`, "utf8"), scope, { filename: "artifacts.js" });
 const Artifacts = vm.runInContext("Artifacts", scope);
 
@@ -52,4 +55,21 @@ assert.match(main.innerHTML, /Download Word/);
 await main.found['[data-art="docx"]'].listeners.click();
 assert.deepEqual(downloads, [["/v1/artifacts/a1/docx", "plan.docx"]]);
 assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
+
+// From a chat, a document opens in the panel beside it, as a file does
+// (owner, 2026-12-06: "same as claude or chat gpt"), with the same actions.
+assert.match(Artifacts.cards([{ id: "a1", title: "Plan", version: 2 }]), /data-open="artifact:a1"/, "a chat's card opens the document beside the chat");
+const v = await Artifacts.view("a1");
+assert.match(v.head, /Plan/);
+for (const label of ["Edit", "Ask Magnus", "Print or save as PDF", "Download Word", "Download Markdown", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
+assert.match(v.body, /<iframe class="composed" sandbox="allow-same-origin"/, "the page is drawn in a frame whose scripts are off");
+const side = el();
+scope.Panel.what = "artifact:a1";
+v.after(side);
+assert.equal(side.found["iframe.composed"].srcdoc, "<p>page</p>");
+side.found['[data-art="edit"]'].listeners.click();
+await editor.onSave("# Plan\n\nfrom the panel");
+assert.equal(panelDraws, 1, "a save redraws the panel on the new version");
+await side.found['[data-art="delete"]'].listeners.click();
+assert.ok(panelClosed, "a deleted document leaves the panel");
 console.log("artifacts page ok");

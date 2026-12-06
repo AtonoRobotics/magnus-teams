@@ -71,8 +71,8 @@ function closePanel(restoreFocus=false) {
   }
   Panel.focusNext=false;
 }
-const PANEL_TITLES = { activity: "Activity", tasks: "Tasks", task: "Task", needs: "Approvals", schedules: "Routines", files: "Files", apps: "Apps", projects: "Projects", file: "File", schedule: "Schedule", project: "Project", item: "Item", search: "Search", connector: "Connector", rules: "Rules" };
-const PANEL_TAB_PARENT = { activity: "activity", tasks: "tasks", task: "tasks", schedules: "schedules", schedule: "schedules", needs: "needs", rules: "needs", item: "needs", apps: "apps", connector: "apps", files: "files", file: "files", projects: "projects", project: "projects" };
+const PANEL_TITLES = { activity: "Activity", tasks: "Tasks", task: "Task", needs: "Approvals", schedules: "Routines", files: "Files", apps: "Apps", projects: "Projects", file: "File", schedule: "Schedule", project: "Project", artifact: "Document", item: "Item", search: "Search", connector: "Connector", rules: "Rules" };
+const PANEL_TAB_PARENT = { activity: "activity", tasks: "tasks", task: "tasks", schedules: "schedules", schedule: "schedules", needs: "needs", rules: "needs", item: "needs", apps: "apps", connector: "apps", files: "files", file: "files", artifact: "files", projects: "projects", project: "projects" };
 function panelTabs(kind) {
   const cur = PANEL_TAB_PARENT[kind] || "activity", n = needsMe().length;
   const activeTasks = (App.tasks || []).filter(t => !ENDED.includes(t.status)).length;
@@ -178,6 +178,8 @@ const PANELS = {
   },
   task: taskView,
   file: fileView,
+  // artifacts.js loads after this script too.
+  artifact: id => Artifacts.view(id),
   apps: appsPanelView,
   // app-library.js loads after this script, so its views are looked up when
   // a panel opens, never while this table is built
