@@ -60,3 +60,12 @@ built separately. Any chat should be shareable."
 
 `artifact` with `change: shared` (`id`, `workspace`, `person`, `at`) is new.
 `edited` already carried its writer as `person`. Nothing existing was edited.
+
+## Token budget
+
+`find_people` and `share_chat` are chat tools, offered on every chat turn,
+so the always-offered tool specs grow by 747 bytes (38198 to 38945,
+`ci/token-budget-baseline`). Sharing has to be there when the person asks
+for it in plain words; a tool found through `find_tools` first would leave
+the request that started this ("a shared word document with jillian")
+answered the way it was before.
