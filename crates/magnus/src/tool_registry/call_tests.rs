@@ -73,3 +73,24 @@ fn nothing_else_reads_a_tool_calls_name() {
     }
     assert!(readers.is_empty(), "read a call through tool_registry::Call instead: {readers:#?}");
 }
+
+/// A tool's input is an object. One given as a string, a number or a list,
+/// through `use_tool` or directly, is no tool's call and is told what it
+/// takes; no tool is handed it (a computer's tool once panicked writing into
+/// a string). None at all is an empty object.
+#[test]
+fn an_input_that_is_not_an_object_reaches_no_tool() {
+    for bad in [json!("{\"path\": \"/home/mo/a.txt\"}"), json!(7), json!(["/home/mo/a.txt"]), json!(true)] {
+        let c = call("use_tool", json!({ "name": "local_read_file", "input": bad.clone() }));
+        assert_eq!(c.called, Called::Unresolved { named: "local_read_file".into(), takes: USE_TOOL_TAKES.into() }, "{bad}");
+        let c = call("local_read_file", bad.clone());
+        let Called::Unresolved { named, takes } = &c.called else { panic!("{bad} was handed to the tool: {:?}", c.called) };
+        assert_eq!(named, "local_read_file");
+        assert!(takes.contains("takes its input as an object"), "{takes}");
+        let c = call("use_tool", json!({ "name": "their_computer", "input": bad.clone() }));
+        let Called::Unresolved { takes, .. } = &c.called else { panic!("{bad} was handed to their_computer: {:?}", c.called) };
+        assert!(takes.starts_with("their_computer takes action"), "{takes}");
+    }
+    assert_eq!(call("use_tool", json!({ "name": "local_read_file" })).input(), Some(&json!({})));
+    assert_eq!(call("local_read_file", Value::Null).input(), Some(&json!({})));
+}

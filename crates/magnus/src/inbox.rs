@@ -204,6 +204,9 @@ impl Kernel {
                 if scope != "once" && !reason.is_some_and(Reason::task_wide) {
                     return Ok(Answer::Invalid("this can only be allowed one action at a time: a payment, or private data going to a new destination".into()));
                 }
+                if scope != "once" && crate::asks::one_action_only(&item.details) {
+                    return Ok(Answer::Invalid("this can only be allowed one action at a time: an action on the person's computer after the work read outside content".into()));
+                }
                 let tool = item.details["tool"].as_str().unwrap_or_default().to_string();
                 let app = item.details["app"].as_str().unwrap_or_default().to_string();
                 // Optional human edit-before-approving: merge edited fields onto the

@@ -63,11 +63,11 @@ impl Family {
                 v.extend(crate::tools::finding_specs());
                 // Each tool of several actions, as it offers all of them:
                 // the person's computer's are the local family's tools.
-                let merged = crate::tool_registry::actions::merge(v.iter().cloned().chain(crate::their_computer::specs()).collect());
+                let merged = crate::tool_registry::actions::merge(v.iter().cloned().chain(crate::their_computer::specs(&[])).collect());
                 v.extend(merged.into_iter().filter(|t| crate::tool_registry::actions::merged(&t.name).is_some()));
                 v
             }
-            Family::Local => crate::their_computer::specs(),
+            Family::Local => crate::their_computer::specs(&[]),
             Family::Desktop => vec![crate::desktop::programs_spec()],
             Family::Shared => crate::shared::specs(),
             Family::Images => crate::tools_ui::specs(),

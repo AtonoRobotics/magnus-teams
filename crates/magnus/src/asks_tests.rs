@@ -21,7 +21,7 @@ fn approval(scope: &str, task: &str, reason: Option<&str>, hash: Option<&str>, d
 
 fn query<'a>(dests: &'a [String], reason: Option<Reason>, hash: &'a str) -> Query<'a> {
     let tasks: &'static [String] = Box::leak(vec!["t1".to_string()].into_boxed_slice());
-    Query { person: "alice", tasks, tool: "mail__send", risk: "irreversible", hash, reason, destinations: dests, now: chrono::Utc::now() }
+    Query { person: "alice", tasks, tool: "mail__send", risk: "irreversible", hash, reason, destinations: dests, now: chrono::Utc::now(), one_action: false }
 }
 
 fn to(d: &[&str]) -> Vec<String> {
@@ -376,4 +376,52 @@ fn cards_and_rules_see_the_same_destinations() {
     let post = destinations(&action("chat__post", input), &app, None);
     assert_eq!(post, to(&["#general", "bob@corp.example"]));
     assert!(blocks(&alice, &app, "#General", &post), "a block on the channel did not stop the post");
+}
+
+/// Once the work has read untrusted input, an Allow given for an action on
+/// the person's own computer covers that action only: a task-wide Allow of a
+/// delete, given before an injected email arrived, covers no later delete,
+/// and the card offers neither Allow for the task nor Allow always.
+#[test]
+fn after_untrusted_input_a_computer_action_is_allowed_one_at_a_time() {
+    let mut task = approval("task", "t1", Some(crate::their_computer::POLICY_ASK), Some("h1"), Some(&[]));
+    task.tool = "local_delete".into();
+    let q = |one_action, hash| Query { tool: "local_delete", one_action, ..query(&[], Some(Reason::AskFirst), hash) };
+    assert!(covers(&task, &q(false, "h2")), "Allow for the task did not cover the next delete before untrusted input");
+    assert!(!covers(&task, &q(true, "h2")), "Allow for the task covered a later delete after untrusted input");
+    let mut once = approval("once", "t1", Some(crate::their_computer::POLICY_ASK), Some("h1"), Some(&[]));
+    once.tool = "local_delete".into();
+    assert!(covers(&once, &q(true, "h1")), "the approval of this very action did not cover it");
+    assert!(!covers(&once, &q(true, "h2")), "one action's approval covered another");
+
+    let s = State::default();
+    let alice: Person = serde_json::from_value(json!({ "id": "alice", "groups": [] })).unwrap();
+    let program = format!("{}blender", crate::desktop::APP_PREFIX);
+    for app in ["local", program.as_str()] {
+        let mut i = item(crate::their_computer::POLICY_ASK, "irreversible", "alice");
+        i.details["app"] = json!(app);
+        i.details["tool"] = json!("local_delete");
+        let c = card(&s, &alice, &i);
+        assert_eq!((c["offers"].clone(), c["allow_scope"].clone()), (json!(["allow", "dont_allow"]), json!("once")), "{app} after untrusted input: {c}");
+        assert!(one_action_only(&i.details));
+        i.details["taint"]["untrusted"] = json!(false);
+        let c = card(&s, &alice, &i);
+        assert_eq!((c["offers"].clone(), c["allow_scope"].clone()), (json!(["allow", "allow_always", "dont_allow"]), json!("task")), "{app} before untrusted input: {c}");
+    }
+    // Elsewhere the card is as it was.
+    assert!(!one_action_only(&item(crate::their_computer::POLICY_ASK, "irreversible", "alice").details));
+}
+
+/// A rule that names no destination never answers case 3: "Allow always" on
+/// a command saves a rule for the tool alone, and a later command with
+/// network in a run holding untrusted input and private data still asks.
+#[test]
+fn a_rule_with_no_destination_never_answers_case_three() {
+    let bare = always_rule("alice", "local", "local_exec", &[]).unwrap();
+    let alice: Person = serde_json::from_value(json!({ "id": "alice", "groups": [] })).unwrap();
+    let facts = crate::policy::ToolFacts { name: "local_exec", app: "local", risk: Risk::Irreversible, audience: Audience::Private };
+    assert!(crate::rules::rule_answers(&bare, &alice, &facts, &[], false), "the rule did not answer the policy's ask it was saved on");
+    assert!(!crate::rules::rule_answers(&bare, &alice, &facts, &[], true), "a rule with no destination answered case 3");
+    let named = always_rule("alice", "local", "local_exec", &to(&["api.acme.example"])).unwrap();
+    assert!(crate::rules::rule_answers(&named, &alice, &facts, &to(&["api.acme.example"]), true), "a rule naming the destination did not answer case 3");
 }

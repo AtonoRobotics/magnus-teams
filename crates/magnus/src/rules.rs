@@ -241,6 +241,15 @@ pub(crate) fn allow_covers(c: &Compiled, person: &crate::config::Person, facts: 
     !c.destinations.is_empty() && destinations.iter().all(|d| policy::rule_covers(&c.cedar, person, facts, d).unwrap_or(false))
 }
 
+/// Whether an allow rule answers an ask as its person's approval. Case 3
+/// (`new_destination`) asks unless a rule covers it, and only a rule that
+/// names destinations does: one that names none never answers it, even
+/// where the action names no destination the server can read (a command
+/// with network, whose hosts it cannot see).
+pub(crate) fn rule_answers(c: &Compiled, person: &crate::config::Person, facts: &ToolFacts, destinations: &[String], new_destination: bool) -> bool {
+    !(new_destination && c.destinations.is_empty()) && allow_covers(c, person, facts, destinations)
+}
+
 fn strings<'a>(v: &'a Value, key: &'a str, out: &mut Vec<(&'a str, &'a str)>) {
     match v {
         Value::String(s) => out.push((key, s)),
@@ -265,7 +274,8 @@ fn secret_values(raw: &str) -> Vec<String> {
 
 impl Kernel {
     /// The accepted rule that covers this action, if one matches exactly.
-    pub(crate) fn covering_rule(&self, a: &Action, run: &Run, f: &Facts, shown: Option<&Shown>) -> Option<String> {
+    /// For case 3 (`new_destination`), only a rule that names destinations.
+    pub(crate) fn covering_rule(&self, a: &Action, run: &Run, f: &Facts, shown: Option<&Shown>, new_destination: bool) -> Option<String> {
         let destinations = self.destinations_of(a, f, shown);
         let person = self.person(&run.person)?;
         let facts = ToolFacts::from(f);
@@ -273,7 +283,7 @@ impl Kernel {
         rules
             .into_iter()
             .filter(|r| r.live() && r.effect() == Effect::Allow)
-            .find_map(|r| r.compiled.as_ref().is_some_and(|c| allow_covers(c, &person, &facts, &destinations)).then_some(r.id))
+            .find_map(|r| r.compiled.as_ref().is_some_and(|c| rule_answers(c, &person, &facts, &destinations, new_destination)).then_some(r.id))
     }
 
     /// Denied whatever a policy, grant, rule or approval says, and never

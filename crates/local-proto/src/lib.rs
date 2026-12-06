@@ -21,9 +21,19 @@ const JSON_ESCAPE_WIDTH: usize = 6;
 /// and a picture.
 pub const MAX_ANSWER_BODY_BYTES: usize = JSON_ESCAPE_WIDTH * MAX_TEXT_BYTES + MAX_IMAGE_B64_BYTES + ENVELOPE_BYTES;
 
-// A whole picture fits its base64 limit, and an answer its body.
+/// The job that hands the person a file Magnus made on their computer: the
+/// file's whole bytes as base64, never cut and never read as text.
+pub const DOWNLOAD_OP: &str = "download";
+/// The most a downloaded file may be: its base64 fills one answer's body.
+pub const MAX_DOWNLOAD_BYTES: usize = (MAX_ANSWER_BODY_BYTES - ENVELOPE_BYTES) / 4 * 3;
+/// How a refused download begins when the file is over [`MAX_DOWNLOAD_BYTES`].
+pub const TOO_LARGE: &str = "too large to download:";
+
+// A whole picture fits its base64 limit, and an answer its body; so does a
+// whole download.
 const _: () = assert!(MAX_IMAGE_B64_BYTES >= MAX_IMAGE_BYTES * 4 / 3);
 const _: () = assert!(MAX_ANSWER_BODY_BYTES > MAX_TEXT_BYTES + MAX_IMAGE_B64_BYTES);
+const _: () = assert!(MAX_DOWNLOAD_BYTES.div_ceil(3) * 4 + ENVELOPE_BYTES <= MAX_ANSWER_BODY_BYTES);
 
 /// An answer's words and, after the last [`IMAGE`], its picture's base64
 /// (which never holds a colon).

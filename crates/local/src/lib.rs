@@ -16,7 +16,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_OUTPUT_BYTES: usize = 256 * 1024;
 const EXEC_LIMIT_SECS: Duration = Duration::from_secs(120);
 /// Where macOS keeps its confinement tool, by absolute path so nothing can stand in.
 #[cfg(target_os = "macos")]
@@ -110,6 +109,7 @@ async fn job_result(job: &Value, folders: &Folders, bwrap: &Path) -> Result<Stri
     let content = job["content"].as_str().unwrap_or_default();
     match job["op"].as_str().unwrap_or_default() {
         "read" => read(&need()?),
+        magnus_local_proto::DOWNLOAD_OP => download(&need()?),
         "write" => write_new(&need()?, content),
         "edit" => overwrite(&need()?, content),
         "delete" => delete(&need()?),
@@ -130,6 +130,23 @@ fn read(path: &Path) -> Result<String> {
     }
     // Within what one answer may carry, and saying so where cut.
     Ok(magnus_local_proto::cut(&String::from_utf8_lossy(&std::fs::read(path)?)))
+}
+
+/// A file Magnus made, for the person to download: its whole bytes as
+/// base64, or a refusal that begins with `TOO_LARGE` past what one answer
+/// may carry.
+fn download(path: &Path) -> Result<String> {
+    use base64::Engine;
+    use magnus_local_proto::{MAX_DOWNLOAD_BYTES, TOO_LARGE};
+    let size = std::fs::metadata(path).with_context(|| path.display().to_string())?.len();
+    if size > MAX_DOWNLOAD_BYTES as u64 {
+        bail!("{TOO_LARGE} {} is {size} bytes, over the {MAX_DOWNLOAD_BYTES} one download may be", path.display());
+    }
+    let bytes = std::fs::read(path)?;
+    if bytes.len() > MAX_DOWNLOAD_BYTES {
+        bail!("{TOO_LARGE} {} is {} bytes, over the {MAX_DOWNLOAD_BYTES} one download may be", path.display(), bytes.len());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 /// A write that cannot overwrite: this is the one a reviewer may clear alone.
@@ -166,7 +183,7 @@ fn delete(path: &Path) -> Result<String> {
 async fn exec(command: &str, cwd: &Path, folders: &Folders, bwrap: &Path, network: bool) -> Result<String> {
     #[cfg(target_os = "windows")]
     {
-        return confine::windows::exec_confined(command, cwd, folders, network, EXEC_LIMIT_SECS, MAX_OUTPUT_BYTES).await;
+        return confine::windows::exec_confined(command, cwd, folders, network, EXEC_LIMIT_SECS).await;
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -191,17 +208,21 @@ async fn exec(command: &str, cwd: &Path, folders: &Folders, bwrap: &Path, networ
                 .await
                 .map_err(|_| anyhow!("the command ran past {EXEC_LIMIT_SECS:?} and was stopped"))?
                 .context("the confinement did not start")?;
-            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-            text.push_str(&String::from_utf8_lossy(&out.stderr));
-            if text.len() > MAX_OUTPUT_BYTES {
-                text = text.chars().take(MAX_OUTPUT_BYTES).collect();
-            }
+            let text = output_text(&out.stdout, &out.stderr);
             if !out.status.success() {
                 bail!("exit {}: {text}", out.status.code().unwrap_or(-1));
             }
             Ok(text)
         }
     }
+}
+
+/// A command's output and errors as its answer's words: within what one
+/// answer may carry, and saying where they were cut, as a read does.
+pub(crate) fn output_text(stdout: &[u8], stderr: &[u8]) -> String {
+    let mut text = String::from_utf8_lossy(stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(stderr));
+    magnus_local_proto::cut(&text)
 }
 
 /// Connects and works through jobs one at a time until the process ends.
@@ -312,6 +333,35 @@ mod tests {
         let text = read(&file).unwrap();
         assert!(text.len() < magnus_local_proto::MAX_TEXT_BYTES + 200);
         assert!(text.ends_with("are shown]"), "{}", &text[text.len() - 100..]);
+    }
+
+    /// A download is the file's whole bytes, binary included, never cut and
+    /// never read as text; past what one answer carries it is refused.
+    #[test]
+    fn a_download_is_the_whole_file_or_refused_as_too_large() {
+        use base64::Engine;
+        use magnus_local_proto::{MAX_DOWNLOAD_BYTES, MAX_TEXT_BYTES, TOO_LARGE};
+        let (_d, granted, _o, _f) = setup();
+        let file = granted.join("made.bin");
+        let bytes: Vec<u8> = (0..MAX_TEXT_BYTES + 10).map(|i| (i % 256) as u8).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let got = base64::engine::general_purpose::STANDARD.decode(download(&file).unwrap()).unwrap();
+        assert!(got == bytes, "the download was not the file's bytes");
+        std::fs::write(&file, vec![0u8; MAX_DOWNLOAD_BYTES + 1]).unwrap();
+        let why = format!("{:#}", download(&file).unwrap_err());
+        assert!(why.starts_with(TOO_LARGE), "{why}");
+    }
+
+    /// A command's output past what one answer carries is cut by bytes, and
+    /// says so, as a read does.
+    #[test]
+    fn long_command_output_is_cut_by_bytes_and_says_so() {
+        use magnus_local_proto::MAX_TEXT_BYTES;
+        let wide = "é".repeat(MAX_TEXT_BYTES);
+        let text = output_text(wide.as_bytes(), b"");
+        assert!(text.len() < MAX_TEXT_BYTES + 200, "{} bytes came back", text.len());
+        assert!(text.ends_with("are shown]"), "{}", &text[text.len() - 100..]);
+        assert_eq!(output_text(b"out\n", b"err"), "out\nerr");
     }
 
     #[test]
