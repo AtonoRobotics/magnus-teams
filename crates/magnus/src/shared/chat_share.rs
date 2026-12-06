@@ -115,13 +115,53 @@ fn app_name(k: &Kernel, app: &str) -> String {
     k.connector(app).map_or_else(|| app.to_string(), |c| c.name)
 }
 
-fn excerpt(text: &str) -> String {
-    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+/// The start of an answer as the person reads it: plain words on one line,
+/// without the marks that make it bold, code or a heading in the chat.
+pub(super) fn excerpt(text: &str) -> String {
+    let one: String = unmarked(text).split_whitespace().collect::<Vec<_>>().join(" ");
     let mut cut: String = one.chars().take(EXCERPT_CHARS).collect();
     if one.chars().count() > EXCERPT_CHARS {
         cut.push('…');
     }
     cut
+}
+
+/// Markdown's marks taken out: emphasis, code ticks, heading and quote
+/// marks, list bullets, and a link down to its words.
+fn unmarked(text: &str) -> String {
+    let lines = text.lines().map(|l| {
+        let l = l.trim_start().trim_start_matches(['#', '>']).trim_start();
+        l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")).unwrap_or(l)
+    });
+    let joined = lines.collect::<Vec<_>>().join("\n");
+    let mut out = String::with_capacity(joined.len());
+    let mut rest = joined.as_str();
+    while let Some(c) = rest.chars().next() {
+        // [words](address) keeps its words.
+        if c == '[' {
+            if let Some((words, after)) = rest[1..].split_once("](") {
+                if let Some(end) = after.find(')') {
+                    if !words.contains(']') {
+                        out.push_str(words);
+                        rest = &after[end + 1..];
+                        continue;
+                    }
+                }
+            }
+        }
+        let doubled = rest.starts_with("**") || rest.starts_with("__") || rest.starts_with("~~");
+        if doubled {
+            rest = &rest[2..];
+            continue;
+        }
+        if c == '`' {
+            rest = &rest[1..];
+            continue;
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
 }
 
 /// The shared project the chat's project became, if it did.

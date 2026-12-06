@@ -6,6 +6,7 @@
 
 mod chart;
 mod docx;
+pub mod view;
 mod xlsx;
 
 pub use docx::{docx, DOCX_TYPE};

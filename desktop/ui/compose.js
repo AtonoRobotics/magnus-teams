@@ -253,6 +253,9 @@ const Compose = (() => {
   const TEXT = /^(text\/|application\/(json|xml|csv|x-ndjson|yaml))/;
   function fileParts(name, f, limit) {
     if (f?.image) return [{ type: "image", file: name }];
+    // An Office file the server read back (artifact/ooxml/view.rs): its words,
+    // headings, lists and tables, already made safe there.
+    if (typeof f?.office === "string") return [{ type: "office", html: f.office }];
     if (typeof f?.text !== "string") return [{ type: "text", text: `${name} cannot be shown here; download it from Files.` }];
     const cut = f.text.length > limit.chars, text = cut ? f.text.slice(0, limit.chars) : f.text;
     const md = /\.(md|markdown)$/i.test(name) || f.media_type === "text/markdown";
@@ -284,6 +287,7 @@ const Compose = (() => {
       case "form": return frame(c, `<div class="uiform">${c.fields.map(field).join("")}<button type="button" class="action form-send">${esc(c.submit)}</button></div>`);
       case "heading": return c.level > 2 ? `<h4>${esc(c.text)}</h4>` : `<h2>${esc(c.text)}</h2>`;
       case "markdown": return markdown(c.text,limit);
+      case "office": return `<div class="markdown">${c.html}</div>`;
       case "text": return `<p${c.muted ? ` class="cap"` : ""}>${markdownInline(c.text || "")}</p>`;
       case "list": return frame(c, c.ordered ? `<ol>${c.items.map(i => `<li>${esc(i)}</li>`).join("")}</ol>` : `<ul>${c.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>`);
       case "table": {

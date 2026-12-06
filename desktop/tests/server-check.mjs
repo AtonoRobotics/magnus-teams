@@ -60,6 +60,7 @@ const table = [
   ["files.list", [{ q: "", project: null }], "GET", "/v1/files", undefined],
   ["files.list", [{ q: "a b", project: "p1" }], "GET", "/v1/files?q=a%20b&project=p1", undefined],
   ["files.info", ["f 1"], "GET", "/v1/files/f%201/info", undefined],
+  ["files.view", ["f 1"], "GET", "/v1/files/f%201/view", undefined],
   ["files.upload", [{ name: "a.md", media_type: "text/markdown", data_b64: "" }], "POST", "/v1/files", { name: "a.md", media_type: "text/markdown", data_b64: "" }],
   ["files.move", ["f1", null], "POST", "/v1/moves", { item: "f1", project: null }],
   ["exports.make", [{ format: "xlsx", rows: [["a"]] }], "POST", "/v1/exports", { format: "xlsx", rows: [["a"]] }],

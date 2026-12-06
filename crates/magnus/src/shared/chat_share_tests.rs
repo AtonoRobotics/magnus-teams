@@ -245,3 +245,9 @@ async fn share_chat_puts_up_a_card_and_shares_nothing() {
     assert!(entries.contains(r#""kind":"share_card""#) && entries.contains(r#""state":"open""#) && entries.contains(r#""id":"mo""#), "{entries}");
     s.done().await;
 }
+
+#[test]
+fn a_private_answer_shows_as_plain_words_in_the_review() {
+    let text = "## Done\nI found Jillian, created **Shared Document**, and exported a Word copy (`shared-document.docx`).\n- See [the plan](https://x.test/p) for **more**.";
+    assert_eq!(super::chat_share::excerpt(text), "Done I found Jillian, created Shared Document, and exported a Word copy (shared-document.docx). See the plan for more.");
+}

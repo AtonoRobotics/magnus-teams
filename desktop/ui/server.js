@@ -152,6 +152,8 @@ const Server = (() => {
       /** @param {{q?: string, project?: Id}} [filter] */
       list: (filter = {}) => get(`/v1/files${query(filter)}`),
       info: (/** @type {Id} */ id) => get(`/v1/files/${enc(id)}/info`),
+      /** A Word, Excel or PowerPoint file drawn as HTML, to open it in the side panel. @param {Id} id @returns {Promise<{html: string}>} */
+      view: (/** @type {Id} */ id) => get(`/v1/files/${enc(id)}/view`),
       /** @param {{name: string, media_type: string, data_b64: string, thread?: Id, project?: Id}} body */
       upload: body => post("/v1/files", body),
       /** Move a file or a conversation into a project, or out of one. @param {Id} item @param {?Id} project */

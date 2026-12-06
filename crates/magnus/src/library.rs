@@ -32,6 +32,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/files", get(list).post(upload).layer(DefaultBodyLimit::max(MAX_FILE / 3 * 4 + 64 * 1024)))
         .route("/v1/files/{id}", get(download))
         .route("/v1/files/{id}/info", get(info))
+        .route("/v1/files/{id}/view", get(view))
         .route("/v1/projects", get(projects).post(new_project))
         .route("/v1/projects/{id}", get(project).put(set_project))
         .route("/v1/moves", post(move_item))
@@ -290,6 +291,21 @@ async fn download(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Res
         Err(e) => return internal(e),
     };
     attachment(&f.name, &f.media_type, bytes)
+}
+
+/// An Office file drawn as HTML for the side panel, so it opens in Magnus
+/// without Office. Other files are drawn by the app itself.
+async fn view(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
+    let Some(f) = k.read(|s| s.library.files().get(&id).filter(|f| f.person == p.id).cloned()) else { return err(StatusCode::NOT_FOUND, "no such file") };
+    let bytes = match k.file_bytes(&f).await {
+        Ok(Some(b)) => b,
+        Ok(None) => return err(StatusCode::NOT_FOUND, "no such file"),
+        Err(e) => return internal(e),
+    };
+    match crate::artifact::ooxml::view::view(&f.name, &bytes) {
+        Some(html) => Json(json!({ "html": html })).into_response(),
+        None => err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "this file cannot be shown in Magnus; download it to open it"),
+    }
 }
 
 /// A file to save, never to run in the app's origin: whatever its name and

@@ -265,6 +265,9 @@ function fileRow(f, project) {
     <button class="icon-btn" data-file-download="${esc(f.id)}" data-name="${esc(f.name)}" title="Download ${esc(f.name)}">${icon("download")}<span class="sr">Download</span></button></div>`;
 }
 
+// A Word, Excel or PowerPoint file, which the server reads back for the panel.
+const isOfficeFile = name => /\.(docx|xlsx|pptx)$/i.test(name || "");
+
 // One file, drawn the way an outcome draws it, with where it came from and
 // a way to save it.
 async function fileView(id) {
@@ -280,7 +283,8 @@ async function fileView(id) {
       const files = {};
       try {
         if (isPdf(f.name, f.media_type)) { $("#fview", el).replaceWith(pdfView(f.name, await Magnus.dataUrl(path, PDF_TYPE))); return; }
-        if (GLIMPSE_IMAGE.test(f.media_type)) files[f.name] = { image: await Magnus.dataUrl(path, f.media_type) };
+        if (isOfficeFile(f.name)) files[f.name] = { office: (await Server.files.view(id)).html };
+        else if (GLIMPSE_IMAGE.test(f.media_type)) files[f.name] = { image: await Magnus.dataUrl(path, f.media_type) };
         else if (Compose.TEXT.test(f.media_type)) files[f.name] = { text: decodeText(await Magnus.dataUrl(path, f.media_type)), media_type: f.media_type };
       } catch (e) { toast(e.message); }
       const frame = $("#fview", el);

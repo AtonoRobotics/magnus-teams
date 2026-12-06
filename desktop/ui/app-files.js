@@ -57,6 +57,14 @@ function attachButton(label = "Add files", iconOnly = false) {
   return `<span class="attachment-picker"><button type="button" class="${iconOnly ? "icon-btn" : "button"} attach" data-attach-open aria-label="${esc(label)}" title="${esc(label)}">${iconOnly ? icon("attach") + `<span class="sr">${esc(label)}</span>` : esc(label)}</button><input type="file" multiple hidden data-attach></span>`;
 }
 
+// What a file is, in the words people use for it, not its media type.
+const FILE_KINDS = { docx: "Word document", doc: "Word document", xlsx: "Excel workbook", xls: "Excel workbook", pptx: "PowerPoint deck", ppt: "PowerPoint deck", pdf: "PDF", zip: "Zip archive", csv: "Spreadsheet (CSV)", mp3: "Audio", wav: "Audio", m4a: "Audio", mp4: "Video", mov: "Video", webm: "Video", svg: "Image", png: "Image", jpg: "Image", jpeg: "Image", gif: "Image", webp: "Image" };
+/** @param {{ name?: string }} f */
+function fileKind(f) {
+  const ext = (/\.([a-z0-9]+)$/i.exec(f.name || "") || [])[1]?.toLowerCase() || "";
+  return FILE_KINDS[ext] || (ext ? `${ext.toUpperCase()} file` : "File");
+}
+
 // A file shown where it is mentioned: a glimpse of it (an image, or the
 // first lines of a text file), its name to open it beside the conversation,
 // and Download.
@@ -67,7 +75,7 @@ function filePreview(f, live) {
   if (isPageFile(f)) return live instanceof Set && live.has(f.name) ? `<div class="fprev">${fileChip(f)}</div>`
     : `<div class="fprev fpage" data-preview="${esc(f.id)}" data-live-file="${esc(f.id)}" data-name="${esc(f.name)}" data-type="${esc(f.media_type || "text/html")}">${fileChip(f)}</div>`;
   const can = (GLIMPSE_IMAGE.test(f.media_type) && f.size <= 4 << 20) || (Compose.TEXT.test(f.media_type) && f.size <= 256 << 10);
-  const g = !can ? `<span class="small faint">${esc(f.media_type)}</span>` : glimpses[f.id] ?? `<span class="small faint">Loading a preview…</span>`;
+  const g = !can ? `<span class="small faint">${esc(fileKind(f))}</span>` : glimpses[f.id] ?? `<span class="small faint">Loading a preview…</span>`;
   return `<div class="fprev" data-preview="${esc(f.id)}"${can && !(f.id in glimpses) ? ` data-glimpse="${esc(f.media_type)}"` : ""}>
     <a class="glimpse" href="#/file/${enc(f.id)}" data-open="file:${esc(f.id)}" aria-hidden="true" tabindex="-1">${g}</a>${fileChip(f)}</div>`;
 }
