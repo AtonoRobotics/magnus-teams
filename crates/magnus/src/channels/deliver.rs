@@ -68,7 +68,7 @@ async fn replies(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now: DateTime
     let title = super::title(out.id());
     for e in entries.iter().filter(|e| matches!(e.kind, Kind::Answer | Kind::Turn | Kind::Result) && e.at.is_some_and(|at| at >= b.at)) {
         let key = outbox::entry_key(&e.id);
-        if k.read(|s| s.channels.was_delivered(&b.person, out.id(), &e.id) || s.channels.outbox.gave_up(out.id(), &key)) {
+        if k.read(|s| s.channels.was_delivered(&b.person, out.id(), &e.id) || s.channels.outbox.gave_up(&b.person, out.id(), &key)) {
             continue;
         }
         let tell = outbox::Tell { summary: format!("Magnus could not send you a message on {title}. It is in your {title} conversation in the app."), task: None };
@@ -104,7 +104,7 @@ pub fn due(s: &State, proactive: &crate::config::Proactive, channel: &str, b: &B
         .items()
         .values()
         .filter(|i| i.person == b.person && i.resolution.is_none() && i.created_at >= b.at && s.channels.ask(channel, &i.id).is_none())
-        .filter(|i| !s.channels.outbox.gave_up(channel, &outbox::ask_key(&i.id)))
+        .filter(|i| !s.channels.outbox.gave_up(&b.person, channel, &outbox::ask_key(&i.id)))
         .filter(|i| carried(s, i) && !held(i))
         .cloned()
         .collect();
@@ -131,7 +131,7 @@ pub fn ask_of(k: &Kernel, i: &Item) -> Ask {
 async fn asks(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now: DateTime<Utc>) -> Result<()> {
     for i in k.read(|s| due(s, &k.cfg.proactive, out.id(), b, now)) {
         let key = outbox::ask_key(&i.id);
-        if !outbox::due(k, out.id(), &key, now) {
+        if !outbox::due(k, &b.person, out.id(), &key, now) {
             continue;
         }
         // An ask given up stays in the app, where it was all along.
@@ -182,7 +182,7 @@ pub async fn settle_one(k: &Arc<Kernel>, out: &dyn Outbound, to: &Binding, item:
 async fn settle(k: &Arc<Kernel>, out: &dyn Outbound, b: &Binding, now: DateTime<Utc>) -> Result<()> {
     for (item, sent) in k.read(|s| s.channels.unsettled(&b.person, out.id())) {
         let key = outbox::settle_key(&item);
-        if !outbox::due(k, out.id(), &key, now) {
+        if !outbox::due(k, &b.person, out.id(), &key, now) {
             continue;
         }
         let to = Binding { chat: sent.chat.clone(), ..b.clone() };

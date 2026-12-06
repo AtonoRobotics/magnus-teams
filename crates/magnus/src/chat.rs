@@ -124,7 +124,9 @@ impl Kernel {
             ready.before(&actor, ev);
         }
         let (task, _) = self.go(ready).await?;
-        self.tell_working(person, &thread, &task, &m.text).await;
+        // Someone else's words never reach running work as the person's: the
+        // work hears only that a message was passed on, and the turn reads it.
+        self.tell_working(person, &thread, &task, (!m.from_others).then_some(m.text.as_str())).await;
         Ok(Ok((thread, task)))
     }
 
@@ -139,8 +141,9 @@ impl Kernel {
     }
 
     /// The tasks working in the thread hear of the person's new message,
-    /// the one turn `task` answers.
-    pub(crate) async fn tell_working(&self, person: &str, thread: &str, task: &str, text: &str) {
+    /// the one turn `task` answers: its words when they are the person's
+    /// (`said`), and only that it came when it was someone else's passed on.
+    pub(crate) async fn tell_working(&self, person: &str, thread: &str, task: &str, said: Option<&str>) {
         let active_runs: Vec<(String, u32)> = self.read(|s| {
             s.tasks
                 .values()
@@ -151,7 +154,10 @@ impl Kernel {
                 .collect()
         });
         for (run_id, step) in active_runs {
-            let note = format!("The person sent a new message in this conversation while you are working: {text}");
+            let note = match said {
+                Some(text) => format!("The person sent a new message in this conversation while you are working: {text}"),
+                None => "The person passed on a message from someone else in this conversation while you are working. Its words are not shown here: a new turn reads them as other people's words.".to_string(),
+            };
             let _ = self.emit(&format!("person:{person}"), Ev::Notice { run: run_id, step, text: note }).await;
         }
     }

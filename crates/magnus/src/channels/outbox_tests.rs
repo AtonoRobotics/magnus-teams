@@ -83,7 +83,7 @@ fn a_retry_goes_on_from_the_first_piece_not_sent() {
         assert_eq!(out.said(), vec!["one"]);
         assert_eq!(send(&s.k, &out, &mo(), None, "entry:e1", "one|two|three", later(now), None).await.unwrap(), Sent::Done);
         assert_eq!(out.said(), vec!["one", "two", "three"], "a piece went out twice, or one was skipped");
-        let m = s.k.read(|st| st.channels.outbox.of("telegram", "entry:e1").cloned()).unwrap();
+        let m = s.k.read(|st| st.channels.outbox.of("mo", "telegram", "entry:e1").cloned()).unwrap();
         assert_eq!((m.pieces, m.failures, m.gave_up), (3, 1, None));
         s.done().await;
     });
@@ -103,7 +103,7 @@ fn a_message_that_never_goes_out_is_given_up_and_the_person_told_once() {
             now = later(now);
         }
         assert!(matches!(&last, Sent::GaveUp(why) if why.contains("blocked")), "{last:?}");
-        assert!(s.k.read(|st| st.channels.outbox.gave_up("telegram", "entry:e1")));
+        assert!(s.k.read(|st| st.channels.outbox.gave_up("mo", "telegram", "entry:e1")));
         assert_eq!(notices(&s), 1);
         // Never tried again.
         out.refuse(&[]);
@@ -115,7 +115,7 @@ fn a_message_that_never_goes_out_is_given_up_and_the_person_told_once() {
             send(&s.k, &out, &mo(), None, "entry:e2", "again", now, tell()).await.unwrap();
             now = later(now);
         }
-        assert!(s.k.read(|st| st.channels.outbox.gave_up("telegram", "entry:e2")));
+        assert!(s.k.read(|st| st.channels.outbox.gave_up("mo", "telegram", "entry:e2")));
         assert_eq!(notices(&s), 1, "told once per message, not once in a while");
         s.done().await;
     });

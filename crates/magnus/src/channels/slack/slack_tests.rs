@@ -945,3 +945,30 @@ fn a_tainted_runs_report_waits_for_its_persons_approval() {
         s.done().await;
     });
 }
+
+/// The bug: a mention's answer was posted with the token of the workspace
+/// its asker is linked in now, not the one the mention came from, so after
+/// a relink to another workspace it failed every try.
+#[test]
+fn a_mention_is_answered_with_its_own_workspaces_install_after_a_relink() {
+    on_big_stacks(async {
+        let (s, f) = server(true).await;
+        serve_task_model(&s).await;
+        link_mo(&s).await;
+        asked(&s, "t-relinked", false, "The launch is on Monday.").await;
+        // Magnus is in a second workspace, whose token the stand-in refuses,
+        // and mo now links there.
+        let other = "T9";
+        let i = Install { workspace: other.into(), name: "Other".into(), bot_token: "xoxb-other".into(), bot_user: "UBOT9".into(), app: "A1".into() };
+        s.k.vault.put(&format!("{INSTALL_SECRET_PREFIX}{other}"), &serde_json::to_string(&i).unwrap()).unwrap();
+        let c = Change::Installed { channel: CHANNEL.into(), workspace: other.into(), name: "Other".into(), by: "sam".into(), at: Utc::now() };
+        s.k.emit("person:sam", Ev::Channel(c)).await.unwrap();
+        let a = Account { account: account(other, "U_MO9"), chat: "DU_MO9".into(), name: Some("Mo".into()) };
+        inbound::link(&s.k, "mo", a).await.unwrap().expect("bound");
+        mention::sweep(&s.k, &slack(&s), Utc::now()).await;
+        let answers = f.posted("C1", Some("100.1"));
+        assert_eq!(answers.len(), 1, "{answers:?}");
+        assert!(s.k.read(|st| st.channels.asked_in("t-relinked").is_some_and(|a| a.replied && a.verdict.as_ref().is_some_and(|v| v.post))));
+        s.done().await;
+    });
+}

@@ -127,16 +127,16 @@ pub async fn sweep(k: &Arc<Kernel>, slack: &Slack, now: chrono::DateTime<chrono:
 async fn answer(k: &Arc<Kernel>, slack: &Slack, task: &str, a: &crate::channels::AskedIn, run: &crate::state::Run, now: chrono::DateTime<chrono::Utc>) -> Result<()> {
     let replied = |posted: bool, why: Option<String>| Change::Replied { person: a.person.clone(), channel: CHANNEL.into(), task: task.into(), posted, why };
     let binding = k.read(|s| s.channels.binding_of(&a.person, CHANNEL).cloned());
-    let (Some(_), Some(b)) = (slack.installs.get(&a.workspace), binding) else {
+    let (Some(install), Some(b)) = (slack.installs.get(&a.workspace), binding) else {
         // Magnus left the workspace, or the person unlinked: nowhere to answer.
         return k.emit(&format!("channel:{CHANNEL}"), Ev::Channel(replied(false, Some("no longer linked in Slack".into())))).await.map(|_| ());
     };
     let key = outbox::answer_key(task);
-    if let Some(why) = k.read(|s| s.channels.outbox.of(CHANNEL, &key).and_then(|m| m.gave_up.clone())) {
+    if let Some(why) = k.read(|s| s.channels.outbox.of(&a.person, CHANNEL, &key).and_then(|m| m.gave_up.clone())) {
         // Given up, and the reply not recorded yet (a crash between the writes).
         return k.emit(&format!("channel:{CHANNEL}"), Ev::Channel(replied(false, Some(format!("it could not be posted ({why})"))))).await.map(|_| ());
     }
-    if !outbox::due(k, CHANNEL, &key, now) {
+    if !outbox::due(k, &a.person, CHANNEL, &key, now) {
         return Ok(());
     }
     let summary = crate::shared::reply::reply_summary(run);
@@ -155,7 +155,11 @@ async fn answer(k: &Arc<Kernel>, slack: &Slack, task: &str, a: &crate::channels:
         k.emit(&format!("channel:{CHANNEL}"), Ev::Channel(c)).await?;
     }
     let (to, thread, text) = if verdict.post {
-        (Binding { chat: a.chat.clone(), ..b }, Some(a.thread.as_str()), summary)
+        // The thread is in the workspace the mention came from: it is posted
+        // with that install, whichever workspace the person is linked in now.
+        let user = super::split(&b.account).map_or("", |(_, u)| u);
+        let account = super::account(&install.workspace, user);
+        (Binding { chat: a.chat.clone(), account, ..b }, Some(a.thread.as_str()), summary)
     } else {
         // A flagged answer may hold a credential: it stays in the app.
         let body = if verdict.scrub_flagged { "Open it in Magnus.".to_string() } else { summary };

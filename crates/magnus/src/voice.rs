@@ -103,21 +103,26 @@ pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>) -> std::result::R
         return Err(HearError::TooLong);
     }
     let _slot = SLOTS.try_acquire().map_err(|_| HearError::Busy)?;
-    let asked = async {
-        let r = client()
-            .post(at(cfg, "transcribe")?)
-            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .timeout(Duration::from_secs(cfg.timeout_s))
-            .body(audio)
-            .send()
-            .await
-            .context("reach the voice service")?;
-        let status = r.status();
-        anyhow::ensure!(status.is_success(), "speech to text failed: {status} {}", r.text().await.unwrap_or_default());
-        let v: serde_json::Value = r.json().await.context("the voice service's answer")?;
-        Ok(v["text"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "))
-    };
-    asked.await.map_err(HearError::Failed)
+    written(cfg, audio).await
+}
+
+/// The service's words for `audio`. A service that says it is busy (429),
+/// or does not answer within `[voice] timeout_s` because its queue is long,
+/// is busy, as for `speak`; anything else that goes wrong failed.
+async fn written(cfg: &Voice, audio: Vec<u8>) -> std::result::Result<String, HearError> {
+    let busy_or_failed = |e: reqwest::Error, what: &'static str| if e.is_timeout() { HearError::Busy } else { HearError::Failed(anyhow::Error::new(e).context(what)) };
+    let url = at(cfg, "transcribe").map_err(HearError::Failed)?;
+    let sent = client().post(url).header(reqwest::header::CONTENT_TYPE, "application/octet-stream").timeout(Duration::from_secs(cfg.timeout_s)).body(audio).send().await;
+    let r = sent.map_err(|e| busy_or_failed(e, "reach the voice service"))?;
+    let status = r.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(HearError::Busy);
+    }
+    if !status.is_success() {
+        return Err(HearError::Failed(anyhow!("speech to text failed: {status} {}", r.text().await.unwrap_or_default())));
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| busy_or_failed(e, "the voice service's answer"))?;
+    Ok(v["text"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Why a piece was not spoken.
@@ -175,6 +180,42 @@ pub async fn speak(cfg: &Voice, text: &str, voice: &str, speed: f64) -> std::res
 
 #[cfg(test)]
 mod tests {
+    use super::{written, HearError, Voice};
+    use axum::http::StatusCode;
+    use std::time::Duration;
+
+    /// Longer than the service may take here.
+    const HANGS: Duration = Duration::from_secs(30);
+
+    /// A stand-in voice service whose `/transcribe` answers `status`, after
+    /// `HANGS` when `hang`.
+    async fn service(status: StatusCode, hang: bool) -> Voice {
+        let app = axum::Router::new().route(
+            "/transcribe",
+            axum::routing::post(move || async move {
+                if hang {
+                    tokio::time::sleep(HANGS).await;
+                }
+                (status, axum::Json(serde_json::json!({ "text": " the  words " })))
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = url::Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        Voice { url, timeout_s: 1 }
+    }
+
+    /// The bug: a busy service (429, or a request that waited past its time
+    /// in the queue) was told as audio that could not be made out.
+    #[tokio::test]
+    async fn a_busy_voice_service_is_busy_and_only_a_failure_failed() {
+        let heard = written(&service(StatusCode::OK, false).await, vec![1]).await;
+        assert_eq!(heard.ok().as_deref(), Some("the words"));
+        assert!(matches!(written(&service(StatusCode::TOO_MANY_REQUESTS, false).await, vec![1]).await, Err(HearError::Busy)));
+        assert!(matches!(written(&service(StatusCode::OK, true).await, vec![1]).await, Err(HearError::Busy)));
+        assert!(matches!(written(&service(StatusCode::INTERNAL_SERVER_ERROR, false).await, vec![1]).await, Err(HearError::Failed(_))));
+    }
+
     /// The voice service (`voice/speak.py`) offers exactly the voices
     /// Settings lists, and each voice made for Magnus has its recording.
     #[test]

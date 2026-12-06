@@ -327,7 +327,7 @@ impl Ledger {
     pub fn unsettled(&self, person: &str, channel: &str) -> Vec<(String, SentAsk)> {
         self.asks
             .iter()
-            .filter(|((c, i), a)| c == channel && a.person == person && !a.settled && !self.outbox.gave_up(channel, &outbox::settle_key(i)))
+            .filter(|((c, i), a)| c == channel && a.person == person && !a.settled && !self.outbox.gave_up(person, channel, &outbox::settle_key(i)))
             .map(|((_, i), a)| (i.clone(), a.clone()))
             .collect()
     }
