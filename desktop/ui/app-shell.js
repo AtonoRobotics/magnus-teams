@@ -586,7 +586,12 @@ function wireDocument() {
         else if (Panel.what === `task:${itemId}`) await openPanel("tasks");
         else if (Panel.what === `project:${itemId}`) await openPanel("projects");
       }
-      if (b.dataset.then) location.hash = b.dataset.then; else await refresh();
+      // Gone from the sidebar at once: deleting the open conversation
+      // moves on without a refresh, and the sidebar drew the old list
+      // until the next poll.
+      App.threads = (App.threads || []).filter(t => t.thread !== itemId);
+      if (b.dataset.then) location.hash = b.dataset.then;
+      await refresh();
     } catch (err) { toast(err.message); b.disabled = false; }
   });
   document.addEventListener("change", async e => {
