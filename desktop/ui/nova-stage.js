@@ -110,7 +110,10 @@ const NovaStage = (() => {
     // found nothing) is no news: never show it on the stage unless it needs you.
     const tasks = (App.tasks || []).filter(t => !t.routine && !(t.system && !waits(t) && t.status !== "failed"));
     const here = tasks.filter(t => App.thread && t.thread === App.thread);
-    const activeAll = tasks.filter(t => !ended(t)).sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+    // In a conversation the stage is about that conversation: another
+    // chat's work stays in its own chat, on Home, in Tasks and Approvals.
+    const mine = (/** @type {any} */ t) => !App.thread || t.thread === App.thread;
+    const activeAll = tasks.filter(t => !ended(t) && mine(t)).sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
     const run = here.filter(t => !ended(t)).find(waits) || here.find(t => !ended(t));
     const last = latest(here.filter(t => ended(t) && age(t.ended_at || t.created_at) < RECENT_MS));
     const threadSubs = threadSubAgents();
@@ -155,7 +158,8 @@ const NovaStage = (() => {
         updatedAt: tsOf(last.ended_at || last.created_at),
       });
     }
-    // Surface at most one concurrent background task from another thread.
+    // At most one more task under way: on Home from anywhere, in a
+    // conversation from that conversation.
     const othersRunning = activeAll.filter(t => !run || t.task_id !== run.task_id).slice(0, MAX_CONCURRENT_TASK_BOXES);
     for (const other of othersRunning) {
       const step = stepOf(other);
@@ -178,7 +182,14 @@ const NovaStage = (() => {
       });
     }
     // Approvals already open in the sidebar are not duplicated on the stage.
-    const pending = Panel.what === "needs" ? [] : needsMe().filter(i => `item:${i.id}` !== Panel.what && i.id !== held?.box.item);
+    // A decision belongs to the conversation its task runs in; one with no
+    // task (an app asking, say) is shown anywhere.
+    const decisionHere = (/** @type {any} */ i) => {
+      const task = i.task || i.task_id;
+      const t = task ? (App.tasks || []).find(x => x.task_id === task) : null;
+      return !t || mine(t);
+    };
+    const pending = Panel.what === "needs" ? [] : needsMe().filter(i => decisionHere(i) && `item:${i.id}` !== Panel.what && i.id !== held?.box.item);
     if (held && held.until > Date.now()) list.push(held.box);
     else held = null;
     // Show at most MAX_APPROVAL_BOXES unclosed pending decision with full structured preview & 1-tap actions.
@@ -231,14 +242,14 @@ const NovaStage = (() => {
     const asking = connectors.filter(c => ATTENTION.includes(stateOf(c)));
     if (asking.length) list.push({ key: "apps", label: "Apps", icon: "grid", tone: "needs", open: `connector:${asking[0].name}`, href: "#/apps", title: asking[0].title, desc: asking.length > 1 ? `${asking.length} apps need attention` : "Needs attention to keep working", updatedAt: 0 });
     const feed = App.feed;
-    if (feed && !App.feedDismissed) {
+    if (feed && !App.feedDismissed && !App.thread) {
       const said = [[feed.ended?.length, "finished"], [feed.arrived?.length, "new for you"], [feed.decided?.length, "decided"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
       // One thing that finished, and nothing else: the box opens that task.
       const only = feed.ended?.length === 1 && !feed.arrived?.length && !feed.decided?.length ? feed.ended[0] : null;
       if (only) list.push({ key: "away", label: "Since you were away", icon: "clock", tone: "idle", open: `task:${only.task_id}`, href: `#/task/${enc(only.task_id)}`, title: only.title || said.join(" · "), desc: `${only.status === "failed" ? "Stopped" : "Finished"} · Open it`, updatedAt: 0 });
       else if (said.length) list.push({ key: "away", label: "Since you were away", icon: "clock", tone: "idle", open: "activity", href: "#/activity", title: said.join(" · "), desc: "See what happened", updatedAt: 0 });
     }
-    const elsewhere = latest(tasks.filter(t => t.thread !== App.thread && ended(t) && age(t.ended_at || t.created_at) < RECENT_MS));
+    const elsewhere = App.thread ? null : latest(tasks.filter(t => ended(t) && age(t.ended_at || t.created_at) < RECENT_MS));
     if (elsewhere) list.push({ key: "recent", label: "Recent Work", icon: "clock", tone: elsewhere.status === "completed" ? "done" : "idle", open: `task:${elsewhere.task_id}`, href: "#/tasks", title: named(elsewhere), desc: firstLine(elsewhere.summary) || `${elsewhere.status === "completed" ? "Done" : "Stopped"} · ${when(elsewhere.ended_at || elsewhere.created_at)}`, steps: elsewhere.recent_steps, proof: proofOf(elsewhere), verified: !!(elsewhere.verified || elsewhere.receipts_count > 0), updatedAt: tsOf(elsewhere.ended_at || elsewhere.created_at) });
     // Record live content updates first so dynamic recency sorting immediately promotes changed boxes.
     if (typeof NovaBoxes.noteChanges === "function") NovaBoxes.noteChanges(list, Date.now());
