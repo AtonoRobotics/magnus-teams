@@ -196,13 +196,17 @@ pub(super) async fn revoke_device(State(k): K, Caller(person): Caller, Path(id):
 }
 
 const SIGN_IN_BEGIN_WINDOW_SECS: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-/// Sign-ins begun from one address in the last ten minutes: at most a
-/// quarter of the provider's waiting ones (`max_pending`), which everyone
-/// shares, so no one address can fill them and stop every first sign-in.
-fn may_begin(k: &Kernel, from: std::net::IpAddr) -> bool {
-    let most = k.cfg.sign_in.oidc.as_ref().map_or(25, |o| (o.max_pending / 4).max(5));
-    static BEGUN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, Vec<std::time::Instant>>>> = std::sync::OnceLock::new();
-    let mut m = BEGUN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()); // a panic elsewhere leaves counts that are still counts
+
+/// Requests to the invitation and recovery pages from one address in the
+/// window: enough for a person retyping a password, too few to guess tokens.
+const MAX_TOKEN_PAGE_REQUESTS: usize = 25;
+
+/// Requests counted per address over the last `SIGN_IN_BEGIN_WINDOW_SECS`.
+type Counted = std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, Vec<std::time::Instant>>>;
+
+/// Count one request from `from`, unless `most` were counted in the window.
+fn count(seen: &'static std::sync::OnceLock<Counted>, from: std::net::IpAddr, most: usize) -> bool {
+    let mut m = seen.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()); // a panic elsewhere leaves counts that are still counts
     m.retain(|_, v| {
         v.retain(|t| t.elapsed() < SIGN_IN_BEGIN_WINDOW_SECS);
         !v.is_empty()
@@ -215,8 +219,29 @@ fn may_begin(k: &Kernel, from: std::net::IpAddr) -> bool {
     true
 }
 
+/// Sign-ins begun from one address in the last ten minutes: at most a
+/// quarter of the provider's waiting ones (`max_pending`), which everyone
+/// shares, so no one address can fill them and stop every first sign-in.
+fn may_begin(k: &Kernel, from: std::net::IpAddr) -> bool {
+    static BEGUN: std::sync::OnceLock<Counted> = std::sync::OnceLock::new();
+    let most = k.cfg.sign_in.oidc.as_ref().map_or(25, |o| (o.max_pending / 4).max(5));
+    count(&BEGUN, from, most)
+}
+
 fn too_many_begins() -> Response {
     err(StatusCode::TOO_MANY_REQUESTS, "Too many sign-ins were started from here; finish one, or try again in a few minutes.")
+}
+
+/// Tries at an invitation or recovery token from one address, counted
+/// apart from sign-ins begun: guessing tokens does not stop sign-ins from
+/// there, nor sign-ins the pages.
+fn may_try_token(from: std::net::IpAddr) -> bool {
+    static TRIED: std::sync::OnceLock<Counted> = std::sync::OnceLock::new();
+    count(&TRIED, from, MAX_TOKEN_PAGE_REQUESTS)
+}
+
+fn too_many_tries() -> Response {
+    err(StatusCode::TOO_MANY_REQUESTS, "Too many tries from here; try again in a few minutes.")
 }
 
 /// A request made on the server's own machine: from a loopback address,
@@ -464,8 +489,8 @@ pub(super) async fn accept_invite(
     Body(b): Body<req::AcceptInvite>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
-    if !may_begin(&k, crate::devices::client_ip(peer, &h)) {
-        return Ok(too_many_begins());
+    if !may_try_token(crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_tries());
     }
     let token = b.token.as_str();
     let password = b.password.as_str();
@@ -513,8 +538,8 @@ pub(super) async fn reset_page(
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
-    if !may_begin(&k, crate::devices::client_ip(peer, &h)) {
-        return Ok(too_many_begins());
+    if !may_try_token(crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_tries());
     }
     let token = q.get("token").map(|s| s.trim().to_string()).unwrap_or_default();
     if token.is_empty() || !k.accounts.reset_live(&token).await {
@@ -538,8 +563,8 @@ pub(super) async fn reset_confirm(
     Form(f): Form<std::collections::HashMap<String, String>>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
-    if !may_begin(&k, crate::devices::client_ip(peer, &h)) {
-        return Ok(too_many_begins());
+    if !may_try_token(crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_tries());
     }
     let token = f.get("token").map(|s| s.trim().to_string()).unwrap_or_default();
     let password = f.get("password").cloned().unwrap_or_default();
@@ -584,6 +609,10 @@ pub(super) async fn sign_out(State(k): K, Extension(t): Extension<Transport>, h:
 #[cfg(test)]
 #[path = "sign_in_off_tests.rs"]
 mod off_tests;
+
+#[cfg(test)]
+#[path = "sign_in_limit_tests.rs"]
+mod limit_tests;
 
 #[cfg(test)]
 mod reset_shell_tests {

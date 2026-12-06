@@ -25,7 +25,9 @@ use std::time::Instant;
 struct Waiting {
     app: String,
     also: Vec<String>,
-    person: String,
+    /// The account it is for, owner and slot apart: never read back from
+    /// the key the relay is told.
+    account: crate::connectors::AccountRef,
     provider: String,
     client: Client,
     verifier: Option<String>,
@@ -72,7 +74,6 @@ impl Kernel {
     /// Start a sign-in through the relay for `c` and any companion `also` apps:
     /// the address to open in the person's browser, and its `state`, `<server id>.<nonce>`.
     pub(crate) async fn relay_sign_in(&self, c: &Connector, also: &[Connector], account: &crate::connectors::AccountRef, s: &Settings) -> Result<(String, String)> {
-        let person = &account.key();
         let Some(provider) = c.registration.clone() else { bail!("{} has no provider registration to sign in through the relay", c.name) };
         let SignInTarget { asm, scopes, issuer, resource } = sign_in_target(&self.app_egress(), c).await?;
         let field = |k: &str| asm[k].as_str().map(String::from);
@@ -102,7 +103,7 @@ impl Kernel {
             Waiting {
                 app: c.name.clone(),
                 also: also.iter().map(|a| a.name.clone()).collect(),
-                person: person.into(),
+                account: account.clone(),
                 provider,
                 client,
                 verifier,
@@ -153,7 +154,7 @@ pub(crate) fn claim(k: &Kernel, env: &Signed) -> Result<Signed, String> {
             nonce: nonce.clone(),
             provider: w.provider.clone(),
             connector: w.app.clone(),
-            person: w.person.clone(),
+            person: w.account.key(),
             code_verifier: w.verifier.clone(),
             issued_at: now(),
         }
@@ -178,8 +179,9 @@ pub(crate) async fn handoff(k: &Arc<Kernel>, env: &Signed) -> Result<(), String>
     if !w.claimed {
         return Err("the nonce was not claimed first".into());
     }
-    if w.app != connector || w.person != person {
-        return Err(format!("the handoff is for {connector} and {person}, the sign-in for {} and {}", w.app, w.person));
+    let whose = w.account.key();
+    if w.app != connector || whose != person {
+        return Err(format!("the handoff is for {connector} and {person}, the sign-in for {} and {whose}", w.app));
     }
     if k.read(|s| s.vault.kill_switch()) {
         return Err("the kill switch is engaged".into());
@@ -193,7 +195,7 @@ pub(crate) async fn handoff(k: &Arc<Kernel>, env: &Signed) -> Result<(), String>
     }
     let mut t = fresh_tokens(granted(&tokens.as_answer())?, w.client);
     t.account = tokens.account.or(t.account);
-    let account = crate::connectors::AccountRef::of_key(&w.person).ok_or_else(|| format!("the sign-in is for no account: {}", w.person))?;
+    let account = w.account;
     let owner = account.owner.key();
     for target in &targets {
         k.keep_sign_in(target, &account, t.clone()).await.map_err(|e| format!("{e:#}"))?;
@@ -201,7 +203,7 @@ pub(crate) async fn handoff(k: &Arc<Kernel>, env: &Signed) -> Result<(), String>
         k.open_after_connect(&owner, target);
         k.signed_in_after_consent(target, &owner).await;
     }
-    tracing::info!("{} connected {} through the relay", w.person, targets.join(", "));
+    tracing::info!("{whose} connected {} through the relay", targets.join(", "));
     Ok(())
 }
 

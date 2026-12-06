@@ -48,6 +48,19 @@ impl Kernel {
         }
     }
 
+    /// The account `owner`'s watches read through on `c`, polled or noted
+    /// from a call: for an app that takes no one's sign-in (no credential,
+    /// or the organisation's key) the primary, as `resolve_account` takes
+    /// it; else `default_account`, which the app's watches follow. None
+    /// when the default account's sign-in has lapsed: a read through it
+    /// cannot answer.
+    pub(crate) fn watch_account(&self, c: &Connector, owner: &str) -> Option<AccountRef> {
+        if c.auth.as_deref() != Some(OAUTH) {
+            return Some(AccountRef::primary(owner));
+        }
+        self.default_account(&c.name, owner).filter(|a| !self.account_lapsed(c, a))
+    }
+
     /// An account of `owner`'s on `c` to list its tools through: the first
     /// one the app has not refused, the primary first. The primary when
     /// there is none, so an app that takes no sign-in lists as it is.

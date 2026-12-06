@@ -22,8 +22,9 @@ use std::time::{Duration, Instant};
 /// A sign-in waiting for its code.
 pub(crate) struct Pending {
     pub(crate) app: String,
-    /// Who is signing in: the sign-in becomes theirs alone.
-    pub(crate) person: String,
+    /// The account it is for: the sign-in becomes theirs alone. Kept as
+    /// the account, owner and slot apart, and never read back from a key.
+    pub(crate) account: super::AccountRef,
     pub(crate) verifier: String,
     pub(crate) redirect_uri: String,
     pub(crate) client: Client,
@@ -197,7 +198,7 @@ impl SignIns {
         let mut m = self.lock();
         let caller = super::SignInOwner::of_key(person);
         let p = match m.get(state) {
-            Some(p) if p.app == app && super::AccountRef::of_key(&p.person).is_some_and(|a| a.owner == caller) => m.remove(state),
+            Some(p) if p.app == app && p.account.owner == caller => m.remove(state),
             _ => None,
         };
         p.filter(|p| p.at.elapsed() < PENDING_FOR)
@@ -564,7 +565,7 @@ impl Kernel {
             state.clone(),
             Pending {
                 app: c.name.clone(),
-                person: account.key(),
+                account: account.clone(),
                 verifier,
                 redirect_uri: sent_redirect.into(),
                 client,
@@ -618,7 +619,7 @@ impl Kernel {
             t.account = Some(store.clone());
             t.store = Some(store);
         }
-        let account = super::AccountRef::of_key(&p.person).ok_or_else(|| anyhow!("this sign-in is for no account; start again"))?;
+        let account = p.account;
         let mut apps = vec![app.to_string()];
         apps.extend(p.also);
         for target in &apps {

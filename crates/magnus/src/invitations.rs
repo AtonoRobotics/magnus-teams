@@ -29,11 +29,17 @@ pub fn valid_email(e: &str) -> bool {
         && !e.chars().any(|c| c.is_whitespace() || c == '<' || c == '>' || c == ',')
 }
 
-/// The person id an address's local part gives, or none.
+/// The person id an address's local part gives, or none. A run of
+/// underscores becomes one: a person id never holds `__`
+/// (`accounts::valid_person_id`).
 pub fn derive_id(email: &str) -> Option<String> {
-    let id: String = email.split('@').next().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-').collect();
-    let id = id.to_lowercase();
-    (!id.is_empty() && id.len() <= MAX_PERSON_ID_CHARS).then_some(id)
+    let mut id = String::new();
+    for c in email.split('@').next().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-') {
+        if !(c == '_' && id.ends_with('_')) {
+            id.push(c.to_ascii_lowercase());
+        }
+    }
+    (id.len() <= MAX_PERSON_ID_CHARS && crate::accounts::valid_person_id(&id)).then_some(id)
 }
 
 /// An id nobody holds for an address: its own, else the first free
@@ -45,7 +51,9 @@ pub fn derive_id(email: &str) -> Option<String> {
 pub fn free_id(k: &Kernel, email: &str) -> Option<String> {
     let base = derive_id(email)?;
     let held = |id: &str| k.person(id).is_some() || k.read(|s| s.erasures.contains(id));
-    std::iter::once(base.clone()).chain((2..=MAX_ID_SUFFIX).map(|n| format!("{base}-{n}"))).find(|id| id.len() <= MAX_PERSON_ID_CHARS && !held(id))
+    std::iter::once(base.clone())
+        .chain((2..=MAX_ID_SUFFIX).map(|n| format!("{base}-{n}")))
+        .find(|id| id.len() <= MAX_PERSON_ID_CHARS && crate::accounts::valid_person_id(id) && !held(id))
 }
 
 /// The local person who holds this address, if any.
@@ -188,6 +196,21 @@ mod tests {
         assert!(valid_email("ann@example.com"));
         assert!(!valid_email("ann@example"));
         assert!(!valid_email("a b@example.com"));
+    }
+
+    /// An address with `__` in it never gives an id that a sign-in's key
+    /// reads as another person's slot: invited `alice__x@…` is not alice's
+    /// account `x`, and no person `alice__x` can be made.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_address_with_two_underscores_gives_no_slot_of_another_person() {
+        assert_eq!(derive_id("Alice__X@example.com").as_deref(), Some("alice_x"));
+        assert!(!crate::accounts::valid_person_id("alice__x"));
+        let s = crate::admin_app::tests::server_with("", |_| axum::Router::new()).await;
+        let id = free_id(&s.k, "alice__x@example.com").unwrap();
+        let account = crate::connectors::AccountRef::of_key(&id).unwrap();
+        assert_eq!((account.owner.key(), account.slot), (id.clone(), None), "{id} reads as another person's slot");
+        assert!(s.k.accounts.add_person("alice__x", "A", None).await.is_err(), "a person alice__x was made");
+        s.done().await;
     }
 
     /// Someone new with an erased person's address does not get their id,

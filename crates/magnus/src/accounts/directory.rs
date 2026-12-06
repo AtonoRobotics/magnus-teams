@@ -7,11 +7,11 @@ use anyhow::{Context, Result};
 
 impl Accounts {
     /// Add a person to the server's own directory. Refuses a second
-    /// person with the id, and an id outside 1 to 64 letters, digits,
-    /// dots, dashes and underscores.
+    /// person with the id, and one that cannot be a person id
+    /// (`PERSON_ID_RULE`).
     pub async fn add_person(&self, id: &str, name: &str, email: Option<&str>) -> Result<()> {
         let id = key(id);
-        anyhow::ensure!(valid_person_id(&id), "a person id is 1 to 64 letters, digits, dots, dashes and underscores");
+        anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
         let n = c.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO NOTHING", &[&id, &name, &email]).await?;
@@ -25,7 +25,7 @@ impl Accounts {
     /// an existing row keeps its name.
     pub async fn set_email(&self, id: &str, name: &str, email: Option<&str>) -> Result<()> {
         let id = key(id);
-        anyhow::ensure!(valid_person_id(&id), "a person id is 1 to 64 letters, digits, dots, dashes and underscores");
+        anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
         let email = email.map(|e| e.trim().to_lowercase());
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;

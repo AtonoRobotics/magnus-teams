@@ -238,8 +238,14 @@ pub struct LocalPerson {
     pub email: Option<String>,
 }
 
+/// What a person id is, said where one is refused.
+pub(crate) const PERSON_ID_RULE: &str = "a person id is 1 to 64 letters, digits, dots, dashes and underscores, with no two underscores together";
+
+/// Whether `id` can be a person's id. No `__`: a sign-in's key is the
+/// owner's id, then `__` and the slot (`connectors::AccountRef::key`), so a
+/// person `alice__x` would be read as alice's slot `x`.
 pub(crate) fn valid_person_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+    !id.is_empty() && id.len() <= 64 && !id.contains("__") && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
 }
 
 /// Person ids are lowercase-canonical: sign-in lowercases at entry, so

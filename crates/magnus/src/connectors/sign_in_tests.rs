@@ -19,7 +19,7 @@ fn client(resource: &str, secret: Option<&str>) -> Client {
 fn waiting(app: &str, person: &str, pkce: bool, resource: &str, at: Instant) -> Pending {
     Pending {
         app: app.into(),
-        person: person.into(),
+        account: crate::connectors::AccountRef::of_key(person).expect("an account key"),
         verifier: "the-verifier".into(),
         redirect_uri: "http://127.0.0.1:4711/callback".into(),
         client: client(resource, None),
