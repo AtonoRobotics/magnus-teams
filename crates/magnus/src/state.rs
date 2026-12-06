@@ -392,8 +392,9 @@ impl State {
                     self.inbox.mark_commitment(person, id, by.as_deref());
                 }
             }
-            // A stopped run's notice put away: the run waits on no card
-            // now, so its own Resume (or Cancel) is what is left.
+            // A card put away that a run still waits on: the run waits on no
+            // card now (one stopped on its notice is cancelled with it,
+            // `respond`), so its own Resume or Cancel is what is left.
             Ev::ItemResolved { id, .. } => {
                 if let Some(r) = self.inbox.resolve(e).and_then(|r| self.runs.get_mut(&r)).filter(|r| r.waiting_item.as_deref() == Some(id.as_str())) {
                     r.waiting_item = None;

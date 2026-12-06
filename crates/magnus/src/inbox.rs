@@ -183,6 +183,8 @@ impl Kernel {
         let mut evs: Vec<(&str, Ev)> = Vec::new();
         // The run ends with this decision: its resources go once it is written.
         let mut ended = false;
+        // The run is cancelled with this decision, its sub-agents with it.
+        let mut ends_run = false;
         // A task an approval started is driven from now: its run, and the task.
         let mut started: Option<String> = None;
         let mut started_task: Option<String> = None;
@@ -472,12 +474,20 @@ impl Kernel {
             }
             ("suggestion", "reject" | "decline" | "dismiss")
             | ("policy_proposal", "reject")
-            | ("notice", "dismiss")
             | ("message", "dismiss")
             | ("shared", "dismiss")
             | ("observation", "dismiss")
             | ("interrupt", "dismiss") => {
                 evs.push((&actor, resolve(None)));
+            }
+            // The notice a run stopped on, put away: the person does not want
+            // it to go on, so it ends. Left paused on no card, it held its
+            // chat from the trash for good. The kill switch's and a
+            // schedule's notices stand for no such stop.
+            ("notice", "dismiss") => {
+                evs.push((&actor, resolve(None)));
+                let reason = item.details["reason"].as_str().unwrap_or_default();
+                ends_run = !reason.is_empty() && !reason.starts_with("schedule_") && !crate::halts::is_kill(reason) && self.read(|s| waits_on(s, &item));
             }
             // Only the kernel's own notices (which name a reason) can continue a
             // run; a message the agent wrote cannot.
@@ -557,7 +567,12 @@ impl Kernel {
         // A run resumed here is driven from now. One whose driver a crash
         // stopped is running in the log, and the kernel's sweep drives it.
         let resumed = evs.iter().any(|(_, e)| matches!(e, Ev::Resumed { .. }));
-        self.emit_all(evs).await?;
+        if ends_run {
+            evs.push((&actor, Ev::Cancelled { run: run.clone(), source: Some("button".into()), turn: None }));
+            self.cancel_tree(&run, evs).await?;
+        } else {
+            self.emit_all(evs).await?;
+        }
         if resumed {
             self.wake(&run);
         }

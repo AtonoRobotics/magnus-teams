@@ -113,3 +113,28 @@ async fn a_cancelled_runs_card_is_refused_and_allow_always_saves_no_rule() {
     assert!(s.k.read(|st| !st.runs["r1"].results.contains_key("c2")), "an answer was told to a cancelled run");
     s.done().await;
 }
+
+/// A run stopped by an error waits on its notice. Dismissing that notice
+/// ends the run, so its chat can go to the trash. Before, the run stayed
+/// paused on no card and the chat could never be deleted. Dismissing a
+/// notice the run no longer waits on ends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn dismissing_the_notice_a_run_stopped_on_ends_the_run() {
+    let s = server_with("", |_| Router::new()).await;
+    run(&s, "r1").await;
+    let card = json!({ "kind": "item", "id": "n1", "item_kind": "notice", "task": "t_r1", "run": "r1", "person": "mo", "summary": "Stopped by an error: Send the deck.", "details": { "reason": "error", "evidence": { "error": "the browser returned no PDF" } } });
+    s.k.emit("kernel", ev(card)).await.unwrap();
+    s.k.emit("kernel", ev(json!({ "kind": "suspended", "run": "r1", "reason": "error", "item": "n1" }))).await.unwrap();
+    assert!(matches!(s.k.respond(&mo(), "n1", &json!({ "decision": "dismiss" })).await.unwrap(), Answer::Ok));
+    assert_eq!(s.k.read(|st| st.runs["r1"].status), Status::Cancelled, "the run stayed paused after its stop notice was dismissed");
+    assert!(s.k.read(|st| st.runs["r1"].ended_at.is_some()), "the run has no end, so its chat cannot go to the trash");
+    // A notice the run went on from since ends nothing when dismissed.
+    run(&s, "r2").await;
+    let card = json!({ "kind": "item", "id": "n2", "item_kind": "notice", "task": "t_r2", "run": "r2", "person": "mo", "summary": "Stopped by an error: Send the deck.", "details": { "reason": "error" } });
+    s.k.emit("kernel", ev(card)).await.unwrap();
+    s.k.emit("kernel", ev(json!({ "kind": "suspended", "run": "r2", "reason": "error", "item": "n2" }))).await.unwrap();
+    s.k.emit("person:mo", ev(json!({ "kind": "resumed", "run": "r2" }))).await.unwrap();
+    assert!(matches!(s.k.respond(&mo(), "n2", &json!({ "decision": "dismiss" })).await.unwrap(), Answer::Ok));
+    assert_eq!(s.k.read(|st| st.runs["r2"].status), Status::Running, "dismissing an old notice ended a run that had gone on");
+    s.done().await;
+}
