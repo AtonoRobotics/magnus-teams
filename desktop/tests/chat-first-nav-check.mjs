@@ -196,7 +196,7 @@ assert.match(app, /data-project-share[\s\S]{0,200}ProjectShare\.open\(/, "Add pe
   const html = CS.dialogHtml([{ id: "mo", name: "Mo" }], preview, "Plan");
   assert.match(html, /value="project" checked> Everyone in Launch/, "into the shared project by default");
   assert.match(html, /Mail:<\/span> The supplier can deliver/, "the private answer and the app it came from");
-  assert.match(html, /name="private" value="out" checked/, "private answers are left out unless shared too");
+  assert.match(html, /name="private" value="all" checked/, "private answers go with the chat unless left out");
   assert.doesNotMatch(CS.dialogHtml([{ id: "mo", name: "Mo" }], {}, "Plan"), /name="where"|name="private"/, "no choice where there is none");
   const form = (where, people, priv) => ({
     querySelector: q => q.includes("where") ? (where ? { value: where } : null) : q.includes("private") ? { value: priv } : null,
@@ -204,7 +204,7 @@ assert.match(app, /data-project-share[\s\S]{0,200}ProjectShare\.open\(/, "Add pe
   });
   assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form("project", ["mo"], "out")))), { people: [], into_project: true, leave_out: true });
   assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form("people", ["mo"], "all")))), { people: ["mo"], into_project: false, leave_out: false });
-  assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form(null, ["mo"], undefined)))), { people: ["mo"], into_project: false, leave_out: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(CS.choice(form(null, ["mo"], undefined)))), { people: ["mo"], into_project: false, leave_out: false });
   assert.equal(CS.href({ workspace: "w1", channel: "c1" }), "#/shared/w1/c1");
   const server = read("server.js");
   assert.match(server, /sharePreview: thread => get\(`\/v1\/chat\/\$\{enc\(thread\)\}\/share`\)/);

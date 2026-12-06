@@ -1,8 +1,8 @@
 // The share review (desktop/ui/chat-share.js) as Magnus's share card opens
 // it: the people Magnus named are picked, so Share is ready, the documents
 // made in the chat are listed as going with it, and one that used the
-// person's private data is listed with the private answers, left out unless
-// they choose to share it.
+// person's private data is listed with the private answers, going with it
+// unless they choose to leave it out.
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
@@ -28,7 +28,8 @@ assert.doesNotMatch(picked, /name="where"/, "picked people share it with them, n
 assert.match(picked, /Its 2 documents go with it/);
 assert.match(picked, /Shared plan/);
 assert.match(picked, /Gmail:<\/span> The document “Supplier notes”/, "a private document is listed with its app");
-assert.match(picked, /name="private" value="out" checked/, "it is left out unless chosen");
+assert.match(picked, /name="private" value="all" checked/, "it goes with the chat unless the person leaves it out: private data never stops a share");
+assert.doesNotMatch(picked, /value="out" checked/);
 
 const plain = ChatShare.dialogHtml(people, { private_answers: [], documents: [] }, "A chat");
 assert.match(plain, /data-share-go disabled/, "with no one picked, Share waits");

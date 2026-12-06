@@ -4,7 +4,8 @@
 // else of the project. Its documents go with it, and those people co-edit
 // them. Before it goes, the answers and documents in it that used the
 // person's private data are listed with the apps they came from, and the
-// person shares them too or leaves them out. The chat then moves: it leaves
+// person shares them too, as they are unless they choose, or leaves them
+// out: it is their data to share (owner, 2026-12-06). The chat then moves: it leaves
 // their own list and carries on in its shared place, where only they open it
 // to more people (anyone else adding someone asks them first).
 "use strict";
@@ -36,8 +37,8 @@ const ChatShare = (() => {
     const privacy = n
       ? `<fieldset class="share-fieldset" data-chat-share-private><legend class="small">${n === 1 ? "One part" : `${n} parts`} used your private data</legend>
           <ul class="share-private-list small">${privateAnswers.map(a => `<li><span class="faint">${esc(a.apps.join(", "))}:</span> ${esc(a.excerpt)}</li>`).join("")}</ul>
-          <label class="room-pick small"><input type="radio" name="private" value="out" checked> Leave ${n === 1 ? "it" : "them"} out</label>
-          <label class="room-pick small"><input type="radio" name="private" value="all"> Share ${n === 1 ? "it" : "them"} too</label></fieldset>`
+          <label class="room-pick small"><input type="radio" name="private" value="all" checked> Share ${n === 1 ? "it" : "them"} too</label>
+          <label class="room-pick small"><input type="radio" name="private" value="out"> Leave ${n === 1 ? "it" : "them"} out</label></fieldset>`
       : "";
     const docs = documents.length
       ? `<fieldset class="share-fieldset" data-chat-share-documents><legend class="small">${documents.length === 1 ? "Its document goes with it" : `Its ${documents.length} documents go with it`}</legend>
@@ -60,7 +61,7 @@ const ChatShare = (() => {
   function choice(d) {
     const into = /** @type {?HTMLInputElement} */ (d.querySelector('input[name="where"]:checked'))?.value === "project";
     const people = into ? [] : [...d.querySelectorAll('input[name="person"]:checked')].map(el => /** @type {HTMLInputElement} */ (el).value);
-    const leave = /** @type {?HTMLInputElement} */ (d.querySelector('input[name="private"]:checked'))?.value !== "all";
+    const leave = /** @type {?HTMLInputElement} */ (d.querySelector('input[name="private"]:checked'))?.value === "out";
     return { people, into_project: into, leave_out: leave };
   }
 
