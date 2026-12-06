@@ -17,3 +17,7 @@ schedule notices are excluded, since they stand for no stop of this kind. A
 notice the run no longer waits on (it was resumed since) ends nothing.
 
 Runs already left paused this way are cancelled from their task's page.
+
+A paused answer in the chat also shows Stop under it. The composer gives no
+Stop for paused work, so before this a chat whose answer was already stuck
+could not be ended or deleted from the chat at all.

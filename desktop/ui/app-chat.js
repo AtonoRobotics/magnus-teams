@@ -348,6 +348,14 @@ const ICONS = {
   delete: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', // trash-2
 };
 
+/** A paused answer keeps its chat out of the trash until it ends, and the
+ * composer offers no Stop for it, so it offers Stop where it stands. The
+ * chat's click handler (`data-task-act`) asks first.
+ * @param {string} id */
+function pausedTurnStop(id) {
+  return `<div class="card-acts"><button type="button" class="link small" data-task-act="cancel" data-task="${esc(id)}">Stop</button></div>`;
+}
+
 // What only the personal chat draws: the chat view (chat-view.js) draws a
 // message and an answer itself, for every conversation.
 function entry(e, ui = {}) {
@@ -355,7 +363,7 @@ function entry(e, ui = {}) {
     case "opener": return `<div class="msg magnus" data-opener><div class="small faint">Magnus · ${esc(when(e.at))}</div><div class="small muted">${e.app_title ? `You connected ${esc(e.app_title)}, so I had a look at what I could take over there.` : "You are new here, so I had a look at what I could take over for you."}</div></div>`;
     case "turn": return e.status === "failed" || e.status === "cancelled"
       ? `<div class="msg magnus"><div class="small bad">Could not answer: ${esc(e.text || e.status)}</div></div>`
-      : `<div class="msg magnus">${liveStepsSlot(e.task_id, e.steps, e.status, WAITING[e.waiting_on] || "Paused")}${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}</div>`;
+      : `<div class="msg magnus">${liveStepsSlot(e.task_id, e.steps, e.status, WAITING[e.waiting_on] || "Paused")}${e.status === "running" ? `<div class="pre" data-live="${esc(e.task_id)}"></div>` : ""}${e.status === "suspended" ? pausedTurnStop(e.task_id) : ""}</div>`;
     case "tasks": {
       const done = e.tasks.filter(t => t.status === "completed").length, need = e.tasks.filter(needsYou).length;
       const showHead = e.tasks.length > 1 || need > 0;
