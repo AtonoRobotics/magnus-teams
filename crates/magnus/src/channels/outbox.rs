@@ -6,8 +6,9 @@
 //! in the app (a notice), as a shared chat's answer that could not be posted
 //! is held for its asker. Nothing is retried every sweep for ever.
 //!
-//! Each message has a key, unique on its channel: `entry:<id>` for an entry
-//! of the person's channel conversation, `answer:<task>` for a Slack
+//! Each message has a key, unique for its person on its channel: progress is
+//! kept per (person, channel, key), so two people's messages never share one
+//! record. `entry:<id>` for an entry of the person's channel conversation, `answer:<task>` for a Slack
 //! mention's answer, `ask:<item>` and `settle:<item>` for an ask's message.
 
 use super::{Binding, Change, Outbound};
@@ -61,8 +62,8 @@ pub struct Sending {
 /// Every message's progress on every channel, from the log.
 #[derive(Clone, Debug, Default)]
 pub struct Book {
-    /// (channel, key) to how far it got.
-    sending: BTreeMap<(String, String), Sending>,
+    /// (person, channel, key) to how far it got.
+    sending: BTreeMap<(String, String, String), Sending>,
     /// (person, channel) told that a message was given up, until one goes
     /// out again: told once, not once per message.
     told: BTreeSet<(String, String)>,
@@ -92,17 +93,17 @@ impl Book {
     }
 
     fn entry(&mut self, person: &str, channel: &str, key: &str) -> &mut Sending {
-        self.sending.entry((channel.to_string(), key.to_string())).or_insert_with(|| Sending { person: person.to_string(), ..Default::default() })
+        self.sending.entry((person.to_string(), channel.to_string(), key.to_string())).or_insert_with(|| Sending { person: person.to_string(), ..Default::default() })
     }
 
-    /// How far message `key` on `channel` got, once it was tried.
-    pub fn of(&self, channel: &str, key: &str) -> Option<&Sending> {
-        self.sending.get(&(channel.to_string(), key.to_string()))
+    /// How far `person`'s message `key` on `channel` got, once it was tried.
+    pub fn of(&self, person: &str, channel: &str, key: &str) -> Option<&Sending> {
+        self.sending.get(&(person.to_string(), channel.to_string(), key.to_string()))
     }
 
-    /// Whether message `key` on `channel` was given up.
-    pub fn gave_up(&self, channel: &str, key: &str) -> bool {
-        self.of(channel, key).is_some_and(|s| s.gave_up.is_some())
+    /// Whether `person`'s message `key` on `channel` was given up.
+    pub fn gave_up(&self, person: &str, channel: &str, key: &str) -> bool {
+        self.of(person, channel, key).is_some_and(|s| s.gave_up.is_some())
     }
 
     pub fn forget(&mut self, who: &crate::forget::Erased) {
@@ -129,10 +130,10 @@ pub struct Tell {
     pub task: Option<String>,
 }
 
-/// Whether message `key` may be tried now: not given up, and not within
-/// `SEND_RETRY_AFTER_SECS` of its last failure.
-pub fn due(k: &Kernel, channel: &str, key: &str, now: DateTime<Utc>) -> bool {
-    k.read(|s| match s.channels.outbox.of(channel, key) {
+/// Whether `person`'s message `key` may be tried now: not given up, and not
+/// within `SEND_RETRY_AFTER_SECS` of its last failure.
+pub fn due(k: &Kernel, person: &str, channel: &str, key: &str, now: DateTime<Utc>) -> bool {
+    k.read(|s| match s.channels.outbox.of(person, channel, key) {
         None => true,
         Some(m) if m.gave_up.is_some() => false,
         Some(m) => m.last_failed.is_none_or(|at| now >= at + chrono::Duration::seconds(SEND_RETRY_AFTER_SECS.as_secs() as i64)),
@@ -143,7 +144,7 @@ pub fn due(k: &Kernel, channel: &str, key: &str, now: DateTime<Utc>) -> bool {
 /// or, at `SEND_TRIES_MAX`, it is given up and `tell` goes to the person in
 /// the same write (unless they were told already and nothing went out since).
 pub async fn failed(k: &Arc<Kernel>, channel: &str, person: &str, key: &str, why: String, now: DateTime<Utc>, tell: Option<Tell>) -> Result<Sent> {
-    let tries = k.read(|s| s.channels.outbox.of(channel, key).map_or(0, |m| m.failures)) + 1;
+    let tries = k.read(|s| s.channels.outbox.of(person, channel, key).map_or(0, |m| m.failures)) + 1;
     let actor = format!("channel:{channel}");
     let failed = Change::SendFailed { person: person.into(), channel: channel.into(), key: key.into(), why: why.clone(), at: now };
     if tries < SEND_TRIES_MAX {
@@ -167,13 +168,13 @@ pub async fn failed(k: &Arc<Kernel>, channel: &str, person: &str, key: &str, why
 #[allow(clippy::too_many_arguments)]
 pub async fn send(k: &Arc<Kernel>, out: &dyn Outbound, to: &Binding, thread: Option<&str>, key: &str, text: &str, now: DateTime<Utc>, tell: Option<Tell>) -> Result<Sent> {
     let channel = out.id();
-    if let Some(why) = k.read(|s| s.channels.outbox.of(channel, key).and_then(|m| m.gave_up.clone())) {
+    if let Some(why) = k.read(|s| s.channels.outbox.of(&to.person, channel, key).and_then(|m| m.gave_up.clone())) {
         return Ok(Sent::GaveUp(why));
     }
-    if !due(k, channel, key, now) {
+    if !due(k, &to.person, channel, key, now) {
         return Ok(Sent::Waiting);
     }
-    let done = k.read(|s| s.channels.outbox.of(channel, key).map_or(0, |m| m.pieces));
+    let done = k.read(|s| s.channels.outbox.of(&to.person, channel, key).map_or(0, |m| m.pieces));
     for (piece, words) in out.pieces(text).iter().enumerate().skip(done) {
         if let Err(e) = out.say(to, thread, words).await {
             return failed(k, channel, &to.person, key, format!("{e:#}"), now, tell).await;

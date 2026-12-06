@@ -61,7 +61,7 @@ impl Kernel {
         evs.extend(by.iter().map(String::as_str).zip(started));
         self.cancel_trees(&stop, evs).await?;
         self.wake(&run);
-        self.tell_working(person, thread, &task, &again.text).await;
+        self.tell_working(person, thread, &task, Some(&again.text)).await;
         Ok(task)
     }
 }
