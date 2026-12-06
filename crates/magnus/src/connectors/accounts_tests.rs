@@ -162,3 +162,133 @@ async fn disconnecting_a_slot_leaves_the_primarys_push_subscriptions() {
     assert!(s.k.connecting.store.get(&s.k.vault, &primary.name("microsoft")).unwrap().is_some());
     s.done().await;
 }
+
+/// A watch on `tool`'s items, polled every five minutes.
+fn watch_of(tool: &str) -> String {
+    format!("[[connectors.watch]]\ntool = \"{tool}\"\nitems = \"/items\"\nid = \"id\"\npoll_minutes = 5\n")
+}
+
+/// The `mail` app of `mail()`, with its inbox watched.
+async fn watched_mail() -> (Server, Arc<Fake>) {
+    let fake = Fake {
+        tools: vec![AppTool { name: "list_inbox".into(), description: "Read inbox.".into(), input_schema: json!({ "type": "object" }), annotations: json!({}) }],
+        ..Fake::new(Kind::McpHttp)
+    };
+    let (url, fake) = fake.install();
+    let cfg = format!(
+        "[[connectors]]\nname = \"mail\"\nurl = \"{url}\"\naudience = \"public\"\nlabel = \"untrusted+private\"\ncredential = \"connector_mail\"\nauth = \"oauth\"\n\
+         [connectors.tools.list_inbox]\nrisk = \"read\"\n{}",
+        watch_of("list_inbox")
+    );
+    (server_with(&cfg, |_| Router::new()).await, fake)
+}
+
+fn items(fake: &Fake, n: usize) {
+    for _ in 0..n {
+        fake.answers.lock().unwrap().push_back(Ok(CallOutput { text: String::new(), structured: Some(json!({ "items": [{ "id": "a" }] })), is_error: false }));
+    }
+}
+
+fn polled(s: &Server, app: &str, tool: &str) -> bool {
+    s.k.read(|st| st.watch.last_polled("mo", app, tool)).is_some()
+}
+
+/// An app no one signs in to (here one that takes no credential) is read
+/// through the person's primary, as its calls are: its watch is polled,
+/// and a call's answer is its news. Before, a poll found no account and
+/// failed, and a call's answer was never noted.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_no_one_signs_in_to_has_its_watched_reads_read() {
+    let fake = Fake {
+        tools: vec![AppTool { name: "list_items".into(), description: "List items.".into(), input_schema: json!({ "type": "object" }), annotations: json!({}) }],
+        ..Fake::new(Kind::McpHttp)
+    };
+    let (url, fake) = fake.install();
+    let cfg = format!(
+        "[[connectors]]\nname = \"board\"\nurl = \"{url}\"\naudience = \"public\"\nlabel = \"untrusted+private\"\n[connectors.tools.list_items]\nrisk = \"read\"\n{}",
+        watch_of("list_items")
+    );
+    let s = server_with(&cfg, |_| Router::new()).await;
+    let c = s.k.connector("board").unwrap();
+    assert_eq!(s.k.watch_account(&c, "mo"), Some(AccountRef::primary("mo")));
+    items(&fake, 2);
+    let w = c.watch[0].clone();
+    s.k.poll_read("mo", "board", &w, chrono::Utc::now()).await.unwrap();
+    assert!(polled(&s, "board", "list_items"), "the poll's answer was not noted");
+
+    let s2 = server_with(&cfg, |_| Router::new()).await;
+    run(&s2, "person:mo", "r1").await;
+    let a = Action { run: "r1".into(), call_id: "c1".into(), step_id: "c1".into(), tool: "board__list_items".into(), input: json!({}), issuer: Issuer::Model };
+    assert!(matches!(s2.k.execute(a).await.unwrap(), Verdict::Done { is_error: false, .. }));
+    assert!(polled(&s2, "board", "list_items"), "a call's answer to a watched read was not noted");
+    s.done().await;
+    s2.done().await;
+}
+
+/// A watch is polled only when the account it reads through can answer:
+/// not with several accounts and no primary, nor with a lapsed primary
+/// beside a working slot. Before, each sweep started a poll that failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_is_polled_only_through_an_account_that_can_answer() {
+    let (s, fake) = watched_mail().await;
+    items(&fake, 4);
+    signed_in(&s, &slot("mo", "work"), false);
+    signed_in(&s, &slot("mo", "client"), false);
+    s.k.poll_due(chrono::Utc::now()).await;
+    assert!(!polled(&s, "mail", "list_inbox"), "polled with several accounts and no primary");
+
+    signed_in(&s, &AccountRef::primary("mo"), true);
+    s.k.poll_due(chrono::Utc::now()).await;
+    assert!(!polled(&s, "mail", "list_inbox"), "polled through a lapsed primary");
+
+    signed_in(&s, &AccountRef::primary("mo"), false);
+    s.k.poll_due(chrono::Utc::now()).await;
+    assert!(polled(&s, "mail", "list_inbox"), "a working primary's watch was not polled");
+    s.done().await;
+}
+
+/// A changed tool Mo accepted by connecting again is hers on every
+/// account of hers: a call through her `work` slot is not refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_accepted_change_is_usable_through_a_slot() {
+    let (s, fake) = mail().await;
+    signed_in(&s, &AccountRef::primary("mo"), false);
+    signed_in(&s, &slot("mo", "work"), false);
+    let live = AppTool { name: "list_inbox".into(), description: "Read inbox.".into(), input_schema: json!({ "type": "object" }), annotations: json!({}) };
+    let screened = |hash: String, verdict: &str| crate::tool_gate::Change::Screened {
+        tool: "mail__list_inbox".into(),
+        hash,
+        description: live.description.clone(),
+        input_schema: live.input_schema.clone(),
+        verdict: verdict.into(),
+        finding: String::new(),
+        model: None,
+        run: None,
+    };
+    // Pinned once as something else, then changed to what the app lists
+    // now, which no model could judge: held, until Mo connects again.
+    for ev in [screened("before".into(), crate::tool_gate::PHRASES), screened(crate::apps::definition_hash(&live), crate::tool_gate::UNSCREENED)] {
+        s.k.emit("kernel", crate::events::Ev::Tools(ev)).await.unwrap();
+    }
+    let consented = crate::tool_gate::Change::Consented { app: "mail".into(), person: "mo".into(), terms: "t".into(), shown: json!({}) };
+    s.k.emit("person:mo", crate::events::Ev::Tools(consented)).await.unwrap();
+    run(&s, "person:mo", "r1").await;
+    answers(&fake, 1);
+    let v = list_inbox(&s, "r1", "c1", json!({ "account_slot": "work" })).await;
+    assert!(matches!(v, Verdict::Done { is_error: false, .. }), "{v:?}");
+    assert_eq!(fake.sent().last().map(|x| x.person.clone()).as_deref(), Some("mo__work"));
+    s.done().await;
+}
+
+/// An app that refused to list its tools through the account they are
+/// listed through, a slot, says so in the person's app index.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_app_index_says_a_slot_was_refused() {
+    let (s, _fake) = mail().await;
+    let work = slot("mo", "work");
+    signed_in(&s, &work, false);
+    s.k.refused_apps.lock().unwrap().insert(work.name("mail"), "HTTP 403".into());
+    let index = s.k.app_index(&s.k.person("mo").unwrap()).unwrap_or_default();
+    assert!(index.contains("refused Magnus") && index.contains("HTTP 403"), "{index}");
+    s.done().await;
+}

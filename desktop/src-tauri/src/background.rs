@@ -134,18 +134,22 @@ mod login {
         Ok(dirs::config_dir().ok_or("this computer has no settings folder")?.join("autostart").join("magnus-teams.desktop"))
     }
 
-    /// A path as one argument of a desktop entry's Exec line.
+    /// A path as one argument of a desktop entry's Exec line. Inside the
+    /// quotes `"`, `` ` ``, `$` and `\` take a backslash (the quoting rule),
+    /// and every backslash is then doubled (the string escape rule, which is
+    /// undone first): `\\"`, `\\$`, and four for a backslash.
     pub(super) fn quoted(p: &Path) -> String {
         let mut s = String::from("\"");
         for c in p.display().to_string().chars() {
-            if c == '%' {
-                s.push_str("%%");
-                continue;
+            match c {
+                '%' => s.push_str("%%"),
+                '\\' => s.push_str("\\\\\\\\"),
+                '"' | '`' | '$' => {
+                    s.push_str("\\\\");
+                    s.push(c);
+                }
+                _ => s.push(c),
             }
-            if matches!(c, '"' | '`' | '$' | '\\') {
-                s.push('\\');
-            }
-            s.push(c);
         }
         s.push('"');
         s
@@ -258,8 +262,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_autostart_entry_starts_this_app_hidden_whatever_its_path() {
-        let e = login::entry(std::path::Path::new("/home/ana/Apps/My \"Magnus\" $1 %U.AppImage")).unwrap();
-        assert!(e.contains("Exec=\"/home/ana/Apps/My \\\"Magnus\\\" \\$1 %%U.AppImage\" --background\n"), "{e}");
+        // The Desktop Entry spec's Exec key: a literal `$` in a quoted
+        // argument is `\\$`, a literal backslash four of them.
+        let e = login::entry(std::path::Path::new("/home/ana/Apps/My \"Magnus\" $1 `x` a\\b %U.AppImage")).unwrap();
+        assert!(e.contains(r#"Exec="/home/ana/Apps/My \\"Magnus\\" \\$1 \\`x\\` a\\\\b %%U.AppImage" --background"#), "{e}");
         assert!(e.starts_with("[Desktop Entry]\nType=Application\n"));
         assert!(login::entry(std::path::Path::new("/home/ana/bad\nExec=evil")).is_err());
         assert!(login::entry(std::path::Path::new("/home/ana/bad\rExec=evil")).is_err());

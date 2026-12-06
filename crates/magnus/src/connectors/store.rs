@@ -174,7 +174,7 @@ impl Kernel {
         };
         let pending = Pending {
             app: c.name.clone(),
-            person: target.key(),
+            account: target.clone(),
             verifier: random(),
             redirect_uri: callback,
             client,

@@ -144,9 +144,9 @@ impl Kernel {
                     // wake a review. Only watched tools pay for the
                     // answer's clone (#369). The app's own watches, the
                     // catalog's included.
-                    // Only through the account the app's watches read (its
-                    // default): another account's items are not its news.
-                    let watched = account.person().filter(|p| self.default_account(&c.name, p).as_ref() == Some(account));
+                    // Only through the account the app's watches read
+                    // (`watch_account`): another account's items are not its news.
+                    let watched = account.person().filter(|p| self.watch_account(c, p).as_ref() == Some(account));
                     if let Some(person) = watched.filter(|_| !o.is_error && c.watch.iter().any(|w| w.tool == f.remote)) {
                         let data = o.structured.clone().or_else(|| serde_json::from_str(&o.text).ok()).unwrap_or(Value::Null);
                         self.note_watched(person, &f.app, &f.remote, &c.watch, &data).await;

@@ -78,7 +78,7 @@ impl Accounts {
     /// id; the caller refuses config ids, which this store cannot see.
     pub async fn invite_person(&self, id: &str, name: &str, email: Option<&str>, role: Role) -> Result<String> {
         let id = key(id);
-        anyhow::ensure!(valid_person_id(&id), "a person id is 1 to 64 letters, digits, dots, dashes and underscores");
+        anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
         let tx = c.transaction().await?;

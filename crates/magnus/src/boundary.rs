@@ -504,7 +504,9 @@ impl Kernel {
         if let Err(e) = self.pin(c, &f.name, t, Some(run).filter(|r| !r.is_empty())).await {
             return Err((format!("could not screen the tool definition: {e}"), true));
         }
-        self.tool_refusal(&f.name, &account.key()).map_or(Ok(()), |why| Err((why, false)))
+        // A changed tool is accepted by the owner, for every account of theirs
+        // (`Change::Consented`), as the listing offers it.
+        self.tool_refusal(&f.name, &account.owner.key()).map_or(Ok(()), |why| Err((why, false)))
     }
 
     async fn lease(&self, a: &Action, f: &Facts) -> Result<Gate> {

@@ -37,10 +37,11 @@ impl Kernel {
             .collect()
     }
 
-    /// What a connected app answered when Magnus last asked it for its tools
-    /// and it refused, if it did.
+    /// What a connected app answered when Magnus last asked it for its tools,
+    /// through the account they are listed through, and it refused, if it did.
     fn refused(&self, c: &Connector, person: &Person) -> Option<String> {
-        self.refused_apps.lock().unwrap_or_else(|e| e.into_inner()).get(&crate::connectors::connection_name(&c.name, &person.id)).cloned()
+        let name = self.listing_account(c, &person.id).name(&c.name);
+        self.refused_apps.lock().unwrap_or_else(|e| e.into_inner()).get(&name).cloned()
     }
 
     /// The person's app index, as the run's context holds it.

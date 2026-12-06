@@ -118,8 +118,9 @@ impl crate::kernel::Kernel {
     /// while a review is active: a cheap read waits for nothing. Only
     /// watches the person can currently use are polled: the effective
     /// connector list (a turned-off app is skipped), and only when
-    /// they are connected and their sign-in has not lapsed (#418). A
-    /// run that cannot read is never started.
+    /// they are connected and the account the watch reads through is
+    /// there and has not lapsed (#418). A run that cannot read is never
+    /// started.
     pub async fn poll_due(self: &Arc<Self>, now: DateTime<Utc>) {
         if !self.cfg.proactive.on {
             return;
@@ -136,7 +137,9 @@ impl crate::kernel::Kernel {
             let watches: Vec<(String, crate::config::Watch)> = self
                 .connectors()
                 .iter()
-                .filter(|c| self.connected(c, &person) && !self.lapsed(c, &person) && !held(Some(&c.name)))
+                // Through the account its watches read (`watch_account`):
+                // one that is there and has not lapsed, or the poll fails.
+                .filter(|c| self.connected(c, &person) && self.watch_account(c, &person).is_some() && !held(Some(&c.name)))
                 .flat_map(|c| c.watch.iter().map(|w| (c.name.clone(), w.clone())))
                 .filter(|(_, w)| w.poll_minutes.is_some())
                 .collect();
