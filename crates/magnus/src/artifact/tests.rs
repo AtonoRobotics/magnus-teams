@@ -252,3 +252,21 @@ fn a_document_s_text_never_opens_markup_in_its_page() {
     let v: Value = serde_json::from_str(data).unwrap();
     assert_eq!(v["source"], "Note: <!--<script> and </script> stay text.");
 }
+
+/// Deleting an artifact answered only once every backup was rewritten
+/// without it: minutes on a server with weeks of backups, while the page
+/// sat on the deleted artifact. It answers now, and the backups follow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_answers_without_waiting_on_the_backups() {
+    const WAIT_SECS: u64 = 10;
+    let s = server().await;
+    let id = made(&s, "sam", DOC).await;
+    let path = format!("/v1/artifacts/{id}");
+    // A backup or scrub under way holds the backups until it ends.
+    let busy = crate::backup::backing_up().lock().await;
+    let answered = tokio::time::timeout(std::time::Duration::from_secs(WAIT_SECS), call(&s, "sam", Method::DELETE, &path, None)).await;
+    drop(busy);
+    assert_eq!(answered.expect("the delete waited on the backups").0, 200);
+    assert!(s.k.read(|st| st.artifacts.of("sam", &id).is_none()), "the artifact was not deleted");
+    s.done().await;
+}

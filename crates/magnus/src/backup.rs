@@ -356,7 +356,7 @@ pub(crate) fn read(cfg: &Config, path: &Path) -> Result<Value> {
     open(&key(cfg, false)?, &std::fs::read(path)?)
 }
 
-fn backing_up() -> &'static tokio::sync::Mutex<()> {
+pub(crate) fn backing_up() -> &'static tokio::sync::Mutex<()> {
     static M: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
     M.get_or_init(Default::default)
 }

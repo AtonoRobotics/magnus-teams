@@ -141,9 +141,6 @@ impl Kernel {
         let deleted = Change::Deleted { id: id.into(), person: person.into(), at: Utc::now() };
         self.emit_all(vec![(actor.as_str(), Ev::Removed { item: id.into(), seqs: seqs.clone() }), (actor.as_str(), Ev::Artifact(deleted))]).await?;
         self.log.delete_content(&seqs).await?;
-        if let Err(e) = self.scrub_backups().await {
-            tracing::error!("taking a deleted artifact out of the backups: {e:#}");
-        }
         Ok(true)
     }
 }

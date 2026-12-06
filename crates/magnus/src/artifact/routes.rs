@@ -88,7 +88,17 @@ async fn write(State(k): K, Caller(p): Caller, Path(id): Path<String>, Json(b): 
 
 async fn remove(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
     match k.artifact_delete(&p.id, &id).await {
-        Ok(true) => Json(json!({ "deleted": id })).into_response(),
+        Ok(true) => {
+            // The backups lose it after the answer: rewriting them takes
+            // minutes on a server with weeks of them, and the person waited
+            // on the page that long. One that fails is tried again hourly.
+            tokio::spawn(async move {
+                if let Err(e) = k.scrub_backups().await {
+                    tracing::error!("taking a deleted artifact out of the backups: {e:#}");
+                }
+            });
+            Json(json!({ "deleted": id })).into_response()
+        }
         Ok(false) => err(StatusCode::NOT_FOUND, NONE),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     }

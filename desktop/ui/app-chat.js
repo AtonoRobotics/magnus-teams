@@ -348,9 +348,9 @@ const ICONS = {
   delete: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', // trash-2
 };
 
-/** A paused answer keeps its chat out of the trash until it ends, and the
- * composer offers no Stop for it, so it offers Stop where it stands. The
- * chat's click handler (`data-task-act`) asks first.
+/** A paused answer keeps its chat out of the trash until it ends, so it
+ * offers Stop where it stands, under the answer it stopped. The chat's
+ * click handler (`data-task-act`) asks first.
  * @param {string} id */
 function pausedTurnStop(id) {
   return `<div class="card-acts"><button type="button" class="link small" data-task-act="cancel" data-task="${esc(id)}">Stop</button></div>`;

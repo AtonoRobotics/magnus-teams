@@ -65,3 +65,8 @@ pieces of code doing the same thing.
 - A chat answer never listed the files its turn delivered: "attached to
   this chat" showed nothing there, only on the task's page. An answer now
   lists them, as a result does.
+
+2026-12-06: deleting an artifact answers as soon as it is deleted. The
+backups are rewritten without it afterwards, in the background. Before, the
+answer waited for every backup to be rewritten (about 8 GB, minutes), and
+the page stayed on the deleted artifact all that time.
