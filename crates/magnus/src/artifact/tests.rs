@@ -211,21 +211,66 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
     assert!(l.cards("r2").is_empty());
 }
 
-/// An export is the artifact's own file, whatever it is; a file Magnus
-/// names that is no kind an artifact is never reaches its computer.
+/// Magnus writes each file itself, from content in the file's own
+/// structure (owner, 2026-12-06: "No programs outside of magnus are used to
+/// create the artifacts" and "They are not authored in markdown"): a Word
+/// document, spreadsheet, presentation and PDF from their parts, a web page
+/// from its own text. Read gives the structure back, update takes it
+/// changed, and export gives the file.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_export_is_the_artifact_s_own_file() {
+async fn magnus_writes_each_file_from_its_own_structure() {
     let s = server().await;
     let run = crate::tools_core::tests::idle_run(&s).await;
     let r = s.k.read(|st| st.runs[&run].clone());
-    let w = Write { person: "mo", run: Some(&r), title: None, body: docx(DOC) };
-    let Wrote::Version { id, .. } = s.k.artifact_make(w, Kind::Doc).await.unwrap() else { panic!("not made") };
-    let said = |call: &str| s.k.read(|st| st.runs[&run].results.get(call).map(|r| (r.text.clone(), r.is_error)));
-    s.k.record_call(&r, "c1", "s1", super::EXPORT, &json!({ "id": id })).await.unwrap();
-    assert_eq!(said("c1").map(|(t, e)| (t.starts_with("Delivered plan.docx"), e)), Some((true, false)));
-    s.k.record_call(&r, "c2", "s1", super::CREATE, &json!({ "path": "/workspace/setup.exe" })).await.unwrap();
-    let (text, is_error) = said("c2").expect("the call has a result");
-    assert!(is_error && text.contains(".docx, .xlsx, .pptx, .pdf"), "{text}");
+    let said = |call: &str| s.k.read(|st| st.runs[&run].results.get(call).map(|r| (r.text.clone(), r.is_error))).expect("the call has a result");
+    let made = |call: &str| said(call).0.split(' ').next().unwrap_or_default().to_string();
+    let doc = json!({ "blocks": [
+        { "type": "heading", "level": 1, "runs": [{ "text": "Pilot plan" }] },
+        { "type": "para", "runs": [{ "text": "Start " }, { "text": "Monday", "bold": true }, { "text": "." }] },
+    ] });
+    let calls = [
+        ("c1", json!({ "title": "Pilot plan", "format": "docx", "content": doc })),
+        (
+            "c2",
+            json!({ "title": "Budget", "format": "xlsx", "content": { "sheets": [{ "name": "Costs", "rows": [["Item", "Cost"], ["Trucks", "1200"], ["Sum", "=SUM(B2:B2)"]] }] } }),
+        ),
+        (
+            "c3",
+            json!({ "title": "Pitch", "format": "pptx", "content": { "slides": [{ "title": "Pilot", "subtitle": "Two weeks" }, { "title": "Steps", "items": ["Book trucks"] }] } }),
+        ),
+        ("c4", json!({ "title": "Route sheet", "format": "pdf", "content": doc })),
+        ("c5", json!({ "title": "Launch", "format": "html", "content": "<!doctype html><h1>Launch</h1>" })),
+    ];
+    for (call, input) in &calls {
+        s.k.record_call(&r, call, "s1", super::CREATE, input).await.unwrap();
+        assert!(!said(call).1, "{call}: {}", said(call).0);
+    }
+    let body = |id: &str| s.k.read(|st| st.artifact("mo", id).map(|a| a.body.clone())).unwrap();
+    let (docx, sheet, deck, pdf, page) = (body(&made("c1")), body(&made("c2")), body(&made("c3")), body(&made("c4")), body(&made("c5")));
+    assert!(docx.bytes().starts_with(b"PK") && docx.markup().contains("Start **Monday**."), "{}", docx.markup());
+    assert!(sheet.bytes().starts_with(b"PK") && sheet.markup().contains("| Sum | =SUM(B2:B2) |"), "{}", sheet.markup());
+    assert_eq!(deck.parts().map(|p| p.units().len()), Some(2));
+    assert!(deck.markup().contains("- Book trucks"), "a slide with items is a bulleted slide: {}", deck.markup());
+    assert!(pdf.bytes().starts_with(b"%PDF-") && pdf.format() == super::Format::Pdf);
+    assert_eq!(page.bytes(), b"<!doctype html><h1>Launch</h1>");
+
+    // Read gives the structure; update takes it changed, as the next version.
+    let pdf_id = made("c4");
+    s.k.record_call(&r, "r1", "s1", super::READ, &json!({ "id": pdf_id })).await.unwrap();
+    assert!(said("r1").0.contains(r#""bold":true,"text":"Monday""#) || said("r1").0.contains(r#""text":"Monday","bold":true"#), "{}", said("r1").0);
+    let changed = json!({ "blocks": [{ "type": "heading", "level": 1, "runs": [{ "text": "Route sheet" }] }] });
+    s.k.record_call(&r, "u1", "s1", super::UPDATE, &json!({ "id": pdf_id, "version": 1, "content": changed })).await.unwrap();
+    assert_eq!(said("u1"), (format!("{pdf_id} is at version 2."), false));
+    assert!(body(&pdf_id).markup().starts_with("# Route sheet"));
+
+    // What is not the file's structure is refused, and says what is wrong.
+    s.k.record_call(&r, "b1", "s1", super::CREATE, &json!({ "title": "x", "format": "docx", "content": "# Not blocks" })).await.unwrap();
+    assert!(said("b1").1 && said("b1").0.contains("not a Word document's content"), "{}", said("b1").0);
+    s.k.record_call(&r, "b2", "s1", super::CREATE, &json!({ "title": "x", "format": "png", "content": "" })).await.unwrap();
+    assert!(said("b2").1, "Magnus does not write images: {}", said("b2").0);
+
+    s.k.record_call(&r, "e1", "s1", super::EXPORT, &json!({ "id": made("c2") })).await.unwrap();
+    assert!(said("e1").0.starts_with("Delivered budget.xlsx"), "{}", said("e1").0);
     s.done().await;
 }
 

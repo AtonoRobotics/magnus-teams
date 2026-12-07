@@ -51,9 +51,9 @@ async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Respons
     ([(header::CONTENT_TYPE, body.format().media_type().to_string()), (header::CONTENT_DISPOSITION, disposition)], body.bytes().to_vec()).into_response()
 }
 
-/// A version as the app draws it: an Office file's parts (`{"word": …}`,
-/// `{"sheet": …}` or `{"slides": …}`), a text file's text, or a PDF's or
-/// image's file.
+/// A version as the app draws it: a written file's parts (`{"word": …}`,
+/// `{"sheet": …}`, `{"slides": …}` or `{"pdf": …}`), a text file's text, or
+/// the file itself (an image, or a PDF the person added).
 fn drawn(body: &Body) -> serde_json::Value {
     let f = body.format();
     match body.parts() {
@@ -123,6 +123,9 @@ struct Written {
     sheet: Option<ooxml::sheet::Workbook>,
     #[serde(default)]
     slides: Option<ooxml::slides::Deck>,
+    /// A PDF Magnus wrote: its document's blocks.
+    #[serde(default)]
+    pdf: Option<Word>,
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
@@ -153,16 +156,16 @@ async fn make(State(k): K, Caller(p): Caller, Json(b): Json<Made>) -> Response {
 async fn write(State(k): K, Caller(p): Caller, Path(id): Path<String>, Json(b): Json<Written>) -> Response {
     let Some((title, format)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.format))) else { return err(StatusCode::NOT_FOUND, NONE) };
     let title = b.title.as_deref().unwrap_or(&title);
-    let body = match (b.word, b.sheet, b.slides, b.text, b.file) {
-        (Some(w), None, None, None, None) => Body::of_parts(title, &ooxml::Parts::Word(w)),
-        (None, Some(wb), None, None, None) => Body::of_parts(title, &ooxml::Parts::Sheet(wb)),
-        (None, None, Some(d), None, None) => Body::of_parts(title, &ooxml::Parts::Slides(d)),
-        (None, None, None, Some(t), None) if format.is_text() => Body::of_file(format, t.into_bytes()),
-        (None, None, None, None, Some(f)) => match base64::engine::general_purpose::STANDARD.decode(f.as_bytes()) {
+    let parts = [b.word.map(ooxml::Parts::Word), b.sheet.map(ooxml::Parts::Sheet), b.slides.map(ooxml::Parts::Slides), b.pdf.map(ooxml::Parts::Pdf)];
+    let mut parts = parts.into_iter().flatten();
+    let body = match (parts.next(), parts.next(), b.text, b.file) {
+        (Some(p), None, None, None) => Body::of_parts(title, &p),
+        (None, None, Some(t), None) if format.is_text() => Body::of_file(format, t.into_bytes()),
+        (None, None, None, Some(f)) => match base64::engine::general_purpose::STANDARD.decode(f.as_bytes()) {
             Ok(bytes) => Body::of_file(format, bytes),
             Err(_) => return err(StatusCode::BAD_REQUEST, "file is not base64"),
         },
-        _ => return err(StatusCode::BAD_REQUEST, "send one of word, sheet or slides (an Office file's parts), a text file's text, or its file"),
+        _ => return err(StatusCode::BAD_REQUEST, "send one of word, sheet, slides or pdf (a written file's parts), a text file's text, or its file"),
     };
     answered(k.artifact_edit(&id, b.base, Write { person: &p.id, run: None, title: b.title.as_deref(), body }).await)
 }

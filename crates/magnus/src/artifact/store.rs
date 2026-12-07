@@ -79,13 +79,12 @@ fn refusal(w: &Write<'_>) -> Option<String> {
 
 /// A version as lines that merge by paragraph: a Markdown file's text, or
 /// an Office file's units (a block, a sheet's row, a slide), one to a
-/// paragraph. None for a file that does not merge: a PDF, image, page,
-/// drawing or table is replaced whole.
+/// paragraph. None for a file that does not merge: a page, drawing, table,
+/// image, or a PDF Magnus did not write, is replaced whole.
 fn lines(b: &Body) -> Option<String> {
     match b {
         Body::Md(t) => Some(t.clone()),
-        Body::File(f, _) if f.is_office() => b.parts().map(|p| p.units().join("\n\n")),
-        Body::File(..) => None,
+        Body::File(..) => b.parts().map(|p| p.units().join("\n\n")),
     }
 }
 

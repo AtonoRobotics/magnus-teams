@@ -1,13 +1,15 @@
 //! The `artifact` tool's actions (decisions/2026-12-03-one-tool-per-kind-of-work.md):
 //! records the loop writes itself, as the rich-answer tools are, since an
-//! artifact goes nowhere but to the people its chat was shared with. An
-//! artifact is a file Magnus builds in its computer, the way that file is
-//! made, and keeps (decisions/2026-12-06-artifacts-are-made-as-files.md):
-//! `create` keeps it, `open` puts its current version back in the computer,
-//! `update` keeps the changed file as the next version. `edit` is `ui_edit`,
-//! which changes a named block of an answer by search and replace.
+//! artifact goes nowhere but to the people its chat was shared with. Magnus
+//! writes each file itself (decisions/2026-12-06-magnus-writes-its-files.md):
+//! it sends the content in the file's own structure (a document's blocks, a
+//! spreadsheet's sheets, a presentation's slides, a page's or drawing's own
+//! text) and Magnus's writers make the .docx, .xlsx, .pptx or .pdf from it.
+//! `read` gives that structure back and `update` takes it changed. `edit` is
+//! `ui_edit`, which changes a named block of an answer by search and replace.
+use super::ooxml::Parts;
 use super::store::Write;
-use super::{outline, Body, Format, Kind, Wrote};
+use super::{Body, Format, Kind, Wrote};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use crate::run::Flow;
@@ -20,36 +22,59 @@ use magnus_adapter_proto::ToolSpec;
 use serde_json::{json, Value};
 
 pub const CREATE: &str = "artifact_create";
-pub const OPEN: &str = "artifact_open";
 pub const UPDATE: &str = "artifact_update";
 pub const READ: &str = "artifact_read";
 pub const LIST: &str = "artifact_list";
 pub const EXPORT: &str = "artifact_export";
 /// The actions' tools, `ui_edit` (edit) among them: run records.
-pub const ACTIONS: [&str; 7] = [CREATE, OPEN, UPDATE, docs::EDIT_TOOL, READ, LIST, EXPORT];
+pub const ACTIONS: [&str; 6] = [CREATE, UPDATE, docs::EDIT_TOOL, READ, LIST, EXPORT];
 
-const MADE: &str = "Keep a file you made in your computer as an artifact, which the person opens, edits and downloads in the app, version by version: a Word document (.docx), spreadsheet (.xlsx), presentation (.pptx), PDF (.pdf), web page (.html), drawing (.svg), image (.png, .jpg), CSV table (.csv) or Markdown file (.md). Build it as that file is built, for example with python-docx, openpyxl, python-pptx or reportlab, LibreOffice, or the page or drawing written out; Markdown only for a Markdown file. path is the file, its kind from its extension; from: computer or sandbox, left out it is looked for where you have been working. title names it; left out, its file name does.";
-const OPENS: &str = "Put an artifact's current version, with any changes the person made in the app, in your sandbox as its file, to change it there: at path, else under /workspace/ by its name. Keep the changed file with artifact_update.";
-const UPDATED: &str = "Keep a changed file as an artifact's next version. path is the file; version is the one you opened, and changes made since are merged into a Word document, spreadsheet or presentation; any other file is replaced whole. from as for artifact_create.";
+/// The formats Magnus writes.
+const WRITTEN: [Format; 8] = [Format::Docx, Format::Xlsx, Format::Pptx, Format::Pdf, Format::Html, Format::Svg, Format::Csv, Format::Md];
+
+const MADE: &str = "Make an artifact: a file you write, which the person keeps, opens, edits and downloads in the app, version by version. format: docx (Word), xlsx (Excel), pptx (PowerPoint), pdf, html (a web page), svg (a drawing), csv or md. content is the file in its own structure, from which the file is written. docx and pdf: {\"blocks\": [...]}, each block {\"type\": \"heading\", \"level\": 1-6, \"runs\"}, {\"type\": \"para\", \"runs\"}, {\"type\": \"item\", \"ordered\", \"level\": 0-8, \"runs\"}, {\"type\": \"quote\", \"runs\"}, {\"type\": \"code\", \"lines\"}, {\"type\": \"table\", \"rows\": [[runs per cell]]} or {\"type\": \"rule\"}; a run is {\"text\", \"bold\", \"italic\", \"underline\", \"strike\", \"code\", \"link\"}. xlsx: {\"sheets\": [{\"name\", \"rows\": [[cells]]}]}, each cell a string, one starting with = an Excel formula. pptx: {\"slides\": [{\"title\", \"subtitle\", \"items\", \"text\", \"columns\", \"rows\"}]}, its layout following from what it holds. html, svg, csv and md: the file's text as a string.";
+const UPDATED: &str = "Change an artifact: content is all of it, in the structure artifact_read gives and artifact_create takes, made on version (the one you read). Changes the person made since are merged into a document, spreadsheet, presentation or PDF; a page, drawing or table is replaced whole.";
 const EDITED: &str = "Change a named magnus-ui or magnus-html block of an answer by search and replace: find must appear exactly once in it.";
-const READS: &str =
-    "An artifact's outline, its headings and named blocks with their sizes; with section, the text under that heading. A PDF or image has no text here: open it to look at it.";
+const READS: &str = "An artifact's content in its own structure, as artifact_update takes it, with its version.";
 const LISTS: &str = "The person's artifacts and those shared with them, the last changed first.";
 const EXPORTS: &str = "Put a copy of an artifact's file in the person's files.";
 
 pub fn specs() -> Vec<ToolSpec> {
     let s = json!({ "type": "string" });
-    let from = json!({ "type": "string", "enum": ["computer", "sandbox"] });
+    let formats: Vec<&str> = WRITTEN.iter().map(|f| f.ext()).collect();
+    let content = json!({ "type": ["object", "string"] });
     let spec = |name: &str, description: &str, props: Value, required: &[&str]| ToolSpec { name: name.into(), description: description.into(), input_schema: obj(props, required) };
     vec![
-        spec(CREATE, MADE, json!({ "path": s, "title": s, "from": from }), &["path"]),
-        spec(OPEN, OPENS, json!({ "id": s, "path": s }), &["id"]),
-        spec(UPDATE, UPDATED, json!({ "id": s, "path": s, "version": { "type": "integer" }, "from": from }), &["id", "path"]),
+        spec(CREATE, MADE, json!({ "title": s, "format": { "type": "string", "enum": formats }, "content": content }), &["title", "format", "content"]),
+        spec(UPDATE, UPDATED, json!({ "id": s, "version": { "type": "integer" }, "content": content }), &["id", "version", "content"]),
         spec(docs::EDIT_TOOL, EDITED, json!({ "id": s, "find": s, "replace": s }), &["id", "find", "replace"]),
-        spec(READ, READS, json!({ "id": s, "section": s }), &["id"]),
+        spec(READ, READS, json!({ "id": s }), &["id"]),
         spec(LIST, LISTS, json!({}), &[]),
         spec(EXPORT, EXPORTS, json!({ "id": s }), &["id"]),
     ]
+}
+
+/// The file Magnus's content makes, written by Magnus: Err says what is
+/// wrong with the content.
+pub(super) fn written(format: Format, title: &str, content: &Value) -> Result<Body, String> {
+    if !WRITTEN.contains(&format) {
+        return Err(format!("Magnus does not write a {} file", format.ext()));
+    }
+    if format.is_text() {
+        let text = content.as_str().ok_or_else(|| format!("a {}'s content is its text, a string", format.name()))?;
+        return Ok(Body::of_file(format, text.as_bytes().to_vec()));
+    }
+    let parts = Parts::of_content(format, content)?;
+    Ok(Body::of_parts(title, &parts))
+}
+
+/// An artifact's content as Magnus reads and writes it: a written file's
+/// parts, or a text file's text.
+fn content_of(body: &Body) -> Option<Value> {
+    match body.parts() {
+        Some(p) => serde_json::to_value(p).ok().and_then(|v| v.as_object().and_then(|o| o.values().next().cloned())),
+        None => body.format().is_text().then(|| Value::String(body.markup())),
+    }
 }
 
 /// What a call came to: its text, whether it failed, and what the app draws.
@@ -84,13 +109,6 @@ fn s_id(input: &Value) -> &str {
     input["id"].as_str().unwrap_or_default()
 }
 
-/// A title from a file's name: its name without the extension, words apart.
-fn title_of_path(path: &str) -> String {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-    stem.replace(['_', '-'], " ").split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// The file name an artifact exports as.
 pub(super) fn file_name(title: &str, ext: &str) -> String {
     let slug: String = title.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
@@ -104,10 +122,9 @@ impl Kernel {
         let s = |k: &str| input[k].as_str().unwrap_or_default();
         let done = match name {
             CREATE => self.create_called(run, input).await,
-            OPEN => self.open_called(run, s("id"), input["path"].as_str()).await,
             UPDATE => self.update_called(run, input).await,
             docs::EDIT_TOOL => Ok(self.block_edit(&run.person, s("id"), s("find"), s("replace"))),
-            READ => Ok(self.read_called(&run.person, s("id"), input["section"].as_str())),
+            READ => Ok(self.read_called(&run.person, s("id"))),
             LIST => Ok(self.list_called(&run.person)),
             EXPORT => self.export_called(run, s("id")).await,
             _ => return None,
@@ -115,7 +132,7 @@ impl Kernel {
         // What the model is shown of an artifact carries what its writers
         // had read: a read of one a tainted run wrote taints this run too.
         let taint = match name {
-            READ | OPEN => self.read(|s| s.artifact(&run.person, s_id(input)).map(|a| (seen(a, &run.person), a.sources.iter().cloned().collect())).unwrap_or_default()),
+            READ => self.read(|s| s.artifact(&run.person, s_id(input)).map(|a| (seen(a, &run.person), a.sources.iter().cloned().collect())).unwrap_or_default()),
             LIST => self.read(|s| {
                 let all = s.artifacts_of(&run.person);
                 (all.iter().fold(Label::PRINCIPAL, |l, a| l.join(seen(a, &run.person))), all.iter().flat_map(|a| a.sources.iter().cloned()).collect())
@@ -128,52 +145,27 @@ impl Kernel {
         })
     }
 
-    /// The file a call names, read from where Magnus made it, as the
-    /// artifact it is; Err says why not.
-    async fn file_called(&self, run: &Run, input: &Value) -> Result<std::result::Result<Body, String>> {
-        let path = input["path"].as_str().unwrap_or_default().trim();
-        let Some(format) = Format::of_path(path) else {
-            let kinds: Vec<&str> = Format::ALL.iter().map(|f| f.ext()).collect();
-            return Ok(Err(format!("{path:?} is not a kind of file an artifact is; its name ends in one of .{}", kinds.join(", ."))));
-        };
-        Ok(match self.delivered_bytes(&run.id, path, input).await? {
-            Some((bytes, _)) => Ok(Body::of_file(format, bytes)),
-            None => Err(format!("{path} is in neither your computer nor your sandbox")),
-        })
-    }
-
     async fn create_called(&self, run: &Run, input: &Value) -> Result<Said> {
-        let body = match self.file_called(run, input).await? {
-            Ok(b) => b,
-            Err(why) => return Ok(refused(why)),
+        let title = input["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or("Untitled");
+        let Some(format) = input["format"].as_str().and_then(Format::of_ext) else {
+            return Ok(refused(format!("format is one of {}", WRITTEN.iter().map(|f| f.ext()).collect::<Vec<_>>().join(", "))));
         };
-        let title = input["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| title_of_path(input["path"].as_str().unwrap_or_default()), String::from);
-        Ok(said(self.artifact_make(Write { person: &run.person, run: Some(run), title: Some(&title), body }, Kind::Doc).await?))
-    }
-
-    async fn open_called(&self, run: &Run, id: &str, path: Option<&str>) -> Result<Said> {
-        let Some((title, version, body)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.title.clone(), a.version, a.body.clone()))) else {
-            return Ok((format!("There is no artifact {id}."), true, None));
-        };
-        let path = path.map(str::trim).filter(|p| !p.is_empty()).map_or_else(|| format!("/workspace/{}", file_name(&title, body.format().ext())), String::from);
-        Ok(match self.sandboxes.write(&run.id, &path, body.bytes()).await {
-            Ok(v) if v["error"].is_null() => (format!("{title} ({id}), version {version}, a {}, is at {path} in your sandbox.", body.format().name()), false, None),
-            Ok(v) => (format!("{id} could not be put at {path}: {}.", v["error"]), true, None),
-            Err(e) => (format!("{id} could not be put in your sandbox: {e:#}."), true, None),
+        Ok(match written(format, title, &input["content"]) {
+            Ok(body) => said(self.artifact_make(Write { person: &run.person, run: Some(run), title: Some(title), body }, Kind::Doc).await?),
+            Err(why) => refused(why),
         })
     }
 
     async fn update_called(&self, run: &Run, input: &Value) -> Result<Said> {
         let id = s_id(input);
-        let Some(head) = self.read(|s| s.artifact(&run.person, id).map(|a| a.version)) else {
+        let Some((head, title, format)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.version, a.title.clone(), a.format))) else {
             return Ok((format!("There is no artifact {id}."), true, None));
         };
-        let body = match self.file_called(run, input).await? {
-            Ok(b) => b,
-            Err(why) => return Ok(refused(why)),
-        };
         let base = input["version"].as_u64().and_then(|v| u32::try_from(v).ok()).unwrap_or(head);
-        Ok(said(self.artifact_edit(id, base, Write { person: &run.person, run: Some(run), title: None, body }).await?))
+        Ok(match written(format, &title, &input["content"]) {
+            Ok(body) => said(self.artifact_edit(id, base, Write { person: &run.person, run: Some(run), title: None, body }).await?),
+            Err(why) => refused(why),
+        })
     }
 
     /// A named block of an answer, changed: what it makes must still draw,
@@ -191,16 +183,14 @@ impl Kernel {
         }
     }
 
-    fn read_called(&self, person: &str, id: &str, section: Option<&str>) -> Said {
-        let Some((title, version, text, format)) = self.read(|s| s.artifact(person, id).map(|a| (a.title.clone(), a.version, a.body.markup(), a.format))) else {
+    fn read_called(&self, person: &str, id: &str) -> Said {
+        let Some((title, version, body)) = self.read(|s| s.artifact(person, id).map(|a| (a.title.clone(), a.version, a.body.clone()))) else {
             return (format!("There is no artifact {id}."), true, None);
         };
-        match section {
-            Some(name) => match outline::section(&text, name) {
-                Some(body) => (body.to_string(), false, None),
-                None => (format!("{id} has no section {name:?}. Its outline:\n{}", outline::outline(&text)), true, None),
-            },
-            None => (format!("{title} ({id}, a {} file, version {version}, {} chars)\n{}", format.ext(), text.len(), outline::outline(&text)), false, None),
+        let head = format!("{title} ({id}), a {} ({}), version {version}", body.format().name(), body.format().ext());
+        match content_of(&body) {
+            Some(c) => (format!("{head}. Its content:\n{c}"), false, None),
+            None => (format!("{head}: a file the person added, kept as it is."), false, None),
         }
     }
 
@@ -229,6 +219,5 @@ mod tests {
     fn an_export_is_named_from_its_title() {
         assert_eq!(super::file_name("Q3 review: Northwind!", "pdf"), "q3-review-northwind.pdf");
         assert_eq!(super::file_name("???", "md"), "artifact.md");
-        assert_eq!(super::title_of_path("/workspace/q3_pilot-budget.xlsx"), "q3 pilot budget");
     }
 }

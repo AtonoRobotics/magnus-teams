@@ -1,5 +1,8 @@
 # Artifacts are made as the files they are, not written in Markdown
 
+Superseded by 2026-12-06-magnus-writes-its-files.md: no program outside
+Magnus makes an artifact; Magnus writes each file itself.
+
 The owner, 2026-12-06, after spreadsheets and presentations were built from
 markup Magnus wrote: "I think you aren't grasping the requirement. This is not
 a markdown file creator. The artifacts being created are word, excel, power

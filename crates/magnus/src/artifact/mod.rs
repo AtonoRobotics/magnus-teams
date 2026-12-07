@@ -1,17 +1,18 @@
 //! Artifacts: files Magnus makes and keeps for a person
 //! (decisions/2026-12-05-artifacts.md). Each is the file it was asked for,
-//! built as that file in Magnus's computer and kept as it, version by
-//! version (decisions/2026-12-06-artifacts-are-made-as-files.md): a Word
-//! document, spreadsheet, presentation, PDF, web page, drawing, image, table
-//! or Markdown file. Every
+//! which Magnus writes itself from content in that file's own structure and
+//! keeps as it, version by version
+//! (decisions/2026-12-06-magnus-writes-its-files.md): a Word document,
+//! spreadsheet, presentation, PDF, web page, drawing, CSV table or Markdown
+//! file; an image the person adds is kept too. Every
 //! change is a version, made on a base version: one on an older base merges
 //! with what landed since by paragraph (`shared::coedit::merge`), and one
 //! that conflicts lands nowhere and says where.
 
 pub(crate) mod exports;
 pub(crate) mod ooxml;
-mod outline;
 mod page;
+pub(crate) mod pdf;
 mod routes;
 mod store;
 #[cfg(test)]
@@ -20,7 +21,7 @@ mod tool;
 
 pub use routes::router;
 pub use store::{Write, Wrote};
-pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, OPEN, READ, UPDATE};
+pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, READ, UPDATE};
 
 use crate::tools::Label;
 use base64::Engine;
@@ -182,16 +183,17 @@ impl Body {
         }
     }
 
-    /// An Office file's parts, read from it.
+    /// The parts of a file Magnus writes: a Word document's, spreadsheet's,
+    /// presentation's, or a PDF's that Magnus made.
     pub fn parts(&self) -> Option<ooxml::Parts> {
         match self {
-            Body::File(f, b) if f.is_office() => ooxml::Parts::read(*f, b),
+            Body::File(f, b) => ooxml::Parts::read(*f, b),
             _ => None,
         }
     }
 
-    /// Its words, to read: a text file's text, an Office file's parts as
-    /// text with its headings and tables marked; nothing for a PDF or image.
+    /// Its words, to search and quote: a text file's text, a written file's
+    /// parts as text with its headings and tables marked; nothing for an image.
     pub fn markup(&self) -> String {
         match self {
             Body::Md(t) => t.clone(),

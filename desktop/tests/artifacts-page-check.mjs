@@ -226,6 +226,16 @@ assert.deepEqual(json(pdfFrame.next.pdf), ["Route map.pdf", "data:application/pd
 assert.equal(pdfFrame.hidden, true);
 await click(pdfRoot, "download");
 assert.deepEqual(downloads.at(-1), ["/v1/artifacts/a6/file", "route-map.pdf"]);
+// A PDF Magnus wrote keeps its document: it is drawn and edited as that,
+// and saved as its blocks, which Magnus writes into a new PDF.
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a9", title: "Route sheet", format: "pdf", version, changed: "2026-12-05T00:00:00Z" }, pdf: W("Route sheet") });
+const madeView = await Artifacts.view("a9");
+const madeRoot = el(); madeView.after(madeRoot);
+assert.ok(!/data-art="edit" hidden/.test(madeView.body) && madeView.body.includes("art-format"), "a PDF Magnus wrote is edited in place");
+click(madeRoot, "edit");
+madeRoot.found["iframe.composed"].contentDocument.body.innerHTML = "<p>Route sheet, day 2</p>";
+await click(madeRoot, "save");
+assert.deepEqual(json(writes.at(-1)), { base: version - 1, pdf: W("Route sheet, day 2") }, "saved as its document's blocks");
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a7", title: "Launch page", format: "html", version, changed: "2026-12-05T00:00:00Z" }, text: "<!doctype html><h1># Not a heading</h1>" });
 const htmlRoot = el(); (await Artifacts.view("a7")).after(htmlRoot);
 assert.equal(htmlRoot.found["iframe.composed"].srcdoc, "<!doctype html><h1># Not a heading</h1>", "a web page is the page as written");

@@ -24,6 +24,8 @@ fn empty(s: &str) -> bool {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Slide {
+    /// Left out by Magnus: it follows from what the slide holds (`laid_out`).
+    #[serde(default)]
     pub layout: String,
     #[serde(default, skip_serializing_if = "empty")]
     pub title: String,

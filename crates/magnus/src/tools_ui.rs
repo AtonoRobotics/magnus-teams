@@ -16,7 +16,6 @@ pub const RECORDS: &[&str] = &[
     "ui_catalog",
     crate::ui::docs::SCREENSHOT_TOOL,
     crate::artifact::CREATE,
-    crate::artifact::OPEN,
     crate::artifact::UPDATE,
     crate::ui::docs::EDIT_TOOL,
     crate::artifact::READ,
