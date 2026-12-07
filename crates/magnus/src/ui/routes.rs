@@ -53,7 +53,7 @@ async fn exported(State(k): State<Arc<Kernel>>, Caller(p): Caller, Path((id, for
     let compiled = k.read(|s| docs::documents(s, &p.id).remove(&id)).and_then(|t| spec::compile(&t, &catalog::allowed(&p.id)).ok());
     let Some(deck) = compiled.and_then(|c| c.into_iter().find(|e| e["type"] == "deck")) else { return err(StatusCode::NOT_FOUND, "no such deck") };
     let (bytes, media) = match format.as_str() {
-        "pptx" => (deck::pptx(&deck), "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "pptx" => (deck::pptx(&deck), crate::artifact::ooxml::PPTX_TYPE),
         "pdf" => (deck::pdf(&deck), "application/pdf"),
         _ => return err(StatusCode::NOT_FOUND, "decks export as pptx or pdf"),
     };

@@ -2,7 +2,7 @@
 //! records the loop writes itself, as the rich-answer tools are, since an
 //! artifact goes nowhere but to the people its chat was shared with. `edit` is `ui_edit`, which
 //! changes an artifact or a named block of an answer by search and replace.
-use super::ooxml::{self, markup, word::Block, Word};
+use super::ooxml::{self, markup, word::Block, Parts, Word};
 use super::store::{title_of, Write};
 use super::{outline, Body, Format, Kind, Wrote};
 use crate::events::Ev;
@@ -23,21 +23,21 @@ pub const EXPORT: &str = "artifact_export";
 /// The actions' tools, `ui_edit` (edit) among them: run records.
 pub const ACTIONS: [&str; 5] = [CREATE, docs::EDIT_TOOL, READ, LIST, EXPORT];
 
-const MADE: &str = "Make an artifact: a file the person keeps, opens and edits in the app. format is the file asked for: docx, a Word document (the default for a document), or md, a Markdown file. text is its content, written as an answer is, Markdown marks with magnus-ui blocks for charts and data; a Word document is built from it once and is a Word file from then on. title defaults to its first heading.";
-const EDITED: &str = "Change an artifact, or a named magnus-ui or magnus-html block of an answer, by search and replace: find must appear exactly once in it. A Word document is searched as read shows it, and the change is written into its file.";
+const MADE: &str = "Make an artifact: a file the person keeps, opens and edits in the app. format is the file asked for: docx, a Word document (the default for a document); xlsx, a spreadsheet; pptx, a presentation; or md, a Markdown file. text is its content in markup, built into that file once; from then on the artifact is the file. A Word document or Markdown file is written as an answer is, Markdown marks with magnus-ui blocks for charts and data. A spreadsheet is, for each sheet, a `## sheet name` line over a Markdown table whose first row is the header; a cell starting with = is an Excel formula. A presentation is its slides apart by --- lines, each a `# title` line then a `## subtitle`, `- item` lines, a `> quote`, a table or plain text. title defaults to its first heading.";
+const EDITED: &str = "Change an artifact, or a named magnus-ui or magnus-html block of an answer, by search and replace: find must appear exactly once in it. A Word document, spreadsheet or presentation is searched as read shows it, and the change is written into its file.";
 const READS: &str = "An artifact's outline, its headings and named blocks with their sizes; with section, the text under that heading.";
 const LISTS: &str = "The person's artifacts and those shared with them, the last changed first.";
-const EXPORTS: &str = "Put a copy of an artifact in the person's files as a pdf, docx (Word) or md file.";
+const EXPORTS: &str = "Put a copy of an artifact in the person's files: as its own file (docx, xlsx, pptx or md), as md, or as a pdf.";
 
 pub fn specs() -> Vec<ToolSpec> {
     let s = json!({ "type": "string" });
     let spec = |name: &str, description: &str, props: Value, required: &[&str]| ToolSpec { name: name.into(), description: description.into(), input_schema: obj(props, required) };
     vec![
-        spec(CREATE, MADE, json!({ "title": s, "text": s, "format": { "type": "string", "enum": ["pdf", "docx", "md"] } }), &["text"]),
+        spec(CREATE, MADE, json!({ "title": s, "text": s, "format": { "type": "string", "enum": ["pdf", "docx", "xlsx", "pptx", "md"] } }), &["text"]),
         spec(docs::EDIT_TOOL, EDITED, json!({ "id": s, "find": s, "replace": s }), &["id", "find", "replace"]),
         spec(READ, READS, json!({ "id": s, "section": s }), &["id"]),
         spec(LIST, LISTS, json!({}), &[]),
-        spec(EXPORT, EXPORTS, json!({ "id": s, "format": { "type": "string", "enum": ["pdf", "docx", "md"] } }), &["id", "format"]),
+        spec(EXPORT, EXPORTS, json!({ "id": s, "format": { "type": "string", "enum": ["pdf", "docx", "xlsx", "pptx", "md"] } }), &["id", "format"]),
     ]
 }
 
@@ -74,22 +74,33 @@ fn s_id(input: &Value) -> &str {
 }
 
 /// Content as Magnus wrote it, as the file asked for: a Markdown file's
-/// text, or a Word document built from it. What does not draw is refused.
+/// text, or the Office file built from its markup. What does not draw, and a
+/// spreadsheet or presentation with nothing in it, is refused.
 pub(super) fn made(person: &str, title: Option<&str>, text: &str, format: &str) -> Result<Body, String> {
-    if format == "md" {
+    let format = match format {
+        "" => Format::Docx,
+        f => Format::of_ext(f).ok_or_else(|| format!("an artifact is a docx, xlsx, pptx or md file, not {f:?}"))?,
+    };
+    if format == Format::Md {
         return Ok(Body::Md(text.to_string()));
     }
-    if format != "docx" && !format.is_empty() {
-        return Err(format!("an artifact is a docx or md file, not {format:?}"));
-    }
-    if docs::fences(text).iter().any(|f| f.html) {
-        return Err("a Word document's blocks are magnus-ui; magnus-html stays in answers".into());
-    }
-    if let Some(why) = docs::problems(text, person, &[]) {
-        return Err(why);
+    if format == Format::Docx {
+        if docs::fences(text).iter().any(|f| f.html) {
+            return Err("a Word document's blocks are magnus-ui; magnus-html stays in answers".into());
+        }
+        if let Some(why) = docs::problems(text, person, &[]) {
+            return Err(why);
+        }
     }
     let title = title.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| title_of(text), String::from);
-    Ok(Body::word_from_markup(&title, text))
+    let parts = Parts::of_markup(format, &title, text).ok_or("that is not an Office file's markup")?;
+    if parts.is_empty() && format != Format::Docx {
+        return Err(match format {
+            Format::Xlsx => "a spreadsheet's text is a `## sheet name` line over a Markdown table, and no table was found".into(),
+            _ => "a presentation's text is its slides, each starting with a `# title` line, and none was found".into(),
+        });
+    }
+    Ok(Body::of_parts(&title, &parts))
 }
 
 /// A Word document changed by search and replace in its markup (what
@@ -155,7 +166,14 @@ impl Kernel {
         };
         let new = match &body {
             Body::Md(text) => docs::edited(text, find, replace).map(Body::Md),
-            Body::Docx(_) => word_edited(&body.word().unwrap_or_default(), find, replace).map(|w| Body::Docx(ooxml::docx(&title, &w))),
+            Body::Office(..) => match body.parts() {
+                Some(Parts::Word(w)) => word_edited(&w, find, replace).map(Parts::Word),
+                Some(p) => {
+                    docs::edited(&p.markup(), find, replace).and_then(|new| Parts::of_markup(p.format(), &title, &new).ok_or_else(|| "its markup does not read back".into()))
+                }
+                None => Err("its file could not be read".into()),
+            }
+            .map(|p| Body::of_parts(&title, &p)),
         };
         Ok(match new {
             Ok(body) => said(self.artifact_edit(id, head, Write { person: &run.person, run: Some(run), title: None, body }).await?),
@@ -201,17 +219,22 @@ impl Kernel {
         let Some((title, body)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.title.clone(), a.body.clone()))) else {
             return Ok((format!("There is no artifact {id}."), true, None));
         };
+        let own = body.format();
         let (bytes, media_type) = match format {
-            "pdf" => match self.artifact_pdf(&run.id, &run.person, &body.markup()).await {
-                Ok(pdf) => (pdf, "application/pdf"),
-                Err(e) => return Ok((format!("The PDF could not be made: {e:#}."), true, None)),
-            },
-            "docx" => match &body {
-                Body::Docx(b) => (b.clone(), ooxml::DOCX_TYPE),
-                Body::Md(t) => (ooxml::docx(&title, &markup::word_of(t)), ooxml::DOCX_TYPE),
-            },
+            "pdf" => {
+                let made = match body.parts() {
+                    Some(Parts::Slides(d)) => Ok(crate::ui::deck::pdf(&serde_json::to_value(&d).unwrap_or_default())),
+                    _ => self.artifact_pdf(&run.id, &run.person, &body.markup()).await,
+                };
+                match made {
+                    Ok(pdf) => (pdf, "application/pdf"),
+                    Err(e) => return Ok((format!("The PDF could not be made: {e:#}."), true, None)),
+                }
+            }
             "md" => (body.markup().into_bytes(), Format::Md.media_type()),
-            other => return Ok((format!("An artifact exports as pdf, docx or md, not {other:?}."), true, None)),
+            f if Format::of_ext(f) == Some(own) => (body.bytes().to_vec(), own.media_type()),
+            "docx" if own == Format::Md => (ooxml::docx(&title, &markup::word_of(&body.markup())), ooxml::DOCX_TYPE),
+            other => return Ok((format!("{title} is a {}: it exports as {}, md or pdf, not {other:?}.", own.name(), own.ext()), true, None)),
         };
         let (out, name, size) = (new_id("out"), file_name(&title, format), bytes.len());
         let data_b64 = base64::engine::general_purpose::STANDARD.encode(bytes);

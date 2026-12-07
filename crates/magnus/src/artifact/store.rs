@@ -1,9 +1,9 @@
 //! Writing an artifact. A change is made on a base version and lands as the
 //! version after the head; one made on an older base merges by paragraph
-//! with whatever landed since, as a co-edited text file does: a Word
-//! document's paragraphs are its blocks. Changes land one at a time
+//! with whatever landed since, as a co-edited text file does: an Office
+//! file's paragraphs are its blocks, sheet rows or slides. Changes land one at a time
 //! (`WRITES`), so two never land on the same head.
-use super::ooxml::{self, word::Block, Word};
+use super::ooxml;
 use super::{Body, Change, Kind, MAX_ARTIFACT_BYTES, MAX_TITLE_CHARS};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
@@ -72,16 +72,16 @@ fn refusal(w: &Write<'_>) -> Option<String> {
             }
             crate::ui::docs::problems(text, w.person, &[])
         }
-        Body::Docx(bytes) => ooxml::word::read(bytes).is_none().then(|| "that is not a Word document".into()),
+        Body::Office(f, _) => w.body.parts().is_none().then(|| format!("that is not a {}", f.name())),
     }
 }
 
-/// A version as lines that merge by paragraph: a Markdown file's text, or a
-/// Word document's blocks, one to a paragraph.
+/// A version as lines that merge by paragraph: a Markdown file's text, or
+/// an Office file's units (a block, a sheet's row, a slide), one to a paragraph.
 fn lines(b: &Body) -> String {
     match b {
         Body::Md(t) => t.clone(),
-        Body::Docx(_) => b.word().unwrap_or_default().blocks.iter().filter_map(|x| serde_json::to_string(x).ok()).collect::<Vec<_>>().join("\n\n"),
+        Body::Office(..) => b.parts().map(|p| p.units()).unwrap_or_default().join("\n\n"),
     }
 }
 
@@ -89,10 +89,7 @@ fn lines(b: &Body) -> String {
 fn from_lines(like: &Body, merged: String, title: &str) -> Option<Body> {
     match like {
         Body::Md(_) => Some(Body::Md(merged)),
-        Body::Docx(_) => {
-            let blocks: Option<Vec<Block>> = merged.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).ok()).collect();
-            Some(Body::Docx(ooxml::docx(title, &Word { blocks: blocks? })))
-        }
+        Body::Office(f, _) => ooxml::Parts::of_units(*f, merged.lines().filter(|l| !l.trim().is_empty())).map(|p| Body::of_parts(title, &p)),
     }
 }
 
@@ -161,7 +158,7 @@ impl Kernel {
             let Some(seq) = base_seq.filter(|_| base < head) else { return Ok(Wrote::Refused(format!("{id} has no version {base}; it is at {head}"))) };
             let was = self.artifact_body_at(seq, &head_title).await?.context("an artifact's base version is gone")?;
             match merge::merge(Format::Text, lines(&was).as_bytes(), lines(&w.body).as_bytes(), lines(&head_body).as_bytes(), &Choices::new()) {
-                Merged::Clean(b) => (from_lines(&head_body, String::from_utf8_lossy(&b).into_owned(), &head_title).context("a merged Word document reads back")?, true),
+                Merged::Clean(b) => (from_lines(&head_body, String::from_utf8_lossy(&b).into_owned(), &head_title).context("a merged file reads back")?, true),
                 Merged::Conflicts(conflicts) => return Ok(Wrote::Conflicts { head, conflicts }),
             }
         };

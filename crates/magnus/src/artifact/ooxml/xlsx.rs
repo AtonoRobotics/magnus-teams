@@ -1,5 +1,7 @@
-//! A spreadsheet from a table: one sheet, the first row its bold header,
-//! numbers kept as numbers so they sum and sort in Excel.
+//! A spreadsheet written from its sheets (`sheet::Workbook`): each sheet's
+//! first row its bold header, numbers kept as numbers so they sum and sort
+//! in Excel, and a cell starting with `=` a formula.
+use super::sheet::{Sheet, Workbook};
 use super::{rels, xml, zip, HEAD};
 
 pub const XLSX_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -51,6 +53,12 @@ fn kept(s: &str) -> String {
 
 /// The .xlsx file for a table titled `title`.
 pub fn xlsx(title: &str, rows: &[Vec<String>]) -> Vec<u8> {
+    workbook(&Workbook { sheets: vec![Sheet { name: title.to_string(), rows: rows.to_vec() }] })
+}
+
+/// One sheet's XML: its first row the bold header, a cell starting with `=`
+/// a formula, numbers kept as numbers.
+fn sheet_xml(rows: &[Vec<String>]) -> String {
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     let widths: String = (0..cols)
         .map(|c| {
@@ -64,8 +72,13 @@ pub fn xlsx(title: &str, rows: &[Vec<String>]) -> Vec<u8> {
         for (c, cell) in row.iter().enumerate() {
             let at = format!("{}{}", column(c), r + 1);
             let style = if r == 0 { r#" s="1""# } else { "" };
+            if let Some(f) = cell.strip_prefix('=').filter(|f| !f.trim().is_empty()) {
+                data.push_str(&format!(r#"<c r="{at}"{style}><f>{}</f></c>"#, kept(f)));
+                continue;
+            }
             match number(cell).filter(|_| r > 0) {
                 Some(n) => data.push_str(&format!(r#"<c r="{at}"{style}><v>{n}</v></c>"#)),
+                None if cell.is_empty() => {}
                 None => data.push_str(&format!(r#"<c r="{at}"{style} t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#, kept(cell))),
             }
         }
@@ -77,23 +90,48 @@ pub fn xlsx(title: &str, rows: &[Vec<String>]) -> Vec<u8> {
     } else {
         ""
     };
-    let sheet = format!(r#"{HEAD}<worksheet xmlns="{MAIN}">{frozen}{cols_xml}<sheetData>{data}</sheetData></worksheet>"#);
-    let workbook =
-        format!(r#"{HEAD}<workbook xmlns="{MAIN}" xmlns:r="{}"><sheets><sheet name="{}" sheetId="1" r:id="rId1"/></sheets></workbook>"#, super::REL, xml(&sheet_name(title)));
+    format!(r#"{HEAD}<worksheet xmlns="{MAIN}">{frozen}{cols_xml}<sheetData>{data}</sheetData></worksheet>"#)
+}
+
+/// The .xlsx file of a workbook, a sheet per sheet. Excel works out its
+/// formulas when it opens it.
+pub fn workbook(wb: &Workbook) -> Vec<u8> {
+    let empty = [Sheet { name: "Sheet1".into(), rows: vec![] }];
+    let sheets: &[Sheet] = if wb.sheets.is_empty() { &empty } else { &wb.sheets };
+    let mut names: Vec<String> = vec![];
+    for s in sheets {
+        let base = sheet_name(&s.name);
+        let mut name = base.clone();
+        let mut n = 2;
+        while names.iter().any(|x| x.eq_ignore_ascii_case(&name)) {
+            let tail = format!(" {n}");
+            name = format!("{}{tail}", base.chars().take(MAX_SHEET_NAME_CHARS - tail.len()).collect::<String>());
+            n += 1;
+        }
+        names.push(name);
+    }
+    let listed: String = names.iter().enumerate().map(|(i, n)| format!(r#"<sheet name="{}" sheetId="{}" r:id="rId{}"/>"#, xml(n), i + 1, i + 1)).collect();
+    let workbook = format!(r#"{HEAD}<workbook xmlns="{MAIN}" xmlns:r="{}"><sheets>{listed}</sheets><calcPr fullCalcOnLoad="1"/></workbook>"#, super::REL);
     let styles = format!(
         r#"{HEAD}<styleSheet xmlns="{MAIN}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>"#
     );
+    let overrides: String = (1..=sheets.len())
+        .map(|i| format!(r#"<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>"#))
+        .collect();
     let types = format!(
-        r#"{HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#
+        r#"{HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>{overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#
     );
-    zip(&[
-        ("[Content_Types].xml".into(), types),
+    let mut book_rels: Vec<(&str, String)> = (1..=sheets.len()).map(|i| ("worksheet", format!("worksheets/sheet{i}.xml"))).collect();
+    book_rels.push(("styles", "styles.xml".into()));
+    let mut files = vec![
+        ("[Content_Types].xml".to_string(), types),
         ("_rels/.rels".into(), rels(&[("officeDocument", "xl/workbook.xml".into())])),
         ("xl/workbook.xml".into(), workbook),
-        ("xl/_rels/workbook.xml.rels".into(), rels(&[("worksheet", "worksheets/sheet1.xml".into()), ("styles", "styles.xml".into())])),
-        ("xl/worksheets/sheet1.xml".into(), sheet),
+        ("xl/_rels/workbook.xml.rels".into(), rels(&book_rels)),
         ("xl/styles.xml".into(), styles),
-    ])
+    ];
+    files.extend(sheets.iter().enumerate().map(|(i, s)| (format!("xl/worksheets/sheet{}.xml", i + 1), sheet_xml(&s.rows))));
+    zip(&files)
 }
 
 #[cfg(test)]

@@ -69,7 +69,10 @@ fn slide_xml(slide: &Value) -> String {
     let (title, body) = plain(slide);
     let heading = text_box(2, MARGIN_EMU, 1_200_000, TITLE_SIZE_PT, true, &[title]);
     let rest = text_box(3, MARGIN_EMU + 1_400_000, SLIDE_HEIGHT_EMU - 2 * MARGIN_EMU - 1_400_000, BODY_SIZE_PT, false, &body);
-    format!(r#"{HEAD}<p:sld {NS}><p:cSld><p:spTree>{GROUP}{heading}{rest}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#)
+    // The slide is named by its layout, so a presentation kept as its file
+    // reads back as the slides it was (`artifact::ooxml::slides::read`).
+    let layout = xml(str_of(slide, "layout"));
+    format!(r#"{HEAD}<p:sld {NS}><p:cSld name="{layout}"><p:spTree>{GROUP}{heading}{rest}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#)
 }
 
 const THEME_COLORS: &str = r#"<a:dk1><a:srgbClr val="1C1C1E"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="3F3F44"/></a:dk2><a:lt2><a:srgbClr val="F6F6F3"/></a:lt2><a:accent1><a:srgbClr val="3B5BDB"/></a:accent1><a:accent2><a:srgbClr val="C2410C"/></a:accent2><a:accent3><a:srgbClr val="0F766E"/></a:accent3><a:accent4><a:srgbClr val="7C3AED"/></a:accent4><a:accent5><a:srgbClr val="A16207"/></a:accent5><a:accent6><a:srgbClr val="BE123C"/></a:accent6><a:hlink><a:srgbClr val="3B5BDB"/></a:hlink><a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>"#;

@@ -45,24 +45,50 @@ pub enum Kind {
 pub enum Format {
     /// A Word document.
     Docx,
+    /// An Excel spreadsheet.
+    Xlsx,
+    /// A PowerPoint presentation.
+    Pptx,
     /// A Markdown file.
     Md,
 }
 
 impl Format {
+    /// Every format, as the tool and the routes name them.
+    pub const ALL: [Format; 4] = [Format::Docx, Format::Xlsx, Format::Pptx, Format::Md];
+
     /// Its file name's extension.
     pub fn ext(self) -> &'static str {
         match self {
             Format::Docx => "docx",
+            Format::Xlsx => "xlsx",
+            Format::Pptx => "pptx",
             Format::Md => "md",
         }
+    }
+
+    /// The format a file name's extension names.
+    pub fn of_ext(ext: &str) -> Option<Format> {
+        Format::ALL.into_iter().find(|f| f.ext() == ext)
     }
 
     /// Its media type.
     pub fn media_type(self) -> &'static str {
         match self {
             Format::Docx => ooxml::DOCX_TYPE,
+            Format::Xlsx => ooxml::XLSX_TYPE,
+            Format::Pptx => ooxml::PPTX_TYPE,
             Format::Md => "text/markdown; charset=utf-8",
+        }
+    }
+
+    /// What it is called, for the person and the model.
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Docx => "Word document",
+            Format::Xlsx => "spreadsheet",
+            Format::Pptx => "presentation",
+            Format::Md => "Markdown file",
         }
     }
 }
@@ -70,14 +96,16 @@ impl Format {
 /// What a version holds: the file itself.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
-    Docx(Vec<u8>),
+    /// An Office file (Word, Excel or PowerPoint) and its bytes.
+    Office(Format, Vec<u8>),
+    /// A Markdown file's text.
     Md(String),
 }
 
 impl Body {
     pub fn format(&self) -> Format {
         match self {
-            Body::Docx(_) => Format::Docx,
+            Body::Office(f, _) => *f,
             Body::Md(_) => Format::Md,
         }
     }
@@ -85,26 +113,31 @@ impl Body {
     /// The file's bytes.
     pub fn bytes(&self) -> &[u8] {
         match self {
-            Body::Docx(b) => b,
+            Body::Office(_, b) => b,
             Body::Md(t) => t.as_bytes(),
         }
     }
 
-    /// A Word document's parts, read from its file.
-    pub fn word(&self) -> Option<ooxml::Word> {
+    /// An Office file's parts, read from it.
+    pub fn parts(&self) -> Option<ooxml::Parts> {
         match self {
-            Body::Docx(b) => ooxml::word::read(b),
+            Body::Office(f, b) => ooxml::Parts::read(*f, b),
             Body::Md(_) => None,
         }
     }
 
-    /// Its content as Magnus reads and writes it: a Markdown file's text, a
-    /// Word document's paragraphs in the markup it was written in.
+    /// Its content as Magnus reads and writes it: a Markdown file's text, an
+    /// Office file's parts in the markup it was written in.
     pub fn markup(&self) -> String {
         match self {
             Body::Md(t) => t.clone(),
-            Body::Docx(_) => self.word().map(|w| ooxml::markup::markup_of(&w)).unwrap_or_default(),
+            Body::Office(..) => self.parts().map(|p| p.markup()).unwrap_or_default(),
         }
+    }
+
+    /// The Office file written from its parts.
+    pub fn of_parts(title: &str, parts: &ooxml::Parts) -> Body {
+        Body::Office(parts.format(), parts.file(title))
     }
 
     /// The version a change carries: its file, or, from before documents
@@ -113,20 +146,20 @@ impl Body {
     fn of_change(format: Option<Format>, file: &str, text: &str, title: &str) -> Body {
         match format {
             Some(Format::Md) => Body::Md(text.to_string()),
-            Some(Format::Docx) => Body::Docx(base64::engine::general_purpose::STANDARD.decode(file).unwrap_or_default()),
+            Some(f) => Body::Office(f, base64::engine::general_purpose::STANDARD.decode(file).unwrap_or_default()),
             None => Body::word_from_markup(title, text),
         }
     }
 
     /// A Word document built from the markup Magnus writes.
     pub(crate) fn word_from_markup(title: &str, markup: &str) -> Body {
-        Body::Docx(ooxml::docx(title, &ooxml::markup::word_of(markup)))
+        Body::Office(Format::Docx, ooxml::docx(title, &ooxml::markup::word_of(markup)))
     }
 
     /// How a change stores it: (format, file, text).
     pub(super) fn stored(&self) -> (Option<Format>, String, String) {
         match self {
-            Body::Docx(b) => (Some(Format::Docx), base64::engine::general_purpose::STANDARD.encode(b), String::new()),
+            Body::Office(f, b) => (Some(*f), base64::engine::general_purpose::STANDARD.encode(b), String::new()),
             Body::Md(t) => (Some(Format::Md), String::new(), t.clone()),
         }
     }

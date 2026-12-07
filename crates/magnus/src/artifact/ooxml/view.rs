@@ -59,7 +59,7 @@ impl<'a> Zip<'a> {
         Some(Zip { bytes, entries })
     }
 
-    fn names(&self) -> impl Iterator<Item = &str> {
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|e| e.0.as_str())
     }
 
@@ -225,14 +225,14 @@ fn word(xml: &str) -> String {
 }
 
 /// Parts named `<dir><stem><n>.xml`, in number order.
-fn numbered<'z>(parts: &'z Zip, dir: &str, stem: &str) -> Vec<&'z str> {
+pub(super) fn numbered<'z>(parts: &'z Zip, dir: &str, stem: &str) -> Vec<&'z str> {
     let mut found: Vec<(u32, &str)> = parts.names().filter_map(|n| Some((n.strip_prefix(dir)?.strip_prefix(stem)?.strip_suffix(".xml")?.parse().ok()?, n))).collect();
     found.sort();
     found.into_iter().map(|(_, n)| n).collect()
 }
 
 /// The texts of `<t>` elements inside each `item` element.
-fn texts_in(xml: &str, item: &str, text: &str) -> Vec<String> {
+pub(super) fn texts_in(xml: &str, item: &str, text: &str) -> Vec<String> {
     let (mut all, mut now, mut inside) = (Vec::new(), String::new(), false);
     for bit in bits(xml) {
         match bit {
@@ -247,7 +247,7 @@ fn texts_in(xml: &str, item: &str, text: &str) -> Vec<String> {
 }
 
 /// A column's number from a cell reference: A1 is 0, AB7 is 27.
-fn column(r: &str) -> usize {
+pub(super) fn column(r: &str) -> usize {
     r.chars().take_while(char::is_ascii_alphabetic).fold(0, |n, c| n * 26 + (c.to_ascii_uppercase() as usize - 'A' as usize + 1)).saturating_sub(1)
 }
 

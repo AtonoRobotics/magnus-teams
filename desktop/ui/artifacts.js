@@ -3,16 +3,27 @@
 // the panel beside a chat, and the cards an answer shows for the artifacts
 // its run made or changed, which open it there. A document is edited where
 // it is shown; edits are made on the version opened, one made on an older
-// version merges on the server, and one that conflicts is not saved. A Word
-// document is drawn from its file's parts and saved as a new .docx
-// (WordDoc); a Markdown file is its text (decisions/2026-12-06-a-document-is-its-file.md).
+// version merges on the server, and one that conflicts is not saved. An
+// Office file is drawn from its file's parts and saved as a new file of its
+// kind: a Word document (WordDoc), a spreadsheet (SheetDoc), a presentation
+// (SlideDoc). A Markdown file is its text
+// (decisions/2026-12-06-every-artifact-is-its-file.md).
 "use strict";
 
-/** @typedef {{ id: string, title: string, kind: string, format: "docx"|"md", version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
-/** @typedef {{ word?: Word, text?: string }} ArtifactVersion a version as the server draws it: a Word document's parts or a Markdown file's text */
+/** @typedef {{ id: string, title: string, kind: string, format: "docx"|"xlsx"|"pptx"|"md", version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
+/** @typedef {{ word?: Word, sheet?: Workbook, slides?: Deck, text?: string }} ArtifactVersion a version as the server draws it: an Office file's parts or a Markdown file's text */
 /** @typedef {{ id: string, title: string, version: number }} ArtifactCard */
 
 const Artifacts = (() => {
+  /** Each kind of Office file, by the key the server sends its parts under. */
+  const OFFICE = /** @type {Record<"word"|"sheet"|"slides", { page: (p: any, title: string) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string) => boolean }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc });
+  /** Which Office kind a version is, if one. @param {ArtifactVersion} v @returns {"word"|"sheet"|"slides"|undefined} */
+  const kindOf = v => /** @type {const} */ (["word", "sheet", "slides"]).find(k => v[k]);
+  /** The kind an artifact's format is, for its bar. @param {Artifact} a */
+  const barOf = a => /** @type {const} */ ({ docx: "word", xlsx: "sheet", pptx: "slides", md: "md" })[a.format] || "word";
+  /** What each format downloads as. */
+  const FILE_NAMES = { docx: "the Word document", xlsx: "the spreadsheet", pptx: "the presentation", md: "the Markdown file" };
+
   /** One line that opens an artifact; `beside` opens it in the panel by the chat. @param {string} id @param {string} title @param {string} meta @param {boolean} [beside] */
   const line = (id, title, meta, beside) => `<div class="answer-work-line" data-work-state="done"><a class="answer-work-main" href="#/artifact/${enc(id)}"${beside ? ` data-open="artifact:${esc(id)}"` : ""}><span class="step-mark">▤</span><span class="answer-work-summary">${esc(title)}</span><span class="answer-work-meta">${esc(meta)}</span></a></div>`;
 
@@ -32,12 +43,13 @@ const Artifacts = (() => {
   }
 
   /**
-   * The page, in a frame whose scripts are off: a Word document as Word
-   * prints it, a Markdown file as Compose draws it.
+   * The page, in a frame whose scripts are off: an Office file as its
+   * program shows it, a Markdown file as Compose draws it.
    * @param {ArtifactVersion} v @param {string} title @param {boolean} [printing]
    */
-  const pageOf = (v, title, printing) => v.word ? WordDoc.page(v.word, title)
-    : printing ? ArtifactRender.documentOf(String(v.text || ""), fontCss(), undefined, "light") : ArtifactRender.documentOf(String(v.text || ""), fontCss(), ...look());
+  const pageOf = (v, title, printing) => { const k = kindOf(v); return k ? OFFICE[k].page(v[k], title) : pageOfText(v, printing); };
+  /** @param {ArtifactVersion} v @param {boolean} [printing] */
+  const pageOfText = (v, printing) => printing ? ArtifactRender.documentOf(String(v.text || ""), fontCss(), undefined, "light") : ArtifactRender.documentOf(String(v.text || ""), fontCss(), ...look());
 
   /** Prints the drawn page: the system's dialog saves it as a PDF too. @param {ArtifactVersion} v @param {string} title */
   function print(v, title) {
@@ -49,7 +61,7 @@ const Artifacts = (() => {
   }
 
   /** Its words, for the clipboard. @param {ArtifactVersion} v */
-  const wordsOf = v => v.word ? WordDoc.plain(v.word) : String(v.text || "");
+  const wordsOf = v => { const k = kindOf(v); return k ? OFFICE[k].plain(v[k]) : String(v.text || ""); };
 
   /** Who made it and which version, in one line. @param {Artifact} a */
   const metaOf = a => `${a.owner ? `Shared by ${esc(a.owner)} · ` : a.shared ? "Shared · " : ""}Changed ${esc(new Date(a.changed).toLocaleString())}`;
@@ -61,9 +73,9 @@ const Artifacts = (() => {
    * @param {Artifact} a @param {string} extra
    */
   const actions = (a, extra) => {
-    const more = [["copy", "Copy", "Copy its text"], ["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["download", "Download", a.format === "md" ? "Download the Markdown file" : "Download the Word document"], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
+    const more = [["copy", "Copy", "Copy its text"], ["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["download", "Download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
       .map(([k, l, full]) => `<button type="button" class="link small" data-art="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("");
-    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${ArtifactFormat.html(a.format !== "md")}`;
+    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${ArtifactFormat.html(barOf(a))}`;
   };
 
   /** The page itself, in a frame whose scripts are off; the source box is for a Markdown file with charts or tables of data, whose blocks only its text can change. @param {Artifact} a */
@@ -79,8 +91,8 @@ const Artifacts = (() => {
   /**
    * Draws the page into its frame and wires the actions. Edit makes the page
    * itself editable where it is, in the panel or on the page, not in a
-   * window of its own (owner, 2026-12-06). A Word document is read back
-   * into its parts and saved as a new .docx; a Markdown file with magnus-ui
+   * window of its own (owner, 2026-12-06). An Office file is read back
+   * into its parts and saved as a new file of its kind; a Markdown file with magnus-ui
    * blocks is edited as its text, in the same place.
    * @param {HTMLElement} root @param {string} id @param {Artifact} a @param {ArtifactVersion} current
    * @param {{ reopen: () => void, gone: () => void }} after what follows a save and a delete
@@ -94,17 +106,18 @@ const Artifacts = (() => {
     const btn = (/** @type {string} */ k) => /** @type {HTMLButtonElement} */ (root.querySelector(`[data-art="${k}"]`));
     const act = (/** @type {string} */ k, /** @type {() => void} */ f) => btn(k)?.addEventListener("click", f);
     const text = String(current.text || "");
-    const blocks = !current.word && typeof UiSpec !== "undefined" && UiSpec.split(text).some((/** @type {{kind: string}} */ p) => p.kind === "ui");
+    const kind = kindOf(current);
+    const blocks = !kind && typeof UiSpec !== "undefined" && UiSpec.split(text).some((/** @type {{kind: string}} */ p) => p.kind === "ui");
     /** What the page holds now, in the form it is saved in. @returns {ArtifactVersion} */
     const edited = () => {
       if (blocks) return { text: source.value };
       const body = /** @type {Document} */ (frame.contentDocument).body;
-      return current.word ? { word: WordDoc.read(body, current.word) } : { text: markdownOf(/** @type {Document} */ (frame.contentDocument)) };
+      return kind ? { [kind]: OFFICE[kind].read(body, current[kind]) } : { text: markdownOf(/** @type {Document} */ (frame.contentDocument)) };
     };
     // Each save is made on the version the one before it left, so a
     // person's own saves never conflict.
     let base = a.version, editing = false, before = "", shown = a.version;
-    ArtifactFormat.wire(root, frame);
+    ArtifactFormat.wire(root, frame, kind && OFFICE[kind].act);
     const versions = /** @type {HTMLElement|null} */ (root.querySelector(".art-versions"));
     const mode = (/** @type {boolean} */ on) => {
       editing = on;
@@ -177,8 +190,8 @@ const Artifacts = (() => {
       if ($("#msg") && /^#\/chat\//.test(location.hash)) fill(); else { location.hash = "#/chat/new"; setTimeout(fill, 0); }
     });
     act("print", () => print(shown === a.version ? current : older, a.title));
-    // The file itself, as it is kept: the .docx a Word document is, the .md a Markdown file is.
-    act("download", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/file`, `${slug}.${a.format === "md" ? "md" : "docx"}`)}`); } catch (e) { toast(e.message); } });
+    // The file itself, as it is kept: the .docx, .xlsx, .pptx or .md it is.
+    act("download", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/file`, `${slug}.${a.format || "docx"}`)}`); } catch (e) { toast(e.message); } });
     act("delete", async () => {
       if (!await ask(a.shared ? `Delete “${a.title}” and all its versions, for everyone it is shared with?` : `Delete “${a.title}” and all its versions?`, "Delete", true)) return;
       try { await Server.artifacts.remove(id); toast("Deleted."); after.gone(); } catch (e) { toast(e.message); }
@@ -186,7 +199,7 @@ const Artifacts = (() => {
   }
 
   /** A version as the server sent it. @param {ArtifactVersion} got @returns {ArtifactVersion} */
-  const versionOf = got => got.word ? { word: got.word } : { text: String(got.text || "") };
+  const versionOf = got => { const k = kindOf(got); return k ? { [k]: got[k] } : { text: String(got.text || "") }; };
 
   /** The Artifacts page's own view of one, as a whole page. @param {HTMLElement} main @param {string} id */
   async function show(main, id) {

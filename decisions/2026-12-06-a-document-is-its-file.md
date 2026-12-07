@@ -29,5 +29,5 @@ Choice:
   as text did.
 - Documents made before this were Markdown. They are read as Word documents
   made from that Markdown, the same file their Word download gave.
-- Spreadsheets and slides keep coming from `deliver_file` as files for now;
-  making and editing them in place as artifacts (xlsx, pptx) is next.
+- Spreadsheets and slides became their files the same day
+  (2026-12-06-every-artifact-is-its-file.md).

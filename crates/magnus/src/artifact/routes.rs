@@ -40,7 +40,7 @@ fn listed(k: &Kernel, person: &str, a: &super::Artifact) -> serde_json::Value {
     v
 }
 
-/// The file itself: a Word document's .docx, a Markdown file's text.
+/// The file itself: a .docx, .xlsx or .pptx, or a Markdown file's text.
 async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
     let Some((title, body)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.body.clone()))) else { return err(StatusCode::NOT_FOUND, NONE) };
     let name = super::tool::file_name(&title, body.format().ext());
@@ -48,11 +48,13 @@ async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Respons
     ([(header::CONTENT_TYPE, body.format().media_type().to_string()), (header::CONTENT_DISPOSITION, disposition)], body.bytes().to_vec()).into_response()
 }
 
-/// A version as the app draws it: a Word document's parts, a Markdown file's text.
+/// A version as the app draws it: an Office file's parts (`{"word": …}`,
+/// `{"sheet": …}` or `{"slides": …}`), a Markdown file's text.
 fn drawn(body: &Body) -> serde_json::Value {
-    match body {
-        Body::Docx(_) => json!({ "word": body.word().unwrap_or_default() }),
-        Body::Md(t) => json!({ "text": t }),
+    match (body, body.parts()) {
+        (Body::Md(t), _) => json!({ "text": t }),
+        (_, Some(parts)) => serde_json::to_value(parts).unwrap_or_default(),
+        (_, None) => json!({ "text": "" }),
     }
 }
 
@@ -98,12 +100,12 @@ struct Made {
     title: Option<String>,
     /// Its content written as an answer is.
     text: String,
-    /// docx (the default) or md.
+    /// docx (the default), xlsx, pptx or md.
     #[serde(default)]
     format: Option<Format>,
 }
 
-/// A new version: a Word document's parts, or a Markdown file's text.
+/// A new version: an Office file's parts, or a Markdown file's text.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Written {
@@ -112,6 +114,10 @@ struct Written {
     title: Option<String>,
     #[serde(default)]
     word: Option<Word>,
+    #[serde(default)]
+    sheet: Option<ooxml::sheet::Workbook>,
+    #[serde(default)]
+    slides: Option<ooxml::slides::Deck>,
     #[serde(default)]
     text: Option<String>,
 }
@@ -139,10 +145,13 @@ async fn make(State(k): K, Caller(p): Caller, Json(b): Json<Made>) -> Response {
 
 async fn write(State(k): K, Caller(p): Caller, Path(id): Path<String>, Json(b): Json<Written>) -> Response {
     let Some(title) = k.read(|s| s.artifact(&p.id, &id).map(|a| a.title.clone())) else { return err(StatusCode::NOT_FOUND, NONE) };
-    let body = match (b.word, b.text) {
-        (Some(w), None) => Body::Docx(ooxml::docx(b.title.as_deref().unwrap_or(&title), &w)),
-        (None, Some(t)) => Body::Md(t),
-        _ => return err(StatusCode::BAD_REQUEST, "send a Word document's word or a Markdown file's text"),
+    let title = b.title.as_deref().unwrap_or(&title);
+    let body = match (b.word, b.sheet, b.slides, b.text) {
+        (Some(w), None, None, None) => Body::of_parts(title, &ooxml::Parts::Word(w)),
+        (None, Some(wb), None, None) => Body::of_parts(title, &ooxml::Parts::Sheet(wb)),
+        (None, None, Some(d), None) => Body::of_parts(title, &ooxml::Parts::Slides(d)),
+        (None, None, None, Some(t)) => Body::Md(t),
+        _ => return err(StatusCode::BAD_REQUEST, "send one of word, sheet or slides (an Office file's parts), or a Markdown file's text"),
     };
     answered(k.artifact_edit(&id, b.base, Write { person: &p.id, run: None, title: b.title.as_deref(), body }).await)
 }

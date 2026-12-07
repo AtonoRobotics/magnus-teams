@@ -2,19 +2,27 @@
 //! a zip of XML parts, written here with no dependencies, so a real Office
 //! file is made on the server with no Office, LibreOffice or python-docx.
 //! Word documents are `docx` (written from `word::Word`, read back by
-//! `word::read`), spreadsheets `xlsx`; slides (`ui::deck`) use
-//! the same core. Charts are native Office charts (`chart`).
+//! `word::read`), spreadsheets `xlsx` (`sheet::Workbook`), presentations
+//! `pptx` (`slides::Deck`, written by `ui::deck`). Charts are native Office
+//! charts (`chart`). `Parts` is any of the three as the app edits it.
 
 mod chart;
 mod docx;
 pub mod markup;
+mod parts;
+pub mod sheet;
+pub mod slides;
 pub mod view;
 pub mod word;
 mod xlsx;
 
 pub use docx::{docx, DOCX_TYPE};
+pub use parts::Parts;
 pub use word::Word;
-pub use xlsx::{xlsx, XLSX_TYPE};
+pub use xlsx::{workbook, xlsx, XLSX_TYPE};
+
+/// A presentation's media type.
+pub const PPTX_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 pub(crate) const HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
 pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

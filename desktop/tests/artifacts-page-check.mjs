@@ -44,7 +44,11 @@ const scope = vm.createContext({
 });
 let panelDraws = 0, panelClosed = false;
 const copied = [];
-vm.runInContext(readFileSync(`${here}../ui/artifact-format.js`, "utf8"), scope, { filename: "artifact-format.js" });
+for (const f of ["sheet-doc.js", "slide-doc.js", "artifact-format.js"]) vm.runInContext(readFileSync(`${here}../ui/${f}`, "utf8").replace(/^const (\w+) = /m, "var $1 = "), scope, { filename: f });
+// The page's cells as one sheet row (sheet-slide-doc-check.mjs checks the real reading).
+const sheetsActed = [];
+vm.runInContext("SheetDoc", scope).read = body => ({ sheets: [{ name: "Costs", rows: [body.innerHTML.replace(/<[^>]+>/g, " ").trim().split(/\s+/)] }] });
+vm.runInContext("SheetDoc", scope).act = (doc, key) => { sheetsActed.push(key); return key === "row"; };
 vm.runInContext(readFileSync(`${here}../ui/artifacts.js`, "utf8"), scope, { filename: "artifacts.js" });
 const Artifacts = vm.runInContext("Artifacts", scope);
 const click = (root, k) => root.found[`[data-art="${k}"]`].listeners.click();
@@ -154,6 +158,37 @@ await click(vsite, "restore");
 assert.equal(writes.length, writesBefore + 1);
 assert.deepEqual(json(writes.at(-1).word), W(`Plan as version ${now - 1}`), "Restore writes it as the newest");
 assert.match(toasts.at(-1), new RegExp(`Version ${now - 1} restored`));
+
+// A spreadsheet is drawn from its sheets, edited with its own bar (rows,
+// columns, sheets) and saved as its sheets, which the server saves as a new
+// .xlsx; it downloads as the .xlsx it is (owner, 2026-12-06: "do
+// spreadsheets, slides, and all artifacts the same way").
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a4", title: "Budget", format: "xlsx", version, changed: "2026-12-05T00:00:00Z" }, sheet: { sheets: [{ name: "Costs", rows: [["Item", "Cost"]] }] } });
+const xl = el();
+const xv = await Artifacts.view("a4");
+xv.after(xl);
+assert.ok(xv.body.includes('aria-label="Add a row below"') && xv.body.includes('aria-label="Add a sheet"') && !xv.body.includes("Heading 1"), "a spreadsheet's bar is its own");
+assert.ok(xv.body.includes("Download the spreadsheet"));
+click(xl, "edit");
+const xbar = xl.found[".art-format"];
+const xpress = k => xbar.listeners.click({ target: { closest: () => ({ hasAttribute: () => false, getAttribute: () => k }) } });
+const before = commands.length;
+xpress("row"); xpress("undo");
+assert.deepEqual(sheetsActed, ["row", "undo"], "the sheet's own tools act on its page");
+assert.deepEqual(commands.slice(before).map(c => c[0]), ["undo"], "a tool it does not own falls to the page's commands");
+xl.found["iframe.composed"].contentDocument.body.innerHTML = "<td>Item</td><td>Price</td>";
+await click(xl, "save");
+assert.deepEqual(json(writes.at(-1)), { base: version - 1, sheet: { sheets: [{ name: "Costs", rows: [["Item", "Price"]] }] } }, "saved as the spreadsheet's sheets, never as Markdown");
+await click(xl, "download");
+assert.deepEqual(downloads.at(-1), ["/v1/artifacts/a4/file", "budget.xlsx"]);
+
+// A presentation, the same: its own bar, saved as its slides, a .pptx.
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a5", title: "Pilot", format: "pptx", version, changed: "2026-12-05T00:00:00Z" }, slides: { slides: [{ layout: "title", title: "Pilot" }] } });
+const pv = await Artifacts.view("a5");
+assert.ok(pv.body.includes('aria-label="Add a slide after this one"') && pv.body.includes("Download the presentation"));
+const pp = el(); pv.after(pp);
+await click(pp, "download");
+assert.deepEqual(downloads.at(-1), ["/v1/artifacts/a5/file", "pilot.pptx"]);
 
 // A Markdown file is its text: edited and saved as Markdown, downloaded as
 // the .md it is, and its bar has no underline, which Markdown cannot keep.

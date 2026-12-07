@@ -309,3 +309,45 @@ async fn a_delete_answers_without_waiting_on_the_backups() {
     assert!(s.k.read(|st| st.artifact("sam", &id).is_none()), "the artifact was not deleted");
     s.done().await;
 }
+
+/// Spreadsheets and presentations are kept as their files too (owner,
+/// 2026-12-06: "do spreadsheets, slides, and all artifacts the same way"):
+/// made from markup, drawn as their parts, saved from edited parts, and
+/// downloaded as the .xlsx or .pptx they are.
+#[tokio::test]
+async fn spreadsheets_and_presentations_are_their_files() {
+    let s = server().await;
+    let made = |format: &str, text: &str| json!({ "format": format, "text": text });
+    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(made("xlsx", "## Costs\n\n| Item | Cost |\n|---|---|\n| Trucks | 1200 |\n| Sum | =SUM(B2:B2) |\n"))).await;
+    assert_eq!(st, 200, "{v}");
+    let sheet = v["id"].as_str().unwrap().to_string();
+    let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{sheet}"), None).await;
+    assert_eq!((v["artifact"]["format"].as_str(), v["sheet"]["sheets"][0]["rows"][2][1].as_str()), (Some("xlsx"), Some("=SUM(B2:B2)")), "{v}");
+    let mut wb = v["sheet"].clone();
+    wb["sheets"][0]["rows"][1][1] = json!("1300");
+    let (st, v) = call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{sheet}"), Some(json!({ "base": 1, "sheet": wb }))).await;
+    assert_eq!(st, 200, "{v}");
+    let file = s.k.read(|st| st.artifact("sam", &sheet).map(|a| a.body.clone())).unwrap();
+    assert_eq!(file.format(), super::Format::Xlsx);
+    assert!(file.bytes().starts_with(b"PK"), "kept as the .xlsx file");
+    assert!(file.markup().contains("| Trucks | 1300 |"), "{}", file.markup());
+
+    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(made("pptx", "# Pilot\n## Two weeks\n\n---\n\n# Steps\n- Book trucks\n"))).await;
+    assert_eq!(st, 200, "{v}");
+    let deck = v["id"].as_str().unwrap().to_string();
+    let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{deck}"), None).await;
+    assert_eq!(v["slides"]["slides"][1]["items"], json!(["Book trucks"]), "{v}");
+    let mut d = v["slides"].clone();
+    d["slides"][1]["items"] = json!(["Book trucks", "Call the depot"]);
+    assert_eq!(call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{deck}"), Some(json!({ "base": 1, "slides": d }))).await.0, 200);
+    let file = s.k.read(|st| st.artifact("sam", &deck).map(|a| a.body.clone())).unwrap();
+    assert_eq!(file.format(), super::Format::Pptx);
+    assert!(file.markup().contains("- Call the depot"), "{}", file.markup());
+    assert_eq!(call(&s, "sam", Method::POST, "/v1/artifacts", Some(made("xlsx", "No table here."))).await.0, 400, "an empty spreadsheet is refused");
+    assert_eq!(
+        call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{deck}"), Some(json!({ "base": 2, "sheet": wb }))).await.0,
+        400,
+        "a presentation is not saved as a spreadsheet"
+    );
+    s.done().await;
+}

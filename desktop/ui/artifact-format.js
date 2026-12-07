@@ -4,7 +4,9 @@
 // (owner, 2026-12-06: "artifacts need to have formatting and full features
 // like claude"). It acts on the page in the document's frame, whose own
 // scripts are off. A Word document keeps all of it in its .docx; a Markdown
-// file has no underline, so its bar has none.
+// file has no underline, so its bar has none. A spreadsheet's and a
+// presentation's bars are their own (SheetDoc, SlideDoc): rows, columns and
+// sheets; slides and lists.
 "use strict";
 
 const ArtifactFormat = (() => {
@@ -20,14 +22,21 @@ const ArtifactFormat = (() => {
   /** A three-column table with a heading row, to fill in. */
   const TABLE = "<table><thead><tr><th>Column</th><th>Column</th><th>Column</th></tr></thead><tbody><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>";
 
-  /** The bar, hidden until editing starts; a Markdown file's has no underline. @param {boolean} [word] */
-  const html = (word = true) => `<div class="art-format" role="toolbar" aria-label="Formatting" hidden>${TOOLS.filter(([k]) => word || k !== "underline").map(([k, l, full]) => `<button type="button" class="small" data-fmt="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("")}<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
+  /**
+   * The bar for a kind of file, hidden until editing starts.
+   * @param {"word"|"md"|"sheet"|"slides"} [kind]
+   */
+  const toolsOf = kind => kind === "sheet" ? SheetDoc.tools : kind === "slides" ? SlideDoc.tools : TOOLS.filter(([k]) => kind !== "md" || k !== "underline");
+  /** @param {"word"|"md"|"sheet"|"slides"} [kind] */
+  const html = (kind = "word") => `<div class="art-format" role="toolbar" aria-label="Formatting" hidden>${toolsOf(kind).map(([k, l, full]) => `<button type="button" class="small" data-fmt="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("")}<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
 
   /**
-   * Wires the bar in `root` to the page in `frame`.
+   * Wires the bar in `root` to the page in `frame`; `act` handles a tool of
+   * the file's own (a row, a slide) and says whether it did.
    * @param {HTMLElement} root @param {HTMLIFrameElement} frame
+   * @param {(doc: Document, key: string) => boolean} [act]
    */
-  function wire(root, frame) {
+  function wire(root, frame, act) {
     const bar = /** @type {HTMLElement} */ (root.querySelector(".art-format"));
     if (!bar) return;
     const linkBox = /** @type {HTMLElement} */ (bar.querySelector(".art-link"));
@@ -53,6 +62,7 @@ const ArtifactFormat = (() => {
       if (!b) return;
       if (b.hasAttribute("data-fmt-link")) { addLink(); return; }
       const k = /** @type {string} */ (b.getAttribute("data-fmt"));
+      if (act) { frame.contentWindow?.focus(); if (act(doc(), k)) return; }
       if (["p", "h1", "h2", "h3", "blockquote", "pre"].includes(k)) run("formatBlock", k);
       else if (k === "ul") run("insertUnorderedList");
       else if (k === "ol") run("insertOrderedList");
