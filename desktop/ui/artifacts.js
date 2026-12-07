@@ -127,9 +127,11 @@ const Artifacts = (() => {
     act("save", save);
     act("cancel", () => { stop(); frame.srcdoc = pageOf(text); });
     root.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => { if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } });
-    // Beside a chat, Ask Magnus writes in that chat's box; elsewhere it starts one.
+    // Beside a chat, Ask Magnus writes in that chat's box; elsewhere it starts
+    // one. The document is named by its title, as the person knows it; Magnus
+    // finds it in their documents by that (owner, 2026-12-06).
     act("ask", () => {
-      const fill = () => { const box = $("#msg"); if (box) { box.value = `About artifact ${id} ("${a.title}"): `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); } };
+      const fill = () => { const box = $("#msg"); if (box) { box.value = `About the document “${a.title}”: `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); } };
       if ($("#msg") && /^#\/chat\//.test(location.hash)) fill(); else { location.hash = "#/chat/new"; setTimeout(fill, 0); }
     });
     act("print", () => print(text));

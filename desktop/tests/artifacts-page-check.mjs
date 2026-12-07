@@ -100,6 +100,14 @@ assert.equal(panelDraws, 1, "a save redraws the panel on the new version");
 await click(side, "delete");
 assert.ok(panelClosed, "a deleted document leaves the panel");
 
+// Ask Magnus, beside a chat, writes in that chat's box and names the
+// document by its title, not its id (owner, 2026-12-06).
+const box = { value: "", dispatchEvent() {}, focus() {} };
+scope.$ = () => box; scope.location.hash = "#/chat/c1";
+click(main, "ask");
+assert.equal(box.value, "About the document “Plan”: ");
+assert.equal(scope.location.hash, "#/chat/c1", "it stays in the chat");
+
 // A document with charts or data blocks is edited as its text, in place.
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a2", title: "Chart", version, changed: "2026-12-05T00:00:00Z" }, text: "# Chart\n```magnus-ui\n{}\n```" });
 const withBlocks = el();
