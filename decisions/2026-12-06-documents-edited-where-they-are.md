@@ -14,8 +14,9 @@ Choices:
   document holding magnus-ui blocks (charts, data tables) is edited as its
   text in the same place, since those blocks have no page form to type into.
   The document editor window is no longer used for documents.
-- Edit stays as the one button; Ask Magnus, Print or save as PDF, the two
-  downloads and Delete go under one "More" menu. Ask Magnus beside a chat
+- Edit stays as the one button; Ask Magnus, Print, Word, Markdown and
+  Delete follow it as short text links (their full names as tooltips). A
+  "More" menu was tried first: in the side canvas it opened out of view. Ask Magnus beside a chat
   writes in that chat's box instead of leaving for a new chat.
 - An opened item in the side panel (a document, a task, a file) shows one
   row: "← Files" (the list it came from, by name), its title, Close. The

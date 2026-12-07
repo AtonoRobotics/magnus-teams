@@ -53,13 +53,13 @@ const Artifacts = (() => {
 
   /**
    * What a person can do with it, the same on the page and in the panel:
-   * Edit, and the rest under one "More" menu, so the document has the room.
-   * @param {Artifact} a @param {string} extra @param {string} menuId
+   * Edit, then the rest as short text links, so the document has the room.
+   * @param {Artifact} a @param {string} extra
    */
-  const actions = (a, extra, menuId) => {
-    const more = [["ask", "Ask Magnus"], ["print", "Print or save as PDF"], ["docx", "Download Word"], ["md", "Download Markdown"], ...(a.owner ? [] : [["delete", "Delete"]])]
-      .map(([k, l]) => `<button type="button" role="menuitem" tabindex="-1" data-art="${k}">${l}</button>`).join("");
-    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><div class="message-menu-wrap"><button type="button" class="icon menu-trigger" data-menu="${esc(menuId)}" aria-label="More" data-tooltip="More" aria-haspopup="menu" aria-expanded="false" aria-controls="${esc(menuId)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button><div id="${esc(menuId)}" class="action-menu" role="menu" aria-label="More" hidden>${more}</div></div>${extra}</div>`;
+  const actions = (a, extra) => {
+    const more = [["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["docx", "Word", "Download Word"], ["md", "Markdown", "Download Markdown"], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
+      .map(([k, l, full]) => `<button type="button" class="link small" data-art="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("");
+    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button>${more}${extra}</div>`;
   };
 
   /** The page itself, in a frame whose scripts are off; the source box is for a document with charts or tables of data, whose blocks only its text can change. @param {Artifact} a */
@@ -149,7 +149,7 @@ const Artifacts = (() => {
     /** @type {Artifact} */
     const a = got.artifact;
     main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>${esc(a.title)}</h1><p>${metaOf(a)}</p></div>
-      ${actions(a, `<a class="small" href="#/artifacts">All artifacts</a>`, `art-more-page-${id}`)}</header>
+      ${actions(a, `<a class="small" href="#/artifacts">All artifacts</a>`)}</header>
       ${frameOf(a)}</div>`;
     wire(main, id, a, String(got.text || ""), { reopen: () => show(main, id), gone: () => { location.hash = "#/artifacts"; } });
   }
@@ -165,7 +165,7 @@ const Artifacts = (() => {
     const a = got.artifact;
     return {
       head: `<h2>${esc(a.title)}</h2>`,
-      body: `<p class="small muted">${metaOf(a)}</p>${actions(a, "", `art-more-panel-${id}`)}${frameOf(a)}`,
+      body: `<p class="small muted">${metaOf(a)}</p>${actions(a, "")}${frameOf(a)}`,
       after: (/** @type {HTMLElement} */ el) => wire(el, id, a, String(got.text || ""), {
         reopen: () => { if (Panel.what === `artifact:${id}`) drawPanel(); },
         gone: () => { if (Panel.what === `artifact:${id}`) closePanel(true); },

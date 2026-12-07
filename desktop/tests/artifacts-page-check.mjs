@@ -73,9 +73,9 @@ version = 9;
 click(main, "edit"); page.contentDocument.body.innerHTML = "<p>other</p>"; await click(main, "save");
 assert.match(toasts.at(-1), /did not land/);
 assert.equal(page.contentDocument.designMode, "on", "a conflict leaves the page as they typed it");
-// The Word file is made on the server and saved where downloads go; it is
-// under More, with the rest, so the document has the room.
-assert.match(main.innerHTML, /role="menuitem"[^>]*data-art="docx">Download Word/);
+// The Word file is made on the server and saved where downloads go; it is a
+// short text link beside Edit, so the document has the room.
+assert.match(main.innerHTML, /class="link small" data-art="docx" aria-label="Download Word"[^>]*>Word</);
 await click(main, "docx");
 assert.deepEqual(downloads, [["/v1/artifacts/a1/docx", "plan.docx"]]);
 assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
@@ -85,7 +85,7 @@ assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 assert.match(Artifacts.cards([{ id: "a1", title: "Plan", version: 2 }]), /data-open="artifact:a1"/, "a chat's card opens the document beside the chat");
 const v = await Artifacts.view("a1");
 assert.match(v.head, /Plan/);
-for (const label of ["Edit", "Ask Magnus", "Print or save as PDF", "Download Word", "Download Markdown", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
+for (const label of ["Edit", "Ask Magnus", "Print", "Word", "Markdown", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
 assert.match(v.body, /<iframe class="composed" sandbox="allow-same-origin"/, "the page is drawn in a frame whose scripts are off");
 const side = el();
 scope.Panel.what = "artifact:a1";
