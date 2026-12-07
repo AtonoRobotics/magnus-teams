@@ -1,0 +1,14 @@
+# Artifacts open to edit, one compact bar, and Magnus redoes one element
+
+2026-12-07. The owner: "Verify the editor actually works. Each element should be editable when opened. The top nav menu needs to be fixed and made more compact. Each element should have an option for magnus to redo that element in isolation during the edit."
+
+## Choices
+
+- **Open to edit when shown.** The newest version of a file the app edits (a Word document, a spreadsheet, a presentation, a PDF Magnus wrote, a Markdown file) is editable as soon as its page loads, in the panel or on the Artifacts page. There is no Edit button. Save and Discard appear once something has changed, and Ctrl+S saves. An earlier version is shown as it was and is not open to edit; Restore makes it the newest. A Markdown file with charts or data blocks still changes as its text, behind Edit text.
+- **One compact bar.** The formatting tools sit in one sticky row of small square buttons (¶, H1–H3, B, I, U, S, lists, quote, code, link, table, divider, undo and redo; the spreadsheet's and presentation's own tools), with the version stepper shown as `‹ v3 ›` and everything else in a single ⋯ menu: who changed it and when, Copy, Ask Magnus, Print, Download, Delete. The line with the date that sat over the bar is gone.
+- **Redo one element.** The element the caret is in is outlined, and a small "✦ Redo" control sits over it. The element is a block of a document (a heading, a paragraph, a list item, a quote, a code block or a table), a slide, or a spreadsheet cell. It takes an optional "what should change" and sends `POST /v1/artifacts/{id}/redo` with the element in the file's own structure, the rest of the file's words, and the ask. The server makes one model call, on the server's default model and charged to the person through the one paid call (`spend::paid`). It checks that the answer has the same structure, a slide on its own counting as the one slide and a bare value as the cell, and returns it. The app puts it in place unsaved. "↶ Put back" undoes it, and Save keeps it. Nothing else in the file is sent back or changed.
+- **Verified in a real browser.** `desktop/tests/artifact-editor-check.mjs` drives Chromium, the engine of Windows WebView2, against the real editor scripts. For a Word document, a spreadsheet and a presentation it checks that each opens ready to edit and that typing and the bar (by mouse and by touch tap) change it. It checks that redo replaces only the chosen element and that Put back restores it. It checks that Save writes the file's own parts and that the bar is one row of 40px or less. It runs in the fast tier, and `ci/fast.sh` installs `browser/node_modules` for it.
+
+## Not done
+
+A redo is one call with no conversation: to refine it further the person asks again, edits it, or asks Magnus in the chat. Images, charts and dividers are not redone.

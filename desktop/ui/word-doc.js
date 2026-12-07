@@ -189,6 +189,41 @@ const WordDoc = (() => {
   /** The document's words, for the clipboard. @param {Word} word */
   const plain = word => (word.blocks || []).map(b => b.lines ? b.lines.join("\n") : b.rows ? b.rows.map(r => r.map(c => c.map(x => x.text).join("")).join("\t")).join("\n") : (b.runs || []).map(r => r.text).join("")).filter(Boolean).join("\n\n");
 
-  return { page, html, read, plain };
+  /** What each block is called, for the person. */
+  const NAMES = { heading: "heading", para: "paragraph", item: "list item", quote: "quote", code: "code block", table: "table" };
+  /**
+   * The element `at` is in, for Magnus to redo on its own: a list item, or
+   * one block of the page (not a chart or a divider). `put` replaces it
+   * with the blocks Magnus gave back.
+   * @param {Document} doc @param {Node|null} at
+   * @returns {{ el: HTMLElement, parts: Word, name: string, put: (w: Word) => HTMLElement[] }|null}
+   */
+  function element(doc, at) {
+    let el = /** @type {HTMLElement|null} */ (at && at.nodeType !== 1 ? at.parentElement : /** @type {HTMLElement|null} */ (at));
+    const li = el?.closest("li") || null;
+    if (li) el = li;
+    else while (el && el.parentElement && el.parentElement !== doc.body) el = el.parentElement;
+    if (!el || el === doc.body || (!li && el.parentElement !== doc.body) || /^(hr|figure)$/i.test(el.tagName)) return null;
+    const box = doc.createElement("div");
+    if (li) { const list = doc.createElement(/** @type {HTMLElement} */ (li.parentElement).tagName); list.append(li.cloneNode(true)); box.append(list); }
+    else box.append(el.cloneNode(true));
+    const parts = read(box, { blocks: [] });
+    if (!parts.blocks.length) return null;
+    const target = el;
+    return {
+      el: target, parts, name: NAMES[/** @type {keyof typeof NAMES} */ (parts.blocks[0].type)] || "paragraph",
+      put: w => {
+        const t = doc.createElement("template");
+        t.innerHTML = html(w);
+        // A list item's place holds list items: the new blocks' items, or their words as one.
+        const nodes = /** @type {HTMLElement[]} */ (li ? [...t.content.querySelectorAll(":scope > ul > li, :scope > ol > li")] : [...t.content.children]);
+        if (li && !nodes.length) { const one = doc.createElement("li"); one.textContent = plain(w); nodes.push(one); }
+        target.replaceWith(...nodes);
+        return nodes;
+      },
+    };
+  }
+
+  return { page, html, read, plain, element };
 })();
 if (typeof module !== "undefined") module.exports = WordDoc;

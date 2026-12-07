@@ -88,7 +88,7 @@ const SlideDoc = (() => {
   const plain = d => (d.slides || []).map(s => [s.title, s.subtitle, ...(s.items || []).map(i => `• ${i}`), s.text, ...[s.columns || [], ...(s.rows || [])].filter(r => r.length).map(r => r.join("\t"))].filter(Boolean).join("\n")).join("\n\n");
 
   /** The bar's tools: [key, label, full name]. */
-  const tools = [["slide", "+ Slide", "Add a slide after this one"], ["delslide", "− Slide", "Delete this slide"], ["ul", "• List", "Bulleted list"], ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"]];
+  const tools = [["slide", "+ Slide", "Add a slide after this one"], ["delslide", "− Slide", "Delete this slide"], ["ul", "•", "Bulleted list"], ["undo", "↶", "Undo (Ctrl+Z)"], ["redo", "↷", "Redo (Ctrl+Y)"]];
 
   /** Slide numbers, after slides change. @param {Document} doc */
   const renumber = doc => doc.body.querySelectorAll("section.slide .n").forEach((n, i) => { n.textContent = String(i + 1); });
@@ -114,6 +114,28 @@ const SlideDoc = (() => {
     return true;
   }
 
-  return { page, html, read, plain, tools, act };
+  /**
+   * The slide `at` is in, for Magnus to redo on its own; `put` replaces it
+   * with the slide Magnus gave back.
+   * @param {Document} doc @param {Node|null} at
+   * @returns {{ el: HTMLElement, parts: Deck, name: string, put: (d: Deck) => HTMLElement[] }|null}
+   */
+  function element(doc, at) {
+    const sec = /** @type {HTMLElement|null} */ ((at && at.nodeType !== 1 ? at.parentElement : /** @type {HTMLElement|null} */ (at))?.closest("section.slide") || null);
+    if (!sec) return null;
+    return {
+      el: sec, parts: { slides: [slideOf(sec)] }, name: "slide",
+      put: d => {
+        const t = doc.createElement("template");
+        t.innerHTML = html({ slides: (d.slides || []).slice(0, 1) });
+        const nodes = /** @type {HTMLElement[]} */ ([...t.content.children]);
+        sec.replaceWith(...nodes);
+        renumber(doc);
+        return nodes;
+      },
+    };
+  }
+
+  return { page, html, read, plain, tools, act, element };
 })();
 if (typeof module !== "undefined") module.exports = SlideDoc;

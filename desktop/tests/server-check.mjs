@@ -69,6 +69,7 @@ const table = [
   ["artifacts.write", ["a 1", { base: 2, text: "# T" }], "PUT", "/v1/artifacts/a%201", { base: 2, text: "# T" }],
   ["artifacts.remove", ["a 1"], "DELETE", "/v1/artifacts/a%201", undefined],
   ["artifacts.version", ["a 1", 2], "GET", "/v1/artifacts/a%201/versions/2", undefined],
+  ["artifacts.redo", ["a 1", { element: { cell: "" }, around: "", ask: "" }], "POST", "/v1/artifacts/a%201/redo", { element: { cell: "" }, around: "", ask: "" }],
   ["trash.list", [], "GET", "/v1/trash", undefined],
   ["trash.add", ["f1"], "POST", "/v1/trash", { item: "f1" }],
   ["trash.restore", ["f 1"], "POST", "/v1/trash/f%201/restore", {}],

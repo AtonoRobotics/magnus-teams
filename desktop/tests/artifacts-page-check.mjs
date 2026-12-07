@@ -14,8 +14,8 @@ const W = text => ({ blocks: [{ type: "para", runs: [{ text }] }] });
 let version = 1, theirs = false;
 // A frame whose page the person types into: its body's HTML is what they see.
 const commands = [];
-const frameDoc = () => ({ designMode: "off", execCommand: (c, _, v) => commands.push([c, v]), getSelection: () => ({ rangeCount: 0 }), body: { innerHTML: "<h1>Plan</h1><p>one</p>", cloneNode() { return { innerHTML: this.innerHTML, textContent: "", querySelectorAll: () => [] }; } } });
-const el = () => ({ innerHTML: "", srcdoc: "", hidden: false, contentDocument: frameDoc(), listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {}, after(x) { this.next = x; }, remove() {} });
+const frameDoc = () => ({ designMode: "off", listeners: {}, addEventListener(k, f) { (this.listeners[k] ??= []).push(f); }, execCommand: (c, _, v) => commands.push([c, v]), getSelection: () => ({ rangeCount: 0 }), body: { innerHTML: "<h1>Plan</h1><p>one</p>", cloneNode() { return { innerHTML: this.innerHTML, textContent: "", querySelectorAll: () => [] }; } } });
+const el = () => ({ innerHTML: "", srcdoc: "", hidden: false, style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, removeAttribute(k) { delete this.attrs[k]; }, contentDocument: frameDoc(), listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {}, after(x) { this.next = x; }, remove() {} });
 const main = el();
 const scope = vm.createContext({
   route() {}, esc: String, enc: encodeURIComponent, toast: m => toasts.push(m), fontCss: () => "", look: () => [], sizeComposedFrame() {},
@@ -53,45 +53,51 @@ vm.runInContext("SheetDoc", scope).act = (doc, key) => { sheetsActed.push(key); 
 vm.runInContext(readFileSync(`${here}../ui/artifacts.js`, "utf8"), scope, { filename: "artifacts.js" });
 const Artifacts = vm.runInContext("Artifacts", scope);
 const click = (root, k) => root.found[`[data-art="${k}"]`].listeners.click();
+// The frame's page loaded, as the browser does once it is drawn; and the
+// person typing into it.
+const open = root => root.found["iframe.composed"].onload();
+// A save redraws the page, which loads again before the next typing.
+const type = (root, html) => { open(root); const d = root.found["iframe.composed"].contentDocument; d.body.innerHTML = html; for (const f of d.listeners.input || []) f(); };
 
-// Edit makes the page itself editable where it is shown, not a window of
-// its own (owner, 2026-12-06: "That is a separate window which is not very
-// efficient"); Save writes what the person typed as the Word document's
+// A document is open to edit as soon as it is shown, where it is shown,
+// not in a window of its own and with no Edit to press first (owner,
+// 2026-12-07: "Each element should be editable when opened"); Save shows
+// once it changed and writes what the person typed as the Word document's
 // parts, which the server saves as a new .docx: never as Markdown (owner,
 // 2026-12-06: "Markdown should not be used for any file but a markdown file").
+// artifact-editor-check.mjs checks the same in a real browser.
 await Artifacts.show(main, "a1");
 const page = main.found["iframe.composed"];
 assert.equal(scope.DocEditor, undefined, "no separate editor window is used");
-click(main, "edit");
-assert.equal(page.contentDocument.designMode, "on", "Edit makes the page itself editable");
-assert.equal(main.found['[data-art="save"]'].hidden, false, "Save shows while editing");
-assert.equal(main.found['[data-art="edit"]'].hidden, true);
-page.contentDocument.body.innerHTML = "<h1>Plan</h1><p>six</p>";
+assert.ok(!main.innerHTML.includes('data-art="edit"'), "no Edit button");
+open(main);
+assert.equal(page.contentDocument.designMode, "on", "the page itself is open to edit once shown");
+assert.equal(main.found['[data-art="save"]'].hidden, true, "Save shows only once it changed");
+type(main, "<h1>Plan</h1><p>six</p>");
+assert.equal(main.found['[data-art="save"]'].hidden, false, "Save shows once it changed");
 await click(main, "save");
 assert.deepEqual(json(writes.at(-1)), { base: 1, word: W("Plan six") }, "the page as typed is saved as the Word document");
-assert.equal(page.contentDocument.designMode, "off", "a save ends editing");
-click(main, "edit");
-page.contentDocument.body.innerHTML = "<h1>Plan</h1><p>six operations</p>";
+type(main, "<h1>Plan</h1><p>six operations</p>");
 await click(main, "save");
 assert.deepEqual(writes.map(w => w.base), [1, 2], "the second save is made on the version the first left");
 // Nothing changed: nothing is written.
-click(main, "edit"); await click(main, "save");
+await click(main, "save");
 assert.equal(writes.length, 2, "an unchanged page is not saved");
 // A merged save says so; the next is made on the version it became.
 theirs = true; version += 1;
-click(main, "edit"); page.contentDocument.body.innerHTML = "<p>seven</p>"; await click(main, "save");
+type(main, "<p>seven</p>"); await click(main, "save");
 assert.match(toasts.at(-1), /Merged with changes made since, as version 5/);
 theirs = false;
-click(main, "edit"); page.contentDocument.body.innerHTML = "<p>eight</p>"; await click(main, "save");
+type(main, "<p>eight</p>"); await click(main, "save");
 assert.deepEqual(writes.slice(-2).map(w => w.base), [3, 5], "the save after a merge is made on the merged version");
-// A conflict keeps the person's changes in place, still editing.
+// A conflict keeps the person's changes in place, still open to edit.
 version = 9;
-click(main, "edit"); page.contentDocument.body.innerHTML = "<p>other</p>"; await click(main, "save");
+type(main, "<p>other</p>"); await click(main, "save");
 assert.match(toasts.at(-1), /did not land/);
 assert.equal(page.contentDocument.designMode, "on", "a conflict leaves the page as they typed it");
-// Download gives the file itself, saved where downloads go; it is a short
-// text link beside Edit, so the document has the room.
-assert.match(main.innerHTML, /class="link small" data-art="download" aria-label="Download the Word document"[^>]*>Download</);
+// The bar is one compact row (owner, 2026-12-07: "The top nav menu needs
+// to be fixed and made more compact"): Download, with the rest, is in its menu.
+assert.match(main.innerHTML, /<details class="art-more">.*class="art-item" data-art="download">Download the Word document</s);
 await click(main, "download");
 assert.deepEqual(downloads, [["/v1/artifacts/a1/file", "plan.docx"]]);
 assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
@@ -101,16 +107,16 @@ assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 assert.match(Artifacts.cards([{ id: "a1", title: "Plan", version: 2 }]), /data-open="artifact:a1"/, "a chat's card opens the document beside the chat");
 const v = await Artifacts.view("a1");
 assert.match(v.head, /Plan/);
-for (const label of ["Edit", "Ask Magnus", "Print", "Download", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
+for (const label of ["Ask Magnus about it", "Print or save as PDF", "Download the Word document", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
 assert.ok(!v.body.includes(">Markdown<"), "a Word document has no Markdown of itself to download");
 assert.match(v.body, /<iframe class="composed" sandbox="allow-same-origin"/, "the page is drawn in a frame whose scripts are off");
 const side = el();
 scope.Panel.what = "artifact:a1";
 v.after(side);
 assert.equal(side.found["iframe.composed"].srcdoc, "<p>page</p>");
-click(side, "edit");
+open(side);
 assert.equal(side.found["iframe.composed"].contentDocument.designMode, "on", "the panel's document is edited where it is");
-side.found["iframe.composed"].contentDocument.body.innerHTML = "<p>from the panel</p>";
+type(side, "<p>from the panel</p>");
 await click(side, "save");
 assert.deepEqual(json(writes.at(-1).word), W("from the panel"));
 assert.equal(panelDraws, 1, "a save redraws the panel on the new version");
@@ -125,23 +131,20 @@ click(main, "ask");
 assert.equal(box.value, "About the document “Plan”: ");
 assert.equal(scope.location.hash, "#/chat/c1", "it stays in the chat");
 
-// Formatting while editing, as a word processor has it (owner, 2026-12-06:
-// "formatting and full features like claude"): the bar shows only while
-// editing, and each button acts on the page in the frame.
+// Formatting, as a word processor has it (owner, 2026-12-06: "formatting
+// and full features like claude"): the bar shows while it is open to edit,
+// and each button acts on the page in the frame.
 for (const tool of ["Heading 1", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Underline (Ctrl+U)", "Bulleted list", "Numbered list", "Quote", "Code block", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
 const fv = await Artifacts.view("a1");
 const fsite = el(); fv.after(fsite);
 const bar = fsite.found[".art-format"];
-assert.equal(bar.hidden, false, "drawn"); bar.hidden = true;
-click(fsite, "edit");
-assert.equal(bar.hidden, false, "the bar shows while editing");
+assert.equal(bar.hidden, false, "the bar shows");
+open(fsite);
 const press = k => bar.listeners.click({ target: { closest: () => ({ hasAttribute: () => false, getAttribute: () => k }) } });
 fsite.found["iframe.composed"].contentDocument = { ...frameDoc(), execCommand: (c, _, v) => commands.push([c, v]) };
 press("h2"); press("bold"); press("ul"); press("table");
 assert.deepEqual(commands.slice(-4).map(c => c[0]), ["formatBlock", "bold", "insertUnorderedList", "insertHTML"]);
 assert.match(commands.at(-1)[1], /<table>/);
-click(fsite, "cancel");
-assert.equal(bar.hidden, true, "and hides when editing ends");
 
 // Its versions, stepped through and restored, as Claude's are.
 const vsite = el();
@@ -149,9 +152,10 @@ const vsite = el();
 const now = version;
 await click(vsite, "older");
 assert.equal(vsite.found["iframe.composed"].srcdoc, "<p>page</p>");
-assert.equal(vsite.found["[data-art-shown]"].textContent, `Version ${now - 1} of ${now}`);
+assert.equal(vsite.found["[data-art-shown]"].textContent, `v${now - 1}`);
+assert.equal(vsite.found["[data-art-shown]"].attrs["data-tooltip"], `Version ${now - 1} of ${now}`);
 assert.equal(vsite.found['[data-art="restore"]'].hidden, false, "an earlier version can be restored");
-assert.equal(vsite.found['[data-art="edit"]'].hidden, true, "and is not edited");
+assert.equal(vsite.found[".art-format"].hidden, true, "and is not open to edit");
 await click(vsite, "copy");
 assert.equal(copied.at(-1), `Plan as version ${now - 1}`, "Copy takes the version shown");
 const writesBefore = writes.length;
@@ -170,14 +174,14 @@ const xv = await Artifacts.view("a4");
 xv.after(xl);
 assert.ok(xv.body.includes('aria-label="Add a row below"') && xv.body.includes('aria-label="Add a sheet"') && !xv.body.includes("Heading 1"), "a spreadsheet's bar is its own");
 assert.ok(xv.body.includes("Download the spreadsheet"));
-click(xl, "edit");
+open(xl);
 const xbar = xl.found[".art-format"];
 const xpress = k => xbar.listeners.click({ target: { closest: () => ({ hasAttribute: () => false, getAttribute: () => k }) } });
 const before = commands.length;
 xpress("row"); xpress("undo");
 assert.deepEqual(sheetsActed, ["row", "undo"], "the sheet's own tools act on its page");
 assert.deepEqual(commands.slice(before).map(c => c[0]), ["undo"], "a tool it does not own falls to the page's commands");
-xl.found["iframe.composed"].contentDocument.body.innerHTML = "<td>Item</td><td>Price</td>";
+type(xl, "<td>Item</td><td>Price</td>");
 await click(xl, "save");
 assert.deepEqual(json(writes.at(-1)), { base: version - 1, sheet: { sheets: [{ name: "Costs", rows: [["Item", "Price"]] }] } }, "saved as the spreadsheet's sheets, never as Markdown");
 await click(xl, "download");
@@ -198,8 +202,8 @@ const md = el();
 const mv = await Artifacts.view("a3");
 mv.after(md);
 assert.ok(!mv.body.includes("Underline") && mv.body.includes("Download the Markdown file"));
-click(md, "edit");
-md.found["iframe.composed"].contentDocument.body.innerHTML = "<h1>Notes</h1><p>x</p>";
+open(md);
+type(md, "<h1>Notes</h1><p>x</p>");
 await click(md, "save");
 assert.deepEqual(json(writes.at(-1)), { base: version - 1, text: "# Notes\n\nx" });
 await click(md, "download");
@@ -209,18 +213,18 @@ assert.deepEqual(downloads.at(-1), ["/v1/artifacts/a3/file", "notes.md"]);
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a2", title: "Chart", format: "md", version, changed: "2026-12-05T00:00:00Z" }, text: "# Chart\n```magnus-ui\n{}\n```" });
 const withBlocks = el();
 (await Artifacts.view("a2")).after(withBlocks);
-click(withBlocks, "edit");
+click(withBlocks, "source");
 assert.equal(withBlocks.found["textarea.art-source"].hidden, false, "its text shows in place of the page");
 assert.match(withBlocks.found["textarea.art-source"].value, /magnus-ui/);
 // Files Magnus made that the app shows as they are (owner, 2026-12-06:
 // "The artifacts being created are word, excel, power point, pdf, and the
 // other artifacts that claude can create"): a PDF in the PDF viewer, a web
 // page as written, never drawn as Markdown, a CSV table as a grid. Magnus
-// changes them, so there is no Edit or formatting bar.
+// changes them, so there is no formatting bar.
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a6", title: "Route map", format: "pdf", version, changed: "2026-12-05T00:00:00Z" }, file: "JVBERi0=", media_type: "application/pdf" });
 const pdfView = await Artifacts.view("a6");
 const pdfRoot = el(); pdfView.after(pdfRoot);
-assert.ok(/data-art="edit" hidden/.test(pdfView.body) && !pdfView.body.includes("art-format") && !pdfView.body.includes('data-art="print"') && !pdfView.body.includes('data-art="copy"'), "a PDF is shown, not edited here");
+assert.ok(!pdfView.body.includes("art-format") && !pdfView.body.includes('data-art="print"') && !pdfView.body.includes('data-art="copy"'), "a PDF is shown, not edited here");
 const pdfFrame = pdfRoot.found["iframe.composed"];
 assert.deepEqual(json(pdfFrame.next.pdf), ["Route map.pdf", "data:application/pdf;base64,JVBERi0="], "drawn by the app's PDF viewer");
 assert.equal(pdfFrame.hidden, true);
@@ -231,9 +235,9 @@ assert.deepEqual(downloads.at(-1), ["/v1/artifacts/a6/file", "route-map.pdf"]);
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a9", title: "Route sheet", format: "pdf", version, changed: "2026-12-05T00:00:00Z" }, pdf: W("Route sheet") });
 const madeView = await Artifacts.view("a9");
 const madeRoot = el(); madeView.after(madeRoot);
-assert.ok(!/data-art="edit" hidden/.test(madeView.body) && madeView.body.includes("art-format"), "a PDF Magnus wrote is edited in place");
-click(madeRoot, "edit");
-madeRoot.found["iframe.composed"].contentDocument.body.innerHTML = "<p>Route sheet, day 2</p>";
+assert.ok(madeView.body.includes("art-format"), "a PDF Magnus wrote is edited in place");
+open(madeRoot);
+type(madeRoot, "<p>Route sheet, day 2</p>");
 await click(madeRoot, "save");
 assert.deepEqual(json(writes.at(-1)), { base: version - 1, pdf: W("Route sheet, day 2") }, "saved as its document's blocks");
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a7", title: "Launch page", format: "html", version, changed: "2026-12-05T00:00:00Z" }, text: "<!doctype html><h1># Not a heading</h1>" });

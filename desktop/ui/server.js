@@ -173,6 +173,8 @@ const Server = (() => {
       remove: (/** @type {Id} */ id) => del(`/v1/artifacts/${enc(id)}`),
       /** One earlier version's text. @param {Id} id @param {number} n */
       version: (id, n) => get(`/v1/artifacts/${enc(id)}/versions/${n}`),
+      /** One element redone by Magnus, in its kind's structure; not saved. @type {(id: Id, body: { element: object, around: string, ask: string }) => Promise<{ element: any }>} */
+      redo: (id, body) => post(`/v1/artifacts/${enc(id)}/redo`, body),
     },
 
     trash: {

@@ -165,7 +165,7 @@ const SheetDoc = (() => {
   const plain = wb => (wb.sheets || []).map(s => s.rows.map(r => r.join("\t")).join("\n")).join("\n\n");
 
   /** The bar's tools: [key, label, full name]. */
-  const tools = [["row", "+ Row", "Add a row below"], ["col", "+ Column", "Add a column to the right"], ["delrow", "− Row", "Delete this row"], ["delcol", "− Column", "Delete this column"], ["sheet", "+ Sheet", "Add a sheet"], ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"]];
+  const tools = [["row", "+ Row", "Add a row below"], ["col", "+ Col", "Add a column to the right"], ["delrow", "− Row", "Delete this row"], ["delcol", "− Col", "Delete this column"], ["sheet", "+ Sheet", "Add a sheet"], ["undo", "↶", "Undo (Ctrl+Z)"], ["redo", "↷", "Redo (Ctrl+Y)"]];
 
   /** Row numbers and column letters, after rows or columns change. @param {Element} table */
   function renumber(table) {
@@ -201,6 +201,35 @@ const SheetDoc = (() => {
     return true;
   }
 
-  return { page, html, read, plain, tools, act, letters, value };
+  /**
+   * The cell `at` is in, for Magnus to redo on its own, with where it is:
+   * its column's first cell and its row's, as the sheet labels them. `put`
+   * sets the cell Magnus gave back.
+   * @param {Document} doc @param {Node|null} at
+   * @returns {{ el: HTMLElement, parts: { cell: string }, name: string, where: string, put: (c: { cell: string }) => HTMLElement[] }|null}
+   */
+  function element(doc, at) {
+    const td = /** @type {HTMLTableCellElement|null} */ ((at && at.nodeType !== 1 ? at.parentElement : /** @type {HTMLElement|null} */ (at))?.closest("td") || null);
+    if (!td) return null;
+    const tr = /** @type {HTMLTableRowElement} */ (td.parentElement);
+    const col = [...tr.children].indexOf(td);
+    const first = tr.closest("tbody")?.querySelector("tr");
+    const f = td.getAttribute("data-f"), t = text(td).trim();
+    const cellText = f && t === td.getAttribute("data-v") ? f : t;
+    const label = (/** @type {Element|null|undefined} */ c) => text(c || undefined).trim();
+    const where = `cell ${letters(col - 1)}${(tr.querySelector("th")?.textContent || "").trim()}, column "${label(first?.children[col])}", row "${label(tr.children[1])}"`;
+    return {
+      el: td, parts: { cell: cellText }, name: "cell", where,
+      put: c => {
+        const v = String(c.cell ?? "");
+        td.removeAttribute("data-f"); td.removeAttribute("data-v"); td.removeAttribute("title");
+        td.className = v.startsWith("=") ? "f" : "";
+        td.textContent = v;
+        return [td];
+      },
+    };
+  }
+
+  return { page, html, read, plain, tools, act, letters, value, element };
 })();
 if (typeof module !== "undefined") module.exports = SheetDoc;

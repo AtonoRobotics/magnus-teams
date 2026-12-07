@@ -84,6 +84,8 @@ check sh ci/no-scripts.sh
 check python3 -I sandbox/desktop/test_desktop.py
 check python3 -I sandbox/test_images.py
 check python3 -I voice/test_voice.py
+# The browser checks drive Chrome with playwright-core (artifact-editor-check.mjs).
+[ -d browser/node_modules ] || check sh -c 'cd browser && npm ci --no-audit --no-fund'
 for f in desktop/tests/*-check.mjs; do
   check node "$f"
 done

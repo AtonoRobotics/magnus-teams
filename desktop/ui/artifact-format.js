@@ -12,23 +12,31 @@
 const ArtifactFormat = (() => {
   /** [key, label, full name]: what each button does to the page. */
   const TOOLS = [
-    ["p", "Text", "Normal text"], ["h1", "H1", "Heading 1"], ["h2", "H2", "Heading 2"], ["h3", "H3", "Heading 3"],
-    ["bold", "B", "Bold (Ctrl+B)"], ["italic", "I", "Italic (Ctrl+I)"], ["underline", "U", "Underline (Ctrl+U)"], ["strikeThrough", "S", "Strikethrough"],
-    ["ul", "• List", "Bulleted list"], ["ol", "1. List", "Numbered list"], ["blockquote", "Quote", "Quote"], ["pre", "Code", "Code block"],
-    ["link", "Link", "Link the selected words"], ["table", "Table", "Insert a table"], ["hr", "Divider", "Insert a divider"],
-    ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"],
+    ["p", "¶", "Normal text"], ["h1", "H1", "Heading 1"], ["h2", "H2", "Heading 2"], ["h3", "H3", "Heading 3"],
+    ["bold", "B", "Bold (Ctrl+B)"], ["italic", "I", "Italic (Ctrl+I)"], ["underline", "U", "Underline (Ctrl+U)"],
+    ["ul", "•", "Bulleted list"], ["ol", "1.", "Numbered list"],
+    ["undo", "↶", "Undo (Ctrl+Z)"], ["redo", "↷", "Redo (Ctrl+Y)"],
   ];
+  /** What the bar's + menu inserts or sets, by name, to keep the bar one row. */
+  const INSERTS = [["strikeThrough", "Strikethrough", "Strikethrough"], ["blockquote", "Quote", "Quote"], ["pre", "Code block", "Code block"], ["link", "Link", "Link the selected words"], ["table", "Table", "Insert a table"], ["hr", "Divider", "Insert a divider"]];
 
   /** A three-column table with a heading row, to fill in. */
   const TABLE = "<table><thead><tr><th>Column</th><th>Column</th><th>Column</th></tr></thead><tbody><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>";
 
   /**
-   * The bar for a kind of file, hidden until editing starts.
+   * The bar for a kind of file, shown while the file is open to edit.
    * @param {"word"|"md"|"sheet"|"slides"} [kind]
    */
   const toolsOf = kind => kind === "sheet" ? SheetDoc.tools : kind === "slides" ? SlideDoc.tools : TOOLS.filter(([k]) => kind !== "md" || k !== "underline");
+  const button = (/** @type {string[]} */ [k, l, full]) => `<button type="button" class="small" data-fmt="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`;
   /** @param {"word"|"md"|"sheet"|"slides"} [kind] */
-  const html = (kind = "word") => `<div class="art-format" role="toolbar" aria-label="Formatting" hidden>${toolsOf(kind).map(([k, l, full]) => `<button type="button" class="small" data-fmt="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("")}<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
+  const html = (kind = "word") => {
+    const word = kind === "word" || kind === "md";
+    // The undo and redo stay last, after a document's + menu.
+    const tools = toolsOf(kind), ends = word ? tools.slice(-2) : [], main = word ? tools.slice(0, -2) : tools;
+    const more = word ? `<details class="art-insert"><summary aria-label="Insert" data-tooltip="More formatting and insert">+</summary><div class="art-menu">${INSERTS.map(button).join("")}</div></details>` : "";
+    return `<div class="art-format" role="toolbar" aria-label="Formatting">${main.map(button).join("")}${more}${ends.map(button).join("")}<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
+  };
 
   /**
    * Wires the bar in `root` to the page in `frame`; `act` handles a tool of
@@ -62,6 +70,7 @@ const ArtifactFormat = (() => {
       if (!b) return;
       if (b.hasAttribute("data-fmt-link")) { addLink(); return; }
       const k = /** @type {string} */ (b.getAttribute("data-fmt"));
+      bar.querySelector("details.art-insert")?.removeAttribute("open");
       if (act) { frame.contentWindow?.focus(); if (act(doc(), k)) return; }
       if (["p", "h1", "h2", "h3", "blockquote", "pre"].includes(k)) run("formatBlock", k);
       else if (k === "ul") run("insertUnorderedList");

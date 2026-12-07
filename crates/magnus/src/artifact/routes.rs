@@ -30,6 +30,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/artifacts/{id}/versions/{n}", get(version))
         .route("/v1/artifacts/{id}/file", get(file))
         .merge(super::exports::router())
+        .merge(super::redo::router())
 }
 
 /// An artifact as the app lists it, with whose it is when it was shared

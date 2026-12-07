@@ -1,8 +1,9 @@
 // Artifacts: the files Magnus makes and keeps for the person. The list,
 // one artifact drawn as the page it prints as (ArtifactRender), the same in
 // the panel beside a chat, and the cards an answer shows for the artifacts
-// its run made or changed, which open it there. A document is edited where
-// it is shown; edits are made on the version opened, one made on an older
+// its run made or changed, which open it there. A document is open to edit
+// where it is shown, as soon as it is shown, and Magnus can redo any one
+// element of it in place; edits are made on the version opened, one made on an older
 // version merges on the server, and one that conflicts is not saved. An
 // Office file is drawn from its file's parts and saved as a new file of its
 // kind: a Word document (WordDoc), a spreadsheet (SheetDoc), a presentation
@@ -18,7 +19,7 @@
 
 const Artifacts = (() => {
   /** Each kind of Office file, by the key the server sends its parts under. */
-  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string) => boolean }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
+  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string) => boolean, element?: (doc: Document, at: Node|null) => any }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
   /** Which Office kind a version is, if one. @param {ArtifactVersion} v @returns {"word"|"sheet"|"slides"|"pdf"|undefined} */
   const kindOf = v => /** @type {const} */ (["word", "sheet", "slides", "pdf"]).find(k => v[k]);
   /** The kind an artifact's format is, for its bar. @param {Artifact} a */
@@ -103,24 +104,39 @@ const Artifacts = (() => {
   /** Whether it has words to copy: not an image or a PDF the person added. @param {ArtifactVersion} v */
   const hasWords = v => !v.file;
 
-  /** Who made it and which version, in one line. @param {Artifact} a */
+  /** Who made it and when, in one line. @param {Artifact} a */
   const metaOf = a => `${a.owner ? `Shared by ${esc(a.owner)} · ` : a.shared ? "Shared · " : ""}Changed ${esc(new Date(a.changed).toLocaleString())}`;
 
+  /** A Markdown file with charts or tables of data, whose blocks only its text can change. @param {ArtifactVersion} v */
+  const hasBlocks = v => !kindOf(v) && !v.file && typeof UiSpec !== "undefined" && UiSpec.split(String(v.text || "")).some((/** @type {{kind: string}} */ p) => p.kind === "ui");
+
   /**
-   * What a person can do with it, the same on the page and in the panel:
-   * Edit, then the rest as short text links, so the document has the room;
-   * its versions to step through, and the formatting bar for editing.
+   * The one bar over it, the same on the page and in the panel, kept to a
+   * single compact row (owner, 2026-12-07): the formatting tools of a file
+   * the app edits, Save and Discard once it has changed, its versions, and
+   * the rest in one menu.
    * @param {Artifact} a @param {string} extra @param {ArtifactVersion} v
    */
   const actions = (a, extra, v) => {
-    const shown = !editable(a, v);
-    const more = [...(hasWords(v) ? [["copy", "Copy", "Copy its text"]] : []), ["ask", "Ask Magnus", "Ask Magnus about it"], ...(v.file && a.format === "pdf" ? [] : [["print", "Print", "Print or save as PDF"]]), ["download", "Download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
-      .map(([k, l, full]) => `<button type="button" class="link small" data-art="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("");
-    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit"${shown ? " hidden" : ""}>Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${shown ? "" : ArtifactFormat.html(barOf(a))}`;
+    const tools = editable(a, v) && !hasBlocks(v);
+    const menu = [...(hasWords(v) ? [["copy", "Copy text"]] : []), ["ask", "Ask Magnus about it"], ...(v.file && a.format === "pdf" ? [] : [["print", "Print or save as PDF"]]), ["download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(a.owner ? [] : [["delete", "Delete"]])]
+      .map(([k, l]) => `<button type="button" class="art-item" data-art="${k}">${l}</button>`).join("");
+    return `<div class="art-bar">${tools ? ArtifactFormat.html(barOf(a)) : ""}<span class="art-gap"></span>`
+      + `${hasBlocks(v) ? `<button type="button" class="small" data-art="source">Edit text</button>` : ""}`
+      + `<button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="discard" hidden>Discard</button><button type="button" class="small" data-art="restore" hidden>Restore</button>`
+      + `<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown data-tooltip="Version ${a.version} of ${a.version}">v${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span>`
+      + `<details class="art-more"><summary aria-label="More" data-tooltip="More">⋯</summary><div class="art-menu"><p class="small muted">${metaOf(a)}</p>${menu}${extra}</div></details></div>`;
   };
 
-  /** The page itself, in a frame whose scripts are off; the source box is for a Markdown file with charts or tables of data, whose blocks only its text can change. @param {Artifact} a */
-  const frameOf = a => `<iframe class="composed" sandbox="allow-same-origin" title="${esc(a.title)}" data-sized=""></iframe><textarea class="art-source" aria-label="${esc(a.title)}: its text" hidden></textarea>`;
+  /**
+   * The page itself, in a frame whose scripts are off, with the box that
+   * marks the element the caret is in and the control that has Magnus redo
+   * it; the source box is for a Markdown file with blocks.
+   * @param {Artifact} a
+   */
+  const frameOf = a => `<div class="art-page"><iframe class="composed" sandbox="allow-same-origin" title="${esc(a.title)}" data-sized=""></iframe><textarea class="art-source" aria-label="${esc(a.title)}: its text" hidden></textarea>`
+    + `<div class="art-focus" hidden></div><div class="art-redo" hidden><button type="button" class="small" data-redo="open">✦ Redo</button><button type="button" class="small" data-redo="back" hidden>↶ Put back</button>`
+    + `<form class="art-redo-ask" hidden><input type="text" placeholder="What should change? (optional)" aria-label="What should Magnus change?"><button type="submit" class="primary small">Redo</button></form></div></div>`;
 
   /** A Markdown file's edited page back as its text, without the controls drawn on it. @param {Document} doc */
   function markdownOf(doc) {
@@ -130,80 +146,151 @@ const Artifacts = (() => {
   }
 
   /**
-   * Draws the page into its frame and wires the actions. Edit makes the page
-   * itself editable where it is, in the panel or on the page, not in a
-   * window of its own (owner, 2026-12-06). An Office file is read back
-   * into its parts and saved as a new file of its kind; a Markdown file with magnus-ui
-   * blocks is edited as its text, in the same place.
+   * Draws the page into its frame and wires the bar. A file the app edits
+   * is open to edit as soon as it is shown, where it is shown, in the panel
+   * or on the page (owner, 2026-12-07: "Each element should be editable
+   * when opened"); Save and Discard come up once it changes. An Office file
+   * is read back into its parts and saved as a new file of its kind. The
+   * element the caret is in can be redone by Magnus on its own, in place
+   * and unsaved, until the person saves or puts it back.
    * @param {HTMLElement} root @param {string} id @param {Artifact} a @param {ArtifactVersion} current
    * @param {{ reopen: () => void, gone: () => void }} after what follows a save and a delete
    */
   function wire(root, id, a, current, after) {
     const frame = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe.composed"));
     const source = /** @type {HTMLTextAreaElement} */ (root.querySelector("textarea.art-source"));
-    frame.onload = () => sizeComposedFrame(frame);
-    const shown = !editable(a, current);
-    /** Draws a version: a PDF the person added in the viewer the app's files use, anything else in the frame. @param {ArtifactVersion} v */
-    const draw = v => {
-      root.querySelector(".pdf-view")?.remove();
-      const viewer = a.format === "pdf" && !!v.file;
-      frame.hidden = viewer;
-      if (viewer) frame.after(pdfView(`${a.title}.pdf`, `data:application/pdf;base64,${v.file || ""}`));
-      else frame.srcdoc = pageOf(v, a.title, false, a.format);
-    };
-    draw(current);
-    const slug = (a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "artifact");
+    const kind = kindOf(current);
+    const blocks = hasBlocks(current);
+    const canEdit = editable(a, current) && !blocks;
     const btn = (/** @type {string} */ k) => /** @type {HTMLButtonElement} */ (root.querySelector(`[data-art="${k}"]`));
     const act = (/** @type {string} */ k, /** @type {() => void} */ f) => btn(k)?.addEventListener("click", f);
+    const slug = (a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "artifact");
     const text = String(current.text || "");
-    const kind = kindOf(current);
-    const blocks = !kind && typeof UiSpec !== "undefined" && UiSpec.split(text).some((/** @type {{kind: string}} */ p) => p.kind === "ui");
+    // Each save is made on the version the one before it left, so a
+    // person's own saves never conflict.
+    let base = a.version, at = a.version, dirty = false, before = "";
+    /** Whether the page shown is open to edit: the newest version of a file the app edits. */
+    const live = () => canEdit && at === a.version;
     /** What the page holds now, in the form it is saved in. @returns {ArtifactVersion} */
     const edited = () => {
       if (blocks) return { text: source.value };
       const body = /** @type {Document} */ (frame.contentDocument).body;
       return kind ? { [kind]: OFFICE[kind].read(body, current[kind]) } : { text: markdownOf(/** @type {Document} */ (frame.contentDocument)) };
     };
-    // Each save is made on the version the one before it left, so a
-    // person's own saves never conflict.
-    let base = a.version, editing = false, before = "", at = a.version;
-    if (!shown) ArtifactFormat.wire(root, frame, kind && OFFICE[kind].act);
     const versions = /** @type {HTMLElement|null} */ (root.querySelector(".art-versions"));
-    const mode = (/** @type {boolean} */ on) => {
-      editing = on;
-      btn("edit").hidden = on; btn("save").hidden = !on; btn("cancel").hidden = !on;
-      if (versions) versions.hidden = on;
-      ArtifactFormat.show(root, on && !blocks);
-      frame.classList?.toggle("editing", on && !blocks);
-      if (blocks) { source.hidden = !on; frame.hidden = on; }
+    const state = () => {
+      btn("save").hidden = !dirty; btn("discard").hidden = !dirty;
+      if (versions) versions.hidden = dirty;
     };
-    const start = () => {
-      if (blocks) { source.value = text; mode(true); source.focus?.(); return; }
+    state();
+
+    // Magnus redoes the element the caret is in (owner, 2026-12-07).
+    const redoBox = /** @type {HTMLElement} */ (root.querySelector(".art-redo"));
+    const focusBox = /** @type {HTMLElement} */ (root.querySelector(".art-focus"));
+    const askForm = /** @type {HTMLFormElement} */ (root.querySelector(".art-redo-ask"));
+    const askInput = /** @type {HTMLInputElement} */ (askForm.querySelector("input"));
+    const go = /** @type {HTMLButtonElement} */ (root.querySelector('[data-redo="open"]'));
+    const back = /** @type {HTMLButtonElement} */ (root.querySelector('[data-redo="back"]'));
+    const elementOf = kind && OFFICE[kind].element;
+    /** @type {{ el: HTMLElement, parts: any, name: string, where?: string, put: (p: any) => HTMLElement[] }|null} */
+    let picked = null;
+    /** @type {(() => void)|null} */
+    let putBack = null;
+    let busy = false;
+    const unpick = () => { picked = null; redoBox.hidden = true; focusBox.hidden = true; askForm.hidden = true; };
+    /** Marks `el` and puts the control above its right end. @param {HTMLElement} el */
+    const place = el => {
+      const r = el.getBoundingClientRect();
+      const top = frame.offsetTop + r.top, left = frame.offsetLeft + r.left;
+      Object.assign(focusBox.style, { top: `${top - 2}px`, left: `${left - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 4}px` });
+      focusBox.hidden = false; redoBox.hidden = false;
+      redoBox.style.top = `${Math.max(0, top - redoBox.offsetHeight - 4)}px`;
+      redoBox.style.left = `${Math.max(0, frame.offsetLeft + r.right - redoBox.offsetWidth)}px`;
+    };
+    const pick = () => {
       const doc = frame.contentDocument;
-      if (!doc?.body) return;
-      before = JSON.stringify(edited());
-      doc.designMode = "on";
-      mode(true);
-      doc.body.focus?.();
+      if (!elementOf || !doc || !live() || busy) return;
+      const p = elementOf(doc, doc.getSelection()?.anchorNode || null);
+      if (!p) { unpick(); return; }
+      if (p.el !== picked?.el) { askForm.hidden = true; back.hidden = true; putBack = null; }
+      picked = p;
+      go.setAttribute("data-tooltip", `Have Magnus redo this ${p.name}`);
+      go.setAttribute("aria-label", `Have Magnus redo this ${p.name}`);
+      place(p.el);
     };
-    const stop = () => { const doc = frame.contentDocument; if (doc) doc.designMode = "off"; mode(false); };
+    const changed = () => { dirty = true; state(); if (picked?.el.isConnected) place(picked.el); };
+    const redo = async () => {
+      const doc = frame.contentDocument;
+      if (!picked || !doc || !kind || busy) return;
+      const p = picked;
+      busy = true; go.disabled = true; go.textContent = "✦ Redoing…";
+      const around = [OFFICE[kind].plain(OFFICE[kind].read(doc.body, current[kind])), p.where || ""].filter(Boolean).join("\n\n");
+      try {
+        const r = await Server.artifacts.redo(id, { element: p.parts, around, ask: askInput.value.trim() });
+        const was = /** @type {HTMLElement} */ (p.el.cloneNode(true));
+        const nodes = p.put(r.element);
+        putBack = () => { nodes[0].replaceWith(was); nodes.slice(1).forEach(n => n.remove()); changed(); };
+        askForm.hidden = true; askInput.value = ""; back.hidden = false;
+        busy = false;
+        picked = elementOf(doc, nodes[0]);
+        changed();
+        if (picked) place(picked.el);
+        toast(`Magnus redid the ${p.name}. Save to keep it.`);
+      } catch (e) { toast(e.message); }
+      finally { busy = false; go.disabled = false; go.textContent = "✦ Redo"; }
+    };
+    redoBox.addEventListener("mousedown", e => { if (!(/** @type {HTMLElement} */ (e.target)).closest("input")) e.preventDefault(); });
+    go.addEventListener("click", () => { askForm.hidden = !askForm.hidden; if (!askForm.hidden) askInput.focus(); });
+    back.addEventListener("click", () => { putBack?.(); putBack = null; back.hidden = true; unpick(); });
+    askForm.addEventListener("submit", e => { e.preventDefault(); redo(); });
+    askInput.addEventListener("keydown", e => { if (e.key === "Escape") askForm.hidden = true; });
+
     const save = async () => {
-      if (!editing) return;
+      if (!dirty) return;
       const next = edited();
-      if (blocks ? next.text === text : JSON.stringify(next) === before) { stop(); return; }
+      if (blocks ? next.text === text : JSON.stringify(next) === before) { dirty = false; state(); return; }
       let r;
       try { r = await Server.artifacts.write(id, { base, ...next }); }
       catch (e) {
-        toast(e.status === 409 ? "Someone changed the same parts since you started, so this save did not land. Your changes stay here: copy what you need, then Cancel to see the latest version." : e.message);
+        toast(e.status === 409 ? "Someone changed the same parts since you opened it, so this save did not land. Your changes stay here: copy what you need, then Discard to see the latest version." : e.message);
         return;
       }
-      base = r.version; current = next;
-      stop();
+      base = r.version; current = next; dirty = false;
       toast(r.merged ? `Merged with changes made since, as version ${r.version}.` : "Saved.");
       after.reopen();
     };
+    const onKey = (/** @type {KeyboardEvent} */ e) => { if (dirty && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } };
+
+    /** Draws a version: a PDF the person added in the viewer the app's files use, anything else in the frame. @param {ArtifactVersion} v */
+    const draw = v => {
+      unpick();
+      root.querySelector(".pdf-view")?.remove();
+      const viewer = a.format === "pdf" && !!v.file;
+      frame.hidden = viewer;
+      if (viewer) frame.after(pdfView(`${a.title}.pdf`, `data:application/pdf;base64,${v.file || ""}`));
+      else frame.srcdoc = pageOf(v, a.title, false, a.format);
+    };
+    // Shown, the newest version of a file the app edits is open to edit at once.
+    frame.onload = () => {
+      sizeComposedFrame(frame);
+      const doc = frame.contentDocument;
+      if (!doc?.body) return;
+      doc.addEventListener("keydown", onKey);
+      if (!live()) return;
+      doc.designMode = "on";
+      before = JSON.stringify(edited());
+      doc.addEventListener("input", changed);
+      for (const ev of ["selectionchange", "mouseup", "keyup"]) doc.addEventListener(ev, pick);
+    };
+    if (canEdit) ArtifactFormat.wire(root, frame, kind && OFFICE[kind].act);
+    draw(current);
+    // A Markdown file with blocks is changed as its text, in the same place.
+    act("source", () => { source.value = text; source.hidden = false; frame.hidden = true; btn("source").hidden = true; source.focus?.(); });
+    source.addEventListener("input", changed);
+    root.addEventListener("keydown", onKey);
+
     // Its versions, as Claude steps through an artifact's: an earlier one is
-    // shown as it was, and Restore makes it the newest.
+    // shown as it was, not open to edit, and Restore makes it the newest.
     /** @type {ArtifactVersion} */
     let older = {};
     const showVersion = async (/** @type {number} */ n) => {
@@ -216,9 +303,10 @@ const Artifacts = (() => {
       at = n;
       draw(n === a.version ? current : older);
       const label = root.querySelector("[data-art-shown]");
-      if (label) label.textContent = `Version ${n} of ${a.version}`;
+      if (label) { label.textContent = `v${n}`; label.setAttribute("data-tooltip", `Version ${n} of ${a.version}`); }
       btn("older").disabled = n <= 1; btn("newer").disabled = n >= a.version;
-      btn("restore").hidden = n === a.version; btn("edit").hidden = shown || n !== a.version;
+      btn("restore").hidden = n === a.version;
+      ArtifactFormat.show(root, live());
     };
     if (btn("older")) btn("older").disabled = a.version <= 1;
     act("older", () => showVersion(at - 1));
@@ -228,11 +316,15 @@ const Artifacts = (() => {
       try { const r = await Server.artifacts.write(id, { base, ...older }); toast(`Version ${at} restored, as version ${r.version}.`); after.reopen(); }
       catch (e) { toast(e.status === 409 ? "It changed since you opened it: open it again to restore from the latest." : e.message); }
     });
-    act("copy", async () => { await copyText(wordsOf(shownVersion())); toast("Copied."); });
-    act("edit", start);
     act("save", save);
-    act("cancel", () => { stop(); draw(current); });
-    root.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => { if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } });
+    act("discard", () => {
+      dirty = false; state();
+      if (blocks) { source.hidden = true; frame.hidden = false; btn("source").hidden = false; }
+      draw(current);
+    });
+    // The menu's items close it as they act.
+    root.querySelector(".art-menu")?.addEventListener("click", () => root.querySelector("details.art-more")?.removeAttribute("open"));
+    act("copy", async () => { await copyText(wordsOf(shownVersion())); toast("Copied."); });
     // Beside a chat, Ask Magnus writes in that chat's box; elsewhere it starts
     // one. The document is named by its title, as the person knows it; Magnus
     // finds it in their documents by that (owner, 2026-12-06).
@@ -248,7 +340,6 @@ const Artifacts = (() => {
       try { await Server.artifacts.remove(id); toast("Deleted."); after.gone(); } catch (e) { toast(e.message); }
     });
   }
-
   /** A version as the server sent it. @param {ArtifactVersion} got @returns {ArtifactVersion} */
   const versionOf = got => { const k = kindOf(got); return k ? { [k]: got[k] } : got.file ? { file: got.file, media_type: got.media_type } : { text: String(got.text || "") }; };
 
@@ -259,9 +350,8 @@ const Artifacts = (() => {
     catch (e) { main.innerHTML = `<div class="libpage"><p class="small bad">${esc(e.message)}</p><a href="#/artifacts">All artifacts</a></div>`; return; }
     /** @type {Artifact} */
     const a = got.artifact;
-    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>${esc(a.title)}</h1><p>${metaOf(a)}</p></div>
-      ${actions(a, `<a class="small" href="#/artifacts">All artifacts</a>`, versionOf(got))}</header>
-      ${frameOf(a)}</div>`;
+    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>${esc(a.title)}</h1></div></header>
+      ${actions(a, `<a class="art-item" href="#/artifacts">All artifacts</a>`, versionOf(got))}${frameOf(a)}</div>`;
     wire(main, id, a, versionOf(got), { reopen: () => show(main, id), gone: () => { location.hash = "#/artifacts"; } });
   }
 
@@ -276,7 +366,7 @@ const Artifacts = (() => {
     const a = got.artifact;
     return {
       head: `<h2>${esc(a.title)}</h2>`,
-      body: `<p class="small muted">${metaOf(a)}</p>${actions(a, "", versionOf(got))}${frameOf(a)}`,
+      body: `${actions(a, "", versionOf(got))}${frameOf(a)}`,
       after: (/** @type {HTMLElement} */ el) => wire(el, id, a, versionOf(got), {
         reopen: () => { if (Panel.what === `artifact:${id}`) drawPanel(); },
         gone: () => { if (Panel.what === `artifact:${id}`) closePanel(true); },
