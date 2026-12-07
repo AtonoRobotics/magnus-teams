@@ -106,9 +106,11 @@ async function drawPanel() {
   if(!failed){Panel.rendered=Panel.what;Resources.good("Work");}
   const title = kind === "search" ? `Search: ${id}` : PANEL_TITLES[kind] || kind;
   const backTo = kind === "shared" ? null : (id || kind === "rules" ? PANEL_TAB_PARENT[kind] || "activity" : null);
-  const backBtn = backTo ? `<button type="button" class="link small" data-panel-back="${esc(backTo)}">← Back</button>` : "";
+  // An opened item is one slim row: back to its list, by name, its title
+  // and Close. The tabs are for moving between the lists (owner, 2026-12-06).
+  const backBtn = backTo ? `<button type="button" class="link small" data-panel-back="${esc(backTo)}">← ${esc(PANEL_TITLES[backTo] || "Back")}</button>` : "";
   const isRootCompanion = !backTo && ["activity", "tasks", "schedules", "needs", "files", "apps"].includes(kind);
-  const tabsHtml = kind === "shared" ? "" : panelTabs(kind);
+  const tabsHtml = kind === "shared" || backTo ? "" : panelTabs(kind);
   const headHtml = isRootCompanion
     ? `${companionHeader()}${tabsHtml}`
     : `<div class="dh-top">${backBtn}<div class="companion-top-acts"><div class="admin-kill" data-admin-kill role="group" aria-label="Kill switch" hidden></div><button type="button" class="icon-btn close" data-act="close-panel" aria-label="Close panel" title="Close panel">${icon("close")}</button></div></div>${head || `<h2>${esc(title)}</h2>`}${tabsHtml}`;

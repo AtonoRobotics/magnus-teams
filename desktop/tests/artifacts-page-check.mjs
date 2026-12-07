@@ -8,13 +8,17 @@ import assert from "node:assert/strict";
 const here = new URL(".", import.meta.url).pathname;
 
 const writes = [], toasts = [], downloads = [];
-let editor = null, version = 1, theirs = false;
-const el = () => ({ innerHTML: "", srcdoc: "", listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {} });
+let version = 1, theirs = false;
+// A frame whose page the person types into: its body's HTML is what they see.
+const frameDoc = () => ({ designMode: "off", body: { innerHTML: "<h1>Plan</h1><p>one</p>", cloneNode() { return { innerHTML: this.innerHTML, textContent: "", querySelectorAll: () => [] }; } } });
+const el = () => ({ innerHTML: "", srcdoc: "", hidden: false, contentDocument: frameDoc(), listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {} });
 const main = el();
 const scope = vm.createContext({
   route() {}, esc: String, enc: encodeURIComponent, toast: m => toasts.push(m), fontCss: () => "", look: () => [], sizeComposedFrame() {},
   ArtifactRender: { documentOf: () => "<p>page</p>" },
-  DocEditor: { open: o => { editor = o; } },
+  RichText: { htmlToMarkdown: html => html.replace(/<h1>(.*?)<\/h1>/g, "# $1\n\n").replace(/<p>(.*?)<\/p>/g, "$1\n\n").trim() },
+  UiSpec: { split: t => /```magnus-ui/.test(t) ? [{ kind: "ui" }] : [{ kind: "text", text: t }] },
+  $: () => null, Event: class {},
   Server: { artifacts: {
     get: async () => ({ artifact: { id: "a1", title: "Plan", version, changed: "2026-12-05T00:00:00Z" }, text: `# Plan v${version}` }),
     write: async (id, body) => {
@@ -34,25 +38,45 @@ const scope = vm.createContext({
 let panelDraws = 0, panelClosed = false;
 vm.runInContext(readFileSync(`${here}../ui/artifacts.js`, "utf8"), scope, { filename: "artifacts.js" });
 const Artifacts = vm.runInContext("Artifacts", scope);
+const click = (root, k) => root.found[`[data-art="${k}"]`].listeners.click();
 
+// Edit makes the page itself editable where it is shown, not a window of
+// its own (owner, 2026-12-06: "That is a separate window which is not very
+// efficient"); Save writes what the person typed, as Markdown.
 await Artifacts.show(main, "a1");
-main.found['[data-art="edit"]'].listeners.click();
-await editor.onSave("# Plan\n\nsix");
-await editor.onSave("# Plan\n\nsix operations");
+const page = main.found["iframe.composed"];
+assert.equal(scope.DocEditor, undefined, "no separate editor window is used");
+click(main, "edit");
+assert.equal(page.contentDocument.designMode, "on", "Edit makes the page itself editable");
+assert.equal(main.found['[data-art="save"]'].hidden, false, "Save shows while editing");
+assert.equal(main.found['[data-art="edit"]'].hidden, true);
+page.contentDocument.body.innerHTML = "<h1>Plan</h1><p>six</p>";
+await click(main, "save");
+assert.equal(writes.at(-1).text, "# Plan\n\nsix", "the page as typed is saved as Markdown");
+assert.equal(page.contentDocument.designMode, "off", "a save ends editing");
+click(main, "edit");
+page.contentDocument.body.innerHTML = "<h1>Plan</h1><p>six operations</p>";
+await click(main, "save");
 assert.deepEqual(writes.map(w => w.base), [1, 2], "the second save is made on the version the first left");
-assert.equal(version, 3);
-assert.deepEqual(toasts, [], "a save says nothing of its own: the editor says Saved");
-// A merged save: the editor shows the merged text and the next save is made
-// on the version it became, so it does not conflict with the person's own.
+// Nothing changed: nothing is written.
+click(main, "edit"); await click(main, "save");
+assert.equal(writes.length, 2, "an unchanged page is not saved");
+// A merged save says so; the next is made on the version it became.
 theirs = true; version += 1;
-assert.equal(await editor.onSave("# Plan\n\nseven"), "# Plan v5", "the editor shows what the merge made");
+click(main, "edit"); page.contentDocument.body.innerHTML = "<p>seven</p>"; await click(main, "save");
+assert.match(toasts.at(-1), /Merged with changes made since, as version 5/);
 theirs = false;
-assert.equal(await editor.onSave("# Plan\n\neight"), undefined);
+click(main, "edit"); page.contentDocument.body.innerHTML = "<p>eight</p>"; await click(main, "save");
 assert.deepEqual(writes.slice(-2).map(w => w.base), [3, 5], "the save after a merge is made on the merged version");
-await assert.rejects(() => (version = 9, editor.onSave("# Other")), /did not land/, "a conflict is the editor's one message");
-// The Word file is made on the server and saved where downloads go.
-assert.match(main.innerHTML, /Download Word/);
-await main.found['[data-art="docx"]'].listeners.click();
+// A conflict keeps the person's changes in place, still editing.
+version = 9;
+click(main, "edit"); page.contentDocument.body.innerHTML = "<p>other</p>"; await click(main, "save");
+assert.match(toasts.at(-1), /did not land/);
+assert.equal(page.contentDocument.designMode, "on", "a conflict leaves the page as they typed it");
+// The Word file is made on the server and saved where downloads go; it is
+// under More, with the rest, so the document has the room.
+assert.match(main.innerHTML, /role="menuitem"[^>]*data-art="docx">Download Word/);
+await click(main, "docx");
 assert.deepEqual(downloads, [["/v1/artifacts/a1/docx", "plan.docx"]]);
 assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 
@@ -67,9 +91,20 @@ const side = el();
 scope.Panel.what = "artifact:a1";
 v.after(side);
 assert.equal(side.found["iframe.composed"].srcdoc, "<p>page</p>");
-side.found['[data-art="edit"]'].listeners.click();
-await editor.onSave("# Plan\n\nfrom the panel");
+click(side, "edit");
+assert.equal(side.found["iframe.composed"].contentDocument.designMode, "on", "the panel's document is edited where it is");
+side.found["iframe.composed"].contentDocument.body.innerHTML = "<p>from the panel</p>";
+await click(side, "save");
+assert.equal(writes.at(-1).text, "from the panel");
 assert.equal(panelDraws, 1, "a save redraws the panel on the new version");
-await side.found['[data-art="delete"]'].listeners.click();
+await click(side, "delete");
 assert.ok(panelClosed, "a deleted document leaves the panel");
+
+// A document with charts or data blocks is edited as its text, in place.
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a2", title: "Chart", version, changed: "2026-12-05T00:00:00Z" }, text: "# Chart\n```magnus-ui\n{}\n```" });
+const withBlocks = el();
+(await Artifacts.view("a2")).after(withBlocks);
+click(withBlocks, "edit");
+assert.equal(withBlocks.found["textarea.art-source"].hidden, false, "its text shows in place of the page");
+assert.match(withBlocks.found["textarea.art-source"].value, /magnus-ui/);
 console.log("artifacts page ok");
