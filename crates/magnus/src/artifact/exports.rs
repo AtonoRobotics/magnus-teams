@@ -102,7 +102,7 @@ impl Kernel {
     pub(crate) async fn source_file(&self, person: &str, title: &str, text: &str, format: &str) -> Result<Option<(Vec<u8>, &'static str)>> {
         Ok(Some(match format {
             "md" => (text.as_bytes().to_vec(), "text/markdown; charset=utf-8"),
-            "docx" => (ooxml::docx(title, text), ooxml::DOCX_TYPE),
+            "docx" => (ooxml::docx(title, &ooxml::markup::word_of(text)), ooxml::DOCX_TYPE),
             "pdf" => (self.render_export(person, &page::html(text), true).await?, "application/pdf"),
             "png" => (self.render_export(person, &page::html(text), false).await?, "image/png"),
             _ => return Ok(None),

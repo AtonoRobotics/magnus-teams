@@ -1,10 +1,10 @@
 //! Artifacts: documents Magnus makes and keeps for a person
-//! (decisions/2026-12-05-artifacts.md). An artifact's source is the text an
-//! answer is, Markdown with `magnus-ui` blocks, so the model writes no new
-//! format and the app draws it with the renderer answers use. Every change
-//! is a version, made on a base version: one on an older base merges with
-//! what landed since by paragraph (`shared::coedit::merge`), and one that
-//! conflicts lands nowhere and says where.
+//! (decisions/2026-12-05-artifacts.md). Each is the file it was asked for
+//! (decisions/2026-12-06-a-document-is-its-file.md): a Word document is its
+//! .docx file, version by version, and a Markdown file is its text. Every
+//! change is a version, made on a base version: one on an older base merges
+//! with what landed since by paragraph (`shared::coedit::merge`), and one
+//! that conflicts lands nowhere and says where.
 
 pub(crate) mod exports;
 pub(crate) mod ooxml;
@@ -21,6 +21,7 @@ pub use store::{Write, Wrote};
 pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, READ};
 
 use crate::tools::Label;
+use base64::Engine;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +39,106 @@ pub enum Kind {
     Doc,
 }
 
+/// The file an artifact is.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    /// A Word document.
+    Docx,
+    /// A Markdown file.
+    Md,
+}
+
+impl Format {
+    /// Its file name's extension.
+    pub fn ext(self) -> &'static str {
+        match self {
+            Format::Docx => "docx",
+            Format::Md => "md",
+        }
+    }
+
+    /// Its media type.
+    pub fn media_type(self) -> &'static str {
+        match self {
+            Format::Docx => ooxml::DOCX_TYPE,
+            Format::Md => "text/markdown; charset=utf-8",
+        }
+    }
+}
+
+/// What a version holds: the file itself.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Body {
+    Docx(Vec<u8>),
+    Md(String),
+}
+
+impl Body {
+    pub fn format(&self) -> Format {
+        match self {
+            Body::Docx(_) => Format::Docx,
+            Body::Md(_) => Format::Md,
+        }
+    }
+
+    /// The file's bytes.
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            Body::Docx(b) => b,
+            Body::Md(t) => t.as_bytes(),
+        }
+    }
+
+    /// A Word document's parts, read from its file.
+    pub fn word(&self) -> Option<ooxml::Word> {
+        match self {
+            Body::Docx(b) => ooxml::word::read(b),
+            Body::Md(_) => None,
+        }
+    }
+
+    /// Its content as Magnus reads and writes it: a Markdown file's text, a
+    /// Word document's paragraphs in the markup it was written in.
+    pub fn markup(&self) -> String {
+        match self {
+            Body::Md(t) => t.clone(),
+            Body::Docx(_) => self.word().map(|w| ooxml::markup::markup_of(&w)).unwrap_or_default(),
+        }
+    }
+
+    /// The version a change carries: its file, or, from before documents
+    /// were their files, the Markdown they were, as the Word document their
+    /// download made of it.
+    fn of_change(format: Option<Format>, file: &str, text: &str, title: &str) -> Body {
+        match format {
+            Some(Format::Md) => Body::Md(text.to_string()),
+            Some(Format::Docx) => Body::Docx(base64::engine::general_purpose::STANDARD.decode(file).unwrap_or_default()),
+            None => Body::word_from_markup(title, text),
+        }
+    }
+
+    /// A Word document built from the markup Magnus writes.
+    pub(crate) fn word_from_markup(title: &str, markup: &str) -> Body {
+        Body::Docx(ooxml::docx(title, &ooxml::markup::word_of(markup)))
+    }
+
+    /// How a change stores it: (format, file, text).
+    pub(super) fn stored(&self) -> (Option<Format>, String, String) {
+        match self {
+            Body::Docx(b) => (Some(Format::Docx), base64::engine::general_purpose::STANDARD.encode(b), String::new()),
+            Body::Md(t) => (Some(Format::Md), String::new(), t.clone()),
+        }
+    }
+
+    /// The version stored in a change's content (`Log::contents`).
+    pub(crate) fn from_content(v: &serde_json::Value, title: &str) -> Option<Body> {
+        let format = serde_json::from_value(v["format"].clone()).ok();
+        let (file, text) = (v["file"].as_str().unwrap_or_default(), v["text"].as_str());
+        (format.is_some() || text.is_some()).then(|| Body::of_change(format, file, text.unwrap_or_default(), v["title"].as_str().unwrap_or(title)))
+    }
+}
+
 /// What happened to an artifact. The title and text are content
 /// (`events_content`), the person's own, and go when they are erased.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -51,8 +152,16 @@ pub enum Change {
         kind: Kind,
         #[serde(default)]
         title: String,
+        /// Before documents were their files: the Markdown it was. Now a
+        /// Markdown file's text.
         #[serde(default)]
         text: String,
+        /// The file it is; none from before documents were their files.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<Format>,
+        /// A Word document's file, base64.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        file: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<String>,
         /// What the writer had read: a run's taint, or clean for the person.
@@ -73,6 +182,10 @@ pub enum Change {
         title: Option<String>,
         #[serde(default)]
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<Format>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        file: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<String>,
         #[serde(default)]
@@ -118,8 +231,10 @@ pub struct Artifact {
     pub person: String,
     pub kind: Kind,
     pub title: String,
+    pub format: Format,
+    /// The head version: the file itself.
     #[serde(skip)]
-    pub text: String,
+    pub body: Body,
     /// The head: the last version's number. The first is 1.
     pub version: u32,
     pub made: DateTime<Utc>,
@@ -152,14 +267,16 @@ pub struct Ledger {
 impl Ledger {
     pub fn apply(&mut self, c: &Change, seq: i64) {
         match c {
-            Change::Made { id, person, kind, title, text, run, label, sources, at } => {
+            Change::Made { id, person, kind, title, text, format, file, run, label, sources, at } => {
+                let body = Body::of_change(*format, file, text, title);
                 let mark = Mark { number: 1, base: 0, seq, by: person.clone(), run: run.clone(), at: *at };
                 let a = Artifact {
                     id: id.clone(),
                     person: person.clone(),
                     kind: *kind,
                     title: title.clone(),
-                    text: text.clone(),
+                    format: body.format(),
+                    body,
                     version: 1,
                     made: *at,
                     changed: *at,
@@ -170,13 +287,15 @@ impl Ledger {
                 };
                 self.by_id.insert(id.clone(), a);
             }
-            Change::Edited { id, person, version, base, title, text, run, label, sources, at } => {
+            Change::Edited { id, person, version, base, title, text, format, file, run, label, sources, at } => {
                 let Some(a) = self.by_id.get_mut(id) else { return };
+                let body = Body::of_change(*format, file, text, title.as_deref().unwrap_or(&a.title));
                 a.label = a.label.join(*label);
                 a.sources.extend(sources.iter().cloned());
                 a.versions.push(Mark { number: *version, base: *base, seq, by: person.clone(), run: run.clone(), at: *at });
                 a.version = *version;
-                a.text = text.clone();
+                a.format = body.format();
+                a.body = body;
                 a.changed = *at;
                 if let Some(t) = title {
                     a.title = t.clone();

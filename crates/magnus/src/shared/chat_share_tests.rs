@@ -144,7 +144,14 @@ async fn documents(s: &Server) -> (String, String) {
         let k = s.k.clone();
         let run = k.read(|st| st.runs[run].clone());
         async move {
-            match k.artifact_make(crate::artifact::Write { person: "sam", run: Some(&run), title: None, text }, crate::artifact::Kind::Doc).await.unwrap() {
+            match k
+                .artifact_make(
+                    crate::artifact::Write { person: "sam", run: Some(&run), title: None, body: crate::artifact::Body::word_from_markup("Plan", text) },
+                    crate::artifact::Kind::Doc,
+                )
+                .await
+                .unwrap()
+            {
                 crate::artifact::Wrote::Version { id, .. } => id,
                 other => panic!("{other:?}"),
             }
@@ -186,10 +193,17 @@ async fn a_chats_documents_go_with_it_and_its_people_co_edit_them() {
     let (_, listed) = s.get(&mo, "/v1/artifacts").await;
     assert_eq!(listed["artifacts"].as_array().map(|a| a.iter().map(|x| x["id"].clone()).collect::<Vec<_>>()), Some(vec![json!(plan)]));
 
-    let (st, v) = s.call(&mo, Method::PUT, &format!("/v1/artifacts/{plan}"), Some(json!({ "base": 1, "text": "# Launch plan\n\nStep one.\n\nStep two, from Mo.\n" }))).await;
+    let (st, v) = s
+        .call(
+            &mo,
+            Method::PUT,
+            &format!("/v1/artifacts/{plan}"),
+            Some(json!({ "base": 1, "word": crate::artifact::ooxml::markup::word_of("# Launch plan\n\nStep one.\n\nStep two, from Mo.\n") })),
+        )
+        .await;
     assert_eq!((st, v["version"].clone()), (200, json!(2)), "{v}");
-    assert!(s.get(&sam, &format!("/v1/artifacts/{plan}")).await.1["text"].as_str().unwrap().contains("from Mo"), "sam does not see mo's edit");
-    assert_eq!(s.call(&mo, Method::GET, &format!("/v1/artifacts/{plan}/docx"), None).await.0, 200, "mo downloads it as Word");
+    assert!(s.get(&sam, &format!("/v1/artifacts/{plan}")).await.1["word"].to_string().contains("from Mo"), "sam does not see mo's edit");
+    assert_eq!(s.call(&mo, Method::GET, &format!("/v1/artifacts/{plan}/file"), None).await.0, 200, "mo downloads its Word file");
     assert_eq!(s.call(&mo, Method::DELETE, &format!("/v1/artifacts/{plan}"), None).await.0, 404, "mo deleted sam's document");
     assert!(s.k.read(|st| st.artifact("sam", &plan).is_some()));
     s.done().await;
@@ -207,7 +221,20 @@ async fn a_run_with_private_data_does_not_write_into_a_shared_document() {
     assert_eq!(s.post(&sam, "/v1/chat/th1/share", json!({ "people": ["mo"], "leave_out": true })).await.0, 200);
     let edit = |run: &str| {
         let (k, plan, run) = (s.k.clone(), plan.clone(), s.k.read(|st| st.runs[run].clone()));
-        async move { k.artifact_edit(&plan, 1, crate::artifact::Write { person: "sam", run: Some(&run), title: None, text: "# Launch plan\n\nStep one, edited.\n" }).await.unwrap() }
+        async move {
+            k.artifact_edit(
+                &plan,
+                1,
+                crate::artifact::Write {
+                    person: "sam",
+                    run: Some(&run),
+                    title: None,
+                    body: crate::artifact::Body::word_from_markup("Launch plan", "# Launch plan\n\nStep one, edited.\n"),
+                },
+            )
+            .await
+            .unwrap()
+        }
     };
     match edit("r2").await {
         crate::artifact::Wrote::Refused(why) => assert!(why.contains("shared") && why.contains("mail"), "{why}"),

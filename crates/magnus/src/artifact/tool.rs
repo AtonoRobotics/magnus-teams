@@ -2,8 +2,9 @@
 //! records the loop writes itself, as the rich-answer tools are, since an
 //! artifact goes nowhere but to the people its chat was shared with. `edit` is `ui_edit`, which
 //! changes an artifact or a named block of an answer by search and replace.
-use super::store::Write;
-use super::{outline, Kind, Wrote};
+use super::ooxml::{self, markup, word::Block, Word};
+use super::store::{title_of, Write};
+use super::{outline, Body, Format, Kind, Wrote};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use crate::run::Flow;
@@ -22,17 +23,17 @@ pub const EXPORT: &str = "artifact_export";
 /// The actions' tools, `ui_edit` (edit) among them: run records.
 pub const ACTIONS: [&str; 5] = [CREATE, docs::EDIT_TOOL, READ, LIST, EXPORT];
 
-const MADE: &str = "Make an artifact: a document the person keeps, opens and edits in the app, and can have as a PDF. text is Markdown with magnus-ui blocks, as an answer is; title defaults to its first heading.";
-const EDITED: &str = "Change an artifact, or a named magnus-ui or magnus-html block of an answer, by search and replace: find must appear exactly once in it.";
+const MADE: &str = "Make an artifact: a file the person keeps, opens and edits in the app. format is the file asked for: docx, a Word document (the default for a document), or md, a Markdown file. text is its content, written as an answer is, Markdown marks with magnus-ui blocks for charts and data; a Word document is built from it once and is a Word file from then on. title defaults to its first heading.";
+const EDITED: &str = "Change an artifact, or a named magnus-ui or magnus-html block of an answer, by search and replace: find must appear exactly once in it. A Word document is searched as read shows it, and the change is written into its file.";
 const READS: &str = "An artifact's outline, its headings and named blocks with their sizes; with section, the text under that heading.";
 const LISTS: &str = "The person's artifacts and those shared with them, the last changed first.";
-const EXPORTS: &str = "Put an artifact in the person's files as a pdf, docx (Word) or md file.";
+const EXPORTS: &str = "Put a copy of an artifact in the person's files as a pdf, docx (Word) or md file.";
 
 pub fn specs() -> Vec<ToolSpec> {
     let s = json!({ "type": "string" });
     let spec = |name: &str, description: &str, props: Value, required: &[&str]| ToolSpec { name: name.into(), description: description.into(), input_schema: obj(props, required) };
     vec![
-        spec(CREATE, MADE, json!({ "title": s, "text": s }), &["text"]),
+        spec(CREATE, MADE, json!({ "title": s, "text": s, "format": { "type": "string", "enum": ["pdf", "docx", "md"] } }), &["text"]),
         spec(docs::EDIT_TOOL, EDITED, json!({ "id": s, "find": s, "replace": s }), &["id", "find", "replace"]),
         spec(READ, READS, json!({ "id": s, "section": s }), &["id"]),
         spec(LIST, LISTS, json!({}), &[]),
@@ -72,6 +73,44 @@ fn s_id(input: &Value) -> &str {
     input["id"].as_str().unwrap_or_default()
 }
 
+/// Content as Magnus wrote it, as the file asked for: a Markdown file's
+/// text, or a Word document built from it. What does not draw is refused.
+pub(super) fn made(person: &str, title: Option<&str>, text: &str, format: &str) -> Result<Body, String> {
+    if format == "md" {
+        return Ok(Body::Md(text.to_string()));
+    }
+    if format != "docx" && !format.is_empty() {
+        return Err(format!("an artifact is a docx or md file, not {format:?}"));
+    }
+    if docs::fences(text).iter().any(|f| f.html) {
+        return Err("a Word document's blocks are magnus-ui; magnus-html stays in answers".into());
+    }
+    if let Some(why) = docs::problems(text, person, &[]) {
+        return Err(why);
+    }
+    let title = title.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| title_of(text), String::from);
+    Ok(Body::word_from_markup(&title, text))
+}
+
+/// A Word document changed by search and replace in its markup (what
+/// `artifact_read` shows): `find` must appear once. Its charts, drawn as
+/// `[chart]` there, are kept as they were.
+fn word_edited(w: &Word, find: &str, replace: &str) -> Result<Word, String> {
+    let text = markup::markup_of(w);
+    let new = docs::edited(&text, find, replace)?;
+    let mut charts = w.blocks.iter().filter(|b| matches!(b, Block::Chart { .. })).cloned();
+    let mut out = markup::word_of(&new);
+    for b in &mut out.blocks {
+        if matches!(b, Block::Para { runs } if runs.len() == 1 && runs[0].text == "[chart]" && runs[0].link.is_none()) {
+            match charts.next() {
+                Some(c) => *b = c,
+                None => return Err("a chart is made with a magnus-ui block, not by writing [chart]".into()),
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The file name an artifact exports as.
 pub(super) fn file_name(title: &str, ext: &str) -> String {
     let slug: String = title.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
@@ -84,7 +123,10 @@ impl Kernel {
     pub(crate) async fn artifact_record(&self, run: &Run, call_id: &str, name: &str, input: &Value) -> Option<Result<Flow>> {
         let s = |k: &str| input[k].as_str().unwrap_or_default();
         let done = match name {
-            CREATE => self.artifact_make(Write { person: &run.person, run: Some(run), title: input["title"].as_str(), text: s("text") }, Kind::Doc).await.map(said),
+            CREATE => match made(&run.person, input["title"].as_str(), s("text"), s("format")) {
+                Ok(body) => self.artifact_make(Write { person: &run.person, run: Some(run), title: input["title"].as_str(), body }, Kind::Doc).await.map(said),
+                Err(why) => Ok(refused(why)),
+            },
             docs::EDIT_TOOL => self.edit_called(run, s("id"), s("find"), s("replace")).await,
             READ => Ok(self.read_called(&run.person, s("id"), input["section"].as_str())),
             LIST => Ok(self.list_called(&run.person)),
@@ -108,11 +150,15 @@ impl Kernel {
     }
 
     async fn edit_called(&self, run: &Run, id: &str, find: &str, replace: &str) -> Result<Said> {
-        let Some((head, text)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.version, a.text.clone()))) else {
+        let Some((head, body, title)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.version, a.body.clone(), a.title.clone()))) else {
             return Ok(self.block_edit(&run.person, id, find, replace));
         };
-        Ok(match docs::edited(&text, find, replace) {
-            Ok(new) => said(self.artifact_edit(id, head, Write { person: &run.person, run: Some(run), title: None, text: &new }).await?),
+        let new = match &body {
+            Body::Md(text) => docs::edited(text, find, replace).map(Body::Md),
+            Body::Docx(_) => word_edited(&body.word().unwrap_or_default(), find, replace).map(|w| Body::Docx(ooxml::docx(&title, &w))),
+        };
+        Ok(match new {
+            Ok(body) => said(self.artifact_edit(id, head, Write { person: &run.person, run: Some(run), title: None, body }).await?),
             Err(why) => refused(why),
         })
     }
@@ -133,7 +179,7 @@ impl Kernel {
     }
 
     fn read_called(&self, person: &str, id: &str, section: Option<&str>) -> Said {
-        let Some((title, version, text)) = self.read(|s| s.artifact(person, id).map(|a| (a.title.clone(), a.version, a.text.clone()))) else {
+        let Some((title, version, text, format)) = self.read(|s| s.artifact(person, id).map(|a| (a.title.clone(), a.version, a.body.markup(), a.format))) else {
             return (format!("There is no artifact {id}."), true, None);
         };
         match section {
@@ -141,26 +187,30 @@ impl Kernel {
                 Some(body) => (body.to_string(), false, None),
                 None => (format!("{id} has no section {name:?}. Its outline:\n{}", outline::outline(&text)), true, None),
             },
-            None => (format!("{title} ({id}, version {version}, {} chars)\n{}", text.len(), outline::outline(&text)), false, None),
+            None => (format!("{title} ({id}, a {} file, version {version}, {} chars)\n{}", format.ext(), text.len(), outline::outline(&text)), false, None),
         }
     }
 
     fn list_called(&self, person: &str) -> Said {
-        let lines: Vec<String> = self.read(|s| s.artifacts_of(person).iter().map(|a| format!("{} · {} · version {}", a.id, a.title, a.version)).collect());
+        let lines: Vec<String> =
+            self.read(|s| s.artifacts_of(person).iter().map(|a| format!("{} · {} · {} file · version {}", a.id, a.title, a.format.ext(), a.version)).collect());
         (if lines.is_empty() { "The person has no artifacts.".into() } else { lines.join("\n") }, false, None)
     }
 
     async fn export_called(&self, run: &Run, id: &str, format: &str) -> Result<Said> {
-        let Some((title, text)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.title.clone(), a.text.clone()))) else {
+        let Some((title, body)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.title.clone(), a.body.clone()))) else {
             return Ok((format!("There is no artifact {id}."), true, None));
         };
         let (bytes, media_type) = match format {
-            "pdf" => match self.artifact_pdf(&run.id, &run.person, &text).await {
+            "pdf" => match self.artifact_pdf(&run.id, &run.person, &body.markup()).await {
                 Ok(pdf) => (pdf, "application/pdf"),
                 Err(e) => return Ok((format!("The PDF could not be made: {e:#}."), true, None)),
             },
-            "docx" => (super::ooxml::docx(&title, &text), super::ooxml::DOCX_TYPE),
-            "md" => (text.into_bytes(), "text/markdown"),
+            "docx" => match &body {
+                Body::Docx(b) => (b.clone(), ooxml::DOCX_TYPE),
+                Body::Md(t) => (ooxml::docx(&title, &markup::word_of(t)), ooxml::DOCX_TYPE),
+            },
+            "md" => (body.markup().into_bytes(), Format::Md.media_type()),
             other => return Ok((format!("An artifact exports as pdf, docx or md, not {other:?}."), true, None)),
         };
         let (out, name, size) = (new_id("out"), file_name(&title, format), bytes.len());

@@ -1,200 +1,20 @@
-//! A Word document from an artifact's text: Markdown with magnus-ui blocks,
-//! the same source the app draws. Headings, paragraphs, lists, quotes, code,
-//! tables, rules and links become Word's own styles, numbering and tables,
-//! so the file reads and edits as one written in Word. A magnus-ui block
-//! becomes what it shows: a table for rows, lines for its words.
+//! A Word document written from its parts (`word::Word`): headings,
+//! paragraphs, lists, quotes, code, tables, rules, charts and links become
+//! Word's own styles, numbering, tables and charts, so the file reads and
+//! edits as one written in Word, and `word::read` reads it back the same.
+use super::word::{Block, Run, Word, BULLETS_NUM, MAX_LIST_LEVEL};
 use super::{rels, xml, zip, HEAD, REL};
-use serde_json::Value;
 
 pub const DOCX_TYPE: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 /// The text width of a Letter page with one-inch margins, in twentieths of a point.
 const TEXT_WIDTH_TWIPS: usize = 9360;
-/// The deepest list level Word numbers.
-const MAX_LIST_LEVEL: usize = 8;
 /// The first relationship id a link takes: styles and numbering come first.
 const FIRST_LINK_REL: usize = 3;
-/// The bullet list's numbering; ordered lists take the ids after it.
-const BULLETS_NUM: usize = 1;
 /// A chart drawn across the text width (6.5 in), 3.5 in high.
 const CHART_WIDTH_EMU: u64 = 5_943_600;
 const CHART_HEIGHT_EMU: u64 = 3_200_400;
-
-/// One block of the document, in order.
-#[derive(Debug, PartialEq)]
-enum Block {
-    Heading(usize, String),
-    Para(String),
-    Item { ordered: bool, level: usize, text: String },
-    Quote(String),
-    Code(Vec<String>),
-    Table(Vec<Vec<String>>),
-    Rule,
-    Ui(String),
-}
-
-fn heading(line: &str) -> Option<(usize, String)> {
-    let hashes = line.chars().take_while(|c| *c == '#').count();
-    let rest = &line[hashes..];
-    ((1..=6).contains(&hashes) && rest.starts_with(' ')).then(|| (hashes, rest.trim().trim_end_matches('#').trim().to_string()))
-}
-
-fn item(line: &str) -> Option<(bool, usize, String)> {
-    let indent = line.chars().take_while(|c| *c == ' ').count() + line.chars().take_while(|c| *c == '\t').count() * 4;
-    let t = line.trim_start();
-    let level = (indent / 2).min(MAX_LIST_LEVEL);
-    for mark in ["- ", "* ", "+ "] {
-        if let Some(rest) = t.strip_prefix(mark) {
-            return Some((false, level, rest.trim().to_string()));
-        }
-    }
-    let digits = t.chars().take_while(char::is_ascii_digit).count();
-    let rest = &t[digits..];
-    (digits > 0 && (rest.starts_with(". ") || rest.starts_with(") "))).then(|| (true, level, rest[2..].trim().to_string()))
-}
-
-fn is_rule(line: &str) -> bool {
-    let t: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-    t.len() >= 3 && ["-", "*", "_"].iter().any(|c| t.chars().all(|x| x.to_string() == *c))
-}
-
-fn cells(line: &str) -> Vec<String> {
-    let t = line.trim().trim_start_matches('|').trim_end_matches('|');
-    t.split('|').map(|c| c.trim().to_string()).collect()
-}
-
-fn is_separator(line: &str) -> bool {
-    cells(line).iter().all(|c| !c.is_empty() && c.chars().all(|x| matches!(x, '-' | ':' | ' ')))
-}
-
-/// The text's blocks.
-fn blocks(text: &str) -> Vec<Block> {
-    let mut out = vec![];
-    let mut para: Vec<String> = vec![];
-    let flush = |para: &mut Vec<String>, out: &mut Vec<Block>| {
-        if !para.is_empty() {
-            out.push(Block::Para(para.join(" ")));
-            para.clear();
-        }
-    };
-    let mut lines = text.lines().peekable();
-    while let Some(line) = lines.next() {
-        let t = line.trim();
-        if let Some(info) = t.strip_prefix("```") {
-            flush(&mut para, &mut out);
-            let body: Vec<String> = lines.by_ref().take_while(|l| !l.trim_start().starts_with("```")).map(String::from).collect();
-            out.push(if info.starts_with("magnus-ui") { Block::Ui(body.join("\n")) } else { Block::Code(body) });
-        } else if t.is_empty() {
-            flush(&mut para, &mut out);
-        } else if let Some((n, h)) = heading(t) {
-            flush(&mut para, &mut out);
-            out.push(Block::Heading(n, h));
-        } else if is_rule(t) {
-            flush(&mut para, &mut out);
-            out.push(Block::Rule);
-        } else if t.starts_with('|') {
-            flush(&mut para, &mut out);
-            let mut rows = vec![cells(t)];
-            while let Some(next) = lines.peek().map(|l| l.trim()).filter(|l| l.starts_with('|')) {
-                if !is_separator(next) {
-                    rows.push(cells(next));
-                }
-                lines.next();
-            }
-            out.push(Block::Table(rows));
-        } else if let Some(q) = t.strip_prefix('>') {
-            flush(&mut para, &mut out);
-            let q = q.trim();
-            // A callout's marker (`> [!TIP]`) is how the app draws it, not words.
-            if !(q.starts_with("[!") && q.ends_with(']')) && !q.is_empty() {
-                out.push(Block::Quote(q.to_string()));
-            }
-        } else if let Some((ordered, level, text)) = item(line) {
-            flush(&mut para, &mut out);
-            out.push(Block::Item { ordered, level, text });
-        } else {
-            para.push(t.to_string());
-        }
-    }
-    flush(&mut para, &mut out);
-    out
-}
-
-/// A run of text and how it looks.
-#[derive(Default, Clone, Debug, PartialEq)]
-struct Run {
-    text: String,
-    bold: bool,
-    italic: bool,
-    code: bool,
-    link: Option<String>,
-}
-
-/// Markdown's inline marks: bold, italic, code, links and images (as their words).
-fn runs(text: &str) -> Vec<Run> {
-    let chars: Vec<char> = text.chars().collect();
-    let (mut out, mut now, mut bold, mut italic) = (vec![], String::new(), false, false);
-    let push = |out: &mut Vec<Run>, now: &mut String, r: Run| {
-        if !now.is_empty() {
-            out.push(Run { text: std::mem::take(now), ..r });
-        }
-    };
-    let find = |from: usize, what: &[char]| (from..chars.len().saturating_sub(what.len() - 1)).find(|i| chars[*i..*i + what.len()] == *what);
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let style = Run { bold, italic, ..Run::default() };
-        if c == '\\' && i + 1 < chars.len() {
-            now.push(chars[i + 1]);
-            i += 2;
-        } else if c == '`' {
-            if let Some(end) = find(i + 1, &['`']) {
-                push(&mut out, &mut now, style.clone());
-                out.push(Run { text: chars[i + 1..end].iter().collect(), code: true, ..style });
-                i = end + 1;
-            } else {
-                now.push(c);
-                i += 1;
-            }
-        } else if (c == '*' || c == '_') && chars.get(i + 1) == Some(&c) {
-            push(&mut out, &mut now, style);
-            bold = !bold;
-            i += 2;
-        } else if (c == '*' || c == '_') && (c == '*' || i == 0 || !chars[i - 1].is_alphanumeric()) && (italic || chars.get(i + 1).is_some_and(|n| !n.is_whitespace())) {
-            push(&mut out, &mut now, style);
-            italic = !italic;
-            i += 1;
-        } else if c == '[' || (c == '!' && chars.get(i + 1) == Some(&'[')) {
-            let open = if c == '!' { i + 1 } else { i };
-            let link = find(open + 1, &[']', '(']).and_then(|close| find(close + 2, &[')']).map(|end| (close, end)));
-            match link {
-                Some((close, end)) => {
-                    push(&mut out, &mut now, style.clone());
-                    let words: String = chars[open + 1..close].iter().collect();
-                    let url: String = chars[close + 2..end].iter().collect();
-                    let external = c != '!' && ["http://", "https://", "mailto:"].iter().any(|p| url.starts_with(p));
-                    for mut r in runs(&words) {
-                        r.bold |= bold;
-                        r.italic |= italic;
-                        r.link = external.then(|| url.clone());
-                        out.push(r);
-                    }
-                    i = end + 1;
-                }
-                None => {
-                    now.push(c);
-                    i += 1;
-                }
-            }
-        } else {
-            now.push(c);
-            i += 1;
-        }
-    }
-    push(&mut out, &mut now, Run { bold, italic, ..Run::default() });
-    out
-}
 
 /// Text Word keeps as written: XML's escapes, and no character XML forbids.
 fn text_of(s: &str) -> String {
@@ -226,6 +46,12 @@ impl Doc {
         if r.italic {
             props.push_str("<w:i/>");
         }
+        if r.underline {
+            props.push_str(r#"<w:u w:val="single"/>"#);
+        }
+        if r.strike {
+            props.push_str("<w:strike/>");
+        }
         let run = format!(r#"<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#, text_of(&r.text));
         match &r.link {
             Some(url) => {
@@ -236,16 +62,16 @@ impl Doc {
         }
     }
 
-    fn para(&mut self, props: &str, text: &str) {
-        let inner: String = runs(text).iter().map(|r| self.run_xml(r)).collect();
+    fn para(&mut self, props: &str, runs: &[Run]) {
+        let inner: String = runs.iter().map(|r| self.run_xml(r)).collect();
         self.body.push_str(&format!("<w:p><w:pPr>{props}</w:pPr>{inner}</w:p>"));
     }
 
-    fn styled(&mut self, style: &str, text: &str) {
-        self.para(&format!(r#"<w:pStyle w:val="{style}"/>"#), text);
+    fn styled(&mut self, style: &str, runs: &[Run]) {
+        self.para(&format!(r#"<w:pStyle w:val="{style}"/>"#), runs);
     }
 
-    fn table(&mut self, rows: &[Vec<String>]) {
+    fn table(&mut self, rows: &[Vec<Vec<Run>>]) {
         let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
         let width = TEXT_WIDTH_TWIPS / cols;
         let grid: String = (0..cols).map(|_| format!(r#"<w:gridCol w:w="{width}"/>"#)).collect();
@@ -253,8 +79,8 @@ impl Doc {
         for (n, row) in rows.iter().enumerate() {
             t.push_str(if n == 0 { "<w:tr><w:trPr><w:tblHeader/></w:trPr>" } else { "<w:tr>" });
             for c in 0..cols {
-                let cell = row.get(c).map_or("", String::as_str);
-                let inner: String = runs(cell).iter().map(|r| self.run_xml(&Run { bold: r.bold || n == 0, ..r.clone() })).collect();
+                let cell = row.get(c).map_or(&[][..], Vec::as_slice);
+                let inner: String = cell.iter().map(|r| self.run_xml(&Run { bold: r.bold || n == 0, ..r.clone() })).collect();
                 t.push_str(&format!(r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr>{inner}</w:p></w:tc>"#));
             }
             t.push_str("</w:tr>");
@@ -268,18 +94,18 @@ impl Doc {
             *last_ordered = None;
         }
         match b {
-            Block::Heading(n, h) => self.styled(&format!("Heading{n}"), h),
-            Block::Para(p) => self.styled("Normal", p),
-            Block::Quote(q) => self.styled("Quote", q),
+            Block::Heading { level, runs } => self.styled(&format!("Heading{}", level.clamp(&1, &6)), runs),
+            Block::Para { runs } => self.styled("Normal", runs),
+            Block::Quote { runs } => self.styled("Quote", runs),
             Block::Rule => self.body.push_str(r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>"#),
-            Block::Code(lines) => {
+            Block::Code { lines } => {
                 for l in lines {
                     let r = format!(r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r>"#, text_of(l));
                     self.body.push_str(&format!(r#"<w:p><w:pPr><w:pStyle w:val="Code"/></w:pPr>{r}</w:p>"#));
                 }
             }
-            Block::Table(rows) => self.table(rows),
-            Block::Item { ordered, level, text } => {
+            Block::Table { rows } => self.table(rows),
+            Block::Item { ordered, level, runs } => {
                 let num = if *ordered {
                     *last_ordered.get_or_insert_with(|| {
                         self.ordered_lists += 1;
@@ -288,68 +114,20 @@ impl Doc {
                 } else {
                     BULLETS_NUM
                 };
-                self.para(&format!(r#"<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{num}"/></w:numPr>"#), text);
+                let level = (*level).min(MAX_LIST_LEVEL);
+                self.para(&format!(r#"<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{num}"/></w:numPr>"#), runs);
             }
-            Block::Ui(spec) => {
-                let names = crate::ui::catalog::names();
-                match crate::ui::spec::compile(spec, &names) {
-                    Ok(components) => components.iter().for_each(|c| self.ui(c)),
-                    Err(_) => self.block(&Block::Code(spec.lines().map(String::from).collect()), last_ordered),
-                }
-            }
+            Block::Chart { part } => self.chart(part),
         }
     }
 
     /// A native chart, drawn inline across the text width.
-    fn chart(&mut self, chart: &super::chart::Chart) {
-        self.charts.push(chart.xml());
+    fn chart(&mut self, part: &str) {
+        self.charts.push(part.to_string());
         let n = self.charts.len();
         self.body.push_str(&format!(
             r#"<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{CHART_WIDTH_EMU}" cy="{CHART_HEIGHT_EMU}"/><wp:docPr id="{n}" name="Chart {n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rIdChart{n}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
         ));
-    }
-
-    /// A magnus-ui component as what it shows: rows as a table, a list's
-    /// items as bullets, and its words as lines.
-    fn ui(&mut self, c: &Value) {
-        if let Some(chart) = super::chart::Chart::of(c) {
-            return self.chart(&chart);
-        }
-        let Some(o) = c.as_object() else {
-            if let Some(s) = c.as_str() {
-                self.styled("Normal", s);
-            }
-            return;
-        };
-        let words = |v: &Value| v.as_str().map(String::from).or_else(|| v.as_number().map(ToString::to_string));
-        if let Some(t) = o.get("title").and_then(words) {
-            self.para(r#"<w:pStyle w:val="Normal"/><w:keepNext/>"#, &format!("**{t}**"));
-        }
-        if let (Some(label), Some(value)) = (o.get("label").and_then(words), o.get("value").and_then(words)) {
-            self.styled("Normal", &format!("{label}: **{value}**"));
-        }
-        let rows: Option<Vec<Vec<String>>> = o.get("rows").and_then(Value::as_array).map(|rows| {
-            let line = |r: &Value| r.as_array().map_or_else(|| words(r).into_iter().collect(), |cells| cells.iter().map(|x| words(x).unwrap_or_else(|| x.to_string())).collect());
-            let head: Vec<String> = o.get("columns").and_then(Value::as_array).map(|h| h.iter().filter_map(words).collect()).unwrap_or_default();
-            (!head.is_empty()).then_some(head).into_iter().chain(rows.iter().map(line)).collect()
-        });
-        if let Some(rows) = rows.filter(|r| !r.is_empty()) {
-            self.table(&rows);
-        }
-        for (k, v) in o {
-            match (k.as_str(), v) {
-                ("title" | "label" | "value" | "rows" | "columns" | "type" | "id" | "view" | "file" | "placeholder" | "tone" | "variant" | "icon" | "color", _) => {}
-                ("items", Value::Array(items)) if items.iter().all(Value::is_string) => {
-                    for i in items.iter().filter_map(Value::as_str) {
-                        self.para(&format!(r#"<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{BULLETS_NUM}"/></w:numPr>"#), i);
-                    }
-                }
-                (_, Value::String(s)) => self.styled("Normal", s),
-                (_, Value::Array(a)) => a.iter().for_each(|x| self.ui(x)),
-                (_, Value::Object(_)) => self.ui(v),
-                _ => {}
-            }
-        }
     }
 }
 
@@ -369,7 +147,7 @@ fn styles() -> String {
 /// Bullets for every unordered list; each ordered list numbers from 1.
 fn numbering(ordered_lists: usize) -> String {
     let levels = |format: &str| -> String {
-        (0..=MAX_LIST_LEVEL)
+        (0..=usize::from(MAX_LIST_LEVEL))
             .map(|l| {
                 let (fmt, text) = match format {
                     "bullet" => ("bullet", ["\u{2022}", "\u{25e6}", "\u{25aa}"][l % 3].to_string()),
@@ -389,12 +167,12 @@ fn numbering(ordered_lists: usize) -> String {
     )
 }
 
-/// The Word file for an artifact titled `title` whose source is `text`.
-pub fn docx(title: &str, text: &str) -> Vec<u8> {
+/// The Word file titled `title` holding `word`.
+pub fn docx(title: &str, word: &Word) -> Vec<u8> {
     let mut doc = Doc::default();
     let mut last_ordered = None;
-    for b in blocks(text) {
-        doc.block(&b, &mut last_ordered);
+    for b in &word.blocks {
+        doc.block(b, &mut last_ordered);
     }
     let body = format!(
         r#"{HEAD}<w:document xmlns:w="{W}" xmlns:r="{REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>{}<w:p/><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>"#,

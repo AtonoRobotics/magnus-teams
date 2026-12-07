@@ -4,7 +4,10 @@ use std::io::Write;
 
 #[test]
 fn a_word_document_opens_as_its_headings_lists_and_tables() {
-    let file = docx("Pilot", "# Logistics pilot\n\nTwo weeks with **Jillian** & <crew>.\n\n- Fuel\n- Drivers\n\n| Week | Goal |\n|---|---|\n| 1 | Routes |\n");
+    let file = docx(
+        "Pilot",
+        &crate::artifact::ooxml::markup::word_of("# Logistics pilot\n\nTwo weeks with **Jillian** & <crew>.\n\n- Fuel\n- Drivers\n\n| Week | Goal |\n|---|---|\n| 1 | Routes |\n"),
+    );
     let html = view("pilot.docx", &file).unwrap();
     assert!(html.contains("Logistics pilot</h"), "{html}");
     assert!(html.contains("Two weeks with Jillian &amp; &lt;crew&gt;."), "the words are kept and escaped: {html}");

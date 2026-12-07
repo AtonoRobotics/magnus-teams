@@ -8,6 +8,9 @@ import assert from "node:assert/strict";
 const here = new URL(".", import.meta.url).pathname;
 
 const writes = [], toasts = [], downloads = [];
+// A Word document's parts as the server sends them: one paragraph here.
+const json = x => JSON.parse(JSON.stringify(x));
+const W = text => ({ blocks: [{ type: "para", runs: [{ text }] }] });
 let version = 1, theirs = false;
 // A frame whose page the person types into: its body's HTML is what they see.
 const commands = [];
@@ -17,11 +20,13 @@ const main = el();
 const scope = vm.createContext({
   route() {}, esc: String, enc: encodeURIComponent, toast: m => toasts.push(m), fontCss: () => "", look: () => [], sizeComposedFrame() {},
   ArtifactRender: { documentOf: () => "<p>page</p>" },
+  // The page's words as one paragraph (word-doc-check.mjs checks the real reading).
+  WordDoc: { page: () => "<p>page</p>", read: body => W(body.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()), plain: w => w.blocks.map(b => b.runs.map(r => r.text).join("")).join("\n\n") },
   RichText: { htmlToMarkdown: html => html.replace(/<h1>(.*?)<\/h1>/g, "# $1\n\n").replace(/<p>(.*?)<\/p>/g, "$1\n\n").trim() },
   UiSpec: { split: t => /```magnus-ui/.test(t) ? [{ kind: "ui" }] : [{ kind: "text", text: t }] },
   $: () => null, Event: class {}, copyText: async t => { copied.push(t); },
   Server: { artifacts: {
-    get: async () => ({ artifact: { id: "a1", title: "Plan", version, changed: "2026-12-05T00:00:00Z" }, text: `# Plan v${version}` }),
+    get: async () => ({ artifact: { id: "a1", title: "Plan", format: "docx", version, changed: "2026-12-05T00:00:00Z" }, word: W(`Plan v${version}`) }),
     write: async (id, body) => {
       writes.push(body);
       // `theirs`: Magnus changed another part since, so a stale base merges.
@@ -31,7 +36,7 @@ const scope = vm.createContext({
       return { id, version, merged };
     },
     remove: async () => {},
-    version: async (id, n) => ({ version: n, text: `# Plan as version ${n}` }),
+    version: async (id, n) => ({ version: n, word: W(`Plan as version ${n}`) }),
   } },
   Magnus: { download: async (path, name) => { downloads.push([path, name]); return `Downloads/${name}`; } },
   Date, console, setTimeout, location: { hash: "" },
@@ -46,7 +51,9 @@ const click = (root, k) => root.found[`[data-art="${k}"]`].listeners.click();
 
 // Edit makes the page itself editable where it is shown, not a window of
 // its own (owner, 2026-12-06: "That is a separate window which is not very
-// efficient"); Save writes what the person typed, as Markdown.
+// efficient"); Save writes what the person typed as the Word document's
+// parts, which the server saves as a new .docx: never as Markdown (owner,
+// 2026-12-06: "Markdown should not be used for any file but a markdown file").
 await Artifacts.show(main, "a1");
 const page = main.found["iframe.composed"];
 assert.equal(scope.DocEditor, undefined, "no separate editor window is used");
@@ -56,7 +63,7 @@ assert.equal(main.found['[data-art="save"]'].hidden, false, "Save shows while ed
 assert.equal(main.found['[data-art="edit"]'].hidden, true);
 page.contentDocument.body.innerHTML = "<h1>Plan</h1><p>six</p>";
 await click(main, "save");
-assert.equal(writes.at(-1).text, "# Plan\n\nsix", "the page as typed is saved as Markdown");
+assert.deepEqual(json(writes.at(-1)), { base: 1, word: W("Plan six") }, "the page as typed is saved as the Word document");
 assert.equal(page.contentDocument.designMode, "off", "a save ends editing");
 click(main, "edit");
 page.contentDocument.body.innerHTML = "<h1>Plan</h1><p>six operations</p>";
@@ -77,11 +84,11 @@ version = 9;
 click(main, "edit"); page.contentDocument.body.innerHTML = "<p>other</p>"; await click(main, "save");
 assert.match(toasts.at(-1), /did not land/);
 assert.equal(page.contentDocument.designMode, "on", "a conflict leaves the page as they typed it");
-// The Word file is made on the server and saved where downloads go; it is a
-// short text link beside Edit, so the document has the room.
-assert.match(main.innerHTML, /class="link small" data-art="docx" aria-label="Download Word"[^>]*>Word</);
-await click(main, "docx");
-assert.deepEqual(downloads, [["/v1/artifacts/a1/docx", "plan.docx"]]);
+// Download gives the file itself, saved where downloads go; it is a short
+// text link beside Edit, so the document has the room.
+assert.match(main.innerHTML, /class="link small" data-art="download" aria-label="Download the Word document"[^>]*>Download</);
+await click(main, "download");
+assert.deepEqual(downloads, [["/v1/artifacts/a1/file", "plan.docx"]]);
 assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 
 // From a chat, a document opens in the panel beside it, as a file does
@@ -89,7 +96,8 @@ assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 assert.match(Artifacts.cards([{ id: "a1", title: "Plan", version: 2 }]), /data-open="artifact:a1"/, "a chat's card opens the document beside the chat");
 const v = await Artifacts.view("a1");
 assert.match(v.head, /Plan/);
-for (const label of ["Edit", "Ask Magnus", "Print", "Word", "Markdown", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
+for (const label of ["Edit", "Ask Magnus", "Print", "Download", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
+assert.ok(!v.body.includes(">Markdown<"), "a Word document has no Markdown of itself to download");
 assert.match(v.body, /<iframe class="composed" sandbox="allow-same-origin"/, "the page is drawn in a frame whose scripts are off");
 const side = el();
 scope.Panel.what = "artifact:a1";
@@ -99,7 +107,7 @@ click(side, "edit");
 assert.equal(side.found["iframe.composed"].contentDocument.designMode, "on", "the panel's document is edited where it is");
 side.found["iframe.composed"].contentDocument.body.innerHTML = "<p>from the panel</p>";
 await click(side, "save");
-assert.equal(writes.at(-1).text, "from the panel");
+assert.deepEqual(json(writes.at(-1).word), W("from the panel"));
 assert.equal(panelDraws, 1, "a save redraws the panel on the new version");
 await click(side, "delete");
 assert.ok(panelClosed, "a deleted document leaves the panel");
@@ -115,7 +123,7 @@ assert.equal(scope.location.hash, "#/chat/c1", "it stays in the chat");
 // Formatting while editing, as a word processor has it (owner, 2026-12-06:
 // "formatting and full features like claude"): the bar shows only while
 // editing, and each button acts on the page in the frame.
-for (const tool of ["Heading 1", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Bulleted list", "Numbered list", "Quote", "Code block", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
+for (const tool of ["Heading 1", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Underline (Ctrl+U)", "Bulleted list", "Numbered list", "Quote", "Code block", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
 const fv = await Artifacts.view("a1");
 const fsite = el(); fv.after(fsite);
 const bar = fsite.found[".art-format"];
@@ -140,15 +148,29 @@ assert.equal(vsite.found["[data-art-shown]"].textContent, `Version ${now - 1} of
 assert.equal(vsite.found['[data-art="restore"]'].hidden, false, "an earlier version can be restored");
 assert.equal(vsite.found['[data-art="edit"]'].hidden, true, "and is not edited");
 await click(vsite, "copy");
-assert.equal(copied.at(-1), `# Plan as version ${now - 1}`, "Copy takes the version shown");
+assert.equal(copied.at(-1), `Plan as version ${now - 1}`, "Copy takes the version shown");
 const writesBefore = writes.length;
 await click(vsite, "restore");
 assert.equal(writes.length, writesBefore + 1);
-assert.equal(writes.at(-1).text, `# Plan as version ${now - 1}`, "Restore writes it as the newest");
+assert.deepEqual(json(writes.at(-1).word), W(`Plan as version ${now - 1}`), "Restore writes it as the newest");
 assert.match(toasts.at(-1), new RegExp(`Version ${now - 1} restored`));
 
-// A document with charts or data blocks is edited as its text, in place.
-scope.Server.artifacts.get = async () => ({ artifact: { id: "a2", title: "Chart", version, changed: "2026-12-05T00:00:00Z" }, text: "# Chart\n```magnus-ui\n{}\n```" });
+// A Markdown file is its text: edited and saved as Markdown, downloaded as
+// the .md it is, and its bar has no underline, which Markdown cannot keep.
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a3", title: "Notes", format: "md", version, changed: "2026-12-05T00:00:00Z" }, text: "# Notes" });
+const md = el();
+const mv = await Artifacts.view("a3");
+mv.after(md);
+assert.ok(!mv.body.includes("Underline") && mv.body.includes("Download the Markdown file"));
+click(md, "edit");
+md.found["iframe.composed"].contentDocument.body.innerHTML = "<h1>Notes</h1><p>x</p>";
+await click(md, "save");
+assert.deepEqual(json(writes.at(-1)), { base: version - 1, text: "# Notes\n\nx" });
+await click(md, "download");
+assert.deepEqual(downloads.at(-1), ["/v1/artifacts/a3/file", "notes.md"]);
+
+// A Markdown file with charts or data blocks is edited as its text, in place.
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a2", title: "Chart", format: "md", version, changed: "2026-12-05T00:00:00Z" }, text: "# Chart\n```magnus-ui\n{}\n```" });
 const withBlocks = el();
 (await Artifacts.view("a2")).after(withBlocks);
 click(withBlocks, "edit");

@@ -19,6 +19,21 @@ async fn call(s: &Server, who: &str, method: Method, path: &str, body: Option<Va
     s.call(&t, method, path, body).await
 }
 
+/// A Word document's parts as the app sends them, from the markup Magnus writes.
+fn word(markup: &str) -> Value {
+    serde_json::to_value(super::ooxml::markup::word_of(markup)).unwrap()
+}
+
+/// The words of a version the routes gave, as markup.
+fn words(v: &Value) -> String {
+    super::ooxml::markup::markup_of(&serde_json::from_value(v["word"].clone()).unwrap())
+}
+
+/// A Word document made from markup, as the store keeps it.
+fn docx(markup: &str) -> super::Body {
+    super::Body::word_from_markup("Plan", markup)
+}
+
 async fn made(s: &Server, who: &str, text: &str) -> String {
     let (st, v) = call(s, who, Method::POST, "/v1/artifacts", Some(json!({ "text": text }))).await;
     assert_eq!(st, 200, "{v}");
@@ -32,15 +47,15 @@ async fn two_changes_on_the_same_version_merge_by_paragraph() {
     let path = format!("/v1/artifacts/{id}");
     let mine = DOC.replace("40,000", "42,000");
     let theirs = DOC.replace("March", "April");
-    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": mine }))).await;
+    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&mine) }))).await;
     assert_eq!((st, v["version"].as_u64(), v["merged"].as_bool()), (200, Some(2), Some(false)), "{v}");
-    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": theirs }))).await;
+    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&theirs) }))).await;
     assert_eq!((st, v["version"].as_u64(), v["merged"].as_bool()), (200, Some(3), Some(true)), "made on version 1, it merges: {v}");
     let (_, v) = call(&s, "sam", Method::GET, &path, None).await;
-    let text = v["text"].as_str().unwrap();
+    let text = words(&v);
     assert!(text.contains("42,000") && text.contains("April"), "both changes are in it: {text}");
     let (_, v) = call(&s, "sam", Method::GET, &format!("{path}/versions/1"), None).await;
-    assert_eq!(v["text"], DOC, "the first version is still read back whole");
+    assert_eq!(words(&v), DOC.trim_end(), "the first version is still read back whole");
     s.done().await;
 }
 
@@ -49,12 +64,12 @@ async fn a_change_to_a_part_changed_since_conflicts_and_lands_nowhere() {
     let s = server().await;
     let id = made(&s, "sam", DOC).await;
     let path = format!("/v1/artifacts/{id}");
-    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": DOC.replace("40,000", "42,000") }))).await.0, 200);
-    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": DOC.replace("40,000", "39,000") }))).await;
+    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&DOC.replace("40,000", "42,000")) }))).await.0, 200);
+    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&DOC.replace("40,000", "39,000")) }))).await;
     assert_eq!((st, v["head"].as_u64()), (409, Some(2)), "{v}");
     assert_eq!(v["conflicts"].as_array().map(Vec::len), Some(1), "{v}");
     let (_, v) = call(&s, "sam", Method::GET, &path, None).await;
-    assert!(v["text"].as_str().unwrap().contains("42,000"), "the conflicting change did not land");
+    assert!(words(&v).contains("42,000"), "the conflicting change did not land");
     assert_eq!(v["artifact"]["version"], 2);
     s.done().await;
 }
@@ -65,7 +80,7 @@ async fn nobody_reaches_anyone_elses_artifact() {
     let id = made(&s, "sam", DOC).await;
     let path = format!("/v1/artifacts/{id}");
     assert_eq!(call(&s, "mo", Method::GET, &path, None).await.0, 404);
-    assert_eq!(call(&s, "mo", Method::PUT, &path, Some(json!({ "base": 1, "text": "# Mine" }))).await.0, 404);
+    assert_eq!(call(&s, "mo", Method::PUT, &path, Some(json!({ "base": 1, "word": word("# Mine") }))).await.0, 404);
     assert_eq!(call(&s, "mo", Method::DELETE, &path, None).await.0, 404);
     assert_eq!(call(&s, "mo", Method::GET, "/v1/artifacts", None).await.1["artifacts"], json!([]));
     assert_eq!(call(&s, "sam", Method::GET, "/v1/artifacts", None).await.1["artifacts"][0]["title"], "Plan", "titled by its first heading");
@@ -88,11 +103,11 @@ async fn what_cannot_be_drawn_or_kept_is_refused() {
 async fn a_restart_reads_every_version_back_from_the_log() {
     let s = server().await;
     let id = made(&s, "sam", DOC).await;
-    let w = Write { person: "sam", run: None, title: Some("Fit-out plan"), text: &DOC.replace("March", "May") };
+    let w = Write { person: "sam", run: None, title: Some("Fit-out plan"), body: docx(&DOC.replace("March", "May")) };
     assert_eq!(s.k.artifact_edit(&id, 1, w).await.unwrap(), Wrote::Version { id: id.clone(), version: 2, merged: false });
     let again = s.restarted("").await;
     let a = again.k.read(|st| st.artifact("sam", &id).cloned()).expect("kept");
-    assert_eq!((a.version, a.title.as_str(), a.text.contains("May")), (2, "Fit-out plan", true));
+    assert_eq!((a.version, a.title.as_str(), a.body.markup().contains("May")), (2, "Fit-out plan", true));
     again.done().await;
     s.done().await;
 }
@@ -106,6 +121,8 @@ fn an_artifact_event_is_read_back_as_one() {
         kind: Kind::Doc,
         title: "T".into(),
         text: "x".into(),
+        format: None,
+        file: String::new(),
         run: None,
         label: Label::PRINCIPAL,
         sources: vec![],
@@ -115,7 +132,7 @@ fn an_artifact_event_is_read_back_as_one() {
     assert_eq!(body["kind"], "artifact", "{body}");
     assert!(matches!(crate::log::parse_event(&body), Ok(Some(crate::events::Ev::Artifact(Change::Made { .. })))));
     let mut erased = body;
-    for f in ["title", "text"] {
+    for f in ["title", "text", "file"] {
         erased.as_object_mut().unwrap().remove(f);
     }
     assert!(matches!(crate::log::parse_event(&erased), Ok(Some(crate::events::Ev::Artifact(Change::Made { .. })))), "its content erased, it still reads");
@@ -133,6 +150,8 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
             kind: Kind::Doc,
             title: "A".into(),
             text: text.clone(),
+            format: None,
+            file: String::new(),
             run: Some("r1".into()),
             label: Label::PRINCIPAL,
             sources: vec![],
@@ -148,6 +167,8 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
             base: 1,
             title: None,
             text: text.clone(),
+            format: None,
+            file: String::new(),
             run: Some("r1".into()),
             label: Label::PRINCIPAL,
             sources: vec![],
@@ -155,7 +176,23 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
         },
         2,
     );
-    l.apply(&Change::Edited { id: "a".into(), person: "p".into(), version: 3, base: 2, title: None, text, run: None, label: Label::PRINCIPAL, sources: vec![], at }, 3);
+    l.apply(
+        &Change::Edited {
+            id: "a".into(),
+            person: "p".into(),
+            version: 3,
+            base: 2,
+            title: None,
+            text,
+            format: None,
+            file: String::new(),
+            run: None,
+            label: Label::PRINCIPAL,
+            sources: vec![],
+            at,
+        },
+        3,
+    );
     assert_eq!(l.cards("r1"), vec![json!({ "id": "a", "title": "A", "version": 2 })]);
     assert!(l.cards("r2").is_empty());
 }
@@ -168,7 +205,7 @@ async fn a_failed_export_is_the_call_s_error_and_the_run_goes_on() {
     let s = server().await;
     let run = crate::tools_core::tests::idle_run(&s).await;
     let r = s.k.read(|st| st.runs[&run].clone());
-    let w = Write { person: "mo", run: Some(&r), title: None, text: DOC };
+    let w = Write { person: "mo", run: Some(&r), title: None, body: docx(DOC) };
     let Wrote::Version { id, .. } = s.k.artifact_make(w, Kind::Doc).await.unwrap() else { panic!("not made") };
     let said = |call: &str| s.k.read(|st| st.runs[&run].results.get(call).map(|r| (r.text.clone(), r.is_error)));
     s.k.record_call(&r, "c1", "s1", super::EXPORT, &json!({ "id": id, "format": "pdf" })).await.expect("the run goes on");
@@ -191,8 +228,8 @@ async fn an_artifact_carries_what_its_writer_had_read() {
     let mut w = s.k.read(|st| st.runs[&writer].clone());
     (w.untrusted, w.private) = (true, true);
     w.private_from.insert("gmail".into());
-    let Wrote::Version { id, .. } = s.k.artifact_make(Write { person: "mo", run: Some(&w), title: None, text: DOC }, Kind::Doc).await.unwrap() else { panic!("not made") };
-    let by_person = Write { person: "mo", run: None, title: None, text: &DOC.replace("March", "May") };
+    let Wrote::Version { id, .. } = s.k.artifact_make(Write { person: "mo", run: Some(&w), title: None, body: docx(DOC) }, Kind::Doc).await.unwrap() else { panic!("not made") };
+    let by_person = Write { person: "mo", run: None, title: None, body: docx(&DOC.replace("March", "May")) };
     assert!(matches!(s.k.artifact_edit(&id, 1, by_person).await.unwrap(), Wrote::Version { version: 2, .. }));
     let reader = crate::tools_core::tests::idle_run(&s).await;
     let r = s.k.read(|st| st.runs[&reader].clone());
@@ -214,12 +251,15 @@ async fn a_deleted_artifact_s_versions_are_gone() {
     let s = server().await;
     let id = made(&s, "sam", DOC).await;
     let path = format!("/v1/artifacts/{id}");
-    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": DOC.replace("March", "May") }))).await.0, 200);
+    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&DOC.replace("March", "May")) }))).await.0, 200);
     let seqs: Vec<i64> = s.k.read(|st| st.artifact("sam", &id).map(|a| a.versions.iter().map(|m| m.seq).collect()).unwrap_or_default());
     assert_eq!(seqs.len(), 2);
     assert_eq!(s.k.log.contents(&seqs).await.unwrap().len(), 2, "kept until deleted");
     assert_eq!(call(&s, "sam", Method::DELETE, &path, None).await.0, 200);
-    assert!(s.k.log.contents(&seqs).await.unwrap().values().all(|b| b.get("text").is_none() && b.get("title").is_none()), "a version's words outlived its artifact");
+    assert!(
+        s.k.log.contents(&seqs).await.unwrap().values().all(|b| b.get("file").is_none() && b.get("text").is_none() && b.get("title").is_none()),
+        "a version's words outlived its artifact"
+    );
     s.done().await;
 }
 
@@ -233,8 +273,8 @@ async fn what_a_merge_makes_is_checked_too() {
     let half = "w ".repeat(super::MAX_ARTIFACT_BYTES / 4);
     let first = DOC.replace("Scope: the east wing.", &format!("Scope: {half}"));
     let second = DOC.replace("Start: March.", &format!("Start: {half}"));
-    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": first }))).await.0, 200);
-    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": second }))).await;
+    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&first) }))).await.0, 200);
+    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&second) }))).await;
     assert_eq!(st, 400, "a merge past the limit landed: {v}");
     assert_eq!(s.k.read(|st| st.artifact("sam", &id).map(|a| a.version)), Some(2));
     s.done().await;

@@ -3,10 +3,13 @@
 // the panel beside a chat, and the cards an answer shows for the artifacts
 // its run made or changed, which open it there. A document is edited where
 // it is shown; edits are made on the version opened, one made on an older
-// version merges on the server, and one that conflicts is not saved.
+// version merges on the server, and one that conflicts is not saved. A Word
+// document is drawn from its file's parts and saved as a new .docx
+// (WordDoc); a Markdown file is its text (decisions/2026-12-06-a-document-is-its-file.md).
 "use strict";
 
-/** @typedef {{ id: string, title: string, kind: string, version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
+/** @typedef {{ id: string, title: string, kind: string, format: "docx"|"md", version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
+/** @typedef {{ word?: Word, text?: string }} ArtifactVersion a version as the server draws it: a Word document's parts or a Markdown file's text */
 /** @typedef {{ id: string, title: string, version: number }} ArtifactCard */
 
 const Artifacts = (() => {
@@ -28,25 +31,25 @@ const Artifacts = (() => {
     } catch (e) { list.innerHTML = `<p class="small bad">${esc(e.message)}</p>`; }
   }
 
-  /** The page as Compose draws it, in a frame whose scripts are off. @param {string} text */
-  const pageOf = text => ArtifactRender.documentOf(text, fontCss(), ...look());
+  /**
+   * The page, in a frame whose scripts are off: a Word document as Word
+   * prints it, a Markdown file as Compose draws it.
+   * @param {ArtifactVersion} v @param {string} title @param {boolean} [printing]
+   */
+  const pageOf = (v, title, printing) => v.word ? WordDoc.page(v.word, title)
+    : printing ? ArtifactRender.documentOf(String(v.text || ""), fontCss(), undefined, "light") : ArtifactRender.documentOf(String(v.text || ""), fontCss(), ...look());
 
-  /** Prints the drawn page: the system's dialog saves it as a PDF too. @param {string} text */
-  function print(text) {
+  /** Prints the drawn page: the system's dialog saves it as a PDF too. @param {ArtifactVersion} v @param {string} title */
+  function print(v, title) {
     const f = document.createElement("iframe");
     f.style.cssText = "position:fixed;width:0;height:0;border:0";
-    f.srcdoc = ArtifactRender.documentOf(text, fontCss(), undefined, "light");
+    f.srcdoc = pageOf(v, title, true);
     f.onload = () => { f.contentWindow?.print(); setTimeout(() => f.remove(), 60000); };
     document.body.append(f);
   }
 
-  /** @param {string} name @param {string} text */
-  function download(name, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: name });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  /** Its words, for the clipboard. @param {ArtifactVersion} v */
+  const wordsOf = v => v.word ? WordDoc.plain(v.word) : String(v.text || "");
 
   /** Who made it and which version, in one line. @param {Artifact} a */
   const metaOf = a => `${a.owner ? `Shared by ${esc(a.owner)} · ` : a.shared ? "Shared · " : ""}Changed ${esc(new Date(a.changed).toLocaleString())}`;
@@ -58,15 +61,15 @@ const Artifacts = (() => {
    * @param {Artifact} a @param {string} extra
    */
   const actions = (a, extra) => {
-    const more = [["copy", "Copy", "Copy its text"], ["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["docx", "Word", "Download Word"], ["md", "Markdown", "Download Markdown"], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
+    const more = [["copy", "Copy", "Copy its text"], ["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["download", "Download", a.format === "md" ? "Download the Markdown file" : "Download the Word document"], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
       .map(([k, l, full]) => `<button type="button" class="link small" data-art="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("");
-    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${ArtifactFormat.html()}`;
+    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${ArtifactFormat.html(a.format !== "md")}`;
   };
 
-  /** The page itself, in a frame whose scripts are off; the source box is for a document with charts or tables of data, whose blocks only its text can change. @param {Artifact} a */
+  /** The page itself, in a frame whose scripts are off; the source box is for a Markdown file with charts or tables of data, whose blocks only its text can change. @param {Artifact} a */
   const frameOf = a => `<iframe class="composed" sandbox="allow-same-origin" title="${esc(a.title)}" data-sized=""></iframe><textarea class="art-source" aria-label="${esc(a.title)}: its text" hidden></textarea>`;
 
-  /** The edited page back as Markdown, without the controls drawn on it. @param {Document} doc */
+  /** A Markdown file's edited page back as its text, without the controls drawn on it. @param {Document} doc */
   function markdownOf(doc) {
     const body = /** @type {HTMLElement} */ (doc.body.cloneNode(true));
     for (const x of body.querySelectorAll('button, script, style, select, textarea, input:not([type="checkbox"]), [aria-hidden="true"]')) x.remove();
@@ -76,20 +79,28 @@ const Artifacts = (() => {
   /**
    * Draws the page into its frame and wires the actions. Edit makes the page
    * itself editable where it is, in the panel or on the page, not in a
-   * window of its own (owner, 2026-12-06); a document with magnus-ui blocks
-   * is edited as its text, in the same place.
-   * @param {HTMLElement} root @param {string} id @param {Artifact} a @param {string} text
+   * window of its own (owner, 2026-12-06). A Word document is read back
+   * into its parts and saved as a new .docx; a Markdown file with magnus-ui
+   * blocks is edited as its text, in the same place.
+   * @param {HTMLElement} root @param {string} id @param {Artifact} a @param {ArtifactVersion} current
    * @param {{ reopen: () => void, gone: () => void }} after what follows a save and a delete
    */
-  function wire(root, id, a, text, after) {
+  function wire(root, id, a, current, after) {
     const frame = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe.composed"));
     const source = /** @type {HTMLTextAreaElement} */ (root.querySelector("textarea.art-source"));
     frame.onload = () => sizeComposedFrame(frame);
-    frame.srcdoc = pageOf(text);
+    frame.srcdoc = pageOf(current, a.title);
     const slug = (a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "artifact");
     const btn = (/** @type {string} */ k) => /** @type {HTMLButtonElement} */ (root.querySelector(`[data-art="${k}"]`));
     const act = (/** @type {string} */ k, /** @type {() => void} */ f) => btn(k)?.addEventListener("click", f);
-    const blocks = typeof UiSpec !== "undefined" && UiSpec.split(text).some((/** @type {{kind: string}} */ p) => p.kind === "ui");
+    const text = String(current.text || "");
+    const blocks = !current.word && typeof UiSpec !== "undefined" && UiSpec.split(text).some((/** @type {{kind: string}} */ p) => p.kind === "ui");
+    /** What the page holds now, in the form it is saved in. @returns {ArtifactVersion} */
+    const edited = () => {
+      if (blocks) return { text: source.value };
+      const body = /** @type {Document} */ (frame.contentDocument).body;
+      return current.word ? { word: WordDoc.read(body, current.word) } : { text: markdownOf(/** @type {Document} */ (frame.contentDocument)) };
+    };
     // Each save is made on the version the one before it left, so a
     // person's own saves never conflict.
     let base = a.version, editing = false, before = "", shown = a.version;
@@ -107,7 +118,7 @@ const Artifacts = (() => {
       if (blocks) { source.value = text; mode(true); source.focus?.(); return; }
       const doc = frame.contentDocument;
       if (!doc?.body) return;
-      before = markdownOf(doc);
+      before = JSON.stringify(edited());
       doc.designMode = "on";
       mode(true);
       doc.body.focus?.();
@@ -115,32 +126,32 @@ const Artifacts = (() => {
     const stop = () => { const doc = frame.contentDocument; if (doc) doc.designMode = "off"; mode(false); };
     const save = async () => {
       if (!editing) return;
-      const next = blocks ? source.value : markdownOf(/** @type {Document} */ (frame.contentDocument));
-      if (next === (blocks ? text : before)) { stop(); return; }
+      const next = edited();
+      if (blocks ? next.text === text : JSON.stringify(next) === before) { stop(); return; }
       let r;
-      try { r = await Server.artifacts.write(id, { base, text: next }); }
+      try { r = await Server.artifacts.write(id, { base, ...next }); }
       catch (e) {
         toast(e.status === 409 ? "Someone changed the same parts since you started, so this save did not land. Your changes stay here: copy what you need, then Cancel to see the latest version." : e.message);
         return;
       }
-      base = r.version; text = next;
+      base = r.version; current = next;
       stop();
       toast(r.merged ? `Merged with changes made since, as version ${r.version}.` : "Saved.");
       after.reopen();
     };
     // Its versions, as Claude steps through an artifact's: an earlier one is
     // shown as it was, and Restore makes it the newest.
-    /** @type {string} */
-    let older = "";
+    /** @type {ArtifactVersion} */
+    let older = {};
     const showVersion = async (/** @type {number} */ n) => {
       if (n < 1 || n > a.version) return;
-      if (n === a.version) older = "";
+      if (n === a.version) older = {};
       else {
-        try { older = String((await Server.artifacts.version(id, n)).text || ""); }
+        try { older = versionOf(await Server.artifacts.version(id, n)); }
         catch (e) { toast(e.status === 410 ? `Version ${n} is no longer kept.` : e.message); return; }
       }
       shown = n;
-      frame.srcdoc = pageOf(n === a.version ? text : older);
+      frame.srcdoc = pageOf(n === a.version ? current : older, a.title);
       const label = root.querySelector("[data-art-shown]");
       if (label) label.textContent = `Version ${n} of ${a.version}`;
       btn("older").disabled = n <= 1; btn("newer").disabled = n >= a.version;
@@ -150,13 +161,13 @@ const Artifacts = (() => {
     act("older", () => showVersion(shown - 1));
     act("newer", () => showVersion(shown + 1));
     act("restore", async () => {
-      try { const r = await Server.artifacts.write(id, { base, text: older }); toast(`Version ${shown} restored, as version ${r.version}.`); after.reopen(); }
+      try { const r = await Server.artifacts.write(id, { base, ...older }); toast(`Version ${shown} restored, as version ${r.version}.`); after.reopen(); }
       catch (e) { toast(e.status === 409 ? "It changed since you opened it: open it again to restore from the latest." : e.message); }
     });
-    act("copy", async () => { await copyText(shown === a.version ? text : older); toast("Copied."); });
+    act("copy", async () => { await copyText(wordsOf(shown === a.version ? current : older)); toast("Copied."); });
     act("edit", start);
     act("save", save);
-    act("cancel", () => { stop(); frame.srcdoc = pageOf(text); });
+    act("cancel", () => { stop(); frame.srcdoc = pageOf(current, a.title); });
     root.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => { if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } });
     // Beside a chat, Ask Magnus writes in that chat's box; elsewhere it starts
     // one. The document is named by its title, as the person knows it; Magnus
@@ -165,14 +176,17 @@ const Artifacts = (() => {
       const fill = () => { const box = $("#msg"); if (box) { box.value = `About the document “${a.title}”: `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); } };
       if ($("#msg") && /^#\/chat\//.test(location.hash)) fill(); else { location.hash = "#/chat/new"; setTimeout(fill, 0); }
     });
-    act("print", () => print(text));
-    act("md", () => download(`${slug}.md`, text));
-    act("docx", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/docx`, `${slug}.docx`)}`); } catch (e) { toast(e.message); } });
+    act("print", () => print(shown === a.version ? current : older, a.title));
+    // The file itself, as it is kept: the .docx a Word document is, the .md a Markdown file is.
+    act("download", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/file`, `${slug}.${a.format === "md" ? "md" : "docx"}`)}`); } catch (e) { toast(e.message); } });
     act("delete", async () => {
       if (!await ask(a.shared ? `Delete “${a.title}” and all its versions, for everyone it is shared with?` : `Delete “${a.title}” and all its versions?`, "Delete", true)) return;
       try { await Server.artifacts.remove(id); toast("Deleted."); after.gone(); } catch (e) { toast(e.message); }
     });
   }
+
+  /** A version as the server sent it. @param {ArtifactVersion} got @returns {ArtifactVersion} */
+  const versionOf = got => got.word ? { word: got.word } : { text: String(got.text || "") };
 
   /** The Artifacts page's own view of one, as a whole page. @param {HTMLElement} main @param {string} id */
   async function show(main, id) {
@@ -184,7 +198,7 @@ const Artifacts = (() => {
     main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>${esc(a.title)}</h1><p>${metaOf(a)}</p></div>
       ${actions(a, `<a class="small" href="#/artifacts">All artifacts</a>`)}</header>
       ${frameOf(a)}</div>`;
-    wire(main, id, a, String(got.text || ""), { reopen: () => show(main, id), gone: () => { location.hash = "#/artifacts"; } });
+    wire(main, id, a, versionOf(got), { reopen: () => show(main, id), gone: () => { location.hash = "#/artifacts"; } });
   }
 
   /**
@@ -199,7 +213,7 @@ const Artifacts = (() => {
     return {
       head: `<h2>${esc(a.title)}</h2>`,
       body: `<p class="small muted">${metaOf(a)}</p>${actions(a, "")}${frameOf(a)}`,
-      after: (/** @type {HTMLElement} */ el) => wire(el, id, a, String(got.text || ""), {
+      after: (/** @type {HTMLElement} */ el) => wire(el, id, a, versionOf(got), {
         reopen: () => { if (Panel.what === `artifact:${id}`) drawPanel(); },
         gone: () => { if (Panel.what === `artifact:${id}`) closePanel(true); },
       }),

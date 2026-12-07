@@ -1,15 +1,19 @@
 //! The one OOXML writer (docs/proposals/2026-12-05-artifacts-and-apps.md):
 //! a zip of XML parts, written here with no dependencies, so a real Office
 //! file is made on the server with no Office, LibreOffice or python-docx.
-//! Word documents are `docx`, spreadsheets `xlsx`; slides (`ui::deck`) use
+//! Word documents are `docx` (written from `word::Word`, read back by
+//! `word::read`), spreadsheets `xlsx`; slides (`ui::deck`) use
 //! the same core. Charts are native Office charts (`chart`).
 
 mod chart;
 mod docx;
+pub mod markup;
 pub mod view;
+pub mod word;
 mod xlsx;
 
 pub use docx::{docx, DOCX_TYPE};
+pub use word::Word;
 pub use xlsx::{xlsx, XLSX_TYPE};
 
 pub(crate) const HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;

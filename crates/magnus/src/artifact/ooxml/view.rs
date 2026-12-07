@@ -23,7 +23,7 @@ pub fn view(name: &str, bytes: &[u8]) -> Option<String> {
 }
 
 /// The parts of a zip, read from its central directory.
-struct Zip<'a> {
+pub(super) struct Zip<'a> {
     bytes: &'a [u8],
     entries: Vec<(String, u16, usize, usize)>,
 }
@@ -36,7 +36,7 @@ fn u32_at(b: &[u8], i: usize) -> Option<usize> {
 }
 
 impl<'a> Zip<'a> {
-    fn open(bytes: &'a [u8]) -> Option<Self> {
+    pub(super) fn open(bytes: &'a [u8]) -> Option<Self> {
         let end = (0..bytes.len().saturating_sub(21)).rev().find(|&i| bytes[i..].starts_with(&[0x50, 0x4b, 5, 6]))?;
         let (count, mut at) = (u16_at(bytes, end + 10)?, u32_at(bytes, end + 16)?);
         let mut entries = Vec::new();
@@ -63,7 +63,7 @@ impl<'a> Zip<'a> {
         self.entries.iter().map(|e| e.0.as_str())
     }
 
-    fn text(&self, name: &str) -> Option<String> {
+    pub(super) fn text(&self, name: &str) -> Option<String> {
         let (_, method, size, local) = self.entries.iter().find(|e| e.0 == name)?;
         let b = self.bytes;
         let start = local + 30 + u16_at(b, local + 26)? as usize + u16_at(b, local + 28)? as usize;
@@ -81,13 +81,13 @@ impl<'a> Zip<'a> {
 }
 
 /// XML as a run of tags and the text between them.
-enum Bit<'a> {
+pub(super) enum Bit<'a> {
     Open(&'a str, &'a str),
     Close(&'a str),
     Text(&'a str),
 }
 
-fn bits(xml: &str) -> impl Iterator<Item = Bit<'_>> {
+pub(super) fn bits(xml: &str) -> impl Iterator<Item = Bit<'_>> {
     let mut rest = xml;
     std::iter::from_fn(move || loop {
         if rest.is_empty() {
@@ -115,13 +115,13 @@ fn bits(xml: &str) -> impl Iterator<Item = Bit<'_>> {
 }
 
 /// An attribute's value, by its name.
-fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     let at = attrs.find(&format!("{name}=\""))? + name.len() + 2;
     attrs[at..].split('"').next()
 }
 
 /// XML's escapes undone.
-fn unescape(s: &str) -> String {
+pub(super) fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('&') {

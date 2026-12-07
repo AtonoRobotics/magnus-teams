@@ -50,7 +50,7 @@ pub const CONTENT: &[(&str, &[&str])] = &[
     ("outside_agent", &["text", "reply", "draft", "held_because"]),
     ("staged", &["sentence", "input", "shown", "provenance"]),
     ("open_work", &["what", "then", "waiting_from"]),
-    ("artifact", &["title", "text"]),
+    ("artifact", &["title", "text", "file"]),
     ("fact_noticed", &["statement", "sources"]),
     ("schedule_noticed", &["statement", "sources", "prefs"]),
 ];

@@ -1,8 +1,11 @@
 //! A person's artifacts over HTTP, for the app: listed, read, written on a
-//! base version, deleted by its owner, and made into a Word file. Nobody
-//! reaches one that is neither theirs nor shared with them.
+//! base version, deleted by its owner, and downloaded as the file they are.
+//! A Word document goes to the app as its parts (`ooxml::Word`), which it
+//! draws and edits, and comes back as them, written into a new .docx
+//! version. Nobody reaches one that is neither theirs nor shared with them.
+use super::ooxml::{self, Word};
 use super::store::Write;
-use super::{Kind, Wrote};
+use super::{Body, Format, Kind, Wrote};
 use crate::api::err;
 use crate::extract::Caller;
 use crate::kernel::Kernel;
@@ -22,7 +25,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/artifacts", get(list).post(make))
         .route("/v1/artifacts/{id}", get(one).put(write).delete(remove))
         .route("/v1/artifacts/{id}/versions/{n}", get(version))
-        .route("/v1/artifacts/{id}/docx", get(docx))
+        .route("/v1/artifacts/{id}/file", get(file))
         .merge(super::exports::router())
 }
 
@@ -37,12 +40,20 @@ fn listed(k: &Kernel, person: &str, a: &super::Artifact) -> serde_json::Value {
     v
 }
 
-/// The artifact as a Word document, made here from its text.
-async fn docx(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
-    let Some((title, text)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.text.clone()))) else { return err(StatusCode::NOT_FOUND, NONE) };
-    let name = super::tool::file_name(&title, "docx");
+/// The file itself: a Word document's .docx, a Markdown file's text.
+async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
+    let Some((title, body)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.body.clone()))) else { return err(StatusCode::NOT_FOUND, NONE) };
+    let name = super::tool::file_name(&title, body.format().ext());
     let disposition = format!("attachment; filename=\"{name}\"");
-    ([(header::CONTENT_TYPE, super::ooxml::DOCX_TYPE.to_string()), (header::CONTENT_DISPOSITION, disposition)], super::ooxml::docx(&title, &text)).into_response()
+    ([(header::CONTENT_TYPE, body.format().media_type().to_string()), (header::CONTENT_DISPOSITION, disposition)], body.bytes().to_vec()).into_response()
+}
+
+/// A version as the app draws it: a Word document's parts, a Markdown file's text.
+fn drawn(body: &Body) -> serde_json::Value {
+    match body {
+        Body::Docx(_) => json!({ "word": body.word().unwrap_or_default() }),
+        Body::Md(t) => json!({ "text": t }),
+    }
 }
 
 const NONE: &str = "no such artifact";
@@ -54,18 +65,27 @@ async fn list(State(k): K, Caller(p): Caller) -> Response {
 
 async fn one(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
     match k.read(|s| s.artifact(&p.id, &id).cloned()) {
-        Some(a) => Json(json!({ "artifact": listed(&k, &p.id, &a), "text": a.text, "versions": a.versions })).into_response(),
+        Some(a) => {
+            let mut v = drawn(&a.body);
+            v["artifact"] = listed(&k, &p.id, &a);
+            v["versions"] = json!(a.versions);
+            Json(v).into_response()
+        }
         None => err(StatusCode::NOT_FOUND, NONE),
     }
 }
 
-/// The text of one version, from its event.
+/// One version, from its event, as the app draws it.
 async fn version(State(k): K, Caller(p): Caller, Path((id, n)): Path<(String, u32)>) -> Response {
-    let Some(seq) = k.read(|s| s.artifact(&p.id, &id).and_then(|a| a.versions.iter().find(|m| m.number == n).map(|m| m.seq))) else {
+    let Some((seq, title)) = k.read(|s| s.artifact(&p.id, &id).and_then(|a| a.versions.iter().find(|m| m.number == n).map(|m| (m.seq, a.title.clone())))) else {
         return err(StatusCode::NOT_FOUND, "no such version");
     };
-    match k.artifact_text_at(seq).await {
-        Ok(Some(text)) => Json(json!({ "version": n, "text": text })).into_response(),
+    match k.artifact_body_at(seq, &title).await {
+        Ok(Some(body)) => {
+            let mut v = drawn(&body);
+            v["version"] = json!(n);
+            Json(v).into_response()
+        }
         Ok(None) => err(StatusCode::GONE, "that version's text is gone"),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     }
@@ -76,16 +96,24 @@ async fn version(State(k): K, Caller(p): Caller, Path((id, n)): Path<(String, u3
 struct Made {
     #[serde(default)]
     title: Option<String>,
+    /// Its content written as an answer is.
     text: String,
+    /// docx (the default) or md.
+    #[serde(default)]
+    format: Option<Format>,
 }
 
+/// A new version: a Word document's parts, or a Markdown file's text.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Written {
     base: u32,
     #[serde(default)]
     title: Option<String>,
-    text: String,
+    #[serde(default)]
+    word: Option<Word>,
+    #[serde(default)]
+    text: Option<String>,
 }
 
 /// What a write came to, as the app is told it: a conflict is 409 with
@@ -101,11 +129,22 @@ fn answered(w: anyhow::Result<Wrote>) -> Response {
 }
 
 async fn make(State(k): K, Caller(p): Caller, Json(b): Json<Made>) -> Response {
-    answered(k.artifact_make(Write { person: &p.id, run: None, title: b.title.as_deref(), text: &b.text }, Kind::Doc).await)
+    let format = b.format.unwrap_or(Format::Docx).ext();
+    let body = match super::tool::made(&p.id, b.title.as_deref(), &b.text, format) {
+        Ok(body) => body,
+        Err(why) => return err(StatusCode::BAD_REQUEST, why),
+    };
+    answered(k.artifact_make(Write { person: &p.id, run: None, title: b.title.as_deref(), body }, Kind::Doc).await)
 }
 
 async fn write(State(k): K, Caller(p): Caller, Path(id): Path<String>, Json(b): Json<Written>) -> Response {
-    answered(k.artifact_edit(&id, b.base, Write { person: &p.id, run: None, title: b.title.as_deref(), text: &b.text }).await)
+    let Some(title) = k.read(|s| s.artifact(&p.id, &id).map(|a| a.title.clone())) else { return err(StatusCode::NOT_FOUND, NONE) };
+    let body = match (b.word, b.text) {
+        (Some(w), None) => Body::Docx(ooxml::docx(b.title.as_deref().unwrap_or(&title), &w)),
+        (None, Some(t)) => Body::Md(t),
+        _ => return err(StatusCode::BAD_REQUEST, "send a Word document's word or a Markdown file's text"),
+    };
+    answered(k.artifact_edit(&id, b.base, Write { person: &p.id, run: None, title: b.title.as_deref(), body }).await)
 }
 
 async fn remove(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {

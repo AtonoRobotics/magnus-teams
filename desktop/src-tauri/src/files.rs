@@ -19,11 +19,11 @@ pub(crate) fn file_path(path: &str) -> Res<()> {
     let local_file = parts.len() == 6 && parts[1] == "local" && parts[2] == "computers" && named(3) && parts[4] == "files" && parts[5] == "raw";
     // A document Magnus keeps, as a Word file; an export of everything made;
     // a composed answer's document in a format; an app's definition.
-    let artifact_docx = parts.len() == 4 && parts[1] == "artifacts" && named(2) && parts[3] == "docx";
+    let artifact_file = parts.len() == 4 && parts[1] == "artifacts" && named(2) && parts[3] == "file";
     let made_export = parts.len() == 3 && parts[1] == "exports" && named(2);
     let doc_export = parts.len() == 6 && parts[1] == "ui" && parts[2] == "docs" && named(3) && parts[4] == "export" && named(5);
     let definition = parts.len() == 4 && parts[1] == "connectors" && named(2) && parts[3] == "definition";
-    if !(output || library || project_file || export || computer_file || computer_export || local_file || artifact_docx || made_export || doc_export || definition) {
+    if !(output || library || project_file || export || computer_file || computer_export || local_file || artifact_file || made_export || doc_export || definition) {
         return Err("not a file".into());
     }
     Ok(())
@@ -53,12 +53,12 @@ mod tests {
     fn every_download_the_app_offers_is_fetched_as_a_file() {
         // Each refused with "not a file" until 2026-12-06 (the owner's Word
         // download of a document).
-        assert!(file_path("/v1/artifacts/art_1/docx").is_ok());
+        assert!(file_path("/v1/artifacts/art_1/file").is_ok());
         assert!(file_path("/v1/exports/ex_1").is_ok());
         assert!(file_path("/v1/ui/docs/d1/export/pdf").is_ok());
         assert!(file_path("/v1/connectors/asana/definition").is_ok());
         assert!(file_path("/v1/artifacts/art_1").is_err(), "the JSON call is not a file");
-        assert!(file_path("/v1/artifacts//docx").is_err());
+        assert!(file_path("/v1/artifacts//file").is_err());
         assert!(file_path("/v1/exports").is_err());
     }
 

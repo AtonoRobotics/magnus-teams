@@ -1,8 +1,10 @@
 //! Writing an artifact. A change is made on a base version and lands as the
 //! version after the head; one made on an older base merges by paragraph
-//! with whatever landed since, as a co-edited text file does. Changes land
-//! one at a time (`WRITES`), so two never land on the same head.
-use super::{Change, Kind, MAX_ARTIFACT_BYTES, MAX_TITLE_CHARS};
+//! with whatever landed since, as a co-edited text file does: a Word
+//! document's paragraphs are its blocks. Changes land one at a time
+//! (`WRITES`), so two never land on the same head.
+use super::ooxml::{self, word::Block, Word};
+use super::{Body, Change, Kind, MAX_ARTIFACT_BYTES, MAX_TITLE_CHARS};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use crate::shared::coedit::merge::{self, Choices, Conflict, Format, Merged};
@@ -27,12 +29,12 @@ pub enum Wrote {
     Missing,
 }
 
-/// A write: whose, from which run if Magnus's, and what.
+/// A write: whose, from which run if Magnus's, and the file it leaves.
 pub struct Write<'a> {
     pub person: &'a str,
     pub run: Option<&'a Run>,
     pub title: Option<&'a str>,
-    pub text: &'a str,
+    pub body: Body,
 }
 
 impl Write<'_> {
@@ -57,16 +59,41 @@ impl Write<'_> {
 /// Why this source or title cannot be kept, if so: too big, or a block that
 /// does not draw.
 fn refusal(w: &Write<'_>) -> Option<String> {
-    if w.text.len() > MAX_ARTIFACT_BYTES {
+    if w.body.bytes().len() > MAX_ARTIFACT_BYTES {
         return Some(format!("an artifact holds at most {MAX_ARTIFACT_BYTES} bytes"));
     }
     if w.title.is_some_and(|t| t.chars().count() > MAX_TITLE_CHARS) {
         return Some(format!("a title is at most {MAX_TITLE_CHARS} characters"));
     }
-    if crate::ui::docs::fences(w.text).iter().any(|f| f.html) {
-        return Some("an artifact's blocks are magnus-ui; magnus-html stays in answers".into());
+    match &w.body {
+        Body::Md(text) => {
+            if crate::ui::docs::fences(text).iter().any(|f| f.html) {
+                return Some("an artifact's blocks are magnus-ui; magnus-html stays in answers".into());
+            }
+            crate::ui::docs::problems(text, w.person, &[])
+        }
+        Body::Docx(bytes) => ooxml::word::read(bytes).is_none().then(|| "that is not a Word document".into()),
     }
-    crate::ui::docs::problems(w.text, w.person, &[])
+}
+
+/// A version as lines that merge by paragraph: a Markdown file's text, or a
+/// Word document's blocks, one to a paragraph.
+fn lines(b: &Body) -> String {
+    match b {
+        Body::Md(t) => t.clone(),
+        Body::Docx(_) => b.word().unwrap_or_default().blocks.iter().filter_map(|x| serde_json::to_string(x).ok()).collect::<Vec<_>>().join("\n\n"),
+    }
+}
+
+/// Merged lines back as the file they are of.
+fn from_lines(like: &Body, merged: String, title: &str) -> Option<Body> {
+    match like {
+        Body::Md(_) => Some(Body::Md(merged)),
+        Body::Docx(_) => {
+            let blocks: Option<Vec<Block>> = merged.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).ok()).collect();
+            Some(Body::Docx(ooxml::docx(title, &Word { blocks: blocks? })))
+        }
+    }
 }
 
 /// Why a run may not write into a shared artifact: it read the person's
@@ -87,8 +114,8 @@ fn private_into_shared(w: &Write<'_>, shared: &BTreeSet<String>) -> Option<Strin
     ))
 }
 
-/// A title from the text: its first heading, else its first line.
-pub(super) fn title_of(text: &str) -> String {
+/// A title from a document's markup: its first heading, else its first line.
+pub(crate) fn title_of(text: &str) -> String {
     let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("```"));
     let first = lines().find(|l| l.starts_with('#')).or_else(|| lines().next()).unwrap_or("Untitled");
     first.trim_start_matches('#').trim().chars().take(MAX_TITLE_CHARS).collect()
@@ -100,10 +127,11 @@ impl Kernel {
         if let Some(why) = refusal(&w) {
             return Ok(Wrote::Refused(why));
         }
-        let title = w.title.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| title_of(w.text), String::from);
+        let title = w.title.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| title_of(&w.body.markup()), String::from);
         let id = new_id("art");
         let (label, sources) = w.taint();
-        let made = Change::Made { id: id.clone(), person: w.person.into(), kind, title, text: w.text.into(), run: w.run_id(), label, sources, at: Utc::now() };
+        let (format, file, text) = w.body.stored();
+        let made = Change::Made { id: id.clone(), person: w.person.into(), kind, title, text, format, file, run: w.run_id(), label, sources, at: Utc::now() };
         let mut evs = vec![Ev::Artifact(made)];
         // One made in a shared chat is that chat's, as everything said there is.
         if let Some(workspace) = w.run.and_then(|r| self.read(|s| s.shared.run_of(&r.task).map(|x| x.workspace.clone()))) {
@@ -118,41 +146,47 @@ impl Kernel {
     pub(crate) async fn artifact_edit(&self, id: &str, base: u32, w: Write<'_>) -> Result<Wrote> {
         let _held = WRITES.lock().await;
         let found = self.read(|s| {
-            s.artifact(w.person, id).map(|a| (a.version, a.text.clone(), a.title.clone(), a.versions.iter().find(|m| m.number == base).map(|m| m.seq), a.shared.clone()))
+            s.artifact(w.person, id).map(|a| (a.version, a.body.clone(), a.title.clone(), a.versions.iter().find(|m| m.number == base).map(|m| m.seq), a.shared.clone()))
         });
-        let Some((head, head_text, head_title, base_seq, shared)) = found else { return Ok(Wrote::Missing) };
+        let Some((head, head_body, head_title, base_seq, shared)) = found else { return Ok(Wrote::Missing) };
+        if w.body.format() != head_body.format() {
+            return Ok(Wrote::Refused(format!("{id} is a {} file, and stays one", head_body.format().ext())));
+        }
         if let Some(why) = refusal(&w).or_else(|| (!shared.is_empty()).then(|| private_into_shared(&w, &shared)).flatten()) {
             return Ok(Wrote::Refused(why));
         }
-        let (text, merged) = if base == head {
-            (w.text.to_string(), false)
+        let (body, merged) = if base == head {
+            (w.body.clone(), false)
         } else {
             let Some(seq) = base_seq.filter(|_| base < head) else { return Ok(Wrote::Refused(format!("{id} has no version {base}; it is at {head}"))) };
-            let was = self.artifact_text_at(seq).await?.context("an artifact's base version is gone")?;
-            match merge::merge(Format::Text, was.as_bytes(), w.text.as_bytes(), head_text.as_bytes(), &Choices::new()) {
-                Merged::Clean(b) => (String::from_utf8_lossy(&b).into_owned(), true),
+            let was = self.artifact_body_at(seq, &head_title).await?.context("an artifact's base version is gone")?;
+            match merge::merge(Format::Text, lines(&was).as_bytes(), lines(&w.body).as_bytes(), lines(&head_body).as_bytes(), &Choices::new()) {
+                Merged::Clean(b) => (from_lines(&head_body, String::from_utf8_lossy(&b).into_owned(), &head_title).context("a merged Word document reads back")?, true),
                 Merged::Conflicts(conflicts) => return Ok(Wrote::Conflicts { head, conflicts }),
             }
         };
         // What lands is the merge, which neither side's check saw whole.
-        if let Some(why) = merged.then(|| refusal(&Write { text: &text, ..w })).flatten() {
+        let w = Write { body, ..w };
+        if let Some(why) = merged.then(|| refusal(&w)).flatten() {
             return Ok(Wrote::Refused(why));
         }
         let title = w.title.map(str::trim).filter(|t| !t.is_empty() && *t != head_title).map(String::from);
-        if text == head_text && title.is_none() {
+        if w.body == head_body && title.is_none() {
             return Ok(Wrote::Version { id: id.into(), version: head, merged });
         }
         let version = head + 1;
         let (label, sources) = w.taint();
-        let edited = Change::Edited { id: id.into(), person: w.person.into(), version, base, title, text, run: w.run_id(), label, sources, at: Utc::now() };
+        let (format, file, text) = w.body.stored();
+        let edited = Change::Edited { id: id.into(), person: w.person.into(), version, base, title, text, format, file, run: w.run_id(), label, sources, at: Utc::now() };
         self.emit(&w.actor(), Ev::Artifact(edited)).await?;
         Ok(Wrote::Version { id: id.into(), version, merged })
     }
 
-    /// The text of the version whose event is at `seq`.
-    pub(crate) async fn artifact_text_at(&self, seq: i64) -> Result<Option<String>> {
+    /// The file of the version whose event is at `seq`; `title` names a
+    /// Word document made from one from before documents were their files.
+    pub(crate) async fn artifact_body_at(&self, seq: i64, title: &str) -> Result<Option<Body>> {
         let bodies = self.log.contents(&[seq]).await?;
-        Ok(bodies.get(&seq).and_then(|b| b["text"].as_str()).map(String::from))
+        Ok(bodies.get(&seq).and_then(|b| Body::from_content(b, title)))
     }
 
     /// Deletes `person`'s artifact `id` and every version's title and text:
