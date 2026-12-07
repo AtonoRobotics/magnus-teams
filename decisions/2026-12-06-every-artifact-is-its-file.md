@@ -1,5 +1,8 @@
 # Every artifact is the file it was asked for: Word, Excel, PowerPoint or Markdown
 
+Superseded in how an artifact is made by 2026-12-06-artifacts-are-made-as-files.md:
+Magnus builds the file in its computer; it no longer writes markup.
+
 The owner, 2026-12-06, after Word documents became their files
 (2026-12-06-a-document-is-its-file.md): "do spreadsheets, slides, and all
 artifacts the same way".

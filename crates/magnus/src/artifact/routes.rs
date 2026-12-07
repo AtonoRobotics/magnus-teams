@@ -1,8 +1,10 @@
-//! A person's artifacts over HTTP, for the app: listed, read, written on a
-//! base version, deleted by its owner, and downloaded as the file they are.
-//! A Word document goes to the app as its parts (`ooxml::Word`), which it
-//! draws and edits, and comes back as them, written into a new .docx
-//! version. Nobody reaches one that is neither theirs nor shared with them.
+//! A person's artifacts over HTTP, for the app: listed, read, added from a
+//! file, written on a base version, deleted by its owner, and downloaded as
+//! the file they are. A Word document, spreadsheet or presentation goes to
+//! the app as its parts, which it draws and edits, and comes back as them,
+//! written into a new version of its file; a text file goes as its text,
+//! and a PDF or image as its file. Nobody reaches one that is neither
+//! theirs nor shared with them.
 use super::ooxml::{self, Word};
 use super::store::Write;
 use super::{Body, Format, Kind, Wrote};
@@ -14,6 +16,7 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use base64::Engine;
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
@@ -40,7 +43,7 @@ fn listed(k: &Kernel, person: &str, a: &super::Artifact) -> serde_json::Value {
     v
 }
 
-/// The file itself: a .docx, .xlsx or .pptx, or a Markdown file's text.
+/// The file itself.
 async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
     let Some((title, body)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.body.clone()))) else { return err(StatusCode::NOT_FOUND, NONE) };
     let name = super::tool::file_name(&title, body.format().ext());
@@ -49,12 +52,14 @@ async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Respons
 }
 
 /// A version as the app draws it: an Office file's parts (`{"word": …}`,
-/// `{"sheet": …}` or `{"slides": …}`), a Markdown file's text.
+/// `{"sheet": …}` or `{"slides": …}`), a text file's text, or a PDF's or
+/// image's file.
 fn drawn(body: &Body) -> serde_json::Value {
-    match (body, body.parts()) {
-        (Body::Md(t), _) => json!({ "text": t }),
-        (_, Some(parts)) => serde_json::to_value(parts).unwrap_or_default(),
-        (_, None) => json!({ "text": "" }),
+    let f = body.format();
+    match body.parts() {
+        Some(parts) => serde_json::to_value(parts).unwrap_or_default(),
+        None if f.is_text() => json!({ "text": body.markup() }),
+        None => json!({ "file": base64::engine::general_purpose::STANDARD.encode(body.bytes()), "media_type": f.media_type() }),
     }
 }
 
@@ -98,14 +103,14 @@ async fn version(State(k): K, Caller(p): Caller, Path((id, n)): Path<(String, u3
 struct Made {
     #[serde(default)]
     title: Option<String>,
-    /// Its content written as an answer is.
-    text: String,
-    /// docx (the default), xlsx, pptx or md.
-    #[serde(default)]
-    format: Option<Format>,
+    /// The file's name, its kind from its extension.
+    name: String,
+    /// The file, in base64.
+    file: String,
 }
 
-/// A new version: an Office file's parts, or a Markdown file's text.
+/// A new version: an Office file's parts, a text file's text, or any
+/// file in base64 (an earlier version restored).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Written {
@@ -120,6 +125,8 @@ struct Written {
     slides: Option<ooxml::slides::Deck>,
     #[serde(default)]
     text: Option<String>,
+    #[serde(default)]
+    file: Option<String>,
 }
 
 /// What a write came to, as the app is told it: a conflict is 409 with
@@ -134,24 +141,28 @@ fn answered(w: anyhow::Result<Wrote>) -> Response {
     }
 }
 
+/// An artifact made from a file the person adds.
 async fn make(State(k): K, Caller(p): Caller, Json(b): Json<Made>) -> Response {
-    let format = b.format.unwrap_or(Format::Docx).ext();
-    let body = match super::tool::made(&p.id, b.title.as_deref(), &b.text, format) {
-        Ok(body) => body,
-        Err(why) => return err(StatusCode::BAD_REQUEST, why),
-    };
-    answered(k.artifact_make(Write { person: &p.id, run: None, title: b.title.as_deref(), body }, Kind::Doc).await)
+    let Some(format) = Format::of_path(&b.name) else { return err(StatusCode::BAD_REQUEST, format!("{:?} is not a kind of file an artifact is", b.name)) };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b.file.as_bytes()) else { return err(StatusCode::BAD_REQUEST, "file is not base64") };
+    let stem = b.name.rsplit_once('.').map_or(b.name.as_str(), |(s, _)| s).to_string();
+    let title = b.title.filter(|t| !t.trim().is_empty()).unwrap_or(stem);
+    answered(k.artifact_make(Write { person: &p.id, run: None, title: Some(&title), body: Body::of_file(format, bytes) }, Kind::Doc).await)
 }
 
 async fn write(State(k): K, Caller(p): Caller, Path(id): Path<String>, Json(b): Json<Written>) -> Response {
-    let Some(title) = k.read(|s| s.artifact(&p.id, &id).map(|a| a.title.clone())) else { return err(StatusCode::NOT_FOUND, NONE) };
+    let Some((title, format)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.format))) else { return err(StatusCode::NOT_FOUND, NONE) };
     let title = b.title.as_deref().unwrap_or(&title);
-    let body = match (b.word, b.sheet, b.slides, b.text) {
-        (Some(w), None, None, None) => Body::of_parts(title, &ooxml::Parts::Word(w)),
-        (None, Some(wb), None, None) => Body::of_parts(title, &ooxml::Parts::Sheet(wb)),
-        (None, None, Some(d), None) => Body::of_parts(title, &ooxml::Parts::Slides(d)),
-        (None, None, None, Some(t)) => Body::Md(t),
-        _ => return err(StatusCode::BAD_REQUEST, "send one of word, sheet or slides (an Office file's parts), or a Markdown file's text"),
+    let body = match (b.word, b.sheet, b.slides, b.text, b.file) {
+        (Some(w), None, None, None, None) => Body::of_parts(title, &ooxml::Parts::Word(w)),
+        (None, Some(wb), None, None, None) => Body::of_parts(title, &ooxml::Parts::Sheet(wb)),
+        (None, None, Some(d), None, None) => Body::of_parts(title, &ooxml::Parts::Slides(d)),
+        (None, None, None, Some(t), None) if format.is_text() => Body::of_file(format, t.into_bytes()),
+        (None, None, None, None, Some(f)) => match base64::engine::general_purpose::STANDARD.decode(f.as_bytes()) {
+            Ok(bytes) => Body::of_file(format, bytes),
+            Err(_) => return err(StatusCode::BAD_REQUEST, "file is not base64"),
+        },
+        _ => return err(StatusCode::BAD_REQUEST, "send one of word, sheet or slides (an Office file's parts), a text file's text, or its file"),
     };
     answered(k.artifact_edit(&id, b.base, Write { person: &p.id, run: None, title: b.title.as_deref(), body }).await)
 }

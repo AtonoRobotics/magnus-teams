@@ -71,11 +71,19 @@ pub(crate) static MERGED: &[Merged] = &[
         actions: &[("screenshot", "computer_screenshot"), ("click", "computer_click"), ("type", "computer_type"), ("key", "computer_key"), ("scroll", "computer_scroll")],
         signed_in: &[],
     },
-    // Documents Magnus keeps for the person (`artifact`); edit is `ui_edit`,
-    // which changes an answer's named block too.
+    // Files Magnus makes in its computer and keeps for the person
+    // (`artifact`); edit is `ui_edit`, which changes an answer's named block.
     Merged {
         name: "artifact",
-        actions: &[("create", "artifact_create"), ("edit", "ui_edit"), ("read", "artifact_read"), ("list", "artifact_list"), ("export", "artifact_export")],
+        actions: &[
+            ("create", "artifact_create"),
+            ("open", "artifact_open"),
+            ("update", "artifact_update"),
+            ("edit", "ui_edit"),
+            ("read", "artifact_read"),
+            ("list", "artifact_list"),
+            ("export", "artifact_export"),
+        ],
         signed_in: &[],
     },
     // The person's own computer, offered once one is connected (`local.rs`).

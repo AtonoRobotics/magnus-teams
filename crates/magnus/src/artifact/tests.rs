@@ -34,8 +34,15 @@ fn docx(markup: &str) -> super::Body {
     super::Body::word_from_markup("Plan", markup)
 }
 
+/// A file as the app adds it: its name and its bytes in base64.
+fn file(name: &str, bytes: &[u8]) -> Value {
+    use base64::Engine;
+    json!({ "name": name, "file": base64::engine::general_purpose::STANDARD.encode(bytes) })
+}
+
+/// A Word document made from `text`, added as Plan.docx.
 async fn made(s: &Server, who: &str, text: &str) -> String {
-    let (st, v) = call(s, who, Method::POST, "/v1/artifacts", Some(json!({ "text": text }))).await;
+    let (st, v) = call(s, who, Method::POST, "/v1/artifacts", Some(file("Plan.docx", docx(text).bytes()))).await;
     assert_eq!(st, 200, "{v}");
     v["id"].as_str().unwrap().to_string()
 }
@@ -83,19 +90,26 @@ async fn nobody_reaches_anyone_elses_artifact() {
     assert_eq!(call(&s, "mo", Method::PUT, &path, Some(json!({ "base": 1, "word": word("# Mine") }))).await.0, 404);
     assert_eq!(call(&s, "mo", Method::DELETE, &path, None).await.0, 404);
     assert_eq!(call(&s, "mo", Method::GET, "/v1/artifacts", None).await.1["artifacts"], json!([]));
-    assert_eq!(call(&s, "sam", Method::GET, "/v1/artifacts", None).await.1["artifacts"][0]["title"], "Plan", "titled by its first heading");
+    assert_eq!(call(&s, "sam", Method::GET, "/v1/artifacts", None).await.1["artifacts"][0]["title"], "Plan", "titled by its file's name");
     s.done().await;
 }
 
 #[tokio::test]
 async fn what_cannot_be_drawn_or_kept_is_refused() {
     let s = server().await;
-    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(json!({ "text": "```magnus-ui\nmarquee hi\n```\n" }))).await;
+    let post = |name: &'static str, bytes: Vec<u8>| {
+        let s = &s;
+        async move { call(s, "sam", Method::POST, "/v1/artifacts", Some(file(name, &bytes))).await }
+    };
+    let (st, v) = post("a.md", b"```magnus-ui\nmarquee hi\n```\n".to_vec()).await;
     assert_eq!(st, 400, "an unknown element does not draw: {v}");
-    let (st, _) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(json!({ "text": "```magnus-html\n<p>x</p>\n```\n" }))).await;
-    assert_eq!(st, 400, "HTML stays in answers");
-    let big = "a".repeat(super::MAX_ARTIFACT_BYTES + 1);
-    assert_eq!(call(&s, "sam", Method::POST, "/v1/artifacts", Some(json!({ "text": big }))).await.0, 400);
+    assert_eq!(post("a.md", b"```magnus-html\n<p>x</p>\n```\n".to_vec()).await.0, 400, "HTML stays in answers");
+    assert_eq!(post("a.md", vec![b'a'; super::MAX_ARTIFACT_BYTES + 1]).await.0, 400);
+    for (name, bytes) in [("a.docx", b"Dear Jillian".to_vec()), ("a.pdf", b"# A PDF".to_vec()), ("a.png", b"GIF89a".to_vec()), ("a.svg", b"<p>no</p>".to_vec())] {
+        let (st, v) = post(name, bytes).await;
+        assert_eq!(st, 400, "{name} is not the file its name says: {v}");
+    }
+    assert_eq!(post("a.exe", b"MZ".to_vec()).await.0, 400, "not a kind of file an artifact is");
     s.done().await;
 }
 
@@ -197,22 +211,21 @@ fn a_run_s_cards_show_the_version_it_left_each_artifact_at() {
     assert!(l.cards("r2").is_empty());
 }
 
-/// Production, test.560: the browser made no PDF, and the export's error
-/// stopped the whole run. A failed export is the call's error, and the run
-/// goes on; Markdown is exported with no browser at all.
+/// An export is the artifact's own file, whatever it is; a file Magnus
+/// names that is no kind an artifact is never reaches its computer.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_export_is_the_call_s_error_and_the_run_goes_on() {
+async fn an_export_is_the_artifact_s_own_file() {
     let s = server().await;
     let run = crate::tools_core::tests::idle_run(&s).await;
     let r = s.k.read(|st| st.runs[&run].clone());
     let w = Write { person: "mo", run: Some(&r), title: None, body: docx(DOC) };
     let Wrote::Version { id, .. } = s.k.artifact_make(w, Kind::Doc).await.unwrap() else { panic!("not made") };
     let said = |call: &str| s.k.read(|st| st.runs[&run].results.get(call).map(|r| (r.text.clone(), r.is_error)));
-    s.k.record_call(&r, "c1", "s1", super::EXPORT, &json!({ "id": id, "format": "pdf" })).await.expect("the run goes on");
-    let (text, is_error) = said("c1").expect("the call has a result");
-    assert!(is_error && text.contains("PDF"), "{text}");
-    s.k.record_call(&r, "c2", "s1", super::EXPORT, &json!({ "id": id, "format": "md" })).await.unwrap();
-    assert_eq!(said("c2").map(|(t, e)| (t.starts_with("Delivered plan.md"), e)), Some((true, false)));
+    s.k.record_call(&r, "c1", "s1", super::EXPORT, &json!({ "id": id })).await.unwrap();
+    assert_eq!(said("c1").map(|(t, e)| (t.starts_with("Delivered plan.docx"), e)), Some((true, false)));
+    s.k.record_call(&r, "c2", "s1", super::CREATE, &json!({ "path": "/workspace/setup.exe" })).await.unwrap();
+    let (text, is_error) = said("c2").expect("the call has a result");
+    assert!(is_error && text.contains(".docx, .xlsx, .pptx, .pdf"), "{text}");
     s.done().await;
 }
 
@@ -268,13 +281,15 @@ async fn a_deleted_artifact_s_versions_are_gone() {
 #[tokio::test]
 async fn what_a_merge_makes_is_checked_too() {
     let s = server().await;
-    let id = made(&s, "sam", DOC).await;
+    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(file("Plan.md", DOC.as_bytes()))).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
     let path = format!("/v1/artifacts/{id}");
     let half = "w ".repeat(super::MAX_ARTIFACT_BYTES / 4);
     let first = DOC.replace("Scope: the east wing.", &format!("Scope: {half}"));
     let second = DOC.replace("Start: March.", &format!("Start: {half}"));
-    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&first) }))).await.0, 200);
-    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "word": word(&second) }))).await;
+    assert_eq!(call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": first }))).await.0, 200);
+    let (st, v) = call(&s, "sam", Method::PUT, &path, Some(json!({ "base": 1, "text": second }))).await;
     assert_eq!(st, 400, "a merge past the limit landed: {v}");
     assert_eq!(s.k.read(|st| st.artifact("sam", &id).map(|a| a.version)), Some(2));
     s.done().await;
@@ -310,44 +325,66 @@ async fn a_delete_answers_without_waiting_on_the_backups() {
     s.done().await;
 }
 
-/// Spreadsheets and presentations are kept as their files too (owner,
-/// 2026-12-06: "do spreadsheets, slides, and all artifacts the same way"):
-/// made from markup, drawn as their parts, saved from edited parts, and
-/// downloaded as the .xlsx or .pptx they are.
+/// Every artifact is the file it was made as (owner, 2026-12-06: "They are
+/// not authored in markdown"): a spreadsheet or presentation added as its
+/// file is drawn as its parts, saved from edited parts, and kept as the
+/// .xlsx or .pptx it is; a PDF is kept and drawn as its file.
 #[tokio::test]
-async fn spreadsheets_and_presentations_are_their_files() {
+async fn every_artifact_is_its_file() {
+    use super::ooxml::{sheet, slides};
     let s = server().await;
-    let made = |format: &str, text: &str| json!({ "format": format, "text": text });
-    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(made("xlsx", "## Costs\n\n| Item | Cost |\n|---|---|\n| Trucks | 1200 |\n| Sum | =SUM(B2:B2) |\n"))).await;
+    let row = |r: &[&str]| r.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+    let wb = sheet::Workbook { sheets: vec![sheet::Sheet { name: "Costs".into(), rows: vec![row(&["Item", "Cost"]), row(&["Trucks", "1200"]), row(&["Sum", "=SUM(B2:B2)"])] }] };
+    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(file("Pilot budget.xlsx", &super::ooxml::workbook(&wb)))).await;
     assert_eq!(st, 200, "{v}");
     let sheet = v["id"].as_str().unwrap().to_string();
     let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{sheet}"), None).await;
-    assert_eq!((v["artifact"]["format"].as_str(), v["sheet"]["sheets"][0]["rows"][2][1].as_str()), (Some("xlsx"), Some("=SUM(B2:B2)")), "{v}");
-    let mut wb = v["sheet"].clone();
-    wb["sheets"][0]["rows"][1][1] = json!("1300");
-    let (st, v) = call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{sheet}"), Some(json!({ "base": 1, "sheet": wb }))).await;
+    assert_eq!((v["artifact"]["format"].as_str(), v["artifact"]["title"].as_str()), (Some("xlsx"), Some("Pilot budget")), "{v}");
+    assert_eq!(v["sheet"]["sheets"][0]["rows"][2][1].as_str(), Some("=SUM(B2:B2)"), "{v}");
+    let mut edited = v["sheet"].clone();
+    edited["sheets"][0]["rows"][1][1] = json!("1300");
+    let (st, v) = call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{sheet}"), Some(json!({ "base": 1, "sheet": edited }))).await;
     assert_eq!(st, 200, "{v}");
-    let file = s.k.read(|st| st.artifact("sam", &sheet).map(|a| a.body.clone())).unwrap();
-    assert_eq!(file.format(), super::Format::Xlsx);
-    assert!(file.bytes().starts_with(b"PK"), "kept as the .xlsx file");
-    assert!(file.markup().contains("| Trucks | 1300 |"), "{}", file.markup());
+    let kept = s.k.read(|st| st.artifact("sam", &sheet).map(|a| a.body.clone())).unwrap();
+    assert_eq!(kept.format(), super::Format::Xlsx);
+    assert!(kept.bytes().starts_with(b"PK"), "kept as the .xlsx file");
+    assert!(kept.markup().contains("| Trucks | 1300 |"), "{}", kept.markup());
 
-    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(made("pptx", "# Pilot\n## Two weeks\n\n---\n\n# Steps\n- Book trucks\n"))).await;
+    let deck = slides::Deck { slides: vec![slides::Slide { layout: "bullets".into(), title: "Steps".into(), items: vec!["Book trucks".into()], ..slides::Slide::default() }] };
+    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(file("talk.pptx", &slides::pptx(&deck)))).await;
     assert_eq!(st, 200, "{v}");
-    let deck = v["id"].as_str().unwrap().to_string();
-    let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{deck}"), None).await;
-    assert_eq!(v["slides"]["slides"][1]["items"], json!(["Book trucks"]), "{v}");
-    let mut d = v["slides"].clone();
-    d["slides"][1]["items"] = json!(["Book trucks", "Call the depot"]);
-    assert_eq!(call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{deck}"), Some(json!({ "base": 1, "slides": d }))).await.0, 200);
-    let file = s.k.read(|st| st.artifact("sam", &deck).map(|a| a.body.clone())).unwrap();
-    assert_eq!(file.format(), super::Format::Pptx);
-    assert!(file.markup().contains("- Call the depot"), "{}", file.markup());
-    assert_eq!(call(&s, "sam", Method::POST, "/v1/artifacts", Some(made("xlsx", "No table here."))).await.0, 400, "an empty spreadsheet is refused");
+    let talk = v["id"].as_str().unwrap().to_string();
+    let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{talk}"), None).await;
+    assert_eq!(v["slides"]["slides"][0]["items"], json!(["Book trucks"]), "{v}");
     assert_eq!(
-        call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{deck}"), Some(json!({ "base": 2, "sheet": wb }))).await.0,
+        call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{talk}"), Some(json!({ "base": 1, "sheet": edited }))).await.0,
         400,
         "a presentation is not saved as a spreadsheet"
     );
+
+    let pdf = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
+    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(file("Route map.pdf", pdf))).await;
+    assert_eq!(st, 200, "{v}");
+    let map = v["id"].as_str().unwrap().to_string();
+    let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{map}"), None).await;
+    assert_eq!((v["artifact"]["format"].as_str(), v["media_type"].as_str()), (Some("pdf"), Some("application/pdf")), "{v}");
+    use base64::Engine;
+    assert_eq!(base64::engine::general_purpose::STANDARD.decode(v["file"].as_str().unwrap_or_default()).unwrap(), pdf, "drawn from its file");
+    s.done().await;
+}
+
+/// A PDF, image, page or drawing changed after the version a change was
+/// made on is not merged: the change is refused and names the head.
+#[tokio::test]
+async fn a_file_that_does_not_merge_is_not_merged() {
+    let s = server().await;
+    let page = |words: &str| super::Body::of_file(super::Format::Html, format!("<h1>{words}</h1>").into_bytes());
+    let Wrote::Version { id, .. } = s.k.artifact_make(Write { person: "sam", run: None, title: Some("Page"), body: page("One") }, Kind::Doc).await.unwrap() else {
+        panic!("not made")
+    };
+    assert!(matches!(s.k.artifact_edit(&id, 1, Write { person: "sam", run: None, title: None, body: page("Two") }).await.unwrap(), Wrote::Version { version: 2, .. }));
+    let late = s.k.artifact_edit(&id, 1, Write { person: "sam", run: None, title: None, body: page("Three") }).await.unwrap();
+    assert!(matches!(&late, Wrote::Refused(why) if why.contains("is at 2 now")), "{late:?}");
+    assert_eq!(s.k.read(|st| st.artifact("sam", &id).map(|a| a.body.markup())), Some("<h1>Two</h1>".into()));
     s.done().await;
 }

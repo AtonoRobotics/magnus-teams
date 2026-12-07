@@ -4,7 +4,7 @@
 //! file's paragraphs are its blocks, sheet rows or slides. Changes land one at a time
 //! (`WRITES`), so two never land on the same head.
 use super::ooxml;
-use super::{Body, Change, Kind, MAX_ARTIFACT_BYTES, MAX_TITLE_CHARS};
+use super::{Body, Change, Kind, MAX_ARTIFACT_BYTES, MAX_ARTIFACT_FILE_BYTES, MAX_TITLE_CHARS};
 use crate::events::Ev;
 use crate::kernel::{new_id, Kernel};
 use crate::shared::coedit::merge::{self, Choices, Conflict, Format, Merged};
@@ -59,8 +59,9 @@ impl Write<'_> {
 /// Why this source or title cannot be kept, if so: too big, or a block that
 /// does not draw.
 fn refusal(w: &Write<'_>) -> Option<String> {
-    if w.body.bytes().len() > MAX_ARTIFACT_BYTES {
-        return Some(format!("an artifact holds at most {MAX_ARTIFACT_BYTES} bytes"));
+    let most = if matches!(w.body, Body::Md(_)) { MAX_ARTIFACT_BYTES } else { MAX_ARTIFACT_FILE_BYTES };
+    if w.body.bytes().len() > most {
+        return Some(format!("a {} artifact holds at most {} KB", w.body.format().ext(), most / 1024));
     }
     if w.title.is_some_and(|t| t.chars().count() > MAX_TITLE_CHARS) {
         return Some(format!("a title is at most {MAX_TITLE_CHARS} characters"));
@@ -72,16 +73,19 @@ fn refusal(w: &Write<'_>) -> Option<String> {
             }
             crate::ui::docs::problems(text, w.person, &[])
         }
-        Body::Office(f, _) => w.body.parts().is_none().then(|| format!("that is not a {}", f.name())),
+        Body::File(..) => w.body.not_its_file(),
     }
 }
 
 /// A version as lines that merge by paragraph: a Markdown file's text, or
-/// an Office file's units (a block, a sheet's row, a slide), one to a paragraph.
-fn lines(b: &Body) -> String {
+/// an Office file's units (a block, a sheet's row, a slide), one to a
+/// paragraph. None for a file that does not merge: a PDF, image, page,
+/// drawing or table is replaced whole.
+fn lines(b: &Body) -> Option<String> {
     match b {
-        Body::Md(t) => t.clone(),
-        Body::Office(..) => b.parts().map(|p| p.units()).unwrap_or_default().join("\n\n"),
+        Body::Md(t) => Some(t.clone()),
+        Body::File(f, _) if f.is_office() => b.parts().map(|p| p.units().join("\n\n")),
+        Body::File(..) => None,
     }
 }
 
@@ -89,7 +93,7 @@ fn lines(b: &Body) -> String {
 fn from_lines(like: &Body, merged: String, title: &str) -> Option<Body> {
     match like {
         Body::Md(_) => Some(Body::Md(merged)),
-        Body::Office(f, _) => ooxml::Parts::of_units(*f, merged.lines().filter(|l| !l.trim().is_empty())).map(|p| Body::of_parts(title, &p)),
+        Body::File(f, _) => ooxml::Parts::of_units(*f, merged.lines().filter(|l| !l.trim().is_empty())).map(|p| Body::of_parts(title, &p)),
     }
 }
 
@@ -157,7 +161,13 @@ impl Kernel {
         } else {
             let Some(seq) = base_seq.filter(|_| base < head) else { return Ok(Wrote::Refused(format!("{id} has no version {base}; it is at {head}"))) };
             let was = self.artifact_body_at(seq, &head_title).await?.context("an artifact's base version is gone")?;
-            match merge::merge(Format::Text, lines(&was).as_bytes(), lines(&w.body).as_bytes(), lines(&head_body).as_bytes(), &Choices::new()) {
+            let (Some(was), Some(ours), Some(theirs)) = (lines(&was), lines(&w.body), lines(&head_body)) else {
+                return Ok(Wrote::Refused(format!(
+                    "{id} was changed after version {base} and is at {head} now; a {} is replaced whole, so start from version {head}",
+                    head_body.format().name()
+                )));
+            };
+            match merge::merge(Format::Text, was.as_bytes(), ours.as_bytes(), theirs.as_bytes(), &Choices::new()) {
                 Merged::Clean(b) => (from_lines(&head_body, String::from_utf8_lossy(&b).into_owned(), &head_title).context("a merged file reads back")?, true),
                 Merged::Conflicts(conflicts) => return Ok(Wrote::Conflicts { head, conflicts }),
             }

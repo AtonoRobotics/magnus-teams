@@ -1,4 +1,4 @@
-// Artifacts: the documents Magnus makes and keeps for the person. The list,
+// Artifacts: the files Magnus makes and keeps for the person. The list,
 // one artifact drawn as the page it prints as (ArtifactRender), the same in
 // the panel beside a chat, and the cards an answer shows for the artifacts
 // its run made or changed, which open it there. A document is edited where
@@ -6,12 +6,13 @@
 // version merges on the server, and one that conflicts is not saved. An
 // Office file is drawn from its file's parts and saved as a new file of its
 // kind: a Word document (WordDoc), a spreadsheet (SheetDoc), a presentation
-// (SlideDoc). A Markdown file is its text
-// (decisions/2026-12-06-every-artifact-is-its-file.md).
+// (SlideDoc). A Markdown file is its text. A PDF, web page, drawing, image
+// or CSV table is shown as it is, and Magnus changes it
+// (decisions/2026-12-06-artifacts-are-made-as-files.md).
 "use strict";
 
-/** @typedef {{ id: string, title: string, kind: string, format: "docx"|"xlsx"|"pptx"|"md", version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
-/** @typedef {{ word?: Word, sheet?: Workbook, slides?: Deck, text?: string }} ArtifactVersion a version as the server draws it: an Office file's parts or a Markdown file's text */
+/** @typedef {{ id: string, title: string, kind: string, format: "docx"|"xlsx"|"pptx"|"pdf"|"html"|"svg"|"png"|"jpg"|"csv"|"md", version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
+/** @typedef {{ word?: Word, sheet?: Workbook, slides?: Deck, text?: string, file?: string, media_type?: string }} ArtifactVersion a version as the server draws it: an Office file's parts, a text file's text, or a PDF's or image's file in base64 */
 /** @typedef {{ id: string, title: string, version: number }} ArtifactCard */
 
 const Artifacts = (() => {
@@ -22,7 +23,11 @@ const Artifacts = (() => {
   /** The kind an artifact's format is, for its bar. @param {Artifact} a */
   const barOf = a => /** @type {const} */ ({ docx: "word", xlsx: "sheet", pptx: "slides", md: "md" })[a.format] || "word";
   /** What each format downloads as. */
-  const FILE_NAMES = { docx: "the Word document", xlsx: "the spreadsheet", pptx: "the presentation", md: "the Markdown file" };
+  const FILE_NAMES = { docx: "the Word document", xlsx: "the spreadsheet", pptx: "the presentation", pdf: "the PDF", html: "the web page", svg: "the drawing", png: "the image", jpg: "the image", csv: "the CSV table", md: "the Markdown file" };
+  /** The formats shown as they are, not edited in the app: Magnus changes them. */
+  const SHOWN = new Set(["pdf", "html", "svg", "png", "jpg", "csv"]);
+  /** Whether its words can be copied: not a PDF's or an image's. @param {string} f */
+  const hasWords = f => !["pdf", "png", "jpg"].includes(f);
 
   /** One line that opens an artifact; `beside` opens it in the panel by the chat. @param {string} id @param {string} title @param {string} meta @param {boolean} [beside] */
   const line = (id, title, meta, beside) => `<div class="answer-work-line" data-work-state="done"><a class="answer-work-main" href="#/artifact/${enc(id)}"${beside ? ` data-open="artifact:${esc(id)}"` : ""}><span class="step-mark">▤</span><span class="answer-work-summary">${esc(title)}</span><span class="answer-work-meta">${esc(meta)}</span></a></div>`;
@@ -32,7 +37,7 @@ const Artifacts = (() => {
 
   /** @param {HTMLElement} main */
   async function showList(main) {
-    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>Artifacts</h1><p>Documents Magnus made for you, and those shared with you. Open one to read, edit, print or download it.</p></div></header><div data-artifact-list><p class="small faint">Loading…</p></div></div>`;
+    main.innerHTML = `<div class="libpage"><header class="lhead"><div><h1>Artifacts</h1><p>Files Magnus made for you, and those shared with you. Open one to read, edit, print or download it.</p></div></header><div data-artifact-list><p class="small faint">Loading…</p></div></div>`;
     const list = /** @type {HTMLElement} */ (main.querySelector("[data-artifact-list]"));
     try {
       /** @type {{ artifacts: Artifact[] }} */
@@ -47,21 +52,48 @@ const Artifacts = (() => {
    * program shows it, a Markdown file as Compose draws it.
    * @param {ArtifactVersion} v @param {string} title @param {boolean} [printing]
    */
-  const pageOf = (v, title, printing) => { const k = kindOf(v); return k ? OFFICE[k].page(v[k], title) : pageOfText(v, printing); };
+  const pageOf = (v, title, printing, format = "md") => { const k = kindOf(v); return k ? OFFICE[k].page(v[k], title) : SHOWN.has(format) ? pageAsItIs(v, title, format) : pageOfText(v, printing); };
+  /** A CSV table's rows, quotes and all. @param {string} text */
+  const csvRows = text => {
+    /** @type {string[][]} */
+    const rows = [[]]; let cell = "", quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+      else if (c === '"') quoted = true;
+      else if (c === ",") { rows[rows.length - 1].push(cell); cell = ""; }
+      else if (c === "\n") { rows[rows.length - 1].push(cell.replace(/\r$/, "")); cell = ""; rows.push([]); }
+      else cell += c;
+    }
+    rows[rows.length - 1].push(cell);
+    return rows.filter(r => r.some(c => c !== ""));
+  };
+  /**
+   * A file shown as it is, in a frame whose scripts are off: a web page as
+   * written, a drawing or image on its own, a CSV table as a grid.
+   * @param {ArtifactVersion} v @param {string} title @param {string} format
+   */
+  const pageAsItIs = (v, title, format) => {
+    if (format === "html") return String(v.text || "");
+    if (format === "csv") return SheetDoc.page({ sheets: [{ name: title, rows: csvRows(String(v.text || "")) }] }, title);
+    const body = format === "svg" ? `<div class="shown">${String(v.text || "")}</div>`
+      : `<div class="shown"><img alt="${esc(title)}" src="data:${esc(v.media_type || "image/png")};base64,${esc(v.file || "")}"></div>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{margin:0;padding:16px;background:#fff}.shown svg,.shown img{max-width:100%;height:auto;display:block;margin:0 auto}</style></head><body>${body}</body></html>`;
+  };
   /** @param {ArtifactVersion} v @param {boolean} [printing] */
   const pageOfText = (v, printing) => printing ? ArtifactRender.documentOf(String(v.text || ""), fontCss(), undefined, "light") : ArtifactRender.documentOf(String(v.text || ""), fontCss(), ...look());
 
-  /** Prints the drawn page: the system's dialog saves it as a PDF too. @param {ArtifactVersion} v @param {string} title */
-  function print(v, title) {
+  /** Prints the drawn page: the system's dialog saves it as a PDF too. @param {ArtifactVersion} v @param {string} title @param {string} format */
+  function print(v, title, format) {
     const f = document.createElement("iframe");
     f.style.cssText = "position:fixed;width:0;height:0;border:0";
-    f.srcdoc = pageOf(v, title, true);
+    f.srcdoc = pageOf(v, title, true, format);
     f.onload = () => { f.contentWindow?.print(); setTimeout(() => f.remove(), 60000); };
     document.body.append(f);
   }
 
   /** Its words, for the clipboard. @param {ArtifactVersion} v */
-  const wordsOf = v => { const k = kindOf(v); return k ? OFFICE[k].plain(v[k]) : String(v.text || ""); };
+  const wordsOf = v => { const k = kindOf(v); return k ? OFFICE[k].plain(v[k]) : v.file ? "" : String(v.text || ""); };
 
   /** Who made it and which version, in one line. @param {Artifact} a */
   const metaOf = a => `${a.owner ? `Shared by ${esc(a.owner)} · ` : a.shared ? "Shared · " : ""}Changed ${esc(new Date(a.changed).toLocaleString())}`;
@@ -73,9 +105,10 @@ const Artifacts = (() => {
    * @param {Artifact} a @param {string} extra
    */
   const actions = (a, extra) => {
-    const more = [["copy", "Copy", "Copy its text"], ["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["download", "Download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
+    const shown = SHOWN.has(a.format);
+    const more = [...(hasWords(a.format) ? [["copy", "Copy", "Copy its text"]] : []), ["ask", "Ask Magnus", "Ask Magnus about it"], ...(a.format === "pdf" ? [] : [["print", "Print", "Print or save as PDF"]]), ["download", "Download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
       .map(([k, l, full]) => `<button type="button" class="link small" data-art="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("");
-    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${ArtifactFormat.html(barOf(a))}`;
+    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit"${shown ? " hidden" : ""}>Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${shown ? "" : ArtifactFormat.html(barOf(a))}`;
   };
 
   /** The page itself, in a frame whose scripts are off; the source box is for a Markdown file with charts or tables of data, whose blocks only its text can change. @param {Artifact} a */
@@ -101,7 +134,15 @@ const Artifacts = (() => {
     const frame = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe.composed"));
     const source = /** @type {HTMLTextAreaElement} */ (root.querySelector("textarea.art-source"));
     frame.onload = () => sizeComposedFrame(frame);
-    frame.srcdoc = pageOf(current, a.title);
+    const shown = SHOWN.has(a.format);
+    /** Draws a version: a PDF in the viewer the app's files use, anything else in the frame. @param {ArtifactVersion} v */
+    const draw = v => {
+      root.querySelector(".pdf-view")?.remove();
+      frame.hidden = a.format === "pdf";
+      if (a.format === "pdf") frame.after(pdfView(`${a.title}.pdf`, `data:application/pdf;base64,${v.file || ""}`));
+      else frame.srcdoc = pageOf(v, a.title, false, a.format);
+    };
+    draw(current);
     const slug = (a.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "artifact");
     const btn = (/** @type {string} */ k) => /** @type {HTMLButtonElement} */ (root.querySelector(`[data-art="${k}"]`));
     const act = (/** @type {string} */ k, /** @type {() => void} */ f) => btn(k)?.addEventListener("click", f);
@@ -116,8 +157,8 @@ const Artifacts = (() => {
     };
     // Each save is made on the version the one before it left, so a
     // person's own saves never conflict.
-    let base = a.version, editing = false, before = "", shown = a.version;
-    ArtifactFormat.wire(root, frame, kind && OFFICE[kind].act);
+    let base = a.version, editing = false, before = "", at = a.version;
+    if (!shown) ArtifactFormat.wire(root, frame, kind && OFFICE[kind].act);
     const versions = /** @type {HTMLElement|null} */ (root.querySelector(".art-versions"));
     const mode = (/** @type {boolean} */ on) => {
       editing = on;
@@ -163,24 +204,25 @@ const Artifacts = (() => {
         try { older = versionOf(await Server.artifacts.version(id, n)); }
         catch (e) { toast(e.status === 410 ? `Version ${n} is no longer kept.` : e.message); return; }
       }
-      shown = n;
-      frame.srcdoc = pageOf(n === a.version ? current : older, a.title);
+      at = n;
+      draw(n === a.version ? current : older);
       const label = root.querySelector("[data-art-shown]");
       if (label) label.textContent = `Version ${n} of ${a.version}`;
       btn("older").disabled = n <= 1; btn("newer").disabled = n >= a.version;
-      btn("restore").hidden = n === a.version; btn("edit").hidden = n !== a.version;
+      btn("restore").hidden = n === a.version; btn("edit").hidden = shown || n !== a.version;
     };
     if (btn("older")) btn("older").disabled = a.version <= 1;
-    act("older", () => showVersion(shown - 1));
-    act("newer", () => showVersion(shown + 1));
+    act("older", () => showVersion(at - 1));
+    act("newer", () => showVersion(at + 1));
+    const shownVersion = () => at === a.version ? current : older;
     act("restore", async () => {
-      try { const r = await Server.artifacts.write(id, { base, ...older }); toast(`Version ${shown} restored, as version ${r.version}.`); after.reopen(); }
+      try { const r = await Server.artifacts.write(id, { base, ...older }); toast(`Version ${at} restored, as version ${r.version}.`); after.reopen(); }
       catch (e) { toast(e.status === 409 ? "It changed since you opened it: open it again to restore from the latest." : e.message); }
     });
-    act("copy", async () => { await copyText(wordsOf(shown === a.version ? current : older)); toast("Copied."); });
+    act("copy", async () => { await copyText(wordsOf(shownVersion())); toast("Copied."); });
     act("edit", start);
     act("save", save);
-    act("cancel", () => { stop(); frame.srcdoc = pageOf(current, a.title); });
+    act("cancel", () => { stop(); draw(current); });
     root.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => { if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } });
     // Beside a chat, Ask Magnus writes in that chat's box; elsewhere it starts
     // one. The document is named by its title, as the person knows it; Magnus
@@ -189,8 +231,8 @@ const Artifacts = (() => {
       const fill = () => { const box = $("#msg"); if (box) { box.value = `About the document “${a.title}”: `; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus(); } };
       if ($("#msg") && /^#\/chat\//.test(location.hash)) fill(); else { location.hash = "#/chat/new"; setTimeout(fill, 0); }
     });
-    act("print", () => print(shown === a.version ? current : older, a.title));
-    // The file itself, as it is kept: the .docx, .xlsx, .pptx or .md it is.
+    act("print", () => print(shownVersion(), a.title, a.format));
+    // The file itself, as it is kept: the .docx, .xlsx, .pptx, .pdf or other file it is.
     act("download", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/file`, `${slug}.${a.format || "docx"}`)}`); } catch (e) { toast(e.message); } });
     act("delete", async () => {
       if (!await ask(a.shared ? `Delete “${a.title}” and all its versions, for everyone it is shared with?` : `Delete “${a.title}” and all its versions?`, "Delete", true)) return;
@@ -199,7 +241,7 @@ const Artifacts = (() => {
   }
 
   /** A version as the server sent it. @param {ArtifactVersion} got @returns {ArtifactVersion} */
-  const versionOf = got => { const k = kindOf(got); return k ? { [k]: got[k] } : { text: String(got.text || "") }; };
+  const versionOf = got => { const k = kindOf(got); return k ? { [k]: got[k] } : got.file ? { file: got.file, media_type: got.media_type } : { text: String(got.text || "") }; };
 
   /** The Artifacts page's own view of one, as a whole page. @param {HTMLElement} main @param {string} id */
   async function show(main, id) {

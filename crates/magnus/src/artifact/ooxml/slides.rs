@@ -146,61 +146,6 @@ pub fn markup_of(d: &Deck) -> String {
     d.slides.iter().map(slide_markup).collect::<Vec<_>>().join("\n\n---\n\n")
 }
 
-/// The presentation in markup; each slide's layout follows from what it holds.
-pub fn of_markup(text: &str) -> Deck {
-    let mut slides = vec![];
-    let mut chunk: Vec<&str> = vec![];
-    let mut flush = |chunk: &mut Vec<&str>| {
-        let s = slide_from(chunk);
-        chunk.clear();
-        if s != Slide::default() {
-            slides.push(s.laid_out());
-        }
-    };
-    for line in text.lines() {
-        if matches!(line.trim(), "---" | "***" | "___") {
-            flush(&mut chunk);
-        } else {
-            chunk.push(line);
-        }
-    }
-    flush(&mut chunk);
-    Deck { slides }
-}
-
-/// One slide's markup lines as the slide; its layout is set after.
-fn slide_from(lines: &[&str]) -> Slide {
-    let mut s = Slide::default();
-    let mut text: Vec<&str> = vec![];
-    let mut table: Vec<Vec<String>> = vec![];
-    for line in lines {
-        let t = line.trim();
-        if let Some(h) = t.strip_prefix("# ") {
-            s.title = h.trim().into();
-        } else if let Some(h) = t.strip_prefix("## ") {
-            s.subtitle = h.trim().into();
-        } else if let Some(i) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
-            s.items.push(i.trim().into());
-        } else if let Some(q) = t.strip_prefix('>') {
-            s.layout = "quote".into();
-            text.push(q.trim());
-        } else if t.starts_with('|') {
-            if !t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
-                let inner = t.trim_matches('|');
-                table.push(inner.split('|').map(|c| c.trim().replace("\\", "")).collect());
-            }
-        } else if !t.is_empty() {
-            text.push(t);
-        }
-    }
-    s.text = text.join("\n");
-    if !table.is_empty() {
-        s.columns = table.remove(0);
-        s.rows = table;
-    }
-    s
-}
-
 /// A presentation as units that merge one by one: a slide each.
 pub fn units(d: &Deck) -> Vec<String> {
     d.slides.iter().filter_map(|s| serde_json::to_string(s).ok()).collect()

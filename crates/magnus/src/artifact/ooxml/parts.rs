@@ -1,7 +1,7 @@
 //! An Office file as its parts, whichever it is: a Word document's blocks,
 //! a spreadsheet's sheets or a presentation's slides. The app draws and
 //! edits these (`{"word": …}`, `{"sheet": …}`, `{"slides": …}`), Magnus reads
-//! and writes them as markup, and two changes at once merge unit by unit.
+//! them as text, and two changes at once merge unit by unit.
 use super::{markup, sheet, slides, word, Word};
 use crate::artifact::Format;
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ impl Parts {
             Format::Docx => word::read(bytes).map(Parts::Word),
             Format::Xlsx => sheet::read(bytes).map(Parts::Sheet),
             Format::Pptx => slides::read(bytes).map(Parts::Slides),
-            Format::Md => None,
+            _ => None,
         }
     }
 
@@ -43,31 +43,12 @@ impl Parts {
         }
     }
 
-    /// As Magnus reads and writes it.
+    /// As text to read: headings, lists and tables marked.
     pub fn markup(&self) -> String {
         match self {
             Parts::Word(w) => markup::markup_of(w),
             Parts::Sheet(wb) => sheet::markup_of(wb),
             Parts::Slides(d) => slides::markup_of(d),
-        }
-    }
-
-    /// Markup Magnus wrote, as the parts of the Office file `format` is.
-    pub fn of_markup(format: Format, title: &str, text: &str) -> Option<Parts> {
-        match format {
-            Format::Docx => Some(Parts::Word(markup::word_of(text))),
-            Format::Xlsx => Some(Parts::Sheet(sheet::of_markup(text, title))),
-            Format::Pptx => Some(Parts::Slides(slides::of_markup(text))),
-            Format::Md => None,
-        }
-    }
-
-    /// Whether it holds anything: a sheet with rows, a slide.
-    pub fn is_empty(&self) -> bool {
-        match self {
-            Parts::Word(w) => w.blocks.is_empty(),
-            Parts::Sheet(wb) => wb.sheets.iter().all(|s| s.rows.is_empty()),
-            Parts::Slides(d) => d.slides.is_empty(),
         }
     }
 
@@ -89,7 +70,7 @@ impl Parts {
             }
             Format::Xlsx => sheet::of_units(units).map(Parts::Sheet),
             Format::Pptx => slides::of_units(units).map(Parts::Slides),
-            Format::Md => None,
+            _ => None,
         }
     }
 }

@@ -12,8 +12,17 @@ pub const BUILTINS: &[Builtin] = &[
 /// The rich-answer tools: run records the loop writes to the log itself,
 /// outside execute() (K21), declared here with their specs.
 /// The artifact tool's actions are records too (`artifact::ACTIONS`).
-pub const RECORDS: &[&str] =
-    &["ui_catalog", crate::ui::docs::SCREENSHOT_TOOL, crate::artifact::CREATE, crate::ui::docs::EDIT_TOOL, crate::artifact::READ, crate::artifact::LIST, crate::artifact::EXPORT];
+pub const RECORDS: &[&str] = &[
+    "ui_catalog",
+    crate::ui::docs::SCREENSHOT_TOOL,
+    crate::artifact::CREATE,
+    crate::artifact::OPEN,
+    crate::artifact::UPDATE,
+    crate::ui::docs::EDIT_TOOL,
+    crate::artifact::READ,
+    crate::artifact::LIST,
+    crate::artifact::EXPORT,
+];
 
 /// A task's contract, retired at rev 147: its stored calls still read as a record.
 pub const RETIRED_CONTRACT: &str = "task_contract";

@@ -1,8 +1,9 @@
 // A spreadsheet in the app (decisions/2026-12-06-every-artifact-is-its-file.md):
 // drawn from its file's sheets as grids with Excel's row numbers and column
 // letters, edited where it is shown, and read back into its sheets to be
-// saved as a new .xlsx version. A cell starting with = is a formula, kept
-// as written; Excel works it out when the file is opened. The parts are the
+// saved as a new .xlsx version. A cell starting with = is a formula: the
+// page shows its result, worked out here for sums and arithmetic, and the
+// file keeps the formula, which Excel works out again when it opens it. The parts are the
 // server's `ooxml::sheet::Workbook`.
 "use strict";
 
@@ -31,12 +32,99 @@ const SheetDoc = (() => {
     return s;
   }
 
-  /** One sheet's grid. @param {WorkSheet} s */
+  /** A cell reference's [row, column], 0-based: B3 is [2, 1]. @param {string} ref */
+  function at(ref) {
+    const m = /^\$?([A-Z]+)\$?(\d+)$/.exec(ref.toUpperCase());
+    if (!m) return null;
+    const col = [...m[1]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+    return [Number(m[2]) - 1, col];
+  }
+
+  /** The most formulas one cell's result may pass through, so a loop ends. */
+  const MAX_FORMULA_DEPTH = 50;
+
+  /**
+   * A formula's result on its own sheet, as Excel would show it: numbers,
+   * + - * / and brackets, cell references, and SUM, AVERAGE, MIN, MAX and
+   * COUNT over ranges. Anything else is null, and the cell shows its formula.
+   * @param {string[][]} rows @param {string} formula @param {number} [depth]
+   * @returns {number|null}
+   */
+  function value(rows, formula, depth = 0) {
+    if (depth > MAX_FORMULA_DEPTH) return null;
+    /** @param {number} r @param {number} c */
+    const cell = (r, c) => {
+      const v = String(rows[r]?.[c] ?? "").trim();
+      if (v.startsWith("=")) return value(rows, v.slice(1), depth + 1);
+      return v === "" ? 0 : Number.isFinite(Number(v)) ? Number(v) : null;
+    };
+    /** @param {string} a @param {string} b */
+    const range = (a, b) => {
+      const [p, q] = [at(a), at(b)];
+      if (!p || !q) return null;
+      const out = [];
+      for (let r = Math.min(p[0], q[0]); r <= Math.max(p[0], q[0]); r++) for (let c = Math.min(p[1], q[1]); c <= Math.max(p[1], q[1]); c++) {
+        const v = String(rows[r]?.[c] ?? "").trim();
+        if (v === "") continue;
+        const n = cell(r, c);
+        if (n === null) { if (v.startsWith("=")) return null; continue; }
+        out.push(n);
+      }
+      return out;
+    };
+    const FN = { SUM: (/** @type {number[]} */ l) => l.reduce((a, b) => a + b, 0), AVERAGE: (/** @type {number[]} */ l) => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null, MIN: (/** @type {number[]} */ l) => l.length ? Math.min(...l) : 0, MAX: (/** @type {number[]} */ l) => l.length ? Math.max(...l) : 0, COUNT: (/** @type {number[]} */ l) => l.length };
+    let failed = false;
+    // Functions over ranges and references first, then the arithmetic that is left.
+    let expr = formula.replace(/\b(SUM|AVERAGE|MIN|MAX|COUNT)\(([^()]*)\)/gi, (_, fn, args) => {
+      const nums = [];
+      for (const part of String(args).split(",")) {
+        const [a, b] = part.trim().split(":");
+        const got = b ? range(a, b) : (() => { const p = at(a); return p ? [cell(...p)] : Number.isFinite(Number(a)) ? [Number(a)] : null; })();
+        if (!got || got.some(x => x === null)) { failed = true; return "0"; }
+        nums.push(.../** @type {number[]} */ (got));
+      }
+      const r = FN[/** @type {keyof typeof FN} */ (fn.toUpperCase())](nums);
+      if (r === null) failed = true;
+      return `(${r ?? 0})`;
+    });
+    expr = expr.replace(/\$?[A-Z]+\$?\d+/gi, ref => { const p = at(ref); const n = p ? cell(...p) : null; if (n === null) failed = true; return `(${n ?? 0})`; });
+    if (failed || !/^[\d+\-*/().\s]*$/.test(expr) || !expr.trim()) return null;
+    return arithmetic(expr);
+  }
+
+  /** + - * / and brackets over numbers, read without eval. @param {string} expr @returns {number|null} */
+  function arithmetic(expr) {
+    const t = expr.match(/\d+(?:\.\d+)?|[-+*/()]/g) || [];
+    let i = 0;
+    /** @returns {number} */
+    const atom = () => {
+      const x = t[i++];
+      if (x === "(") { const v = sum(); i++; return v; }
+      if (x === "-") return -atom();
+      if (x === "+") return atom();
+      return Number(x);
+    };
+    const product = () => { let v = atom(); while (t[i] === "*" || t[i] === "/") v = t[i++] === "*" ? v * atom() : v / atom(); return v; };
+    /** @returns {number} */
+    function sum() { let v = product(); while (t[i] === "+" || t[i] === "-") v = t[i++] === "+" ? v + product() : v - product(); return v; }
+    const v = sum();
+    return i === t.length && Number.isFinite(v) ? v : null;
+  }
+
+  /** A number as a sheet shows it: no float noise. @param {number} n */
+  const shown = n => String(Math.round(n * 1e10) / 1e10);
+
+  /** One sheet's grid; a formula's cell shows its result and keeps the formula. @param {WorkSheet} s */
   function grid(s) {
     const width = Math.max(1, ...s.rows.map(r => r.length));
     const rows = s.rows.length ? s.rows : [[]];
     const head = `<thead contenteditable="false"><tr><th></th>${Array.from({ length: width }, (_, i) => `<th>${letters(i)}</th>`).join("")}</tr></thead>`;
-    const body = rows.map((r, n) => `<tr><th class="rn" contenteditable="false">${n + 1}</th>${Array.from({ length: width }, (_, i) => { const v = r[i] ?? ""; return `<td${v.startsWith("=") ? ' class="f"' : ""}>${esc(v)}</td>`; }).join("")}</tr>`).join("");
+    const td = (/** @type {string} */ v) => {
+      if (!v.startsWith("=")) return `<td>${esc(v)}</td>`;
+      const n = value(rows, v.slice(1));
+      return n === null ? `<td class="f">${esc(v)}</td>` : `<td class="f" data-f="${esc(v)}" data-v="${esc(shown(n))}" title="${esc(v)}">${esc(shown(n))}</td>`;
+    };
+    const body = rows.map((r, n) => `<tr><th class="rn" contenteditable="false">${n + 1}</th>${Array.from({ length: width }, (_, i) => td(r[i] ?? "")).join("")}</tr>`).join("");
     return `<table>${head}<tbody>${body}</tbody></table>`;
   }
 
@@ -65,7 +153,9 @@ const SheetDoc = (() => {
     return {
       sheets: kids(body, "section").map((sec, i) => {
         const tbody = kids(kids(sec, "table")[0], "tbody")[0];
-        const rows = kids(tbody, "tr").map(tr => kids(tr, "td").map(td => text(td).trim()));
+        // A formula's cell shows its result; left as shown, it is still the formula.
+        const cellOf = (/** @type {Element} */ td) => { const t = text(td).trim(), f = td.getAttribute("data-f"); return f && t === td.getAttribute("data-v") ? f : t; };
+        const rows = kids(tbody, "tr").map(tr => kids(tr, "td").map(cellOf));
         return { name: text(kids(sec, "h2")[0]).trim() || `Sheet${i + 1}`, rows: trimmed(rows) };
       }),
     };
@@ -111,6 +201,6 @@ const SheetDoc = (() => {
     return true;
   }
 
-  return { page, html, read, plain, tools, act, letters };
+  return { page, html, read, plain, tools, act, letters, value };
 })();
 if (typeof module !== "undefined") module.exports = SheetDoc;

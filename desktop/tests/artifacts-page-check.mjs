@@ -15,7 +15,7 @@ let version = 1, theirs = false;
 // A frame whose page the person types into: its body's HTML is what they see.
 const commands = [];
 const frameDoc = () => ({ designMode: "off", execCommand: (c, _, v) => commands.push([c, v]), getSelection: () => ({ rangeCount: 0 }), body: { innerHTML: "<h1>Plan</h1><p>one</p>", cloneNode() { return { innerHTML: this.innerHTML, textContent: "", querySelectorAll: () => [] }; } } });
-const el = () => ({ innerHTML: "", srcdoc: "", hidden: false, contentDocument: frameDoc(), listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {} });
+const el = () => ({ innerHTML: "", srcdoc: "", hidden: false, contentDocument: frameDoc(), listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {}, after(x) { this.next = x; }, remove() {} });
 const main = el();
 const scope = vm.createContext({
   route() {}, esc: String, enc: encodeURIComponent, toast: m => toasts.push(m), fontCss: () => "", look: () => [], sizeComposedFrame() {},
@@ -40,6 +40,7 @@ const scope = vm.createContext({
   } },
   Magnus: { download: async (path, name) => { downloads.push([path, name]); return `Downloads/${name}`; } },
   Date, console, setTimeout, location: { hash: "" },
+  pdfView: (name, dataUrl) => ({ pdf: [name, dataUrl] }),
   Panel: { what: null }, drawPanel: () => { panelDraws += 1; }, closePanel: () => { panelClosed = true; }, ask: async () => true,
 });
 let panelDraws = 0, panelClosed = false;
@@ -211,4 +212,24 @@ const withBlocks = el();
 click(withBlocks, "edit");
 assert.equal(withBlocks.found["textarea.art-source"].hidden, false, "its text shows in place of the page");
 assert.match(withBlocks.found["textarea.art-source"].value, /magnus-ui/);
+// Files Magnus made that the app shows as they are (owner, 2026-12-06:
+// "The artifacts being created are word, excel, power point, pdf, and the
+// other artifacts that claude can create"): a PDF in the PDF viewer, a web
+// page as written, never drawn as Markdown, a CSV table as a grid. Magnus
+// changes them, so there is no Edit or formatting bar.
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a6", title: "Route map", format: "pdf", version, changed: "2026-12-05T00:00:00Z" }, file: "JVBERi0=", media_type: "application/pdf" });
+const pdfView = await Artifacts.view("a6");
+const pdfRoot = el(); pdfView.after(pdfRoot);
+assert.ok(/data-art="edit" hidden/.test(pdfView.body) && !pdfView.body.includes("art-format") && !pdfView.body.includes('data-art="print"') && !pdfView.body.includes('data-art="copy"'), "a PDF is shown, not edited here");
+const pdfFrame = pdfRoot.found["iframe.composed"];
+assert.deepEqual(json(pdfFrame.next.pdf), ["Route map.pdf", "data:application/pdf;base64,JVBERi0="], "drawn by the app's PDF viewer");
+assert.equal(pdfFrame.hidden, true);
+await click(pdfRoot, "download");
+assert.deepEqual(downloads.at(-1), ["/v1/artifacts/a6/file", "route-map.pdf"]);
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a7", title: "Launch page", format: "html", version, changed: "2026-12-05T00:00:00Z" }, text: "<!doctype html><h1># Not a heading</h1>" });
+const htmlRoot = el(); (await Artifacts.view("a7")).after(htmlRoot);
+assert.equal(htmlRoot.found["iframe.composed"].srcdoc, "<!doctype html><h1># Not a heading</h1>", "a web page is the page as written");
+scope.Server.artifacts.get = async () => ({ artifact: { id: "a8", title: "Loads", format: "csv", version, changed: "2026-12-05T00:00:00Z" }, text: 'Route,Cost\n"Reno, NV",1200\n' });
+const csvRoot = el(); (await Artifacts.view("a8")).after(csvRoot);
+assert.match(csvRoot.found["iframe.composed"].srcdoc, /<td>Reno, NV<\/td><td>1200<\/td>/, "a CSV table is a grid, quoted commas kept");
 console.log("artifacts page ok");

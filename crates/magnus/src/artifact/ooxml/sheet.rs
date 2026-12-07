@@ -127,50 +127,6 @@ pub fn markup_of(wb: &Workbook) -> String {
         .join("\n\n")
 }
 
-/// A markup table line's cells, `\|` a pipe in a cell.
-fn cells(line: &str) -> Vec<String> {
-    let inner = line.trim().trim_start_matches('|');
-    let inner = inner.strip_suffix('|').filter(|i| !i.ends_with('\\')).unwrap_or(inner);
-    let (mut out, mut now, mut chars) = (vec![], String::new(), inner.chars());
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => now.push(chars.next().unwrap_or('\\')),
-            '|' => out.push(std::mem::take(&mut now).trim().to_string()),
-            c => now.push(c),
-        }
-    }
-    out.push(now.trim().to_string());
-    out
-}
-
-/// A table's divider line, `|---|:--:|`.
-fn is_divider(line: &str) -> bool {
-    let t = line.trim();
-    t.starts_with('|') && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) && t.contains('-')
-}
-
-/// The workbook in markup: a `##` heading starts and names a sheet, and the
-/// table under it is its rows; a table before any is a sheet named `title`.
-/// Anything else (a `#` title, words) is left out.
-/// Cells are taken as written, so a formula's `*` stays a `*`.
-pub fn of_markup(text: &str, title: &str) -> Workbook {
-    let mut sheets: Vec<Sheet> = vec![];
-    for line in text.lines() {
-        let t = line.trim();
-        if let Some(name) = t.strip_prefix("## ") {
-            sheets.push(Sheet { name: name.trim().to_string(), rows: vec![] });
-        } else if t.starts_with('|') && !is_divider(t) {
-            if sheets.is_empty() {
-                sheets.push(Sheet { name: title.to_string(), rows: vec![] });
-            }
-            if let Some(s) = sheets.last_mut() {
-                s.rows.push(cells(t));
-            }
-        }
-    }
-    Workbook { sheets: sheets.into_iter().map(Sheet::trimmed).collect() }
-}
-
 /// A workbook as units that merge one by one: a sheet's name, then its rows.
 pub fn units(wb: &Workbook) -> Vec<String> {
     let mut out = vec![];

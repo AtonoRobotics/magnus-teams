@@ -2,9 +2,6 @@
 //! renderer (`desktop/ui/artifact-render.js`, with the spec compiler and
 //! Compose it draws with), so there is one renderer and the PDF is the page
 //! the person sees in the app.
-use crate::kernel::Kernel;
-use anyhow::{Context, Result};
-use base64::Engine;
 use serde_json::json;
 
 const UISPEC: &str = include_str!("../../../../desktop/ui/uispec.js");
@@ -26,15 +23,6 @@ pub fn html(source: &str) -> String {
          <script>const d = {data}; UiSpec.setCatalog(d.catalog); const page = ArtifactRender.documentOf(d.source); document.open(); document.write(page); document.close();</script>\
          </body></html>"
     )
-}
-
-impl Kernel {
-    /// `source` drawn and printed as a PDF, in the run's offline browser.
-    pub(crate) async fn artifact_pdf(&self, run: &str, person: &str, source: &str) -> Result<Vec<u8>> {
-        let printed = self.render_page(run, person, &html(source), true).await?;
-        let b64 = printed["pdf_b64"].as_str().context("the browser returned no PDF")?;
-        base64::engine::general_purpose::STANDARD.decode(b64).context("the browser's PDF")
-    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,9 @@
-//! Artifacts: documents Magnus makes and keeps for a person
-//! (decisions/2026-12-05-artifacts.md). Each is the file it was asked for
-//! (decisions/2026-12-06-a-document-is-its-file.md): a Word document is its
-//! .docx file, version by version, and a Markdown file is its text. Every
+//! Artifacts: files Magnus makes and keeps for a person
+//! (decisions/2026-12-05-artifacts.md). Each is the file it was asked for,
+//! built as that file in Magnus's computer and kept as it, version by
+//! version (decisions/2026-12-06-artifacts-are-made-as-files.md): a Word
+//! document, spreadsheet, presentation, PDF, web page, drawing, image, table
+//! or Markdown file. Every
 //! change is a version, made on a base version: one on an older base merges
 //! with what landed since by paragraph (`shared::coedit::merge`), and one
 //! that conflicts lands nowhere and says where.
@@ -18,7 +20,7 @@ mod tool;
 
 pub use routes::router;
 pub use store::{Write, Wrote};
-pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, READ};
+pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, OPEN, READ, UPDATE};
 
 use crate::tools::Label;
 use base64::Engine;
@@ -26,8 +28,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The most an artifact's source may hold: about 120 pages of prose.
+/// The most a Markdown file may hold: about 120 pages of prose.
 pub const MAX_ARTIFACT_BYTES: usize = 512 * 1024;
+/// The most any other artifact's file may hold.
+pub const MAX_ARTIFACT_FILE_BYTES: usize = 20 * 1024 * 1024;
 /// The most a title may hold.
 pub const MAX_TITLE_CHARS: usize = 200;
 
@@ -49,13 +53,25 @@ pub enum Format {
     Xlsx,
     /// A PowerPoint presentation.
     Pptx,
+    /// A PDF.
+    Pdf,
+    /// A web page.
+    Html,
+    /// A drawing.
+    Svg,
+    /// A PNG image.
+    Png,
+    /// A JPEG image.
+    Jpg,
+    /// A table as comma-separated values.
+    Csv,
     /// A Markdown file.
     Md,
 }
 
 impl Format {
     /// Every format, as the tool and the routes name them.
-    pub const ALL: [Format; 4] = [Format::Docx, Format::Xlsx, Format::Pptx, Format::Md];
+    pub const ALL: [Format; 10] = [Format::Docx, Format::Xlsx, Format::Pptx, Format::Pdf, Format::Html, Format::Svg, Format::Png, Format::Jpg, Format::Csv, Format::Md];
 
     /// Its file name's extension.
     pub fn ext(self) -> &'static str {
@@ -63,13 +79,42 @@ impl Format {
             Format::Docx => "docx",
             Format::Xlsx => "xlsx",
             Format::Pptx => "pptx",
+            Format::Pdf => "pdf",
+            Format::Html => "html",
+            Format::Svg => "svg",
+            Format::Png => "png",
+            Format::Jpg => "jpg",
+            Format::Csv => "csv",
             Format::Md => "md",
         }
     }
 
-    /// The format a file name's extension names.
+    /// The format a file name's extension names, in any case.
     pub fn of_ext(ext: &str) -> Option<Format> {
+        let ext = ext.to_ascii_lowercase();
+        let ext = match ext.as_str() {
+            "htm" => "html",
+            "jpeg" => "jpg",
+            "markdown" => "md",
+            e => e,
+        };
         Format::ALL.into_iter().find(|f| f.ext() == ext)
+    }
+
+    /// The format of a file by its name's extension.
+    pub fn of_path(path: &str) -> Option<Format> {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        name.rsplit_once('.').and_then(|(_, ext)| Format::of_ext(ext))
+    }
+
+    /// Whether it is Word, Excel or PowerPoint, which the app edits.
+    pub fn is_office(self) -> bool {
+        matches!(self, Format::Docx | Format::Xlsx | Format::Pptx)
+    }
+
+    /// Whether its file is text: a web page, drawing, table or Markdown.
+    pub fn is_text(self) -> bool {
+        matches!(self, Format::Html | Format::Svg | Format::Csv | Format::Md)
     }
 
     /// Its media type.
@@ -78,6 +123,12 @@ impl Format {
             Format::Docx => ooxml::DOCX_TYPE,
             Format::Xlsx => ooxml::XLSX_TYPE,
             Format::Pptx => ooxml::PPTX_TYPE,
+            Format::Pdf => "application/pdf",
+            Format::Html => "text/html; charset=utf-8",
+            Format::Svg => "image/svg+xml",
+            Format::Png => "image/png",
+            Format::Jpg => "image/jpeg",
+            Format::Csv => "text/csv; charset=utf-8",
             Format::Md => "text/markdown; charset=utf-8",
         }
     }
@@ -88,6 +139,11 @@ impl Format {
             Format::Docx => "Word document",
             Format::Xlsx => "spreadsheet",
             Format::Pptx => "presentation",
+            Format::Pdf => "PDF",
+            Format::Html => "web page",
+            Format::Svg => "drawing",
+            Format::Png | Format::Jpg => "image",
+            Format::Csv => "CSV table",
             Format::Md => "Markdown file",
         }
     }
@@ -96,8 +152,8 @@ impl Format {
 /// What a version holds: the file itself.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
-    /// An Office file (Word, Excel or PowerPoint) and its bytes.
-    Office(Format, Vec<u8>),
+    /// Any other file and its bytes.
+    File(Format, Vec<u8>),
     /// A Markdown file's text.
     Md(String),
 }
@@ -105,7 +161,7 @@ pub enum Body {
 impl Body {
     pub fn format(&self) -> Format {
         match self {
-            Body::Office(f, _) => *f,
+            Body::File(f, _) => *f,
             Body::Md(_) => Format::Md,
         }
     }
@@ -113,31 +169,54 @@ impl Body {
     /// The file's bytes.
     pub fn bytes(&self) -> &[u8] {
         match self {
-            Body::Office(_, b) => b,
+            Body::File(_, b) => b,
             Body::Md(t) => t.as_bytes(),
+        }
+    }
+
+    /// The artifact a file is, by its format.
+    pub fn of_file(format: Format, bytes: Vec<u8>) -> Body {
+        match format {
+            Format::Md => Body::Md(String::from_utf8_lossy(&bytes).into_owned()),
+            f => Body::File(f, bytes),
         }
     }
 
     /// An Office file's parts, read from it.
     pub fn parts(&self) -> Option<ooxml::Parts> {
         match self {
-            Body::Office(f, b) => ooxml::Parts::read(*f, b),
-            Body::Md(_) => None,
+            Body::File(f, b) if f.is_office() => ooxml::Parts::read(*f, b),
+            _ => None,
         }
     }
 
-    /// Its content as Magnus reads and writes it: a Markdown file's text, an
-    /// Office file's parts in the markup it was written in.
+    /// Its words, to read: a text file's text, an Office file's parts as
+    /// text with its headings and tables marked; nothing for a PDF or image.
     pub fn markup(&self) -> String {
         match self {
             Body::Md(t) => t.clone(),
-            Body::Office(..) => self.parts().map(|p| p.markup()).unwrap_or_default(),
+            Body::File(f, b) if f.is_text() => String::from_utf8_lossy(b).into_owned(),
+            Body::File(..) => self.parts().map(|p| p.markup()).unwrap_or_default(),
         }
     }
 
-    /// The Office file written from its parts.
+    /// Why these bytes are not the file their format says, if they are not.
+    pub fn not_its_file(&self) -> Option<String> {
+        let Body::File(f, b) = self else { return None };
+        let fine = match f {
+            Format::Docx | Format::Xlsx | Format::Pptx => self.parts().is_some(),
+            Format::Pdf => b.starts_with(b"%PDF-"),
+            Format::Png => b.starts_with(b"\x89PNG\r\n\x1a\n"),
+            Format::Jpg => b.starts_with(&[0xFF, 0xD8, 0xFF]),
+            Format::Svg => std::str::from_utf8(b).is_ok_and(|t| t.contains("<svg")),
+            Format::Html | Format::Csv | Format::Md => std::str::from_utf8(b).is_ok(),
+        };
+        (!fine).then(|| format!("that is not a {} file", f.ext()))
+    }
+
+    /// The Office file written from its parts, as the app's edits are.
     pub fn of_parts(title: &str, parts: &ooxml::Parts) -> Body {
-        Body::Office(parts.format(), parts.file(title))
+        Body::File(parts.format(), parts.file(title))
     }
 
     /// The version a change carries: its file, or, from before documents
@@ -146,20 +225,20 @@ impl Body {
     fn of_change(format: Option<Format>, file: &str, text: &str, title: &str) -> Body {
         match format {
             Some(Format::Md) => Body::Md(text.to_string()),
-            Some(f) => Body::Office(f, base64::engine::general_purpose::STANDARD.decode(file).unwrap_or_default()),
+            Some(f) => Body::File(f, base64::engine::general_purpose::STANDARD.decode(file).unwrap_or_default()),
             None => Body::word_from_markup(title, text),
         }
     }
 
     /// A Word document built from the markup Magnus writes.
     pub(crate) fn word_from_markup(title: &str, markup: &str) -> Body {
-        Body::Office(Format::Docx, ooxml::docx(title, &ooxml::markup::word_of(markup)))
+        Body::File(Format::Docx, ooxml::docx(title, &ooxml::markup::word_of(markup)))
     }
 
     /// How a change stores it: (format, file, text).
     pub(super) fn stored(&self) -> (Option<Format>, String, String) {
         match self {
-            Body::Office(f, b) => (Some(*f), base64::engine::general_purpose::STANDARD.encode(b), String::new()),
+            Body::File(f, b) => (Some(*f), base64::engine::general_purpose::STANDARD.encode(b), String::new()),
             Body::Md(t) => (Some(Format::Md), String::new(), t.clone()),
         }
     }
