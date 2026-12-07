@@ -10,7 +10,8 @@ const here = new URL(".", import.meta.url).pathname;
 const writes = [], toasts = [], downloads = [];
 let version = 1, theirs = false;
 // A frame whose page the person types into: its body's HTML is what they see.
-const frameDoc = () => ({ designMode: "off", body: { innerHTML: "<h1>Plan</h1><p>one</p>", cloneNode() { return { innerHTML: this.innerHTML, textContent: "", querySelectorAll: () => [] }; } } });
+const commands = [];
+const frameDoc = () => ({ designMode: "off", execCommand: (c, _, v) => commands.push([c, v]), getSelection: () => ({ rangeCount: 0 }), body: { innerHTML: "<h1>Plan</h1><p>one</p>", cloneNode() { return { innerHTML: this.innerHTML, textContent: "", querySelectorAll: () => [] }; } } });
 const el = () => ({ innerHTML: "", srcdoc: "", hidden: false, contentDocument: frameDoc(), listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, querySelector(s) { return (this.found[s] ??= el()); }, found: {} });
 const main = el();
 const scope = vm.createContext({
@@ -18,7 +19,7 @@ const scope = vm.createContext({
   ArtifactRender: { documentOf: () => "<p>page</p>" },
   RichText: { htmlToMarkdown: html => html.replace(/<h1>(.*?)<\/h1>/g, "# $1\n\n").replace(/<p>(.*?)<\/p>/g, "$1\n\n").trim() },
   UiSpec: { split: t => /```magnus-ui/.test(t) ? [{ kind: "ui" }] : [{ kind: "text", text: t }] },
-  $: () => null, Event: class {},
+  $: () => null, Event: class {}, copyText: async t => { copied.push(t); },
   Server: { artifacts: {
     get: async () => ({ artifact: { id: "a1", title: "Plan", version, changed: "2026-12-05T00:00:00Z" }, text: `# Plan v${version}` }),
     write: async (id, body) => {
@@ -30,12 +31,15 @@ const scope = vm.createContext({
       return { id, version, merged };
     },
     remove: async () => {},
+    version: async (id, n) => ({ version: n, text: `# Plan as version ${n}` }),
   } },
   Magnus: { download: async (path, name) => { downloads.push([path, name]); return `Downloads/${name}`; } },
   Date, console, setTimeout, location: { hash: "" },
   Panel: { what: null }, drawPanel: () => { panelDraws += 1; }, closePanel: () => { panelClosed = true; }, ask: async () => true,
 });
 let panelDraws = 0, panelClosed = false;
+const copied = [];
+vm.runInContext(readFileSync(`${here}../ui/artifact-format.js`, "utf8"), scope, { filename: "artifact-format.js" });
 vm.runInContext(readFileSync(`${here}../ui/artifacts.js`, "utf8"), scope, { filename: "artifacts.js" });
 const Artifacts = vm.runInContext("Artifacts", scope);
 const click = (root, k) => root.found[`[data-art="${k}"]`].listeners.click();
@@ -107,6 +111,41 @@ scope.$ = () => box; scope.location.hash = "#/chat/c1";
 click(main, "ask");
 assert.equal(box.value, "About the document “Plan”: ");
 assert.equal(scope.location.hash, "#/chat/c1", "it stays in the chat");
+
+// Formatting while editing, as a word processor has it (owner, 2026-12-06:
+// "formatting and full features like claude"): the bar shows only while
+// editing, and each button acts on the page in the frame.
+for (const tool of ["Heading 1", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Bulleted list", "Numbered list", "Quote", "Code block", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
+const fv = await Artifacts.view("a1");
+const fsite = el(); fv.after(fsite);
+const bar = fsite.found[".art-format"];
+assert.equal(bar.hidden, false, "drawn"); bar.hidden = true;
+click(fsite, "edit");
+assert.equal(bar.hidden, false, "the bar shows while editing");
+const press = k => bar.listeners.click({ target: { closest: () => ({ hasAttribute: () => false, getAttribute: () => k }) } });
+fsite.found["iframe.composed"].contentDocument = { ...frameDoc(), execCommand: (c, _, v) => commands.push([c, v]) };
+press("h2"); press("bold"); press("ul"); press("table");
+assert.deepEqual(commands.slice(-4).map(c => c[0]), ["formatBlock", "bold", "insertUnorderedList", "insertHTML"]);
+assert.match(commands.at(-1)[1], /<table>/);
+click(fsite, "cancel");
+assert.equal(bar.hidden, true, "and hides when editing ends");
+
+// Its versions, stepped through and restored, as Claude's are.
+const vsite = el();
+(await Artifacts.view("a1")).after(vsite);
+const now = version;
+await click(vsite, "older");
+assert.equal(vsite.found["iframe.composed"].srcdoc, "<p>page</p>");
+assert.equal(vsite.found["[data-art-shown]"].textContent, `Version ${now - 1} of ${now}`);
+assert.equal(vsite.found['[data-art="restore"]'].hidden, false, "an earlier version can be restored");
+assert.equal(vsite.found['[data-art="edit"]'].hidden, true, "and is not edited");
+await click(vsite, "copy");
+assert.equal(copied.at(-1), `# Plan as version ${now - 1}`, "Copy takes the version shown");
+const writesBefore = writes.length;
+await click(vsite, "restore");
+assert.equal(writes.length, writesBefore + 1);
+assert.equal(writes.at(-1).text, `# Plan as version ${now - 1}`, "Restore writes it as the newest");
+assert.match(toasts.at(-1), new RegExp(`Version ${now - 1} restored`));
 
 // A document with charts or data blocks is edited as its text, in place.
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a2", title: "Chart", version, changed: "2026-12-05T00:00:00Z" }, text: "# Chart\n```magnus-ui\n{}\n```" });

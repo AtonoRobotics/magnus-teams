@@ -1,0 +1,70 @@
+// The formatting bar over a document being edited where it is shown
+// (artifacts.js): headings, bold, italic, lists, quotes, code, links, tables
+// and dividers, as a word processor has them (owner, 2026-12-06: "artifacts
+// need to have formatting and full features like claude"). It acts on the
+// page in the document's frame, whose own scripts are off; what it makes is
+// saved as Markdown, so it offers only what Markdown keeps.
+"use strict";
+
+const ArtifactFormat = (() => {
+  /** [key, label, full name]: what each button does to the page. */
+  const TOOLS = [
+    ["p", "Text", "Normal text"], ["h1", "H1", "Heading 1"], ["h2", "H2", "Heading 2"], ["h3", "H3", "Heading 3"],
+    ["bold", "B", "Bold (Ctrl+B)"], ["italic", "I", "Italic (Ctrl+I)"], ["strikeThrough", "S", "Strikethrough"],
+    ["ul", "• List", "Bulleted list"], ["ol", "1. List", "Numbered list"], ["blockquote", "Quote", "Quote"], ["pre", "Code", "Code block"],
+    ["link", "Link", "Link the selected words"], ["table", "Table", "Insert a table"], ["hr", "Divider", "Insert a divider"],
+    ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"],
+  ];
+
+  /** A three-column table with a heading row, to fill in. */
+  const TABLE = "<table><thead><tr><th>Column</th><th>Column</th><th>Column</th></tr></thead><tbody><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>";
+
+  /** The bar, hidden until editing starts. */
+  const html = () => `<div class="art-format" role="toolbar" aria-label="Formatting" hidden>${TOOLS.map(([k, l, full]) => `<button type="button" class="small" data-fmt="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("")}<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
+
+  /**
+   * Wires the bar in `root` to the page in `frame`.
+   * @param {HTMLElement} root @param {HTMLIFrameElement} frame
+   */
+  function wire(root, frame) {
+    const bar = /** @type {HTMLElement} */ (root.querySelector(".art-format"));
+    if (!bar) return;
+    const linkBox = /** @type {HTMLElement} */ (bar.querySelector(".art-link"));
+    const url = /** @type {HTMLInputElement} */ (bar.querySelector(".art-link input"));
+    /** @type {Range|null} */
+    let kept = null;
+    const doc = () => /** @type {Document} */ (frame.contentDocument);
+    const run = (/** @type {string} */ cmd, /** @type {string} */ value = "") => { frame.contentWindow?.focus(); doc().execCommand(cmd, false, value); };
+    const restore = () => { const sel = doc().getSelection(); if (kept && sel) { sel.removeAllRanges(); sel.addRange(kept); } };
+    const addLink = () => {
+      const href = url.value.trim();
+      linkBox.hidden = true;
+      if (!/^https?:\/\/\S+$/i.test(href)) { if (href) toast("A link starts with https://"); return; }
+      frame.contentWindow?.focus(); restore();
+      if (kept && !kept.collapsed) run("createLink", href);
+      else run("insertHTML", `<a href="${esc(href)}">${esc(href)}</a>`);
+      url.value = "";
+    };
+    // A press on the bar keeps the page's selection, so it acts on what is selected.
+    bar.addEventListener("mousedown", e => { if (!(/** @type {HTMLElement} */ (e.target)).closest("input")) e.preventDefault(); });
+    bar.addEventListener("click", e => {
+      const b = /** @type {HTMLElement} */ (e.target).closest("[data-fmt], [data-fmt-link]");
+      if (!b) return;
+      if (b.hasAttribute("data-fmt-link")) { addLink(); return; }
+      const k = /** @type {string} */ (b.getAttribute("data-fmt"));
+      if (["p", "h1", "h2", "h3", "blockquote", "pre"].includes(k)) run("formatBlock", k);
+      else if (k === "ul") run("insertUnorderedList");
+      else if (k === "ol") run("insertOrderedList");
+      else if (k === "hr") run("insertHorizontalRule");
+      else if (k === "table") run("insertHTML", TABLE);
+      else if (k === "link") { const sel = doc().getSelection(); kept = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null; linkBox.hidden = false; url.focus(); }
+      else run(k);
+    });
+    url.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addLink(); } if (e.key === "Escape") linkBox.hidden = true; });
+  }
+
+  /** Shows or hides the bar. @param {HTMLElement} root @param {boolean} on */
+  const show = (root, on) => { const bar = /** @type {HTMLElement|null} */ (root.querySelector(".art-format")); if (bar) bar.hidden = !on; };
+
+  return { html, wire, show };
+})();

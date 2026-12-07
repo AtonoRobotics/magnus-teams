@@ -171,6 +171,8 @@ const Server = (() => {
       /** A new version made on `base`; 409 when it conflicts with one since. @param {Id} id @param {{base: number, text: string, title?: string}} body */
       write: (id, body) => put(`/v1/artifacts/${enc(id)}`, body),
       remove: (/** @type {Id} */ id) => del(`/v1/artifacts/${enc(id)}`),
+      /** One earlier version's text. @param {Id} id @param {number} n */
+      version: (id, n) => get(`/v1/artifacts/${enc(id)}/versions/${n}`),
     },
 
     trash: {

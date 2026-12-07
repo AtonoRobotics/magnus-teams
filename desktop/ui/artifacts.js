@@ -49,17 +49,18 @@ const Artifacts = (() => {
   }
 
   /** Who made it and which version, in one line. @param {Artifact} a */
-  const metaOf = a => `${a.owner ? `Shared by ${esc(a.owner)} · ` : a.shared ? "Shared · " : ""}Version ${a.version} · changed ${esc(new Date(a.changed).toLocaleString())}`;
+  const metaOf = a => `${a.owner ? `Shared by ${esc(a.owner)} · ` : a.shared ? "Shared · " : ""}Changed ${esc(new Date(a.changed).toLocaleString())}`;
 
   /**
    * What a person can do with it, the same on the page and in the panel:
-   * Edit, then the rest as short text links, so the document has the room.
+   * Edit, then the rest as short text links, so the document has the room;
+   * its versions to step through, and the formatting bar for editing.
    * @param {Artifact} a @param {string} extra
    */
   const actions = (a, extra) => {
-    const more = [["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["docx", "Word", "Download Word"], ["md", "Markdown", "Download Markdown"], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
+    const more = [["copy", "Copy", "Copy its text"], ["ask", "Ask Magnus", "Ask Magnus about it"], ["print", "Print", "Print or save as PDF"], ["docx", "Word", "Download Word"], ["md", "Markdown", "Download Markdown"], ...(a.owner ? [] : [["delete", "Delete", "Delete"]])]
       .map(([k, l, full]) => `<button type="button" class="link small" data-art="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`).join("");
-    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button>${more}${extra}</div>`;
+    return `<div class="row small art-actions"><button type="button" class="primary small" data-art="edit">Edit</button><button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="cancel" hidden>Cancel</button><button type="button" class="small" data-art="restore" hidden>Restore this version</button>${more}${extra}<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown>Version ${a.version} of ${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span></div>${ArtifactFormat.html()}`;
   };
 
   /** The page itself, in a frame whose scripts are off; the source box is for a document with charts or tables of data, whose blocks only its text can change. @param {Artifact} a */
@@ -91,10 +92,14 @@ const Artifacts = (() => {
     const blocks = typeof UiSpec !== "undefined" && UiSpec.split(text).some((/** @type {{kind: string}} */ p) => p.kind === "ui");
     // Each save is made on the version the one before it left, so a
     // person's own saves never conflict.
-    let base = a.version, editing = false, before = "";
+    let base = a.version, editing = false, before = "", shown = a.version;
+    ArtifactFormat.wire(root, frame);
+    const versions = /** @type {HTMLElement|null} */ (root.querySelector(".art-versions"));
     const mode = (/** @type {boolean} */ on) => {
       editing = on;
       btn("edit").hidden = on; btn("save").hidden = !on; btn("cancel").hidden = !on;
+      if (versions) versions.hidden = on;
+      ArtifactFormat.show(root, on && !blocks);
       frame.classList?.toggle("editing", on && !blocks);
       if (blocks) { source.hidden = !on; frame.hidden = on; }
     };
@@ -123,6 +128,32 @@ const Artifacts = (() => {
       toast(r.merged ? `Merged with changes made since, as version ${r.version}.` : "Saved.");
       after.reopen();
     };
+    // Its versions, as Claude steps through an artifact's: an earlier one is
+    // shown as it was, and Restore makes it the newest.
+    /** @type {string} */
+    let older = "";
+    const showVersion = async (/** @type {number} */ n) => {
+      if (n < 1 || n > a.version) return;
+      if (n === a.version) older = "";
+      else {
+        try { older = String((await Server.artifacts.version(id, n)).text || ""); }
+        catch (e) { toast(e.status === 410 ? `Version ${n} is no longer kept.` : e.message); return; }
+      }
+      shown = n;
+      frame.srcdoc = pageOf(n === a.version ? text : older);
+      const label = root.querySelector("[data-art-shown]");
+      if (label) label.textContent = `Version ${n} of ${a.version}`;
+      btn("older").disabled = n <= 1; btn("newer").disabled = n >= a.version;
+      btn("restore").hidden = n === a.version; btn("edit").hidden = n !== a.version;
+    };
+    if (btn("older")) btn("older").disabled = a.version <= 1;
+    act("older", () => showVersion(shown - 1));
+    act("newer", () => showVersion(shown + 1));
+    act("restore", async () => {
+      try { const r = await Server.artifacts.write(id, { base, text: older }); toast(`Version ${shown} restored, as version ${r.version}.`); after.reopen(); }
+      catch (e) { toast(e.status === 409 ? "It changed since you opened it: open it again to restore from the latest." : e.message); }
+    });
+    act("copy", async () => { await copyText(shown === a.version ? text : older); toast("Copied."); });
     act("edit", start);
     act("save", save);
     act("cancel", () => { stop(); frame.srcdoc = pageOf(text); });
