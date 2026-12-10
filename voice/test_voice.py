@@ -123,7 +123,7 @@ class VoiceServerTest(unittest.TestCase):
         self.assertEqual(st, 200)
 
     def test_the_language_said_in_reaches_whisper(self):
-        status, body = self.req("POST", "/transcribe?language=en", body=b"audio")
+        status, body = self.req("POST", "/transcribe", body=b"audio", headers={"Content-Language": "en"})
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["text"], "hello en")
         status, body = self.req("POST", "/transcribe", body=b"audio")

@@ -123,11 +123,14 @@ pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>, language: Option<
 /// is busy, as for `speak`; anything else that goes wrong failed.
 async fn written(cfg: &Voice, audio: Vec<u8>, language: Option<&str>) -> std::result::Result<String, HearError> {
     let busy_or_failed = |e: reqwest::Error, what: &'static str| if e.is_timeout() { HearError::Busy } else { HearError::Failed(anyhow::Error::new(e).context(what)) };
-    let mut url = at(cfg, "transcribe").map_err(HearError::Failed)?;
+    let url = at(cfg, "transcribe").map_err(HearError::Failed)?;
+    // The language as `Content-Language`: a service from before it was told
+    // one ignores the header and still writes the audio down.
+    let mut asked = client().post(url).header(reqwest::header::CONTENT_TYPE, "application/octet-stream");
     if let Some(language) = language {
-        url.query_pairs_mut().append_pair("language", language);
+        asked = asked.header(reqwest::header::CONTENT_LANGUAGE, language);
     }
-    let sent = client().post(url).header(reqwest::header::CONTENT_TYPE, "application/octet-stream").timeout(Duration::from_secs(cfg.timeout_s)).body(audio).send().await;
+    let sent = asked.timeout(Duration::from_secs(cfg.timeout_s)).body(audio).send().await;
     let r = sent.map_err(|e| busy_or_failed(e, "reach the voice service"))?;
     let status = r.status();
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -208,11 +211,11 @@ mod tests {
     async fn service(status: StatusCode, hang: bool) -> Voice {
         let app = axum::Router::new().route(
             "/transcribe",
-            axum::routing::post(move |q: axum::extract::Query<std::collections::HashMap<String, String>>| async move {
+            axum::routing::post(move |h: axum::http::HeaderMap| async move {
                 if hang {
                     tokio::time::sleep(HANGS).await;
                 }
-                let told = q.get("language").cloned().unwrap_or_default();
+                let told = h.get(axum::http::header::CONTENT_LANGUAGE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
                 (status, axum::Json(serde_json::json!({ "text": format!(" the  words {told}") })))
             }),
         );

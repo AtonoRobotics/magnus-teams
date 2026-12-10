@@ -12,7 +12,7 @@ models loaded, so a sentence is spoken in well under a second.
                       16-bit mono samples at the rate its Content-Type
                       names (audio/L16; rate=...), until the connection closes
     POST /transcribe  audio bytes, any format ffmpeg reads  ->  {"text": "..."}
-                      (?language=en: the language it is said in, when known)
+                      (Content-Language: en, the language it is said in, when known)
     GET  /health      ->  {"ok": true, "voice": ..., "listening": ...}
 
 Only the addresses given with --allow are served: the Magnus server's own.
@@ -27,7 +27,6 @@ import os
 import subprocess
 import threading
 import time
-import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -98,11 +97,10 @@ class Voice(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed_here():
             return self.refuse(403, "not an allowed address")
-        path, _, query = self.path.partition("?")
-        if path == "/speak":
+        if self.path == "/speak":
             return self.speak()
-        if path == "/transcribe":
-            return self.transcribe(urllib.parse.parse_qs(query).get("language", [None])[0])
+        if self.path == "/transcribe":
+            return self.transcribe((self.headers.get("Content-Language") or "").strip().lower() or None)
         self.refuse(404, "no such path")
 
     def speak(self):

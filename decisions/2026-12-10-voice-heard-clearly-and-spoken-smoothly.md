@@ -31,8 +31,10 @@ to the app was spoken without them.
   the turn: from half a second before speech was noticed to the silence
   after it, as 16 kHz WAV. A turn ends after 1.2 s of silence.
 - The app tells speech to text the system's language (`en` from `en-US`),
-  for voice conversations and dictation; the service passes it to Whisper
-  and asks it to write down, never translate. Telegram and Slack notes
+  for voice conversations and dictation; the server passes it to the
+  service as `Content-Language`, which a service from before ignores, and
+  the service passes it to Whisper and asks it to write down, never
+  translate. Telegram and Slack notes
   name none, and Whisper still detects theirs.
 - `/v1/transcribe` takes bodies up to the 10 MB of audio the service
   already accepted; it had kept axum's 2 MB.
