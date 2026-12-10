@@ -69,8 +69,7 @@ pub(super) async fn send(k: &Kernel, p: &Person, c: Change) -> Result<(), Box<Re
 }
 
 /// The caller and their role here, or a 404 that does not say the workspace exists.
-pub(super) async fn member(k: &Kernel, h: &HeaderMap, ws: &str, at_least: Role) -> Result<(Person, Role), Box<Reply>> {
-    let p = who(k, h).await?;
+pub(super) fn check_member(k: &Kernel, p: Person, ws: &str, at_least: Role) -> Result<(Person, Role), Box<Reply>> {
     let Some(role) = k.read(|s| s.shared.role(ws, &p.id)) else { return Err(Box::new(err(StatusCode::NOT_FOUND, "no such workspace"))) };
     if role < at_least {
         return Err(Box::new(err(StatusCode::FORBIDDEN, format!("that takes the {at_least:?} role here"))));

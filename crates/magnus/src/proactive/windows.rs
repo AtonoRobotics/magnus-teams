@@ -123,20 +123,20 @@ pub fn commitment_reason(id: &str) -> String {
     format!("commitment {id} due")
 }
 
+/// Whether an open commitment is ready to wake a review at `now`.
+pub(crate) fn commitment_ready_to_wake(s: &crate::state::State, c: &crate::state::Commitment, tz: Zone, now: DateTime<Utc>) -> bool {
+    c.status == "open"
+        && c.by.as_deref().and_then(|b| crate::commitments::due(b, tz)).is_some_and(|d| commitment_due_for_wake(d, now))
+        && s.inbox.wake_marks().get(&crate::state::inbox::commitment_mark(&c.person, &c.id)).map(String::as_str) != c.by.as_deref()
+}
+
 /// The person's open commitment a review wakes for now: due within the
 /// next day (or already overdue) and not yet woken for at that due time.
 /// Marked by when it is due, not by day, so a day before it that crosses
 /// the person's midnight wakes one review, not two.
+#[cfg(test)]
 pub(crate) fn commitment_to_wake(s: &crate::state::State, person: &str, tz: Zone, now: DateTime<Utc>) -> Option<String> {
-    s.arrangements
-        .commitments()
-        .values()
-        .filter(|c| c.person == person && c.status == "open")
-        .find(|c| {
-            c.by.as_deref().and_then(|b| crate::commitments::due(b, tz)).is_some_and(|d| commitment_due_for_wake(d, now))
-                && s.inbox.wake_marks().get(&crate::state::inbox::commitment_mark(person, &c.id)).map(String::as_str) != c.by.as_deref()
-        })
-        .map(|c| c.id.clone())
+    s.arrangements.commitments().values().find(|c| c.person == person && commitment_ready_to_wake(s, c, tz, now)).map(|c| c.id.clone())
 }
 
 /// A stale approval's wake reason, carrying its item likewise.

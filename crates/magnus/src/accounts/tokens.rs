@@ -2,7 +2,7 @@
 //! links and one-time machine codes.
 
 use super::{key, phc, rules, token_hash, valid_person_id, Accounts, ResetRequest, Role, Status, INVITE_DAYS, RESET_HOURS, RESET_RESEND_SECONDS};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use rand::RngCore;
 
@@ -13,13 +13,12 @@ impl Accounts {
     /// from loopback cannot carry the backup.
     pub async fn new_machine_code(&self) -> Result<String> {
         use rand::Rng;
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
+        let g = self.client().await?;
         let now = Utc::now();
-        c.execute("DELETE FROM public.account_machine_codes WHERE until <= $1", &[&now]).await?;
+        g.execute("DELETE FROM public.account_machine_codes WHERE until <= $1", &[&now]).await?;
         let code: String = (0..10).map(|_| char::from(b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[rand::rngs::OsRng.gen_range(0..32)])).collect();
-        c.execute("INSERT INTO public.account_machine_codes (hash, until) VALUES ($1, $2)", &[&token_hash(&code), &(now + Duration::minutes(10))]).await?;
-        self.refresh_local(c).await?;
+        g.execute("INSERT INTO public.account_machine_codes (hash, until) VALUES ($1, $2)", &[&token_hash(&code), &(now + Duration::minutes(10))]).await?;
+        self.refresh_local(&g).await?;
         Ok(code)
     }
 
@@ -31,8 +30,7 @@ impl Accounts {
     pub async fn invite(&self, person: &str, email: Option<&str>) -> Result<String> {
         let person = key(person);
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         let now = Utc::now();
         tx.execute("DELETE FROM public.account_invites WHERE expires <= $1", &[&now]).await?;
@@ -51,7 +49,7 @@ impl Accounts {
             tx.execute("INSERT INTO public.account_statuses (person, status) VALUES ($1, 'invited') ON CONFLICT (person) DO NOTHING", &[&person]).await?;
         }
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         Ok(token)
     }
 
@@ -62,8 +60,7 @@ impl Accounts {
     pub async fn invite_again(&self, person: &str, email: &str) -> Result<Option<String>> {
         let person = key(person);
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         let now = Utc::now();
         tx.execute("DELETE FROM public.account_invites WHERE expires <= $1", &[&now]).await?;
@@ -87,7 +84,7 @@ impl Accounts {
         )
         .await?;
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         Ok(Some(token))
     }
 
@@ -101,8 +98,7 @@ impl Accounts {
         anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
         let email = email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         if let Some(ref addr) = email {
             if tx.query_opt("SELECT 1 FROM public.account_people WHERE lower(email) = $1 LIMIT 1", &[addr]).await?.is_some() {
@@ -124,7 +120,7 @@ impl Accounts {
         )
         .await?;
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         Ok(token)
     }
 
@@ -140,15 +136,19 @@ impl Accounts {
         // The password is judged before the token is touched, so a short one
         // does not burn the invitation.
         phc::long_enough(password, self.cfg.min_password_length)?;
+        let token = token.trim();
+        if token.is_empty() {
+            return Ok(None);
+        }
+        let phc = phc::hash_async(password).await?;
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         tx.execute("DELETE FROM public.account_invites WHERE expires <= $1", &[&at]).await?;
         // A disabling stands against an outstanding invitation: the token
         // stays live for a re-enabling, but accepting refuses alike and
         // consumes nothing (#449).
-        let held: Option<String> = tx.query_opt("SELECT person FROM public.account_invites WHERE hash = $1", &[&token_hash(token.trim())]).await?.map(|r| r.get(0));
+        let held: Option<String> = tx.query_opt("SELECT person FROM public.account_invites WHERE hash = $1", &[&token_hash(token)]).await?.map(|r| r.get(0));
         let held = match &held {
             Some(person) => Some(Self::status_tx(&tx, person).await?),
             None => None,
@@ -159,12 +159,11 @@ impl Accounts {
         }
         // Consumed by the delete itself, so racing accepts admit exactly
         // one (#450).
-        let consumed: Option<String> = tx.query_opt("DELETE FROM public.account_invites WHERE hash = $1 RETURNING person", &[&token_hash(token.trim())]).await?.map(|r| r.get(0));
+        let consumed: Option<String> = tx.query_opt("DELETE FROM public.account_invites WHERE hash = $1 RETURNING person", &[&token_hash(token)]).await?.map(|r| r.get(0));
         let Some(person) = consumed else {
             tx.commit().await?;
             return Ok(None);
         };
-        let phc = phc::hash(password)?;
         // Permanent: accepting after a temporary password was set must
         // not leave the account choosing forever (#527).
         tx.execute(
@@ -174,7 +173,7 @@ impl Accounts {
         .await?;
         tx.execute("INSERT INTO public.account_statuses (person, status) VALUES ($1, 'active') ON CONFLICT (person) DO UPDATE SET status = 'active'", &[&person]).await?;
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         Ok(Some(person))
     }
 
@@ -193,8 +192,7 @@ impl Accounts {
             return Ok(None);
         }
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         tx.execute("DELETE FROM public.account_reset_tokens WHERE expires <= $1", &[&at]).await?;
         let rows = tx.query("SELECT person FROM public.account_people WHERE lower(email) = $1 ORDER BY person LIMIT 2", &[&email]).await?;
@@ -247,12 +245,16 @@ impl Accounts {
         // The password is judged before the token is touched, so a short
         // one does not burn the recovery.
         phc::long_enough(password, self.cfg.min_password_length)?;
+        let token = token.trim();
+        if token.is_empty() {
+            return Ok(None);
+        }
+        let phc = phc::hash_async(password).await?;
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         tx.execute("DELETE FROM public.account_reset_tokens WHERE expires <= $1", &[&at]).await?;
-        let held: Option<String> = tx.query_opt("SELECT person FROM public.account_reset_tokens WHERE hash = $1", &[&token_hash(token.trim())]).await?.map(|r| r.get(0));
+        let held: Option<String> = tx.query_opt("SELECT person FROM public.account_reset_tokens WHERE hash = $1", &[&token_hash(token)]).await?.map(|r| r.get(0));
         let holder = match &held {
             Some(person) => {
                 let known: bool = tx.query_opt("SELECT 1 FROM public.account_people WHERE person = $1", &[person]).await?.is_some();
@@ -263,7 +265,7 @@ impl Accounts {
         match rules::reset_confirm(holder.as_ref()) {
             rules::ConfirmAnswer::Consume => {}
             rules::ConfirmAnswer::DropToken => {
-                tx.execute("DELETE FROM public.account_reset_tokens WHERE hash = $1", &[&token_hash(token.trim())]).await?;
+                tx.execute("DELETE FROM public.account_reset_tokens WHERE hash = $1", &[&token_hash(token)]).await?;
                 tx.commit().await?;
                 return Ok(None);
             }
@@ -272,13 +274,11 @@ impl Accounts {
                 return Ok(None);
             }
         }
-        let consumed: Option<String> =
-            tx.query_opt("DELETE FROM public.account_reset_tokens WHERE hash = $1 RETURNING person", &[&token_hash(token.trim())]).await?.map(|r| r.get(0));
+        let consumed: Option<String> = tx.query_opt("DELETE FROM public.account_reset_tokens WHERE hash = $1 RETURNING person", &[&token_hash(token)]).await?.map(|r| r.get(0));
         let Some(person) = consumed else {
             tx.commit().await?;
             return Ok(None);
         };
-        let phc = phc::hash(password)?;
         tx.execute(
             "INSERT INTO public.account_passwords (person, phc, temporary) VALUES ($1, $2, false) ON CONFLICT (person) DO UPDATE SET phc = EXCLUDED.phc, temporary = false",
             &[&person, &phc],
@@ -291,29 +291,27 @@ impl Accounts {
             ended.push(r.get("id"));
         }
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         Ok(Some((person, ended)))
     }
 
     /// Whether a recovery token is live: present and unexpired. Peeks
     /// without consuming, for the recovery page.
     pub async fn reset_live(&self, token: &str) -> bool {
-        let Ok(mut g) = self.client().await else { return false };
-        let Some(c) = g.as_mut() else { return false };
+        let Ok(g) = self.client().await else { return false };
         let now = Utc::now();
-        let _ = c.execute("DELETE FROM public.account_reset_tokens WHERE expires <= $1", &[&now]).await;
-        c.query_opt("SELECT person FROM public.account_reset_tokens WHERE hash = $1", &[&token_hash(token.trim())]).await.ok().flatten().is_some()
+        let _ = g.execute("DELETE FROM public.account_reset_tokens WHERE expires <= $1", &[&now]).await;
+        g.query_opt("SELECT person FROM public.account_reset_tokens WHERE hash = $1", &[&token_hash(token.trim())]).await.ok().flatten().is_some()
     }
 
     /// Take a one-time code printed on the server's machine
     /// (`magnus sign-in-code`): true once, if it is current.
     pub async fn take_machine_code(&self, code: &str) -> Result<bool> {
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
+        let g = self.client().await?;
         let now = Utc::now();
-        c.execute("DELETE FROM public.account_machine_codes WHERE until <= $1", &[&now]).await?;
-        let n = c.execute("DELETE FROM public.account_machine_codes WHERE hash = $1 AND until > $2", &[&token_hash(code.trim()), &now]).await?;
-        self.refresh_local(c).await?;
+        g.execute("DELETE FROM public.account_machine_codes WHERE until <= $1", &[&now]).await?;
+        let n = g.execute("DELETE FROM public.account_machine_codes WHERE hash = $1 AND until > $2", &[&token_hash(code.trim()), &now]).await?;
+        self.refresh_local(&g).await?;
         Ok(n == 1)
     }
 }

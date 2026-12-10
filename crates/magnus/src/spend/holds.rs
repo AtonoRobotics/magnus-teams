@@ -79,6 +79,8 @@ impl Holds {
         let deadline = tokio::time::Instant::now() + HELD_CALL_WAIT_SECS;
         loop {
             let released = self.released.notified();
+            tokio::pin!(released);
+            released.as_mut().enable();
             {
                 let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
                 let now: Vec<Hold> = held.values().cloned().collect();
@@ -193,5 +195,40 @@ mod tests {
         let holds = Holds::default();
         let _other = holds.admit(of("bob", 0.0), |_| Ok::<_, ()>(((), 5.0))).await;
         assert!(holds.admit(of("ada", 0.0), |_| Err::<((), f64), _>(())).await.is_err());
+    }
+
+    #[test]
+    fn release_between_check_and_await_never_loses_wakeup() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_time().build().unwrap();
+        for _ in 0..40 {
+            let holds = Holds::default();
+            let first = rt.block_on(holds.admit(of("ada", 0.0), |_| Ok::<_, ()>(((), 1.0)))).unwrap().1;
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+            std::thread::scope(|scope| {
+                let dropper = scope.spawn(move || {
+                    let _ = entered_rx.recv();
+                    drop(first);
+                });
+                let mut tx = Some(entered_tx);
+                let res = rt.block_on(async {
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(2),
+                        holds.admit(of("ada", 0.0), move |held| {
+                            if let Some(t) = tx.take() {
+                                let _ = t.send(());
+                            }
+                            if held.is_empty() {
+                                Ok(((), 1.0))
+                            } else {
+                                Err(())
+                            }
+                        }),
+                    )
+                    .await
+                });
+                let _ = dropper.join();
+                assert!(res.expect("lost release wakeup caused admit to stall").is_ok());
+            });
+        }
     }
 }

@@ -211,32 +211,82 @@ const SIGN_IN_BEGIN_WINDOW_SECS: std::time::Duration = std::time::Duration::from
 /// Requests to the invitation and recovery pages from one address in the
 /// window: enough for a person retyping a password, too few to guess tokens.
 const MAX_TOKEN_PAGE_REQUESTS: usize = 25;
+/// Maximum password sign-in or password-choice attempts allowed per IP per window.
+pub(crate) const MAX_PASSWORD_REQUESTS_PER_IP: usize = 40;
+const MAX_TRACKED_RATE_IPS: usize = 4096;
+const RATE_SWEEP_INTERVAL_SECS: std::time::Duration = std::time::Duration::from_secs(60);
+const RATE_EVICT_BATCH_DIVISOR: usize = 10;
 
-/// Requests counted per address over the last `SIGN_IN_BEGIN_WINDOW_SECS`.
-type Counted = std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, Vec<std::time::Instant>>>;
+pub(crate) struct RateWindow {
+    entries: std::collections::HashMap<std::net::IpAddr, std::collections::VecDeque<std::time::Instant>>,
+    last_sweep: std::time::Instant,
+}
 
-/// Count one request from `from`, unless `most` were counted in the window.
-fn count(seen: &'static std::sync::OnceLock<Counted>, from: std::net::IpAddr, most: usize) -> bool {
-    let mut m = seen.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()); // a panic elsewhere leaves counts that are still counts
-    m.retain(|_, v| {
-        v.retain(|t| t.elapsed() < SIGN_IN_BEGIN_WINDOW_SECS);
-        !v.is_empty()
-    });
-    let v = m.entry(from).or_default();
-    if v.len() >= most {
-        return false;
+impl Default for RateWindow {
+    fn default() -> Self {
+        Self { entries: std::collections::HashMap::new(), last_sweep: std::time::Instant::now() }
     }
-    v.push(std::time::Instant::now());
-    true
+}
+
+impl RateWindow {
+    pub(crate) fn allow(&mut self, ip: std::net::IpAddr, limit: usize, window: std::time::Duration, now: std::time::Instant) -> bool {
+        if now.saturating_duration_since(self.last_sweep) >= RATE_SWEEP_INTERVAL_SECS || self.entries.len() >= MAX_TRACKED_RATE_IPS {
+            self.entries.retain(|_, q| {
+                while q.front().is_some_and(|t| now.saturating_duration_since(*t) >= window) {
+                    q.pop_front();
+                }
+                !q.is_empty()
+            });
+            self.last_sweep = now;
+        }
+        if !self.entries.contains_key(&ip) && self.entries.len() >= MAX_TRACKED_RATE_IPS {
+            let batch = (MAX_TRACKED_RATE_IPS / RATE_EVICT_BATCH_DIVISOR).max(1);
+            let mut by_age: Vec<(bool, std::time::Instant, std::net::IpAddr)> =
+                self.entries.iter().filter_map(|(&k, q)| q.back().copied().map(|last| (q.len() >= limit, last, k))).collect();
+            by_age.sort_unstable_by_key(|(saturated, last, _)| (*saturated, *last));
+            for (_, _, old_ip) in by_age.into_iter().take(batch) {
+                self.entries.remove(&old_ip);
+            }
+        }
+        let q = self.entries.entry(ip).or_default();
+        while q.front().is_some_and(|t| now.saturating_duration_since(*t) >= window) {
+            q.pop_front();
+        }
+        if q.len() >= limit {
+            return false;
+        }
+        q.push_back(now);
+        true
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct SignInLimits {
+    begin: std::sync::Mutex<RateWindow>,
+    token: std::sync::Mutex<RateWindow>,
+    password: std::sync::Mutex<RateWindow>,
+}
+
+impl SignInLimits {
+    pub(crate) fn allow_begin(&self, ip: std::net::IpAddr, most: usize) -> bool {
+        self.begin.lock().unwrap_or_else(|e| e.into_inner()).allow(ip, most, SIGN_IN_BEGIN_WINDOW_SECS, std::time::Instant::now())
+    }
+
+    pub(crate) fn allow_token(&self, ip: std::net::IpAddr) -> bool {
+        self.token.lock().unwrap_or_else(|e| e.into_inner()).allow(ip, MAX_TOKEN_PAGE_REQUESTS, SIGN_IN_BEGIN_WINDOW_SECS, std::time::Instant::now())
+    }
+
+    pub(crate) fn allow_password(&self, ip: std::net::IpAddr) -> bool {
+        self.password.lock().unwrap_or_else(|e| e.into_inner()).allow(ip, MAX_PASSWORD_REQUESTS_PER_IP, SIGN_IN_BEGIN_WINDOW_SECS, std::time::Instant::now())
+    }
 }
 
 /// Sign-ins begun from one address in the last ten minutes: at most a
 /// quarter of the provider's waiting ones (`max_pending`), which everyone
 /// shares, so no one address can fill them and stop every first sign-in.
 fn may_begin(k: &Kernel, from: std::net::IpAddr) -> bool {
-    static BEGUN: std::sync::OnceLock<Counted> = std::sync::OnceLock::new();
     let most = k.cfg.sign_in.oidc.as_ref().map_or(25, |o| (o.max_pending / 4).max(5));
-    count(&BEGUN, from, most)
+    k.sign_in_limits.allow_begin(from, most)
 }
 
 fn too_many_begins() -> Response {
@@ -246,9 +296,12 @@ fn too_many_begins() -> Response {
 /// Tries at an invitation or recovery token from one address, counted
 /// apart from sign-ins begun: guessing tokens does not stop sign-ins from
 /// there, nor sign-ins the pages.
-fn may_try_token(from: std::net::IpAddr) -> bool {
-    static TRIED: std::sync::OnceLock<Counted> = std::sync::OnceLock::new();
-    count(&TRIED, from, MAX_TOKEN_PAGE_REQUESTS)
+fn may_try_token(k: &Kernel, from: std::net::IpAddr) -> bool {
+    k.sign_in_limits.allow_token(from)
+}
+
+fn may_try_password(k: &Kernel, from: std::net::IpAddr) -> bool {
+    k.sign_in_limits.allow_password(from)
 }
 
 fn too_many_tries() -> Response {
@@ -272,6 +325,9 @@ pub(crate) fn on_this_machine(peer: SocketAddr, h: &HeaderMap) -> bool {
 pub(super) async fn sign_in(State(k): K, Extension(t): Extension<Transport>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, Body(b): Body<req::SignIn>) -> ApiResult {
     use crate::password_check::{Attempt, Checked, Via};
     over_tls(&k, t, peer)?;
+    if !may_try_password(&k, crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_tries());
+    }
     let person = crate::sign_in_name::resolve(&k.accounts, &b.person).await;
     let password = b.password.as_str();
     let code = b.code.as_deref().map(str::trim).filter(|c| !c.is_empty());
@@ -327,6 +383,9 @@ pub(super) async fn choose_password(
     Body(b): Body<req::NewPassword>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
+    if !may_try_password(&k, crate::devices::client_ip(peer, &h)) {
+        return Ok(too_many_tries());
+    }
     let person = crate::sign_in_name::resolve(&k.accounts, &b.person).await;
     let temp = b.password.as_str();
     let password = b.new_password.as_str();
@@ -500,7 +559,7 @@ pub(super) async fn accept_invite(
     Body(b): Body<req::AcceptInvite>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
-    if !may_try_token(crate::devices::client_ip(peer, &h)) {
+    if !may_try_token(&k, crate::devices::client_ip(peer, &h)) {
         return Ok(too_many_tries());
     }
     let token = b.token.as_str();
@@ -549,7 +608,7 @@ pub(super) async fn reset_page(
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
-    if !may_try_token(crate::devices::client_ip(peer, &h)) {
+    if !may_try_token(&k, crate::devices::client_ip(peer, &h)) {
         return Ok(too_many_tries());
     }
     let token = q.get("token").map(|s| s.trim().to_string()).unwrap_or_default();
@@ -574,7 +633,7 @@ pub(super) async fn reset_confirm(
     Form(f): Form<std::collections::HashMap<String, String>>,
 ) -> ApiResult {
     over_tls(&k, t, peer)?;
-    if !may_try_token(crate::devices::client_ip(peer, &h)) {
+    if !may_try_token(&k, crate::devices::client_ip(peer, &h)) {
         return Ok(too_many_tries());
     }
     let token = f.get("token").map(|s| s.trim().to_string()).unwrap_or_default();

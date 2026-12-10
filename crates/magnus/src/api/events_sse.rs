@@ -5,21 +5,70 @@
 //! appended. Clients re-fetch only the invalidated slice(s).
 
 use super::{who, work::async_stream, K};
-use crate::api_error::ApiResult;
+use crate::api_error::{refuse, ApiResult};
 use crate::events::Ev;
 use crate::extract::Caller;
 use axum::{
     extract::State,
-    http::{HeaderMap, HeaderValue},
+    http::{HeaderMap, HeaderValue, StatusCode},
     response::IntoResponse,
 };
 use serde_json::json;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Capacity of the kernel's in-memory SSE invalidation broadcast ring.
 pub(crate) const INVALIDATION_CHANNEL_CAPACITY: usize = 256;
 /// How often an open `/v1/events` stream re-verifies the caller's session and sends a keepalive.
 const EVENTS_RECHECK_SECS: Duration = Duration::from_secs(15);
+/// Maximum concurrent open SSE streams per signed-in person.
+const MAX_SSE_PER_PERSON: usize = 16;
+/// Maximum concurrent open SSE streams server-wide.
+const MAX_SSE_TOTAL: usize = 512;
+
+#[derive(Default)]
+struct SseCounts {
+    total: usize,
+    per_person: HashMap<String, usize>,
+}
+
+/// Bounded in-memory concurrency tracker for open SSE streams.
+#[derive(Clone, Default)]
+pub(crate) struct SseSlots {
+    inner: Arc<Mutex<SseCounts>>,
+}
+
+pub(crate) struct SsePermit {
+    inner: Arc<Mutex<SseCounts>>,
+    person: String,
+}
+
+impl Drop for SsePermit {
+    fn drop(&mut self) {
+        let mut counts = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        counts.total = counts.total.saturating_sub(1);
+        if let Some(n) = counts.per_person.get_mut(&self.person) {
+            if *n <= 1 {
+                counts.per_person.remove(&self.person);
+            } else {
+                *n -= 1;
+            }
+        }
+    }
+}
+
+impl SseSlots {
+    pub(crate) fn acquire(&self, person: &str) -> Option<SsePermit> {
+        let mut counts = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if counts.total >= MAX_SSE_TOTAL || counts.per_person.get(person).copied().unwrap_or(0) >= MAX_SSE_PER_PERSON {
+            return None;
+        }
+        counts.total += 1;
+        *counts.per_person.entry(person.to_string()).or_default() += 1;
+        Some(SsePermit { inner: self.inner.clone(), person: person.to_string() })
+    }
+}
 
 /// All domains invalidated on ring lag or global state changes.
 const ALL_DOMAINS: &[&str] = &["tasks", "inbox", "chat", "schedules", "connectors", "projects", "computers", "workspaces", "staged"];
@@ -78,9 +127,13 @@ pub(crate) fn visible_to(inv: &Invalidation, person_id: &str) -> bool {
 
 /// `GET /v1/events`: per-person SSE invalidation stream.
 pub(super) async fn events_stream(State(k): K, Caller(p): Caller, h: HeaderMap) -> ApiResult {
+    let Some(permit) = k.sse_slots.acquire(&p.id) else {
+        return refuse(StatusCode::TOO_MANY_REQUESTS, "too many live streams open");
+    };
     let mut rx = k.invalidations.subscribe();
     let initial_seq = k.last_seq();
     let stream = async_stream(move |tx| async move {
+        let _permit = permit;
         if tx.send(format!("data: {}\n\n", json!({ "seq": initial_seq, "domains": [] }))).await.is_err() {
             return;
         }
@@ -141,5 +194,26 @@ mod tests {
         assert!(visible_to(&mine, "alice"));
         assert!(!visible_to(&other, "alice"));
         assert!(visible_to(&global, "alice"));
+    }
+
+    #[test]
+    fn sse_slots_enforce_per_person_and_total_caps_and_release_on_drop() {
+        let slots = SseSlots::default();
+        let mut alice = Vec::new();
+        for _ in 0..MAX_SSE_PER_PERSON {
+            alice.push(slots.acquire("alice").expect("per-person permit available"));
+        }
+        assert!(slots.acquire("alice").is_none());
+        drop(alice.pop());
+        alice.push(slots.acquire("alice").expect("slot freed after drop"));
+
+        let mut others = Vec::new();
+        for i in 0..(MAX_SSE_TOTAL - MAX_SSE_PER_PERSON) {
+            let p = format!("user_{}", i / MAX_SSE_PER_PERSON);
+            others.push(slots.acquire(&p).expect("total permit available"));
+        }
+        assert!(slots.acquire("extra").is_none());
+        drop(others.pop());
+        assert!(slots.acquire("extra").is_some());
     }
 }

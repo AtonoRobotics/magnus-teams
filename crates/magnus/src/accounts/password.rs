@@ -2,7 +2,7 @@
 //! Settings.
 
 use super::{check::counter_of, key, token_hash, Accounts, SignInError, Via};
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 impl Accounts {
     /// Check a signed-in person's current password before a change that
@@ -32,10 +32,9 @@ impl Accounts {
             Err(e) => return Ok(Err(e)),
         }
         let person = key(person);
-        let phc = super::phc::hash(new)?;
+        let phc = super::phc::hash_async(new).await?;
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         let n = tx.execute("UPDATE public.account_passwords SET phc = $2, temporary = false WHERE person = $1", &[&person, &phc]).await?;
         anyhow::ensure!(n == 1, "{person} holds no password here");
@@ -45,7 +44,7 @@ impl Accounts {
             ended.push(r.get("id"));
         }
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         Ok(Ok(ended))
     }
 }

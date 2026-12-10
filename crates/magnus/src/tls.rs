@@ -22,6 +22,12 @@ const HANDSHAKE_WAIT_SECS: Duration = Duration::from_secs(10);
 /// How long, and how much, a plain-http request is read before it is sent to https.
 const PLAIN_HEAD_WAIT_SECS: Duration = Duration::from_secs(10);
 const PLAIN_HEAD_MOST_BYTES: usize = 8192;
+/// Maximum concurrent TLS handshake or plain-HTTP redirect tasks in flight.
+const MAX_PENDING_TLS_HANDSHAKES: usize = 256;
+/// How long a completed TLS stream waits to be handed off to the accept queue.
+const TLS_HANDOFF_WAIT_SECS: Duration = Duration::from_secs(5);
+/// Maximum time spent writing and closing a plain-HTTP redirect reply.
+const PLAIN_REDIRECT_WRITE_SECS: Duration = Duration::from_secs(5);
 
 /// The server configuration and the fingerprint of its certificate.
 pub fn load(state_dir: &Path, cert: Option<&Path>, key: Option<&Path>) -> Result<(rustls::ServerConfig, String)> {
@@ -80,6 +86,7 @@ impl Listener {
         let local = tcp.local_addr()?;
         let acceptor = TlsAcceptor::from(Arc::new(cfg));
         let (tx, rx) = tokio::sync::mpsc::channel(64);
+        let handshakes = Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_TLS_HANDSHAKES));
         tokio::spawn(async move {
             loop {
                 let (sock, peer) = match tcp.accept().await {
@@ -90,8 +97,13 @@ impl Listener {
                         continue;
                     }
                 };
+                let Ok(permit) = handshakes.clone().try_acquire_owned() else {
+                    tracing::debug!("tls handshake limit ({MAX_PENDING_TLS_HANDSHAKES}) reached; dropping {peer}");
+                    continue;
+                };
                 let (acceptor, tx) = (acceptor.clone(), tx.clone());
                 tokio::spawn(async move {
+                    let _permit = permit;
                     // A TLS connection starts with a handshake record (0x16).
                     // Anything else is a browser that was given the address
                     // without https://: send it there instead of TLS bytes.
@@ -106,7 +118,7 @@ impl Listener {
                     }
                     match tokio::time::timeout(HANDSHAKE_WAIT_SECS, acceptor.accept(sock)).await {
                         Ok(Ok(s)) => {
-                            let _ = tx.send((s, peer)).await;
+                            let _ = tokio::time::timeout(TLS_HANDOFF_WAIT_SECS, tx.send((s, peer))).await;
                         }
                         Ok(Err(e)) => tracing::debug!("tls handshake with {peer}: {e}"),
                         Err(_) => tracing::debug!("tls handshake with {peer} timed out"),
@@ -137,8 +149,11 @@ async fn redirect_to_https(mut sock: TcpStream, local: SocketAddr) {
     let _ = tokio::time::timeout(PLAIN_HEAD_WAIT_SECS, read).await;
     let location = https_location(&String::from_utf8_lossy(&head), local);
     let reply = format!("HTTP/1.1 308 Permanent Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    let _ = sock.write_all(reply.as_bytes()).await;
-    let _ = sock.shutdown().await;
+    let _ = tokio::time::timeout(PLAIN_REDIRECT_WRITE_SECS, async {
+        let _ = sock.write_all(reply.as_bytes()).await;
+        let _ = sock.shutdown().await;
+    })
+    .await;
 }
 
 fn https_location(head: &str, local: SocketAddr) -> String {
@@ -185,5 +200,24 @@ mod tests {
         // No usable host: the listener's own address; no way to point elsewhere.
         assert_eq!(https_location("GET //evil.example/x HTTP/1.1\r\nHost: a b\r\n\r\n", local), "https://0.0.0.0:7700/");
         assert_eq!(https_location("", local), "https://0.0.0.0:7700/");
+    }
+
+    #[tokio::test]
+    async fn redirect_to_https_replies_308_with_location_and_closes() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (sock, _) = l.accept().await.unwrap();
+            let here = sock.local_addr().unwrap_or(addr);
+            redirect_to_https(sock, here).await;
+        });
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        client.write_all(b"GET /hello HTTP/1.1\r\nHost: magnus.local:7700\r\n\r\n").await.unwrap();
+        let mut resp = String::new();
+        client.read_to_string(&mut resp).await.unwrap();
+        server.await.unwrap();
+        assert!(resp.starts_with("HTTP/1.1 308 Permanent Redirect\r\n"), "{resp}");
+        assert!(resp.contains("Location: https://magnus.local:7700/hello\r\n"), "{resp}");
     }
 }

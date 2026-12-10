@@ -97,3 +97,87 @@ fn forget_person_removes_only_that_persons_devices() {
     let left: Vec<_> = devs.list(None).into_iter().map(|d| d.person).collect();
     assert_eq!(left, vec!["sam".to_string()]);
 }
+
+fn dummy_csr() -> String {
+    format!("-----BEGIN CERTIFICATE REQUEST-----\n{}\n-----END CERTIFICATE REQUEST-----", "A".repeat(80))
+}
+
+async fn delayed_cloudflare(delay_ms: u64) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = calls.clone();
+    let app = Router::new().route(
+        "/zones/{zone}/client_certificates",
+        axum::routing::post(move || {
+            let count = count.clone();
+            async move {
+                let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                axum::Json(serde_json::json!({
+                    "success": true,
+                    "result": {
+                        "id": format!("cf-cert-{n}"),
+                        "certificate": "-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----\n",
+                        "fingerprint_sha256": "61:61",
+                        "serial_number": format!("{n}")
+                    }
+                }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{addr}"), calls)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_issues_respect_hourly_limit_via_in_flight_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let devices = std::sync::Arc::new(super::Devices::open(dir.path()).unwrap());
+    let (api, calls) = delayed_cloudflare(40).await;
+    let total = super::MAX_PER_HOUR + 4;
+    let mut set = tokio::task::JoinSet::new();
+    for i in 0..total {
+        let d = devices.clone();
+        let api = api.clone();
+        set.spawn(async move {
+            let cf = super::Cloudflare { api, zone: "zone1".into(), token: "tok".into(), days: 365 };
+            d.issue(&cf, "ada", &format!("box {i}"), &dummy_csr()).await
+        });
+    }
+    let mut ok = 0;
+    let mut limited = 0;
+    while let Some(res) = set.join_next().await {
+        match res.unwrap() {
+            Ok(_) => ok += 1,
+            Err(super::IssueError::Limited(_)) => limited += 1,
+            Err(other) => panic!("unexpected issue error: {other}"),
+        }
+    }
+    assert_eq!(ok, super::MAX_PER_HOUR);
+    assert_eq!(limited, 4);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), super::MAX_PER_HOUR);
+    assert!(devices.inner.lock().unwrap().in_flight.is_empty());
+}
+
+#[tokio::test]
+async fn expired_issued_history_timestamps_are_pruned_before_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let devices = super::Devices::open(dir.path()).unwrap();
+    let (api, _calls) = delayed_cloudflare(0).await;
+    let old = chrono::Utc::now() - chrono::Duration::hours(2);
+    {
+        let mut g = devices.inner.lock().unwrap();
+        g.issued.insert("ada".into(), vec![old; super::MAX_PER_HOUR]);
+        for i in 0..=super::MAX_ISSUED_HISTORY_PEOPLE {
+            g.issued.insert(format!("stale-{i}"), vec![old]);
+        }
+    }
+    let cf = super::Cloudflare { api, zone: "zone1".into(), token: "tok".into(), days: 365 };
+    devices.issue(&cf, "ada", "fresh-box", &dummy_csr()).await.unwrap();
+    let g = devices.inner.lock().unwrap();
+    assert_eq!(g.issued.len(), 1);
+    assert_eq!(g.issued["ada"].len(), 1);
+}

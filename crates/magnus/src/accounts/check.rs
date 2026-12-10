@@ -25,9 +25,7 @@ use super::credentials::Credentials;
 use super::lockout::{counters, Lockout};
 use super::{key, Accounts, Policy, SignInError, Status};
 use crate::identity::{Identity, Polled};
-use anyhow::{Context, Result};
-use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::Argon2;
+use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -120,18 +118,15 @@ impl Accounts {
     /// Read the lockout rules fresh, as another process may have changed
     /// them; `locked` and `failed` read the cached ones.
     async fn refresh_rules(&self) {
-        if let Ok(mut g) = self.client().await {
-            if let Some(c) = g.as_mut() {
-                let _ = self.fresh_policy(c).await;
-            }
+        if let Ok(g) = self.client().await {
+            let _ = self.fresh_policy(&g).await;
         }
     }
 
     /// Read the rules fresh, failing when the store cannot be reached.
     async fn fresh_rules(&self) -> Result<()> {
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let _ = self.fresh_policy(c).await;
+        let g = self.client().await?;
+        let _ = self.fresh_policy(&g).await;
         Ok(())
     }
 
@@ -218,17 +213,6 @@ impl Accounts {
         let r = self.checker().sign_in_counted(person, password, counter).await;
         self.keep_counters().await;
         r
-    }
-
-    pub(super) fn password_ok(phc: Option<&str>, password: &str) -> bool {
-        // Verify against a throwaway hash when the person is unknown, so
-        // timing does not tell which names exist.
-        static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let dummy = DUMMY.get_or_init(|| {
-            let salt = SaltString::generate(&mut OsRng);
-            Argon2::default().hash_password(salt.as_str().as_bytes(), &salt).map(|h| h.to_string()).unwrap_or_default()
-        });
-        PasswordHash::new(phc.unwrap_or(dummy)).map(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false)
     }
 
     /// Check a password and, where the person enrolled one, the code from
@@ -338,7 +322,7 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
     /// wrong password, uncounted.
     async fn check_here(&self, known: bool, person: &str, a: &Attempt<'_>) -> Result<Checked> {
         if !known {
-            let _ = Accounts::password_ok(None, a.password);
+            let _ = super::phc::verify_async(None, a.password).await?;
             return Ok(Checked::Wrong(None));
         }
         Ok(match self.sign_in_counted_with_code_at(person, a.password, a.code, &counter_of(a.via, person), Utc::now()).await? {
@@ -375,7 +359,14 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
                 return Err(e);
             }
         }
-        if temporary || !Accounts::password_ok(Some(&phc), password) {
+        let ok = match super::phc::verify_async(Some(&phc), password).await {
+            Ok(ok) => ok,
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
+        };
+        if temporary || !ok {
             return Ok(Checked::Wrong(None));
         }
         self.succeeded(&counter);
@@ -400,11 +391,19 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
         let Some((phc, temporary)) = row else {
             // The same work as a wrong password, so timing does not tell
             // which names exist, and uncounted.
-            let _ = Accounts::password_ok(None, password);
+            let res = super::phc::verify_async(None, password).await;
             self.forgive(&counter, prev);
+            res?;
             return Ok(Err(SignInError::Rejected));
         };
-        if !Accounts::password_ok(Some(&phc), password) {
+        let ok = match super::phc::verify_async(Some(&phc), password).await {
+            Ok(ok) => ok,
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
+        };
+        if !ok {
             return Ok(Err(SignInError::Rejected));
         }
         if temporary {
@@ -439,11 +438,19 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
             }
         };
         let Some((phc, temporary)) = row else {
-            let _ = Accounts::password_ok(None, password);
+            let res = super::phc::verify_async(None, password).await;
             self.forgive(&counter, prev);
+            res?;
             return Ok(Err(SignInError::Rejected));
         };
-        if !Accounts::password_ok(Some(&phc), password) {
+        let ok = match super::phc::verify_async(Some(&phc), password).await {
+            Ok(ok) => ok,
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
+        };
+        if !ok {
             return Ok(Err(SignInError::Rejected));
         }
         // A temporary password only chooses: it never reaches the code,

@@ -14,8 +14,7 @@ impl Accounts {
         anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
         let email = email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         if let Some(ref addr) = email {
             if tx.query_opt("SELECT 1 FROM public.account_people WHERE lower(email) = $1 LIMIT 1", &[addr]).await?.is_some() {
@@ -25,7 +24,7 @@ impl Accounts {
         let n = tx.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO NOTHING", &[&id, &name, &email]).await?;
         anyhow::ensure!(n == 1, "{id} is already a person here");
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         Ok(())
     }
 
@@ -37,8 +36,7 @@ impl Accounts {
         anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
         let email = email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         if let Some(ref addr) = email {
             if tx.query_opt("SELECT 1 FROM public.account_people WHERE lower(email) = $1 AND person <> $2 LIMIT 1", &[addr, &id]).await?.is_some() {
@@ -48,7 +46,7 @@ impl Accounts {
         tx.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO UPDATE SET email = EXCLUDED.email", &[&id, &name, &email])
             .await?;
         tx.commit().await?;
-        self.refresh_local(c).await
+        self.refresh_local(&g).await
     }
 
     /// Remove local directory, credential, authenticator, invite, and reset rows for
@@ -56,14 +54,13 @@ impl Accounts {
     pub async fn clear_credentials_for_disabled(&self, id: &str) -> Result<()> {
         let id = key(id);
         let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        let tx = c.transaction().await?;
+        let tx = g.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         for table in ["account_people", "account_passwords", "account_totp", "account_totp_steps", "account_invites", "account_reset_tokens"] {
             tx.execute(&format!("DELETE FROM public.{table} WHERE person = $1"), &[&id]).await?;
         }
         tx.commit().await?;
-        self.refresh_local(c).await?;
+        self.refresh_local(&g).await?;
         drop(g);
         self.clear_person_lockouts(&id).await;
         Ok(())
@@ -72,28 +69,25 @@ impl Accounts {
     /// Read `person`'s status, failing on store/query errors rather than falling back to active.
     pub async fn try_status(&self, person: &str) -> Result<Status> {
         let person = key(person);
-        let mut g = self.client().await.context("reach the account store")?;
-        let c = g.as_mut().context("accounts connection")?;
-        let _ = self.fresh_local(c).await;
-        let row = c.query_opt("SELECT status FROM public.account_statuses WHERE person = $1", &[&person]).await.context("read account status")?;
+        let g = self.client().await.context("reach the account store")?;
+        let _ = self.fresh_local(&g).await;
+        let row = g.query_opt("SELECT status FROM public.account_statuses WHERE person = $1", &[&person]).await.context("read account status")?;
         Ok(row.map(|r| Status::parse(r.get::<_, String>(0).as_str())).unwrap_or(Status::Active))
     }
 
     /// Read `person`'s directory role, failing on store/query errors rather than falling back to member.
     pub async fn try_role(&self, person: &str) -> Result<Role> {
         let person = key(person);
-        let mut g = self.client().await.context("reach the account store")?;
-        let c = g.as_mut().context("accounts connection")?;
-        let _ = self.fresh_local(c).await;
-        let row = c.query_opt("SELECT role FROM public.account_roles WHERE person = $1", &[&person]).await.context("read account role")?;
+        let g = self.client().await.context("reach the account store")?;
+        let _ = self.fresh_local(&g).await;
+        let row = g.query_opt("SELECT role FROM public.account_roles WHERE person = $1", &[&person]).await.context("read account role")?;
         Ok(row.map(|r| Role::parse(r.get::<_, String>(0).as_str())).unwrap_or(Role::Member))
     }
 
     /// Everyone whose account is recorded as turned off.
     pub async fn disabled(&self) -> Result<Vec<String>> {
-        let mut g = self.client().await?;
-        let Some(c) = g.as_mut() else { return Ok(vec![]) };
-        let rows = c.query("SELECT person FROM public.account_statuses WHERE status = 'disabled' ORDER BY person", &[]).await?;
+        let g = self.client().await?;
+        let rows = g.query("SELECT person FROM public.account_statuses WHERE status = 'disabled' ORDER BY person", &[]).await?;
         Ok(rows.into_iter().map(|r| r.get(0)).collect())
     }
 }

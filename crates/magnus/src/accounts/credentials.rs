@@ -5,7 +5,7 @@
 //! rules run without a database.
 
 use super::{Accounts, Status};
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 /// The sign-in check's store. Person ids arrive canonical.
 #[async_trait::async_trait]
@@ -27,28 +27,24 @@ pub(super) trait Credentials: Send + Sync {
 #[async_trait::async_trait]
 impl Credentials for Accounts {
     async fn password(&self, person: &str) -> Result<Option<(String, bool)>> {
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        Ok(c.query_opt("SELECT phc, temporary FROM public.account_passwords WHERE person = $1", &[&person]).await?.map(|r| (r.get(0), r.get(1))))
+        let g = self.client().await?;
+        Ok(g.query_opt("SELECT phc, temporary FROM public.account_passwords WHERE person = $1", &[&person]).await?.map(|r| (r.get(0), r.get(1))))
     }
 
     async fn status(&self, person: &str) -> Result<Option<Status>> {
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        Ok(c.query_opt("SELECT status FROM public.account_statuses WHERE person = $1", &[&person]).await?.map(|r| Status::parse(r.get::<_, String>(0).as_str())))
+        let g = self.client().await?;
+        Ok(g.query_opt("SELECT status FROM public.account_statuses WHERE person = $1", &[&person]).await?.map(|r| Status::parse(r.get::<_, String>(0).as_str())))
     }
 
     async fn totp_secret(&self, person: &str) -> Result<Option<String>> {
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
-        Ok(c.query_opt("SELECT secret FROM public.account_totp WHERE person = $1", &[&person]).await?.map(|r| r.get(0)))
+        let g = self.client().await?;
+        Ok(g.query_opt("SELECT secret FROM public.account_totp WHERE person = $1", &[&person]).await?.map(|r| r.get(0)))
     }
 
     async fn advance_totp_step(&self, person: &str, step: i64) -> Result<bool> {
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
+        let g = self.client().await?;
         // Compare-and-set in one statement: the row moves only forward.
-        let n = c
+        let n = g
             .execute(
                 "INSERT INTO public.account_totp_steps (person, step) VALUES ($1, $2)
                  ON CONFLICT (person) DO UPDATE SET step = EXCLUDED.step WHERE account_totp_steps.step < EXCLUDED.step",

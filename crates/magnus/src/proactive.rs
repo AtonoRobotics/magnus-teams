@@ -30,83 +30,126 @@ impl crate::kernel::Kernel {
         self.push_subs_due(now);
         // Everyone the server keeps: config people and those invited since.
         let people: Vec<String> = self.people().ids();
-        for person in people {
-            let start = crate::halts::Subject::new_work(&person);
-            if self.read(|s| crate::halts::may_proceed(s, &start, crate::halts::Phase::Start).is_some() || s.reviewing(&person)) {
-                continue;
+        let actions = self.read(|s| {
+            struct PerPerson {
+                st: Settings,
+                m: u32,
+                today: String,
+                last: Option<DateTime<Utc>>,
+                overnight: Option<String>,
+                event: Option<(String, Option<Ended>)>,
             }
-            let prefs = self.read(|s| s.identity.preferences_of(&person).cloned().unwrap_or(serde_json::Value::Null));
-            let st = settings(&self.cfg.proactive, &prefs);
-            let m = minutes_at(now, st.tz);
-            let today = day_key(now, st.tz);
-            let (last, overnight) = self.read(|s| (s.inbox.reviews_last().get(&person).cloned(), s.inbox.reviews_overnight().get(&person).cloned()));
-            // One sweep starts at most one review per person: an event
-            // first (it is marked, so the cadence cannot starve it, and it
-            // is the more urgent), else the periodic one (#381).
-            let event: Option<(String, Option<Ended>)> = self.read(|s| {
-                for sc in s.arrangements.schedules().values().filter(|sc| sc.person == person && sc.paused.is_none()) {
-                    if sc.next_due().is_some_and(|d| d > now && d <= now + chrono::Duration::minutes(st.every_minutes as i64))
-                        && !s.inbox.wake_marks().get(&format!("{person}:schedule {}", sc.id)).is_some_and(|d| d == &today)
-                    {
-                        return Some((schedule_reason(&sc.id), None));
-                    }
+            let mut active: std::collections::HashMap<&str, PerPerson> = std::collections::HashMap::with_capacity(people.len());
+            for person in &people {
+                let start = crate::halts::Subject::new_work(person);
+                if crate::halts::may_proceed(s, &start, crate::halts::Phase::Start).is_some() || s.reviewing(person) {
+                    continue;
                 }
-                if let Some(id) = commitment_to_wake(s, &person, st.tz, now) {
-                    return Some((commitment_reason(&id), None));
+                let prefs = s.identity.preferences_of(person).unwrap_or(&serde_json::Value::Null);
+                let st = settings(&self.cfg.proactive, prefs);
+                let m = minutes_at(now, st.tz);
+                let today = day_key(now, st.tz);
+                let last = s.inbox.reviews_last().get(person).cloned();
+                let overnight = s.inbox.reviews_overnight().get(person).cloned();
+                active.insert(person.as_str(), PerPerson { st, m, today, last, overnight, event: None });
+            }
+            if active.is_empty() {
+                return Vec::new();
+            }
+            for sc in s.arrangements.schedules().values() {
+                if sc.paused.is_some() {
+                    continue;
                 }
-                if let Some(id) = crate::open_work::due_to_wake(s, &person, st.tz, now) {
-                    return Some((crate::open_work::reason(&id, crate::open_work::Why::Due), None));
+                let Some(p) = active.get_mut(sc.person.as_str()) else { continue };
+                if p.event.is_some() {
+                    continue;
                 }
-                for i in s.inbox.items().values().filter(|i| i.person == person && i.kind == "approval" && i.resolution.is_none()) {
-                    if now.signed_duration_since(i.created_at).num_minutes() >= 30 && !s.inbox.wake_marks().get(&format!("{person}:approval {}", i.id)).is_some_and(|d| d == &today)
-                    {
-                        return Some((approval_reason(&i.id), None));
-                    }
-                }
-                // The backstop (#386): a task that ended while a review
-                // was active had its fast wake dropped. The newest such
-                // task with no wake mark, ended over thirty seconds ago
-                // so the fast wake had its chance, gets its review from
-                // this sweep. The mark lands from the reason when the
-                // review starts, exactly as for the fast wake.
-                if let Some((id, verb, outcome, label)) = s
-                    .tasks
-                    .values()
-                    .filter(|t| t.person == person && s.end_wakes_review(&t.run_id))
-                    .filter_map(|t| {
-                        let r = s.runs.get(&t.run_id)?;
-                        let verb = match r.status {
-                            crate::state::Status::Completed => "done",
-                            crate::state::Status::Failed => "failed",
-                            _ => return None,
-                        };
-                        let ended = r.ended_at?;
-                        if now.signed_duration_since(ended).num_seconds() < 30 {
-                            return None;
-                        }
-                        if s.inbox.wake_marks().contains_key(&format!("{person}:task {}", t.task_id)) {
-                            return None;
-                        }
-                        let label = Label { untrusted: r.untrusted, private: r.private };
-                        Some((ended, t.task_id.clone(), verb, r.summary.clone().unwrap_or_default(), label))
-                    })
-                    .max_by_key(|(ended, _, _, _, _)| *ended)
-                    .map(|(_, id, verb, outcome, label)| (id, verb, outcome, label))
+                if sc.next_due().is_some_and(|d| d > now && d <= now + chrono::Duration::minutes(p.st.every_minutes as i64))
+                    && !s.inbox.wake_marks().get(&format!("{}:schedule {}", sc.person, sc.id)).is_some_and(|d| d == &p.today)
                 {
-                    return Some((format!("task {id} {verb}"), Some(Ended { task: id, outcome, label })));
+                    p.event = Some((schedule_reason(&sc.id), None));
                 }
-                None
-            });
-            if let Some((reason, ended)) = event {
-                let open = crate::open_work::of_reason(&reason).map(|(id, why)| (id.to_string(), why));
+            }
+            for c in s.arrangements.commitments().values() {
+                let Some(p) = active.get_mut(c.person.as_str()) else { continue };
+                if p.event.is_some() {
+                    continue;
+                }
+                if commitment_ready_to_wake(s, c, p.st.tz, now) {
+                    p.event = Some((commitment_reason(&c.id), None));
+                }
+            }
+            for person in &people {
+                let Some(p) = active.get_mut(person.as_str()) else { continue };
+                if p.event.is_some() {
+                    continue;
+                }
+                if let Some(id) = crate::open_work::due_to_wake(s, person, p.st.tz, now) {
+                    p.event = Some((crate::open_work::reason(&id, crate::open_work::Why::Due), None));
+                }
+            }
+            for i in s.inbox.items().values() {
+                if i.kind != "approval" || i.resolution.is_some() || now.signed_duration_since(i.created_at).num_minutes() < 30 {
+                    continue;
+                }
+                let Some(p) = active.get_mut(i.person.as_str()) else { continue };
+                if p.event.is_some() {
+                    continue;
+                }
+                if !s.inbox.wake_marks().get(&format!("{}:approval {}", i.person, i.id)).is_some_and(|d| d == &p.today) {
+                    p.event = Some((approval_reason(&i.id), None));
+                }
+            }
+            let mut ended_tasks: std::collections::HashMap<&str, (DateTime<Utc>, String, &'static str, String, Label)> = std::collections::HashMap::new();
+            for t in s.tasks.values() {
+                let Some(p) = active.get(t.person.as_str()) else { continue };
+                if p.event.is_some() || !s.end_wakes_review(&t.run_id) {
+                    continue;
+                }
+                let Some(r) = s.runs.get(&t.run_id) else { continue };
+                let verb = match r.status {
+                    crate::state::Status::Completed => "done",
+                    crate::state::Status::Failed => "failed",
+                    _ => continue,
+                };
+                let Some(ended) = r.ended_at else { continue };
+                if now.signed_duration_since(ended).num_seconds() < 30 || s.inbox.wake_marks().contains_key(&format!("{}:task {}", t.person, t.task_id)) {
+                    continue;
+                }
+                if ended_tasks.get(t.person.as_str()).is_none_or(|(prev, ..)| ended > *prev) {
+                    let label = Label { untrusted: r.untrusted, private: r.private };
+                    ended_tasks.insert(t.person.as_str(), (ended, t.task_id.clone(), verb, r.summary.clone().unwrap_or_default(), label));
+                }
+            }
+            for (person, (_, id, verb, outcome, label)) in ended_tasks {
+                if let Some(p) = active.get_mut(person) {
+                    if p.event.is_none() {
+                        p.event = Some((format!("task {id} {verb}"), Some(Ended { task: id, outcome, label })));
+                    }
+                }
+            }
+            people
+                .iter()
+                .filter_map(|person| {
+                    let p = active.remove(person.as_str())?;
+                    if let Some((reason, ended)) = p.event {
+                        let open = crate::open_work::of_reason(&reason).map(|(id, why)| (id.to_string(), why));
+                        Some((person.clone(), Some((reason, ended, open)), false))
+                    } else if in_window(p.m, p.st.working) && p.last.is_none_or(|t| now.signed_duration_since(t).num_minutes() >= p.st.every_minutes as i64) {
+                        Some((person.clone(), None, true))
+                    } else if !in_window(p.m, p.st.working) && p.overnight.as_deref() != Some(p.today.as_str()) {
+                        Some((person.clone(), Some(("overnight".into(), None, None)), false))
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+        for (person, immediate, check_cadence) in actions {
+            if let Some((reason, ended, open)) = immediate {
                 self.start_review(&person, reason, ended, open).await;
-            } else if in_window(m, st.working) && last.is_none_or(|t| now.signed_duration_since(t).num_minutes() >= st.every_minutes as i64) && !self.state_unchanged(&person, now)
-            {
-                // Over the same state as the last review, a cadence review
-                // has nothing to read that one did not (`review_news`).
+            } else if check_cadence && !self.state_unchanged(&person, now) {
                 self.start_review(&person, "cadence".into(), None, None).await;
-            } else if !in_window(m, st.working) && overnight.as_deref() != Some(today.as_str()) {
-                self.start_review(&person, "overnight".into(), None, None).await;
             }
         }
     }
@@ -125,6 +168,10 @@ impl crate::kernel::Kernel {
         if !self.cfg.proactive.on {
             return;
         }
+        let pollable: Vec<_> = self.connectors().into_iter().filter(|c| c.watch.iter().any(|w| w.poll_minutes.is_some())).collect();
+        if pollable.is_empty() {
+            return;
+        }
         let people: Vec<String> = self.people().ids();
         for person in people {
             // A poll is work done for the person through their sign-in: the
@@ -134,20 +181,31 @@ impl crate::kernel::Kernel {
             if held(None) {
                 continue;
             }
-            let watches: Vec<(String, crate::config::Watch)> = self
-                .connectors()
-                .iter()
-                // Through the account its watches read (`watch_account`):
-                // one that is there and has not lapsed, or the poll fails.
-                .filter(|c| self.connected(c, &person) && self.watch_account(c, &person).is_some() && !held(Some(&c.name)))
-                .flat_map(|c| c.watch.iter().map(|w| (c.name.clone(), w.clone())))
-                .filter(|(_, w)| w.poll_minutes.is_some())
-                .collect();
-            for (app, w) in watches {
-                let minutes = w.poll_minutes.unwrap_or(0).max(1) as i64;
-                let due = self.read(|s| s.watch.last_polled(&person, &app, &w.tool).is_none_or(|t| now.signed_duration_since(t).num_minutes() >= minutes));
-                if due {
-                    self.start_poll(&person, &app, &w).await;
+            let due_apps: Vec<(usize, Vec<crate::config::Watch>)> = self.read(|s| {
+                pollable
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, c)| {
+                        let due: Vec<_> = c
+                            .watch
+                            .iter()
+                            .filter(|w| {
+                                let Some(mins) = w.poll_minutes else { return false };
+                                let minutes = mins.max(1) as i64;
+                                s.watch.last_polled(&person, &c.name, &w.tool).is_none_or(|t| now.signed_duration_since(t).num_minutes() >= minutes)
+                            })
+                            .cloned()
+                            .collect();
+                        (!due.is_empty()).then_some((idx, due))
+                    })
+                    .collect()
+            });
+            for (idx, due_watches) in due_apps {
+                let c = &pollable[idx];
+                if self.connected(c, &person) && self.watch_account(c, &person).is_some() && !held(Some(&c.name)) {
+                    for w in due_watches {
+                        self.start_poll(&person, &c.name, &w).await;
+                    }
                 }
             }
         }

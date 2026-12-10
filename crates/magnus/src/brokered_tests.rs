@@ -288,3 +288,63 @@ fn busy_guard_decrements_even_when_dropped_early() {
     }
     assert_eq!(inst.busy.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn start_lock_shares_per_key_and_prunes_idle_entries_above_limit() {
+    let d = tempfile::tempdir().unwrap();
+    let b = Brokered::new(None, Cfg::default(), d.path());
+    let k1 = (String::from("mail"), AccountRef::primary("alice"));
+    let k2 = (String::from("mail"), AccountRef::primary("bob"));
+    assert!(Arc::ptr_eq(&b.start_lock(&k1), &b.start_lock(&k1)));
+    assert!(!Arc::ptr_eq(&b.start_lock(&k1), &b.start_lock(&k2)));
+
+    let held_key = (String::from("mail"), AccountRef::primary("pinned"));
+    let held_lock = b.start_lock(&held_key);
+    for i in 0..MAX_BROKERED_START_LOCKS {
+        let _ = b.start_lock(&(String::from("mail"), AccountRef::primary(&format!("u{i}"))));
+    }
+    let extra = b.start_lock(&(String::from("mail"), AccountRef::primary("overflow")));
+    let map = b.starting.lock().unwrap();
+    assert!(map.len() < MAX_BROKERED_START_LOCKS, "idle start locks were not pruned: {}", map.len());
+    assert!(map.contains_key(&held_key), "in-use start lock was evicted");
+    drop(held_lock);
+    drop(extra);
+}
+
+#[tokio::test]
+async fn stop_does_not_block_while_start_lock_held_and_bumps_generation() {
+    let d = tempfile::tempdir().unwrap();
+    let b = Arc::new(Brokered::new(None, Cfg::default(), d.path()));
+    let acct = AccountRef::primary("alice");
+    let gate = b.start_lock(&(String::from("mail"), acct.clone()));
+    let _held = gate.lock().await;
+    let stopped = tokio::time::timeout(Duration::from_secs(1), b.stop(Some("mail"), Whose::Everyone)).await.expect("stop blocked on per-key start lock");
+    assert_eq!(stopped, 0);
+    assert_eq!(b.generation("mail", &acct), 1);
+}
+
+#[tokio::test]
+async fn proxy_rejects_with_503_when_connection_limit_is_reached() {
+    let d = tempfile::tempdir().unwrap();
+    let sock_path = d.path().join("p.sock");
+    let listener = UnixListener::bind(&sock_path).unwrap();
+    let task = tokio::spawn(proxy(listener, vec!["api.example".into()], "mail".into(), Arc::default()));
+
+    let mut held = Vec::with_capacity(MAX_PROXY_CONNECTIONS);
+    for _ in 0..MAX_PROXY_CONNECTIONS {
+        held.push(UnixStream::connect(&sock_path).await.unwrap());
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let mut extra = UnixStream::connect(&sock_path).await.unwrap();
+    let mut reply = String::new();
+    let read = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::io::AsyncReadExt::read_to_string(&mut extra, &mut reply).await.unwrap();
+    })
+    .await;
+    assert!(read.is_ok(), "timed out waiting for 503 under proxy saturation");
+    assert!(reply.starts_with("HTTP/1.1 503 Service Unavailable"), "unexpected reply: {reply:?}");
+
+    drop(held);
+    task.abort();
+}

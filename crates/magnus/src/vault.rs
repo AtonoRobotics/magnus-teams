@@ -13,15 +13,34 @@ use chacha20poly1305::{
 use rand::RngCore;
 use std::{
     collections::BTreeMap,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct VaultStamp {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    ino: u64,
+    ctime_sec: i64,
+    ctime_nsec: i64,
+}
+
+enum CachedSecrets {
+    Uncached,
+    Absent,
+    Loaded { stamp: VaultStamp, entries: BTreeMap<String, String> },
+}
+
+fn stamp_of(meta: &std::fs::Metadata) -> VaultStamp {
+    VaultStamp { modified: meta.modified().ok(), len: meta.len(), ino: meta.ino(), ctime_sec: meta.ctime(), ctime_nsec: meta.ctime_nsec() }
+}
+
 pub struct Vault {
     dir: PathBuf,
     cipher: XChaCha20Poly1305,
-    lock: Mutex<()>,
+    lock: Mutex<CachedSecrets>,
     /// Set while the kill switch is engaged: nothing is read or stored, so
     /// no secret leaves and no refreshed token comes back in (B11).
     sealed: std::sync::atomic::AtomicBool,
@@ -116,7 +135,7 @@ impl Vault {
         // Sealed by a kill switch that was not released: it stays sealed,
         // even if the switch was never recorded (a crash before the record).
         let sealed = dir.join(SEALED).exists();
-        Ok(Vault { dir, cipher, lock: Mutex::new(()), sealed: std::sync::atomic::AtomicBool::new(sealed) })
+        Ok(Vault { dir, cipher, lock: Mutex::new(CachedSecrets::Uncached), sealed: std::sync::atomic::AtomicBool::new(sealed) })
     }
 
     /// Entries written before each was bound to its name (or restored from
@@ -125,8 +144,8 @@ impl Vault {
     /// a new release's check before an update leaves the running one's
     /// vault as it is.
     pub fn bind_unbound(&self) -> Result<()> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut all = self.read_all()?;
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = self.read_all(&mut cache)?;
         let unbound: Vec<String> = all.iter().filter(|(_, v)| !v.starts_with(BOUND)).map(|(n, _)| n.clone()).collect();
         if unbound.is_empty() {
             return Ok(());
@@ -137,7 +156,7 @@ impl Vault {
             let pt = self.cipher.decrypt(XNonce::from_slice(&blob[..24]), &blob[24..]).map_err(|_| anyhow::anyhow!("vault entry {n} does not decrypt"))?;
             all.insert(n.clone(), self.seal_as(&n, &pt)?);
         }
-        write_private(&self.path(), &serde_json::to_vec(&all)?)
+        self.write_all(&mut cache, &all)
     }
 
     fn unbind_map(&self, all: &mut BTreeMap<String, String>) -> Result<bool> {
@@ -165,11 +184,11 @@ impl Vault {
     /// them again when it starts, if it knows how. The vault stays sealed
     /// until then, so nothing is stored bound in between.
     pub fn unbind_all(&self) -> Result<()> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         self.sealed.store(true, std::sync::atomic::Ordering::SeqCst);
-        let mut all = self.read_all()?;
+        let mut all = self.read_all(&mut cache)?;
         if self.unbind_map(&mut all)? {
-            write_private(&self.path(), &serde_json::to_vec(&all)?)?;
+            self.write_all(&mut cache, &all)?;
         }
         let mut pending = self.read_pending()?;
         if self.unbind_map(&mut pending)? {
@@ -194,28 +213,62 @@ impl Vault {
         self.dir.join("secrets.json")
     }
 
-    fn read_all(&self) -> Result<BTreeMap<String, String>> {
-        match std::fs::read(self.path()) {
-            Ok(b) => Ok(serde_json::from_slice(&b)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(e) => Err(e.into()),
+    fn read_all(&self, cache: &mut CachedSecrets) -> Result<BTreeMap<String, String>> {
+        let path = self.path();
+        match std::fs::metadata(&path) {
+            Ok(meta) => {
+                let stamp = stamp_of(&meta);
+                if let CachedSecrets::Loaded { stamp: cached, entries } = cache {
+                    if *cached == stamp {
+                        return Ok(entries.clone());
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                *cache = CachedSecrets::Absent;
+                return Ok(BTreeMap::new());
+            }
+            Err(e) => return Err(e.into()),
         }
+        let mut f = match std::fs::File::open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                *cache = CachedSecrets::Absent;
+                return Ok(BTreeMap::new());
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let stamp = stamp_of(&f.metadata()?);
+        let mut b = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut b)?;
+        let entries: BTreeMap<String, String> = serde_json::from_slice(&b)?;
+        *cache = CachedSecrets::Loaded { stamp, entries: entries.clone() };
+        Ok(entries)
+    }
+
+    fn write_all(&self, cache: &mut CachedSecrets, all: &BTreeMap<String, String>) -> Result<()> {
+        *cache = CachedSecrets::Uncached;
+        write_private(&self.path(), &serde_json::to_vec(all)?)?;
+        if let Ok(meta) = std::fs::metadata(self.path()) {
+            *cache = CachedSecrets::Loaded { stamp: stamp_of(&meta), entries: all.clone() };
+        }
+        Ok(())
     }
 
     pub fn put(&self, name: &str, value: &str) -> Result<()> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         anyhow::ensure!(!self.is_sealed(), "the kill switch is engaged; nothing is stored in the vault");
-        let mut all = self.read_all()?;
+        let mut all = self.read_all(&mut cache)?;
         all.insert(name.into(), self.seal_as(name, value.as_bytes())?);
-        write_private(&self.path(), &serde_json::to_vec(&all)?)
+        self.write_all(&mut cache, &all)
     }
 
     pub fn get(&self, name: &str) -> Result<Option<Secret>> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if self.is_sealed() {
             return Ok(None);
         }
-        let all = self.read_all()?;
+        let all = self.read_all(&mut cache)?;
         let Some(stored) = all.get(name) else { return Ok(None) };
         self.open_as(name, stored).map(Some)
     }
@@ -233,8 +286,8 @@ impl Vault {
     }
 
     pub fn names(&self) -> Result<Vec<String>> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(self.read_all()?.into_keys().collect())
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(self.read_all(&mut cache)?.into_keys().collect())
     }
 
     pub fn is_sealed(&self) -> bool {
@@ -256,9 +309,9 @@ impl Vault {
     /// at any point leaves each one in one place or the other, never lost
     /// unrevoked. With those an earlier switch took and did not see revoked.
     pub fn seal_and_take(&self, take: &[String]) -> Result<Vec<(String, Secret)>> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         self.seal_locked();
-        let mut all = self.read_all()?;
+        let mut all = self.read_all(&mut cache)?;
         let mut pending = self.read_pending()?;
         for n in take {
             if let Some(v) = all.get(n) {
@@ -267,7 +320,7 @@ impl Vault {
         }
         write_private(&self.dir.join(REVOKING), &serde_json::to_vec(&pending)?)?;
         all.retain(|n, _| !take.contains(n));
-        write_private(&self.path(), &serde_json::to_vec(&all)?)?;
+        self.write_all(&mut cache, &all)?;
         self.pending_locked(&pending)
     }
 
@@ -330,11 +383,11 @@ impl Vault {
 
     /// Remove a secret (a connector the owner removed) and return its decrypted value.
     pub fn remove(&self, name: &str) -> Result<Option<Secret>> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         anyhow::ensure!(!self.is_sealed(), "the kill switch is engaged; nothing is read from the vault");
-        let mut all = self.read_all()?;
+        let mut all = self.read_all(&mut cache)?;
         let Some(stored) = all.remove(name) else { return Ok(None) };
-        write_private(&self.path(), &serde_json::to_vec(&all)?)?;
+        self.write_all(&mut cache, &all)?;
         match self.open_as(name, &stored) {
             Ok(secret) => Ok(Some(secret)),
             Err(e) => {
@@ -346,11 +399,11 @@ impl Vault {
 
     /// Delete a secret from storage and pending revocations without decrypting (safe while sealed).
     pub fn purge(&self, name: &str) -> Result<bool> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut removed = false;
-        let mut all = self.read_all()?;
+        let mut all = self.read_all(&mut cache)?;
         if all.remove(name).is_some() {
-            write_private(&self.path(), &serde_json::to_vec(&all)?)?;
+            self.write_all(&mut cache, &all)?;
             removed = true;
         }
         let mut pending = self.read_pending()?;
@@ -533,5 +586,33 @@ mod tests {
         assert_eq!(read_as_before(&v, &rev["connector_calendar__alice"]).as_deref(), Some("alice-token"));
         write_private(&dir.path().join("vault/secrets.json"), b"{bad json").unwrap();
         assert!(v.raw().is_err(), "corrupt secrets.json must not silently read as empty");
+    }
+
+    #[test]
+    fn vault_cache_invalidates_on_write_delete_and_external_replace() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path()).unwrap();
+        assert!(v.names().unwrap().is_empty());
+        assert!(v.get("k1").unwrap().is_none());
+
+        v.put("k1", "v1").unwrap();
+        assert_eq!(v.get("k1").unwrap().unwrap().expose(), "v1");
+        v.put("k1", "v1-updated").unwrap();
+        assert_eq!(v.get("k1").unwrap().unwrap().expose(), "v1-updated");
+
+        let external = Vault::open(dir.path()).unwrap();
+        external.put("k1", "v1-external").unwrap();
+        external.put("k2", "v2-external").unwrap();
+        assert_eq!(v.get("k1").unwrap().unwrap().expose(), "v1-external");
+        assert_eq!(v.names().unwrap(), vec!["k1".to_string(), "k2".to_string()]);
+
+        std::fs::remove_file(dir.path().join("vault/secrets.json")).unwrap();
+        assert!(v.get("k1").unwrap().is_none());
+        assert!(v.names().unwrap().is_empty());
+
+        external.put("k3", "v3").unwrap();
+        assert_eq!(v.get("k3").unwrap().unwrap().expose(), "v3");
+        assert_eq!(v.remove("k3").unwrap().unwrap().expose(), "v3");
+        assert!(v.get("k3").unwrap().is_none());
     }
 }

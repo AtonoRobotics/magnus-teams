@@ -85,6 +85,10 @@ pub struct Kernel {
     pub(crate) channel_links: crate::channels::Links,
     /// Slack events taken lately and installs on their way.
     pub(crate) slack: crate::channels::slack::Pending,
+    /// Per-IP sign-in, token, and password rate-limit windows.
+    pub(crate) sign_in_limits: crate::api::sign_in::SignInLimits,
+    /// Active SSE stream slots per-person and total.
+    pub(crate) sse_slots: crate::api::events_sse::SseSlots,
 }
 
 impl Kernel {
@@ -149,6 +153,8 @@ impl Kernel {
             edits_teach: Default::default(),
             channel_links: Default::default(),
             slack: Default::default(),
+            sign_in_limits: Default::default(),
+            sse_slots: Default::default(),
             cfg,
         });
         k.emit("kernel", Ev::KernelBoot { version: HARNESS_VERSION.into(), pid: std::process::id(), instructions: crate::run::instructions_version() }).await?;

@@ -5,7 +5,7 @@
 //! session, and `Body<T>` for a request body of a fixed shape. Each refuses
 //! as the hand-written check before it did, with the same status and body.
 
-use crate::api::{credential, err, who};
+use crate::api::{err, resolve_caller, ResolvedCaller};
 use crate::api_error::ApiError;
 use crate::config::Person;
 use crate::kernel::Kernel;
@@ -37,11 +37,20 @@ pub struct AppSession(pub Person);
 /// instead of being read as empty.
 pub struct Body<T>(pub T);
 
+async fn resolved(parts: &mut Parts, k: &Kernel) -> Result<ResolvedCaller, ApiError> {
+    if let Some(cached) = parts.extensions.get::<ResolvedCaller>().cloned() {
+        return Ok(cached);
+    }
+    let r = resolve_caller(k, &parts.headers).await?;
+    parts.extensions.insert(r.clone());
+    Ok(r)
+}
+
 impl FromRequestParts<Arc<Kernel>> for Caller {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, k: &Arc<Kernel>) -> Result<Caller, ApiError> {
-        Ok(Caller(who(k, &parts.headers).await?))
+        Ok(Caller(resolved(parts, k).await?.person))
     }
 }
 
@@ -49,7 +58,11 @@ impl FromRequestParts<Arc<Kernel>> for Owner {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, k: &Arc<Kernel>) -> Result<Owner, ApiError> {
-        Ok(Owner(owner(k, &parts.headers).await?))
+        let p = resolved(parts, k).await?.person;
+        if !rights(&p).is_server_owner() {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "this needs the owner role"));
+        }
+        Ok(Owner(p))
     }
 }
 
@@ -57,7 +70,11 @@ impl FromRequestParts<Arc<Kernel>> for Developer {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, k: &Arc<Kernel>) -> Result<Developer, ApiError> {
-        Ok(Developer(developer(k, &parts.headers).await?))
+        let p = resolved(parts, k).await?.person;
+        if !rights(&p).sees_developer_view() {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "this needs the developer role"));
+        }
+        Ok(Developer(p))
     }
 }
 
@@ -65,7 +82,12 @@ impl FromRequestParts<Arc<Kernel>> for AppSession {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, k: &Arc<Kernel>) -> Result<AppSession, ApiError> {
-        Ok(AppSession(app_session(k, &parts.headers).await?))
+        let r = resolved(parts, k).await?;
+        let bearer = parts.headers.get("authorization").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("Bearer "));
+        match r.session_client.as_deref() {
+            Some("app") if bearer => Ok(AppSession(r.person)),
+            _ => Err(err(StatusCode::FORBIDDEN, "only the Magnus app on that computer does this").into()),
+        }
     }
 }
 
@@ -80,31 +102,12 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     }
 }
 
-/// The server's owner, for a route that asks in its own time.
-pub(crate) async fn owner(k: &Kernel, h: &HeaderMap) -> Result<Person, ApiError> {
-    let p = who(k, h).await?;
-    if !rights(&p).is_server_owner() {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "this needs the owner role"));
-    }
-    Ok(p)
-}
-
-/// Someone with the developer view, for a route that asks in its own time.
-pub(crate) async fn developer(k: &Kernel, h: &HeaderMap) -> Result<Person, ApiError> {
-    let p = who(k, h).await?;
-    if !rights(&p).sees_developer_view() {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "this needs the developer role"));
-    }
-    Ok(p)
-}
-
 /// Someone on the app's own session, for a route that asks in its own time.
 pub(crate) async fn app_session(k: &Kernel, h: &HeaderMap) -> Result<Person, ApiError> {
-    let p = who(k, h).await?;
-    let token = credential(h).unwrap_or_default();
+    let r = resolve_caller(k, h).await?;
     let bearer = h.get("authorization").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("Bearer "));
-    match k.accounts.session(token).await.map_err(crate::api_error::session_unread)? {
-        Some(s) if bearer && s.client == "app" => Ok(p),
+    match r.session_client.as_deref() {
+        Some("app") if bearer => Ok(r.person),
         _ => Err(err(StatusCode::FORBIDDEN, "only the Magnus app on that computer does this").into()),
     }
 }

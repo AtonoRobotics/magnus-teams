@@ -56,7 +56,8 @@ impl<F: Floor> FromRequestParts<Arc<Kernel>> for Member<F> {
         let Some(ws) = params.iter().find(|(name, _)| *name == "ws").map(|(_, v)| v.to_string()) else {
             return Err(ApiError::new(StatusCode::NOT_FOUND, "no such workspace"));
         };
-        let (person, role) = super::routes::member(k, &parts.headers, &ws, F::ROLE).await?;
+        let crate::extract::Caller(person) = crate::extract::Caller::from_request_parts(parts, k).await?;
+        let (person, role) = super::routes::check_member(k, person, &ws, F::ROLE)?;
         Ok(Member { person, role, floor: PhantomData })
     }
 }

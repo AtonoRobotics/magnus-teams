@@ -111,14 +111,23 @@ fn stepped_up(k: &Kernel, req: &Request) -> bool {
 }
 
 /// The layer: see the module documentation.
-pub(crate) async fn gate(State(k): State<Arc<Kernel>>, req: Request, next: Next) -> Response {
+pub(crate) async fn gate(State(k): State<Arc<Kernel>>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let kill = req.method() == Method::POST && matches(KILL_SWITCH_ROUTE, &path);
     let action = action_of(req.method().as_str(), &path);
     if action.is_none() && !kill {
         return next.run(req).await;
     }
-    let Ok(person) = crate::api::who(&k, req.headers()).await else { return next.run(req).await };
+    let person = if let Some(cached) = req.extensions().get::<crate::api::ResolvedCaller>().cloned() {
+        cached.person
+    } else {
+        let Ok(resolved) = crate::api::resolve_caller(&k, req.headers()).await else {
+            return next.run(req).await;
+        };
+        let person = resolved.person.clone();
+        req.extensions_mut().insert(resolved);
+        person
+    };
     if !k.authority(&person).await.administers() {
         return next.run(req).await;
     }

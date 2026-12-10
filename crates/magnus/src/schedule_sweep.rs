@@ -38,10 +38,26 @@ pub fn ends(s: &State, now: DateTime<Utc>) -> Vec<Step> {
 /// information it needs). The hold then lifts by itself; any other reason
 /// it is paused for stays (`PauseCause`).
 pub fn holds(s: &State) -> Vec<Step> {
+    let mut held_by_schedule: std::collections::HashMap<&str, (String, String)> = std::collections::HashMap::new();
+    for t in s.tasks.values() {
+        let Some(sid) = t.schedule.as_deref() else {
+            continue;
+        };
+        if held_by_schedule.contains_key(sid) {
+            continue;
+        }
+        let Some(r) = s.runs.get(&t.run_id).filter(|r| r.ended_at.is_none() && r.status == crate::state::Status::Suspended) else {
+            continue;
+        };
+        let reason = r.reason.as_deref().unwrap_or("someone");
+        if !["timer", "update"].contains(&reason) && !crate::halts::is_kill(reason) {
+            held_by_schedule.insert(sid, (t.task_id.clone(), format!("its last run is waiting on you ({reason})")));
+        }
+    }
     let mut hold = vec![];
     let mut release = vec![];
     for x in s.arrangements.schedules().values() {
-        match (s.held_by_person(&x.id), x.held()) {
+        match (held_by_schedule.remove(x.id.as_str()), x.held()) {
             (Some((task, why)), false) if x.paused.is_none() && x.ended.is_none() => hold.push(Step::Hold { schedule: x.clone(), task, why }),
             (None, true) => release.push(Step::Release { id: x.id.clone() }),
             _ => {}

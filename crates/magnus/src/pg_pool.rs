@@ -59,7 +59,6 @@ impl<'a> PooledTransaction<'a> {
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub(crate) async fn rollback(self) -> std::result::Result<(), tokio_postgres::Error> {
         self.tx.rollback().await?;
         *self.dirty = false;
@@ -75,10 +74,6 @@ impl Deref for PooledClient {
 }
 
 impl PooledClient {
-    pub(crate) fn as_mut(&mut self) -> Option<&mut Client> {
-        Some(&mut self.client)
-    }
-
     /// Start a transaction, marking the connection dirty until committed or rolled back.
     pub(crate) async fn transaction(&mut self) -> std::result::Result<PooledTransaction<'_>, tokio_postgres::Error> {
         self.dirty = true;
@@ -91,12 +86,6 @@ impl PooledClient {
         self.dirty = true;
         let tx = self.client.build_transaction().read_only(true).start().await?;
         Ok(PooledTransaction { tx, dirty: &mut self.dirty })
-    }
-}
-
-impl DerefMut for PooledClient {
-    fn deref_mut(&mut self) -> &mut Client {
-        &mut self.client
     }
 }
 
@@ -164,5 +153,36 @@ mod tests {
         let p = PgPool::new("postgres://127.0.0.1:1/db", 1);
         let err = p.get().await.err().unwrap();
         assert!(!err.to_string().is_empty());
+    }
+
+    #[tokio::test]
+    async fn uncommitted_transaction_discards_connection_while_commit_and_rollback_return_it() {
+        let url = std::env::var("MAGNUS_TEST_PG").unwrap_or_else(|_| "postgres://postgres:magnus_dev@127.0.0.1:54340/postgres".into());
+        let pool = PgPool::new(&url, 1);
+
+        {
+            let mut c = pool.get().await.unwrap();
+            let tx = c.transaction().await.unwrap();
+            assert!(tx.query_one("SELECT 1/0", &[]).await.is_err());
+            drop(tx);
+        }
+        assert_eq!(pool.idle.lock().unwrap().len(), 0);
+
+        {
+            let mut c = pool.get().await.unwrap();
+            let tx = c.transaction().await.unwrap();
+            let row = tx.query_one("SELECT 1", &[]).await.unwrap();
+            assert_eq!(row.get::<_, i32>(0), 1);
+            tx.commit().await.unwrap();
+        }
+        assert_eq!(pool.idle.lock().unwrap().len(), 1);
+
+        {
+            let mut c = pool.get().await.unwrap();
+            let tx = c.transaction().await.unwrap();
+            let _ = tx.query_one("SELECT 1/0", &[]).await;
+            tx.rollback().await.unwrap();
+        }
+        assert_eq!(pool.idle.lock().unwrap().len(), 1);
     }
 }

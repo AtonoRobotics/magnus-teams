@@ -38,19 +38,18 @@ impl Accounts {
     }
 
     async fn write_counters(&self, changed: &[(String, Option<Failures>)]) -> Result<()> {
-        let mut g = self.client().await?;
-        let c = g.as_mut().context("accounts connection")?;
+        let g = self.client().await?;
         for (counter, f) in changed {
             match f {
                 Some(f) => {
-                    c.execute(
+                    g.execute(
                         "INSERT INTO public.account_lockouts (counter, failures, first, until) VALUES ($1, $2, $3, $4)
                          ON CONFLICT (counter) DO UPDATE SET failures = EXCLUDED.failures, first = EXCLUDED.first, until = EXCLUDED.until",
                         &[counter, &i64::from(f.n), &f.first, &f.until],
                     )
                     .await?
                 }
-                None => c.execute("DELETE FROM public.account_lockouts WHERE counter = $1", &[counter]).await?,
+                None => g.execute("DELETE FROM public.account_lockouts WHERE counter = $1", &[counter]).await?,
             };
         }
         Ok(())

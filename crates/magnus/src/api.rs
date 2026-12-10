@@ -10,7 +10,7 @@ mod gzip;
 mod me_tests;
 mod owner;
 mod schedules;
-mod sign_in;
+pub(crate) mod sign_in;
 mod task_plan;
 #[cfg(test)]
 mod task_plan_tests;
@@ -69,17 +69,25 @@ pub(crate) fn credential(h: &HeaderMap) -> Option<&str> {
     bearer(h).or_else(|| cookie(h, SESSION_COOKIE))
 }
 
-pub(crate) async fn who(k: &Kernel, h: &HeaderMap) -> Result<Person, Box<Response>> {
+#[derive(Clone)]
+pub(crate) struct ResolvedCaller {
+    pub person: Person,
+    pub session_client: Option<String>,
+}
+
+pub(crate) async fn resolve_caller(k: &Kernel, h: &HeaderMap) -> Result<ResolvedCaller, Box<Response>> {
     let token = credential(h).ok_or_else(|| Box::new(err(StatusCode::UNAUTHORIZED, "sign in")))?;
     if let Some(p) = k.cfg.person_by_token(token) {
-        return k.person(&p.id).ok_or_else(|| Box::new(err(StatusCode::UNAUTHORIZED, "sign in again")));
+        let person = k.person(&p.id).ok_or_else(|| Box::new(err(StatusCode::UNAUTHORIZED, "sign in again")))?;
+        return Ok(ResolvedCaller { person, session_client: None });
     }
-    k.accounts
-        .session(token)
-        .await
-        .map_err(|e| Box::new(session_unread(e)))?
-        .and_then(|s| k.person(&s.person))
-        .ok_or_else(|| Box::new(err(StatusCode::UNAUTHORIZED, "sign in again")))
+    let session = k.accounts.session(token).await.map_err(|e| Box::new(session_unread(e)))?.ok_or_else(|| Box::new(err(StatusCode::UNAUTHORIZED, "sign in again")))?;
+    let person = k.person(&session.person).ok_or_else(|| Box::new(err(StatusCode::UNAUTHORIZED, "sign in again")))?;
+    Ok(ResolvedCaller { person, session_client: Some(session.client) })
+}
+
+pub(crate) async fn who(k: &Kernel, h: &HeaderMap) -> Result<Person, Box<Response>> {
+    resolve_caller(k, h).await.map(|c| c.person)
 }
 
 /// A browser sends the session cookie on its own, so a change made with the
@@ -223,7 +231,7 @@ pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
 /// (`devices::session_holds`). The header is only believed from loopback
 /// with `Cf-Connecting-Ip`: that is cloudflared. A client on the LAN can set
 /// the same header and is not held to it.
-async fn require_device_cert(State(k): State<Arc<Kernel>>, req: Request, next: Next) -> ApiResult {
+async fn require_device_cert(State(k): State<Arc<Kernel>>, mut req: Request, next: Next) -> ApiResult {
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
     let tunnelish = req.headers().contains_key("cf-connecting-ip");
     let method = req.method().clone();
@@ -240,16 +248,22 @@ async fn require_device_cert(State(k): State<Arc<Kernel>>, req: Request, next: N
     }
     let tunnel = on && peer.is_some_and(|p| crate::devices::is_tunnel(p, req.headers()));
     if let (true, Some(d), Some(token)) = (tunnel, &device, credential(req.headers()).map(str::to_string)) {
-        let holder = match k.cfg.person_by_token(&token) {
-            Some(p) => Some((p.id.clone(), None)),
+        let (holder, cached) = match k.cfg.person_by_token(&token) {
+            Some(p) => (Some((p.id.clone(), None)), None),
             None => match k.accounts.session(&token).await {
-                Ok(s) => s.map(|s| (s.person, s.device)),
+                Ok(Some(s)) => (Some((s.person.clone(), s.device.clone())), Some((s.person, s.client))),
+                Ok(None) => (None, None),
                 Err(e) => return Ok(session_unread(e)),
             },
         };
-        if let Some((person, bound)) = holder {
-            if let Err(msg) = crate::devices::session_holds(d, &person, bound.as_deref()) {
+        if let Some((person_id, bound)) = holder {
+            if let Err(msg) = crate::devices::session_holds(d, &person_id, bound.as_deref()) {
                 return refuse(StatusCode::UNAUTHORIZED, msg);
+            }
+        }
+        if let Some((person_id, client)) = cached {
+            if let Some(person) = k.person(&person_id) {
+                req.extensions_mut().insert(ResolvedCaller { person, session_client: Some(client) });
             }
         }
     }

@@ -48,6 +48,9 @@ const HEAD_MAX: usize = 8192;
 const MAX_ANSWER_LINE_BYTES: usize = 32 << 20;
 const MAX_CONNECT_ACK_BYTES: u64 = 256;
 const MAX_PROXY_CONNECTIONS: usize = 128;
+const MAX_BROKERED_START_LOCKS: usize = 256;
+const MAX_PROXY_REJECT_TASKS: usize = 64;
+const PROXY_REJECT_WRITE_MS: Duration = Duration::from_millis(500);
 
 /// One line of a connector's answers. A line that never ends would hold
 /// the server's memory without bound: one past `max` is no answer.
@@ -235,6 +238,7 @@ pub struct Brokered {
     cfg: Cfg,
     root: PathBuf,
     instances: Arc<tokio::sync::Mutex<HashMap<Key, Arc<Instance>>>>,
+    starting: Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>,
     /// How many times each scope of `stop` (connector, person, both or
     /// neither) has run: a call holding a token taken before a stop that
     /// covers it sends nothing with it.
@@ -250,50 +254,91 @@ impl Brokered {
         // left is no one's now.
         let root = state_dir.join("brk");
         let _ = std::fs::remove_dir_all(&root);
-        Brokered { sandbox, cfg, root, instances: Arc::new(tokio::sync::Mutex::new(HashMap::new())), stops: Default::default(), listed: tokio::sync::Mutex::new(HashMap::new()) }
+        Brokered {
+            sandbox,
+            cfg,
+            root,
+            instances: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            starting: Mutex::new(HashMap::new()),
+            stops: Default::default(),
+            listed: tokio::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn start_lock(&self, key: &Key) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self.starting.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= MAX_BROKERED_START_LOCKS {
+            map.retain(|_, v| Arc::strong_count(v) > 1);
+        }
+        map.entry(key.clone()).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
     }
 
     async fn launch(&self, c: &Connector, hosts: Option<Vec<String>>) -> Result<Instance> {
-        let sb = self.sandbox.as_ref().ok_or_else(|| anyhow!("{} runs in a microVM, and this server has no [sandbox] to run it", c.name))?;
+        let sb = self.sandbox.as_ref().ok_or_else(|| anyhow!("{} runs in a microVM, and this server has no [sandbox] to run it", c.name))?.clone();
         let images = images(&self.cfg, crate::update::install_dir().ok().as_deref())
             .ok_or_else(|| anyhow!("{}'s server image is not on this server (no {IMAGES} beside its programs, and no [brokered] images)", c.name))?;
-        let hex = digest(&c.url)?;
-        let bytes = std::fs::read(images.join(format!("{hex}.cpio"))).with_context(|| format!("{}'s server image {hex} is not on this server", c.name))?;
-        anyhow::ensure!(hex::encode(sha2::Sha256::digest(&bytes)) == hex, "{}'s server image on this server is not the one its manifest names", c.name);
-        let dir = self.root.join(&uuid::Uuid::new_v4().simple().to_string()[..12]);
-        std::fs::create_dir_all(&dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-        }
-        let vsock = dir.join("v.sock");
+        let hex = digest(&c.url)?.to_string();
+        let (app_name, root, cfg, sb_for_prep) = (c.name.clone(), self.root.clone(), self.cfg.clone(), sb.clone());
+        let (dir, vsock) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, PathBuf)> {
+            let bytes = std::fs::read(images.join(format!("{hex}.cpio"))).with_context(|| format!("{app_name}'s server image {hex} is not on this server"))?;
+            anyhow::ensure!(hex::encode(sha2::Sha256::digest(&bytes)) == hex, "{app_name}'s server image on this server is not the one its manifest names");
+            let dir = root.join(&uuid::Uuid::new_v4().simple().to_string()[..12]);
+            let setup = (|| -> Result<PathBuf> {
+                std::fs::create_dir_all(&dir)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+                }
+                let vsock = dir.join("v.sock");
+                // Booted from the bytes checked, never from a file that could change after.
+                let image = dir.join("image.cpio");
+                std::fs::write(&image, &bytes)?;
+                let config = vm_config(&sb_for_prep, &cfg, &image, &vsock);
+                anyhow::ensure!(
+                    config.get("network-interfaces").is_none() && config["drives"].as_array().is_some_and(|d| d.is_empty()),
+                    "refusing a brokered microVM with a network device or a disk"
+                );
+                std::fs::write(dir.join("vm.json"), serde_json::to_vec(&config)?)?;
+                Ok(vsock)
+            })();
+            match setup {
+                Ok(vsock) => Ok((dir, vsock)),
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    Err(e)
+                }
+            }
+        })
+        .await
+        .map_err(|e| anyhow!("brokered image preparation task: {e}"))??;
         let admitted = hosts.clone().unwrap_or_default();
         let proxy = match hosts {
             // Where Firecracker sends the guest's connections to the host's port.
             Some(h) => {
                 let proxy_sock = dir.join(format!("v.sock_{PROXY_PORT}"));
-                let listener = UnixListener::bind(&proxy_sock)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&proxy_sock, std::fs::Permissions::from_mode(0o600))?;
-                }
+                let bind = (|| -> Result<UnixListener> {
+                    let listener = UnixListener::bind(&proxy_sock)?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        std::fs::set_permissions(&proxy_sock, std::fs::Permissions::from_mode(0o600))?;
+                    }
+                    Ok(listener)
+                })();
+                let listener = match bind {
+                    Ok(l) => l,
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&dir);
+                        return Err(e);
+                    }
+                };
                 Some(tokio::spawn(proxy(listener, h, c.name.clone(), Arc::new(self.cfg.resolve.clone()))))
             }
             None => None,
         };
         let inst =
             Instance { hosts: admitted, dir: dir.clone(), vsock: vsock.clone(), child: Mutex::new(None), proxy, used: Mutex::new(Instant::now()), busy: AtomicUsize::new(0) };
-        // Booted from the bytes checked, never from a file that could change after.
-        let image = dir.join("image.cpio");
-        std::fs::write(&image, &bytes)?;
-        let config = vm_config(sb, &self.cfg, &image, &vsock);
-        anyhow::ensure!(
-            config.get("network-interfaces").is_none() && config["drives"].as_array().is_some_and(|d| d.is_empty()),
-            "refusing a brokered microVM with a network device or a disk"
-        );
-        std::fs::write(dir.join("vm.json"), serde_json::to_vec(&config)?)?;
         let console = std::fs::File::create(dir.join("console.log"))?;
         let mut cmd = Command::new(&sb.firecracker);
         cmd.arg("--api-sock").arg(dir.join("api.sock")).arg("--config-file").arg(dir.join("vm.json")).arg("--level").arg("Error");
@@ -305,7 +350,7 @@ impl Brokered {
                 return Ok(inst);
             }
             if !inst.alive() {
-                let log = std::fs::read_to_string(dir.join("console.log")).unwrap_or_default();
+                let log = tokio::fs::read_to_string(dir.join("console.log")).await.unwrap_or_default();
                 let tail: String = log.chars().rev().take(800).collect::<String>().chars().rev().collect();
                 anyhow::bail!("{}'s microVM stopped as it booted: {tail}", c.name);
             }
@@ -365,18 +410,39 @@ impl Brokered {
     /// is stopped first.
     async fn instance(&self, c: &Connector, account: &AccountRef, hosts: Vec<String>, fence: &Fence<'_>) -> Result<Arc<Instance>> {
         let key = (c.name.clone(), account.clone());
-        let mut m = self.instances.lock().await;
-        // A stop that took the lock first has run by now.
-        fence().map_err(|e| anyhow!(e))?;
-        if let Some(i) = m.get(&key).filter(|i| i.alive()) {
-            if i.hosts == hosts {
+        {
+            let m = self.instances.lock().await;
+            fence().map_err(|e| anyhow!(e))?;
+            if let Some(i) = m.get(&key).filter(|i| i.alive() && i.hosts == hosts) {
                 *i.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                 return Ok(i.clone());
             }
-            i.stop();
+        }
+        let gate = self.start_lock(&key);
+        let _start = gate.lock().await;
+        {
+            let mut m = self.instances.lock().await;
+            // A stop that took the lock first has run by now.
+            fence().map_err(|e| anyhow!(e))?;
+            if let Some(i) = m.get(&key).filter(|i| i.alive()) {
+                if i.hosts == hosts {
+                    *i.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                    return Ok(i.clone());
+                }
+                if let Some(old) = m.remove(&key) {
+                    old.stop();
+                }
+            }
         }
         let i = Arc::new(self.launch(c, Some(hosts)).await?);
-        m.insert(key.clone(), i.clone());
+        {
+            let mut m = self.instances.lock().await;
+            if let Err(e) = fence() {
+                i.stop();
+                return Err(anyhow!(e));
+            }
+            m.insert(key.clone(), i.clone());
+        }
         tracing::info!("{}: started {}'s microVM", c.name, account.key());
         self.watch(key, Arc::downgrade(&i));
         Ok(i)
@@ -622,6 +688,7 @@ fn parse_connect_target(head: &[u8]) -> Option<&str> {
 /// host, and only the manifest's hosts are reached.
 async fn proxy(l: UnixListener, hosts: Vec<String>, app: String, resolve: Arc<std::collections::BTreeMap<String, String>>) {
     let limit = Arc::new(tokio::sync::Semaphore::new(MAX_PROXY_CONNECTIONS));
+    let reject_limit = Arc::new(tokio::sync::Semaphore::new(MAX_PROXY_REJECT_TASKS));
     while let Ok((mut s, _)) = l.accept().await {
         match limit.clone().try_acquire_owned() {
             Ok(permit) => {
@@ -633,9 +700,13 @@ async fn proxy(l: UnixListener, hosts: Vec<String>, app: String, resolve: Arc<st
             }
             Err(_) => {
                 tracing::warn!("{app}: egress proxy connection limit ({MAX_PROXY_CONNECTIONS}) reached");
-                tokio::spawn(async move {
-                    let _ = s.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
-                });
+                if let Ok(rpermit) = reject_limit.clone().try_acquire_owned() {
+                    tokio::spawn(async move {
+                        let _rpermit = rpermit;
+                        let _ =
+                            tokio::time::timeout(PROXY_REJECT_WRITE_MS, s.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")).await;
+                    });
+                }
             }
         }
     }

@@ -664,8 +664,12 @@ pub(super) async fn live(State(k): K, Caller(p): Caller, h: HeaderMap, Path(id):
     let Some(run_id) = k.read(|s| s.tasks.get(&id).filter(|t| visible_task(&p, t)).map(|t| t.run_id.clone())) else {
         return refuse(StatusCode::NOT_FOUND, "no such task");
     };
+    let Some(permit) = k.sse_slots.acquire(&p.id) else {
+        return refuse(StatusCode::TOO_MANY_REQUESTS, "too many live streams open");
+    };
     let (so_far, mut rx) = k.live_text.subscribe(&run_id);
     let stream = async_stream(move |tx| async move {
+        let _permit = permit;
         if !so_far.is_empty() && tx.send(format!("data: {}\n\n", json!({ "text": so_far }))).await.is_err() {
             return;
         }

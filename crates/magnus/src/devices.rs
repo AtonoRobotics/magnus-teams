@@ -35,6 +35,8 @@ pub const CERT_HEADER: &str = "x-magnus-client-cert";
 
 const MAX_PER_PERSON: usize = 20;
 const MAX_PER_HOUR: usize = 8;
+const PAIRING_RATE_WINDOW_HOURS: i64 = 1;
+const MAX_ISSUED_HISTORY_PEOPLE: usize = 256;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Device {
@@ -104,11 +106,38 @@ struct Registry {
     devices: BTreeMap<String, Device>,
     /// When each person paired, so a burst stops before the zone's quota does.
     issued: BTreeMap<String, Vec<DateTime<Utc>>>,
+    /// Pending Cloudflare signing requests currently in flight per person.
+    in_flight: BTreeMap<String, usize>,
 }
 
 pub struct Devices {
     path: PathBuf,
     inner: Mutex<Registry>,
+}
+
+struct PairingGuard<'a> {
+    devices: &'a Devices,
+    person: String,
+    active: bool,
+}
+
+impl Drop for PairingGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            let mut g = self.devices.inner.lock().unwrap_or_else(|e| e.into_inner());
+            release_in_flight(&mut g.in_flight, &self.person);
+        }
+    }
+}
+
+fn release_in_flight(in_flight: &mut BTreeMap<String, usize>, person: &str) {
+    if let Some(n) = in_flight.get_mut(person) {
+        if *n <= 1 {
+            in_flight.remove(person);
+        } else {
+            *n -= 1;
+        }
+    }
 }
 
 fn normalize_fp(s: &str) -> String {
@@ -214,7 +243,7 @@ impl Devices {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
             Err(e) => return Err(e.into()),
         };
-        Ok(Devices { path, inner: Mutex::new(Registry { devices, issued: BTreeMap::new() }) })
+        Ok(Devices { path, inner: Mutex::new(Registry { devices, issued: BTreeMap::new(), in_flight: BTreeMap::new() }) })
     }
 
     fn save(&self, devices: &BTreeMap<String, Device>) -> Result<()> {
@@ -258,16 +287,32 @@ impl Devices {
             return Err(IssueError::Unavailable("device certificates need a zone id and a Cloudflare token".into()));
         }
         {
-            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let cutoff = Utc::now() - Duration::hours(PAIRING_RATE_WINDOW_HOURS);
+            if let Some(v) = g.issued.get_mut(person) {
+                v.retain(|t| *t > cutoff);
+                if v.is_empty() {
+                    g.issued.remove(person);
+                }
+            }
+            if g.issued.len() > MAX_ISSUED_HISTORY_PEOPLE {
+                g.issued.retain(|_, v| {
+                    v.retain(|t| *t > cutoff);
+                    !v.is_empty()
+                });
+            }
+            let in_flight = g.in_flight.get(person).copied().unwrap_or(0);
             let live = g.devices.values().filter(|d| d.person == person && d.live()).count();
-            if live >= MAX_PER_PERSON {
+            if live + in_flight >= MAX_PER_PERSON {
                 return Err(IssueError::Limited("This account already has 20 paired devices. Revoke one before pairing another."));
             }
-            let recent = g.issued.get(person).map(|v| v.iter().filter(|t| Utc::now() - **t < Duration::hours(1)).count()).unwrap_or(0);
-            if recent >= MAX_PER_HOUR {
+            let recent = g.issued.get(person).map(Vec::len).unwrap_or(0);
+            if recent + in_flight >= MAX_PER_HOUR {
                 return Err(IssueError::Limited("Too many devices were paired from this account. Try again in an hour."));
             }
+            *g.in_flight.entry(person.to_string()).or_default() += 1;
         }
+        let mut guard = PairingGuard { devices: self, person: person.to_string(), active: true };
         let signed = cloudflare_sign(cf, &csr).await?;
         let fingerprint = fingerprint_of(&signed.certificate).map_err(|e| IssueError::Upstream(format!("{e:#}")))?;
         let now = Utc::now();
@@ -286,12 +331,23 @@ impl Devices {
         let cf_id = device.cloudflare_id.clone();
         let saved = {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.active = false;
+            release_in_flight(&mut g.in_flight, person);
+            let cutoff = now - Duration::hours(PAIRING_RATE_WINDOW_HOURS);
+            let hist = g.issued.entry(person.to_string()).or_default();
+            hist.retain(|t| *t > cutoff);
+            hist.push(now);
             g.devices.insert(id.clone(), device);
-            g.issued.entry(person.to_string()).or_default().push(now);
             match self.save(&g.devices) {
                 Ok(()) => Ok(()),
                 Err(e) => {
                     g.devices.remove(&id);
+                    if let Some(v) = g.issued.get_mut(person) {
+                        v.pop();
+                        if v.is_empty() {
+                            g.issued.remove(person);
+                        }
+                    }
                     Err(e)
                 }
             }
