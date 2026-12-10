@@ -92,7 +92,7 @@ pub fn unheard(e: &HearError) -> &'static str {
 
 /// The words in a voice note; nothing heard is a failure.
 pub async fn hear(k: &Kernel, audio: Vec<u8>) -> std::result::Result<String, HearError> {
-    let text = crate::voice::transcribe(k.cfg.voice.as_ref(), audio).await?;
+    let text = crate::voice::transcribe(k.cfg.voice.as_ref(), audio, None).await?;
     match text.trim() {
         "" => Err(HearError::Failed(anyhow::anyhow!("nothing was heard"))),
         t => Ok(t.to_string()),

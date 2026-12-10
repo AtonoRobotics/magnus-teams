@@ -94,24 +94,39 @@ impl std::fmt::Display for HearError {
     }
 }
 
+/// The largest `/v1/transcribe` body: `AUDIO_MAX_BYTES` as base64, and its JSON.
+pub const TRANSCRIBE_BODY_MAX_BYTES: usize = AUDIO_MAX_BYTES / 3 * 4 + 64 * 1024;
+// The route takes all the audio the service does (axum's own limit was 2 MB).
+const _: () = assert!(TRANSCRIBE_BODY_MAX_BYTES > AUDIO_MAX_BYTES);
+
+/// A language the speech is in, as Whisper names it (`en`, `de`, `yue`):
+/// two or three lowercase letters. Anything else is no hint.
+pub fn language_hint(asked: Option<&str>) -> Option<&str> {
+    asked.map(str::trim).filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
 /// The words in `audio` (any format ffmpeg reads), written down by the
-/// voice service.
-pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>) -> std::result::Result<String, HearError> {
+/// voice service; in `language` when one is known, so a short turn is not
+/// taken for another language.
+pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>, language: Option<&str>) -> std::result::Result<String, HearError> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(TRANSCRIBING);
     let cfg = voice.ok_or(HearError::Off)?;
     if audio.len() > AUDIO_MAX_BYTES {
         return Err(HearError::TooLong);
     }
     let _slot = SLOTS.try_acquire().map_err(|_| HearError::Busy)?;
-    written(cfg, audio).await
+    written(cfg, audio, language_hint(language)).await
 }
 
 /// The service's words for `audio`. A service that says it is busy (429),
 /// or does not answer within `[voice] timeout_s` because its queue is long,
 /// is busy, as for `speak`; anything else that goes wrong failed.
-async fn written(cfg: &Voice, audio: Vec<u8>) -> std::result::Result<String, HearError> {
+async fn written(cfg: &Voice, audio: Vec<u8>, language: Option<&str>) -> std::result::Result<String, HearError> {
     let busy_or_failed = |e: reqwest::Error, what: &'static str| if e.is_timeout() { HearError::Busy } else { HearError::Failed(anyhow::Error::new(e).context(what)) };
-    let url = at(cfg, "transcribe").map_err(HearError::Failed)?;
+    let mut url = at(cfg, "transcribe").map_err(HearError::Failed)?;
+    if let Some(language) = language {
+        url.query_pairs_mut().append_pair("language", language);
+    }
     let sent = client().post(url).header(reqwest::header::CONTENT_TYPE, "application/octet-stream").timeout(Duration::from_secs(cfg.timeout_s)).body(audio).send().await;
     let r = sent.map_err(|e| busy_or_failed(e, "reach the voice service"))?;
     let status = r.status();
@@ -189,14 +204,16 @@ mod tests {
 
     /// A stand-in voice service whose `/transcribe` answers `status`, after
     /// `HANGS` when `hang`.
+    /// It answers the language it was told, if any, after the words.
     async fn service(status: StatusCode, hang: bool) -> Voice {
         let app = axum::Router::new().route(
             "/transcribe",
-            axum::routing::post(move || async move {
+            axum::routing::post(move |q: axum::extract::Query<std::collections::HashMap<String, String>>| async move {
                 if hang {
                     tokio::time::sleep(HANGS).await;
                 }
-                (status, axum::Json(serde_json::json!({ "text": " the  words " })))
+                let told = q.get("language").cloned().unwrap_or_default();
+                (status, axum::Json(serde_json::json!({ "text": format!(" the  words {told}") })))
             }),
         );
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -209,11 +226,24 @@ mod tests {
     /// in the queue) was told as audio that could not be made out.
     #[tokio::test]
     async fn a_busy_voice_service_is_busy_and_only_a_failure_failed() {
-        let heard = written(&service(StatusCode::OK, false).await, vec![1]).await;
+        let heard = written(&service(StatusCode::OK, false).await, vec![1], None).await;
         assert_eq!(heard.ok().as_deref(), Some("the words"));
-        assert!(matches!(written(&service(StatusCode::TOO_MANY_REQUESTS, false).await, vec![1]).await, Err(HearError::Busy)));
-        assert!(matches!(written(&service(StatusCode::OK, true).await, vec![1]).await, Err(HearError::Busy)));
-        assert!(matches!(written(&service(StatusCode::INTERNAL_SERVER_ERROR, false).await, vec![1]).await, Err(HearError::Failed(_))));
+        assert!(matches!(written(&service(StatusCode::TOO_MANY_REQUESTS, false).await, vec![1], None).await, Err(HearError::Busy)));
+        assert!(matches!(written(&service(StatusCode::OK, true).await, vec![1], None).await, Err(HearError::Busy)));
+        assert!(matches!(written(&service(StatusCode::INTERNAL_SERVER_ERROR, false).await, vec![1], None).await, Err(HearError::Failed(_))));
+    }
+
+    /// The bug: a short turn with no language was taken for another
+    /// language and written down as other words. The app's language goes
+    /// to the service; anything that is not a language name does not.
+    #[tokio::test]
+    async fn the_language_said_in_is_told_to_the_service() {
+        let svc = service(StatusCode::OK, false).await;
+        assert_eq!(written(&svc, vec![1], super::language_hint(Some("en"))).await.ok().as_deref(), Some("the words en"));
+        assert_eq!(super::language_hint(Some("yue")), Some("yue"));
+        for not in ["", "e", "en-US", "EN", "engl", "e&x"] {
+            assert_eq!(super::language_hint(Some(not)), None, "{not:?} was taken for a language");
+        }
     }
 
     /// The voice service (`voice/speak.py`) offers exactly the voices

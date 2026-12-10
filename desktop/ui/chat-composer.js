@@ -446,7 +446,7 @@ function wireVoice(form, box) {
       voiceBtn.title = "Writing down what you said…";
       try {
         const data = await new Promise((ok, bad) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(",")[1] || ""); f.onerror = bad; f.readAsDataURL(audio); });
-        const said = await Server.transcribe(/** @type {string} */ (data));
+        const said = await Server.transcribe(/** @type {string} */ (data), Microphone.language());
         add(said?.text || "");
       } catch (err) { toast(`What you said was not written down: ${/** @type {Error} */ (err).message || err}`); }
       finally { voiceBtn.disabled = false; voiceBtn.title = "Speak message"; }

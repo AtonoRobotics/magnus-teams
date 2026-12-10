@@ -25,7 +25,7 @@ use crate::extract::{Body, Caller};
 use crate::kernel::{Kernel, HARNESS_VERSION};
 use crate::{api_bodies as req, people::rights};
 use axum::{
-    extract::{ConnectInfo, Path, Request, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -143,7 +143,7 @@ pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
         .route("/v1/sign-out", post(sign_out))
         .route("/v1/tasks/{id}/live", get(live))
         .route("/v1/tasks/{id}/outputs/{out}", get(output))
-        .route("/v1/transcribe", post(transcribe))
+        .route("/v1/transcribe", post(transcribe).layer(DefaultBodyLimit::max(crate::voice::TRANSCRIBE_BODY_MAX_BYTES)))
         .route("/v1/speak", post(speak))
         .route("/v1/me", get(me))
         .route("/v1/versions", get(versions))
@@ -603,7 +603,7 @@ async fn transcribe(State(k): K, _: Caller, Body(b): Body<req::Transcribe>) -> A
     let Some(data) = b.data_b64.as_deref() else { return refuse(StatusCode::BAD_REQUEST, "no audio") };
     let Ok(audio) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data) else { return refuse(StatusCode::BAD_REQUEST, "the audio is not base64") };
     use crate::voice::HearError;
-    Ok(match crate::voice::transcribe(Some(cfg), audio).await {
+    Ok(match crate::voice::transcribe(Some(cfg), audio, b.language.as_deref()).await {
         Ok(text) => Json(json!({ "text": text })).into_response(),
         Err(e @ HearError::TooLong) => err(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()),
         Err(e @ (HearError::Off | HearError::Busy)) => err(StatusCode::SERVICE_UNAVAILABLE, e.to_string()),

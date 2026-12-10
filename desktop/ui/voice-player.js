@@ -1,13 +1,21 @@
 // Magnus's voice, played as the server makes it. A speaker takes text a
-// piece at a time and asks the server's voice for each in turn, the next
-// when the last has all arrived (the voice makes one at a time, faster
-// than it is heard); each piece of sound is played straight after the one
-// before, so speech starts with its first words and runs on without gaps.
+// piece at a time and asks the server's voice for each in turn; the next is
+// asked for as soon as the one before starts to sound, so the service makes
+// it straight after, with no round trip between sentences. Each piece of
+// sound is played straight after the one before, so speech starts with its
+// first words and runs on without gaps.
 // Read aloud (app.js) and voice conversations (voice-talk.js) both use it.
 "use strict";
 
-/** How far ahead of now the first sound is put, so it is not cut. */
-const VOICE_LEAD_S = 0.05;
+/**
+ * How far ahead of now sound is put when nothing is playing. The voice's
+ * first chunk is about 0.3 s of sound and the next comes about 0.4 s
+ * later, so a first chunk played at once ran out before the next arrived
+ * and every sentence stuttered after its first word.
+ */
+const VOICE_LEAD_S = 0.25;
+/** The rate the voice service speaks at (`voice/speak.py`): sound is played at it, not resampled piece by piece. */
+const VOICE_RATE_HZ = 44100;
 /** Tries for a piece while the voice is busy (429), and the wait between them. */
 const VOICE_BUSY_TRIES = 8;
 const VOICE_BUSY_WAIT_MS = 400;
@@ -17,7 +25,9 @@ const VoicePlayer = (() => {
   let ctx = null;
 
   function context() {
-    if (!ctx) ctx = new AudioContext();
+    // At the voice's own rate: each piece resampled on its own left a click
+    // where one piece met the next.
+    if (!ctx) { try { ctx = new AudioContext({ sampleRate: VOICE_RATE_HZ }); } catch { ctx = new AudioContext(); } }
     if (ctx.state === "suspended") ctx.resume().catch(() => {});
     return ctx;
   }
@@ -51,7 +61,9 @@ const VoicePlayer = (() => {
   function speaker(o = {}) {
     /** @type {string[]} */
     let queue = [];
-    let gen = 0, fetching = false, at = 0, heard = 0;
+    let gen = 0, fetching = false, streaming = false, at = 0, heard = 0;
+    /** The next piece, asked for while the one before it sounds. @type {?Promise<any>} */
+    let ahead = null;
     /** @type {Set<AudioBufferSourceNode>} */
     const sources = new Set();
     /** @type {?{ stop: () => void }} */
@@ -60,7 +72,7 @@ const VoicePlayer = (() => {
     let waiting = [];
     let wasBusy = false;
 
-    const busy = () => fetching || queue.length > 0 || sources.size > 0;
+    const busy = () => fetching || !!ahead || queue.length > 0 || sources.size > 0;
     function changed() {
       const now = busy();
       if (!now) { const w = waiting; waiting = []; w.forEach(x => x.resolve()); }
@@ -72,13 +84,24 @@ const VoicePlayer = (() => {
       w.forEach(x => x.reject(err));
     }
 
+    /** Ask for the next piece now, if there is one and it is not asked for yet. */
+    function askAhead() {
+      if (ahead || !queue.length) return;
+      const mine = gen;
+      ahead = ask(/** @type {string} */ (queue.shift()), () => gen === mine);
+      ahead.catch(() => {});
+    }
+
     /** Play each piece of `text` as it comes. */
     async function next() {
-      if (fetching || !queue.length) return changed();
-      const mine = gen, text = /** @type {string} */ (queue.shift());
-      fetching = true; changed();
+      if (fetching) return changed();
+      askAhead();
+      if (!ahead) return changed();
+      const mine = gen, asked = ahead;
+      ahead = null;
+      fetching = true; streaming = false; changed();
       try {
-        const s = await ask(text, () => gen === mine);
+        const s = await asked;
         if (gen !== mine) { s.stop(); return; }
         sound = s;
         const ac = context();
@@ -88,13 +111,15 @@ const VoicePlayer = (() => {
           let b = await s.read();
           if (gen !== mine) return;
           if (!b) break;
+          if (!streaming) { streaming = true; askAhead(); }
           if (odd) { const j = new Uint8Array(odd.length + b.length); j.set(odd); j.set(b, odd.length); b = j; odd = null; }
           if (b.length % 2) { odd = b.slice(-1); b = b.subarray(0, b.length - 1); }
           if (!b.length) continue;
           const src = ac.createBufferSource();
           src.buffer = decode(ac, b, s.rate);
           src.connect(ac.destination);
-          at = Math.max(at, ac.currentTime + VOICE_LEAD_S);
+          // Straight after the last sound; when it has all been heard, a moment ahead.
+          if (at <= ac.currentTime) at = ac.currentTime + VOICE_LEAD_S;
           src.start(at);
           at += src.buffer.duration;
           sources.add(src);
@@ -105,7 +130,7 @@ const VoicePlayer = (() => {
         if (gen === mine) fail(err);
         return;
       } finally {
-        if (gen === mine) { fetching = false; sound = null; }
+        if (gen === mine) { fetching = false; streaming = false; sound = null; }
       }
       next();
     }
@@ -114,7 +139,8 @@ const VoicePlayer = (() => {
       gen++;
       queue = [];
       sound?.stop(); sound = null;
-      fetching = false;
+      ahead?.then(s => s.stop(), () => {}); ahead = null;
+      fetching = false; streaming = false;
       for (const src of sources) { try { src.stop(); } catch { /* not started */ } }
       sources.clear();
       at = 0;
@@ -123,7 +149,7 @@ const VoicePlayer = (() => {
 
     return {
       /** @param {string} text */
-      say(text) { queue.push(text); if (!fetching) next(); else changed(); },
+      say(text) { queue.push(text); if (!fetching) next(); else { if (streaming) askAhead(); changed(); } },
       stop,
       busy,
       /** Whether any of what was said has been heard yet. */

@@ -68,8 +68,8 @@ class FakeSpeaker:
 class FakeListener:
     name = "fake"
 
-    def hear(self, _samples):
-        return "hello"
+    def hear(self, _samples, language=None):
+        return f"hello {language}" if language else "hello"
 
 
 class VoiceServerTest(unittest.TestCase):
@@ -121,6 +121,16 @@ class VoiceServerTest(unittest.TestCase):
         self.assertEqual(st, 403)
         st, _ = self.req("GET", "/health", headers={"Authorization": "Bearer secret-xyz"})
         self.assertEqual(st, 200)
+
+    def test_the_language_said_in_reaches_whisper(self):
+        status, body = self.req("POST", "/transcribe?language=en", body=b"audio")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["text"], "hello en")
+        status, body = self.req("POST", "/transcribe", body=b"audio")
+        self.assertEqual(json.loads(body)["text"], "hello")
+        src = (Path(__file__).resolve().parent / "listen.py").read_text()
+        self.assertIn('kwargs["language"] = language', src)
+        self.assertIn('"task": "transcribe"', src)
 
     def test_listen_py_caps_ffmpeg_duration_and_timeout(self):
         src = (Path(__file__).resolve().parent / "listen.py").read_text()

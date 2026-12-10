@@ -4,6 +4,7 @@ import subprocess
 import numpy as np
 import torch
 from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
+from transformers.models.whisper.tokenization_whisper import LANGUAGES
 
 DEFAULT_MODEL = "openai/whisper-large-v3-turbo"
 # Whisper hears 16 kHz mono.
@@ -41,8 +42,15 @@ class Listener:
         )
         self.name = f"{model} on {device}"
 
-    def hear(self, samples: np.ndarray) -> str:
+    def hear(self, samples: np.ndarray, language: str | None = None) -> str:
+        """The words in `samples`, written down as said (never translated).
+        Told the `language` (Whisper's name for it, such as "en"), Whisper
+        does not guess it: on a short turn its guess was often wrong, and
+        the words came out in another language or as other words."""
         if not len(samples):
             return ""
-        out = self.pipe({"raw": samples, "sampling_rate": RATE}, return_timestamps=len(samples) > 30 * RATE)
+        kwargs = {"task": "transcribe"}
+        if language in LANGUAGES:
+            kwargs["language"] = language
+        out = self.pipe({"raw": samples, "sampling_rate": RATE}, return_timestamps=len(samples) > 30 * RATE, generate_kwargs=kwargs)
         return " ".join(str(out.get("text") or "").split())
