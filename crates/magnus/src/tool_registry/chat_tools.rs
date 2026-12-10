@@ -50,9 +50,9 @@ pub(super) static DECLS: &[Decl] = &[
             &["title", "goal"],
         )
     }),
-    // People on this server by name, and a card that opens this chat's
-    // share review with them picked: nothing is shared until the person
-    // confirms there (decisions/2026-12-06-share-a-chat-from-chat.md).
+    // People on this server by name, and sharing this chat with them: at the
+    // turn's end when the person named them, else a card that opens its share
+    // review (decisions/2026-12-10-asked-in-chat-is-done.md).
     Decl::tool("find_people", CHAT_READ, Exec::Core(Op::FindPeople), CHAT, |_| obj(json!({ "name": { "type": "string" } }), &[])),
     Decl::tool("share_chat", CHAT_READ, Exec::Core(Op::ShareChat), CHAT, |_| {
         obj(json!({ "people": { "type": "array", "minItems": 1, "items": { "type": "string" } } }), &["people"])

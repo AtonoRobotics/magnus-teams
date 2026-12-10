@@ -177,7 +177,20 @@ fn bill<'a>(run: &'a crate::state::Run, provider: &'a str, model: &'a str) -> Bi
     Bill { payer: Payer::Run(run, Spender::Made), purpose: PURPOSE, adapter: provider, model, servers_model: true, timeout: Some(IMAGE_TIMEOUT_SECS) }
 }
 
+/// Whether `tool` is one of the picture tools.
+pub(crate) fn is_picture_tool(tool: &str) -> bool {
+    tool == GENERATE_TOOL || tool == EDIT_TOOL
+}
+
 impl Kernel {
+    /// Whether a picture for this run is made by the adapter the run's own
+    /// model calls go to: its prompt and picture reach the provider that
+    /// already has the whole conversation, and no one else
+    /// (decisions/2026-12-10-asked-in-chat-is-done.md).
+    pub(crate) fn pictures_stay_with_the_model(&self, run: &crate::state::Run) -> bool {
+        self.cfg.images.as_ref().and_then(|i| i.adapter.as_deref()).is_some_and(|id| id == run.model().0)
+    }
+
     /// Starts one image and answers with its placeholder.
     pub(crate) async fn image_tool(self: &Arc<Self>, a: &Action) -> Result<(String, bool, Option<Value>)> {
         let Some(cfg) = self.cfg.images.clone() else { return Ok(("This server has no image provider set up.".to_string(), true, None)) };

@@ -123,7 +123,7 @@ impl Kernel {
             Op::CreateTask => self.chat_task(a, key).await,
             Op::CreateSchedule => self.chat_schedule(a, key).await,
             Op::FindPeople => Ok(self.find_people(a)),
-            Op::ShareChat => Ok(self.share_chat_card(a, key)),
+            Op::ShareChat => Ok(Box::pin(self.share_chat_tool(a, key)).await),
             Op::Suggest => self.suggest(a, key).await,
             Op::NoticeFact => self.notice_fact(a).await,
             Op::NoticeSchedule => self.notice_schedule(a).await,

@@ -647,8 +647,10 @@ impl Kernel {
         }
 
         let own_account_read = f.risk == Risk::Read && f.connector.as_ref().is_some_and(|c| c.auth.as_deref() == Some(crate::connectors::OAUTH));
+        let picture_at_home = f.connector.is_none() && crate::ui::images::is_picture_tool(&a.tool) && self.pictures_stay_with_the_model(run);
         let transmits = crate::local::may_send(a, f)
             && !own_memory
+            && !picture_at_home
             && !f.reaches_self
             && !is_query_tool
             && (f.risk.changes_state()
