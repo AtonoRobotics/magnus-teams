@@ -9,7 +9,7 @@ const MAC_READ: &[&str] = &["/usr", "/bin", "/sbin", "/System", "/private/var/db
 const MAC_SERVICES: &[&str] = &["com.apple.system.logger", "com.apple.system.notification_center", "com.apple.system.opendirectoryd.libinfo"];
 
 pub(crate) fn quoted(path: &str) -> String {
-    format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+    format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r"))
 }
 
 /// A `sandbox-exec` profile: nothing but the system, the granted folders, and

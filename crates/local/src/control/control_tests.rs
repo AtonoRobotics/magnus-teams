@@ -105,3 +105,14 @@ fn run_bounded_kills_hung_subprocess_on_timeout() {
     let err = run_bounded(&mut cmd, Duration::from_millis(100)).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn run_bounded_drains_large_stdout_and_stderr_without_deadlocking() {
+    let mut cmd = std::process::Command::new("sh");
+    cmd.args(["-c", "head -c 262144 /dev/zero | tr '\\0' 'a'; head -c 262144 /dev/zero | tr '\\0' 'b' >&2"]);
+    let out = run_bounded(&mut cmd, Duration::from_secs(5)).unwrap();
+    assert!(out.status.success(), "{:?}", out.status);
+    assert_eq!(out.stdout.len(), 262_144);
+    assert_eq!(out.stderr.len(), 262_144);
+}

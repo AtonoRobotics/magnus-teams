@@ -54,9 +54,17 @@ fn tokens(value: &str) -> Vec<&str> {
 
 fn bound_to(pattern: &str, host: &str) -> bool {
     match pattern.strip_prefix("*.") {
-        Some(suffix) => host.len() > suffix.len() + 1 && host.ends_with(suffix) && host.as_bytes()[host.len() - suffix.len() - 1] == b'.',
+        Some(suffix) => {
+            host.len() > suffix.len() + 1
+                && host.as_bytes()[host.len() - suffix.len() - 1] == b'.'
+                && host.as_bytes()[host.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+        }
         None => pattern.eq_ignore_ascii_case(host),
     }
+}
+
+fn header_safe_secret(secret: &str) -> bool {
+    !secret.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
 }
 
 /// The head to send: with real credentials if every surrogate in it may be
@@ -72,7 +80,13 @@ pub(super) async fn swapped(k: &Kernel, computer: &str, mut head: Head, host: &s
                 return Err((head, reason));
             }
             match credential(k, &c, found) {
-                Some(secret) => swaps.push((index, token.to_string(), secret)),
+                Some(secret) => {
+                    if !header_safe_secret(&secret) {
+                        let reason = format!("the credential {} cannot be placed in an HTTP header", found.name);
+                        return Err((head, reason));
+                    }
+                    swaps.push((index, token.to_string(), secret));
+                }
                 None => {
                     let reason = format!("the credential {} is not in the vault", found.name);
                     return Err((head, reason));
@@ -269,7 +283,17 @@ mod tests {
         assert!(bound_to("api.example.com", "API.example.com"));
         assert!(!bound_to("api.example.com", "api.example.com.evil.test"));
         assert!(bound_to("*.example.com", "a.example.com"));
+        assert!(bound_to("*.example.com", "A.EXAMPLE.COM"));
+        assert!(bound_to("*.EXAMPLE.COM", "a.example.com"));
         assert!(!bound_to("*.example.com", "example.com"));
+    }
+
+    #[test]
+    fn header_safe_secret_rejects_control_newlines_and_nul() {
+        assert!(header_safe_secret("tok_abc-123.XYZ="));
+        assert!(!header_safe_secret("bad\r\nX-Injected: 1"));
+        assert!(!header_safe_secret("bad\nline"));
+        assert!(!header_safe_secret("bad\0nul"));
     }
 
     #[test]

@@ -38,9 +38,12 @@ import speak
 MAX_SPEAK_CHARS = 2000
 # The largest audio one request writes down (about ten minutes of speech).
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
+# Maximum seconds a stalled client socket may wait between bytes.
+SOCKET_TIMEOUT_SECS = 60
 
 
 class Voice(BaseHTTPRequestHandler):
+    timeout = SOCKET_TIMEOUT_SECS
     allowed: list = []
     token: str = ""
     speaker = None
@@ -52,6 +55,8 @@ class Voice(BaseHTTPRequestHandler):
 
     def allowed_here(self) -> bool:
         address = ipaddress.ip_address(self.client_address[0])
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
         if not any(address in net for net in self.allowed):
             return False
         if self.token:
@@ -110,6 +115,8 @@ class Voice(BaseHTTPRequestHandler):
             asked = json.loads(raw)
         except ValueError:
             return self.refuse(400, "the body is not JSON")
+        if not isinstance(asked, dict):
+            return self.refuse(400, "the body must be a JSON object")
         text = str(asked.get("text") or "").strip()
         if not text:
             return self.refuse(400, "no text")

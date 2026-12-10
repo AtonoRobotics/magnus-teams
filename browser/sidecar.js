@@ -11,31 +11,12 @@ const { chromium } = require('playwright-core');
 const { policy } = require('./destinations');
 
 const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
-const socket = arg('--socket');
-const executablePath = process.env.MAGNUS_CHROMIUM;
-const bwrap = process.env.MAGNUS_BWRAP;
-// In a browser VM: this identity's profile, and the proxy that is the VM's
-// only way out. The host's jail and destination list are for the host.
-const vmProfile = process.env.MAGNUS_VM_PROFILE;
-const vmProxy = process.env.MAGNUS_VM_PROXY;
-if (!socket || !executablePath || (!bwrap && !vmProfile)) { console.error('usage: MAGNUS_CHROMIUM=<chrome> MAGNUS_BWRAP=<bwrap> node sidecar.js --socket <path> [--allow <site>]...'); process.exit(2); }
-// Internal sites the owner allows (`[browser] allow`); see destinations.js.
-const destinations = vmProfile ? null : policy(process.argv.flatMap((a, i) => a === '--allow' ? [process.argv[i + 1]] : []));
-const egress = vmProfile ? null : destinations.proxy();
-// The only directory Chromium shares with the host: its profile, and the
-// socket to the egress proxy. Made empty each start.
-const work = `${socket}.d`;
-if (!vmProfile) {
-  fs.rmSync(work, { recursive: true, force: true });
-  fs.mkdirSync(work, { mode: 0o700 });
-  process.env.TMPDIR = work;
-}
-const proxySocket = path.join(work, 'p');
 // A port on the jail's own loopback, where nothing else listens.
 const JAIL_PROXY_PORT = 3128;
+const MAX_REQ_BYTES = 32 * 1024 * 1024;
 
 let browser; // a promise of the launched browser, while one is open
-const runs = new Map(); // run -> { context, page }
+const runs = new Map(); // run -> { context, page, filled }
 // Counts close_all: a context made for a request that was already under way
 // when the browser closed is closed too, not kept.
 let epoch = 0;
@@ -47,6 +28,16 @@ const MAX_TEXT = 40000;
 const ACTION_MS = 45000;
 // A printed page's margins: an A4 document's usual.
 const PDF_MARGIN = { top: '18mm', bottom: '18mm', left: '16mm', right: '16mm' };
+
+let socket;
+let executablePath;
+let bwrap;
+let vmProfile;
+let vmProxy;
+let destinations = null;
+let egress = null;
+let work;
+let proxySocket;
 
 // This browser reads websites. Host files, browser settings and executable
 // URLs are not websites, even when Chromium knows how to open them.
@@ -61,12 +52,14 @@ function visiblePage(p) {
   if (p.url() !== 'about:blank') website(p.url());
 }
 
-// The whole VM is one identity's, so the one context is its profile. TLS
-// stops at the VM's own proxy, which checks the real site's certificate.
-// What a secure form or the vault filled: a page may repeat it, in its URL or
-// its text, and the snapshot then must not.
-const filled = new Set();
-const hide = text => [...filled].reduce((t, v) => t.split(v).join('(hidden)'), text);
+// What a secure form or the vault filled for one run: a page may repeat it,
+// in its URL or its text, and that run's snapshot then must not. Scoped per
+// run so concurrent or sequential runs on a shared server never observe or
+// perturb each other's filled values.
+function hide(filled, text) {
+  return [...filled].reduce((t, v) => (v ? t.split(v).join('(hidden)') : t), text);
+}
+
 // Chromium drops a cookie with no expiry when it stops, unless it is set to
 // continue where it left off. A login is often exactly such a cookie.
 function keepSessionCookies() {
@@ -76,7 +69,7 @@ function keepSessionCookies() {
   try { prefs = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
   fs.writeFileSync(file, JSON.stringify({ ...prefs, session: { ...prefs.session, restore_on_startup: 1 } }));
 }
-async function vmPage(run) {
+async function vmEntry(run) {
   let r = runs.get(run);
   if (!r) {
     keepSessionCookies();
@@ -86,13 +79,13 @@ async function vmPage(run) {
       proxy: { server: vmProxy },
       viewport: { width: 1280, height: 860 }, acceptDownloads: false,
     });
-    r = { context, page: context.pages()[0] || await context.newPage() };
+    r = { context, page: context.pages()[0] || await context.newPage(), filled: new Set() };
     runs.set(run, r);
   }
-  return r.page;
+  return r;
 }
-async function page(run) {
-  if (vmProfile) return vmPage(run);
+async function runEntry(run) {
+  if (vmProfile) return vmEntry(run);
   const at = epoch;
   if (!browser) {
     // A launch that fails is tried again on the next request.
@@ -122,14 +115,14 @@ async function page(run) {
     const context = await b.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: false });
     if (at !== epoch) { await context.close().catch(() => {}); throw new Error('The browser was closed.'); }
     const p = await context.newPage();
-    r = { context, page: p };
+    r = { context, page: p, filled: new Set() };
     runs.set(run, r);
   }
-  return r.page;
+  return r;
 }
 
 // Interactive elements get refs [e1], [e2] ... that later calls can target.
-async function snapshot(p) {
+async function snapshot(p, filled) {
   visiblePage(p);
   const tree = await p.evaluate(() => {
     let n = 0;
@@ -165,13 +158,13 @@ async function snapshot(p) {
     walk(document.body, 0);
     return lines.join('\n');
   });
-  const text = hide(`URL: ${p.url()}\nTitle: ${await p.title()}\n\n${tree}`);
+  const text = hide(filled, `URL: ${p.url()}\nTitle: ${await p.title()}\n\n${tree}`);
   return text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) + '\n[page shortened]' : text;
 }
 
 // A picture cannot be masked the way text is, so a page showing a value that
 // was filled in is not photographed at all.
-async function refuseIfShown(p) {
+async function refuseIfShown(p, filled) {
   if (!filled.size) return;
   const values = [...filled];
   const shown = await p.evaluate(vs => {
@@ -189,7 +182,15 @@ function locate(p, target) {
 
 async function handle(req) {
   const { op, run } = req;
-  if (op === 'close') { const r = runs.get(run); if (r) { await r.context.close(); runs.delete(run); } return { ok: true }; }
+  if (op === 'close') {
+    const r = runs.get(run);
+    if (r) {
+      r.filled.clear();
+      await r.context.close();
+      runs.delete(run);
+    }
+    return { ok: true };
+  }
   // The kill switch: every run's pages close, with the browser itself; the
   // next request launches a new one.
   if (op === 'close_all') {
@@ -199,14 +200,14 @@ async function handle(req) {
     const open = [...runs.values()];
     runs.clear();
     // Closing a profile's context is what writes its cookies out.
-    await Promise.all(open.map(r => r.context.close().catch(() => {})));
+    await Promise.all(open.map(r => { r.filled.clear(); return r.context.close().catch(() => {}); }));
     if (b) await b.then(x => x.close()).catch(() => {});
     return { ok: true };
   }
   // HTML the agent wrote or an artifact's page, drawn with no network of any
   // kind: photographed so the agent can check it, or printed as a PDF.
   if (op === 'render_html') {
-    const q = await (await page(run)).context().newPage();
+    const q = await (await runEntry(run)).context.newPage();
     try {
       await q.route('**/*', r => /^(data|about):/.test(r.request().url()) ? r.continue() : r.abort());
       await q.setContent(String(req.html), { waitUntil: 'load', timeout: ACTION_MS });
@@ -219,21 +220,22 @@ async function handle(req) {
     } finally { await q.close().catch(() => {}); }
   }
   if (op === 'navigate') { website(req.url); if (destinations) await destinations.check(req.url); }
-  const p = await page(run);
+  const entry = await runEntry(run);
+  const p = entry.page;
   switch (op) {
     case 'navigate': {
       const resp = await p.goto(req.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
       // A redirect the proxy refused ends on its refusal.
       if (resp && resp.headers()['x-magnus-refused']) throw new Error(await resp.text());
       await p.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
-      return { status: resp ? resp.status() : null, text: await snapshot(p) };
+      return { status: resp ? resp.status() : null, text: await snapshot(p, entry.filled) };
     }
-    case 'snapshot': return { text: await snapshot(p) };
-    case 'click': { await locate(p, req.target).click({ timeout: ACTION_MS }); await p.waitForLoadState('domcontentloaded').catch(() => {}); await p.waitForTimeout(500); return { text: await snapshot(p) }; }
+    case 'snapshot': return { text: await snapshot(p, entry.filled) };
+    case 'click': { await locate(p, req.target).click({ timeout: ACTION_MS }); await p.waitForLoadState('domcontentloaded').catch(() => {}); await p.waitForTimeout(500); return { text: await snapshot(p, entry.filled) }; }
     case 'type': {
       const l = locate(p, req.target); await l.fill(req.text, { timeout: ACTION_MS });
       if (req.submit) { await l.press('Enter'); await p.waitForLoadState('domcontentloaded').catch(() => {}); await p.waitForTimeout(500); }
-      return { text: await snapshot(p) };
+      return { text: await snapshot(p, entry.filled) };
     }
     // From the secure form or the vault. The field is marked so no snapshot
     // ever repeats what it holds, whatever kind of input it is.
@@ -241,29 +243,81 @@ async function handle(req) {
       const l = locate(p, req.target);
       await l.evaluate(el => el.setAttribute('data-magnus-secret', ''), undefined, { timeout: ACTION_MS });
       // A code of three digits would blank every page that has those digits.
-      if (!req.quiet) filled.add(req.value);
+      if (!req.quiet && typeof req.value === 'string' && req.value.length > 0) entry.filled.add(req.value);
       await l.fill(req.value, { timeout: ACTION_MS });
       if (req.submit) { await l.press('Enter'); await p.waitForLoadState('domcontentloaded').catch(() => {}); await p.waitForTimeout(500); }
       return { filled: true };
     }
-    case 'select': { await locate(p, req.target).selectOption(req.value, { timeout: ACTION_MS }); return { text: await snapshot(p) }; }
-    case 'back': { await p.goBack({ timeout: 15000 }).catch(() => {}); return { text: await snapshot(p) }; }
-    case 'screenshot': { visiblePage(p); await refuseIfShown(p); const b = await p.screenshot({ type: 'png' }); return { image_b64: b.toString('base64'), text: `URL: ${p.url()}` }; }
+    case 'select': { await locate(p, req.target).selectOption(req.value, { timeout: ACTION_MS }); return { text: await snapshot(p, entry.filled) }; }
+    case 'back': { await p.goBack({ timeout: 15000 }).catch(() => {}); return { text: await snapshot(p, entry.filled) }; }
+    case 'screenshot': { visiblePage(p); await refuseIfShown(p, entry.filled); const b = await p.screenshot({ type: 'png' }); return { image_b64: b.toString('base64'), text: `URL: ${p.url()}` }; }
     default: return { error: `unknown op ${op}` };
   }
 }
 
-try { fs.unlinkSync(socket); } catch {}
-const listen = then => (egress ? egress.listen(proxySocket, then) : then());
-listen(() => net.createServer(conn => {
-  let buf = '';
-  conn.on('data', async d => {
-    buf += d.toString();
-    const i = buf.indexOf('\n');
-    if (i < 0) return;
-    const line = buf.slice(0, i); buf = '';
-    let out;
-    try { out = await handle(JSON.parse(line)); } catch (e) { out = { error: String(e && e.message || e).split('\n')[0] }; }
-    conn.end(JSON.stringify(out) + '\n');
+function createServer(handler = handle, maxBytes = MAX_REQ_BYTES) {
+  return net.createServer(conn => {
+    let chunks = [];
+    let total = 0;
+    let handled = false;
+    conn.on('error', () => {});
+    conn.on('data', async d => {
+      if (handled) return;
+      const nl = d.indexOf(0x0a);
+      const upto = nl >= 0 ? total + nl : total + d.length;
+      if (upto > maxBytes) {
+        handled = true;
+        chunks = [];
+        conn.end(JSON.stringify({ error: 'request exceeds size limit' }) + '\n');
+        return;
+      }
+      if (nl < 0) {
+        chunks.push(d);
+        total += d.length;
+        return;
+      }
+      handled = true;
+      chunks.push(d.subarray(0, nl));
+      const line = Buffer.concat(chunks).toString('utf8');
+      chunks = [];
+      let out;
+      try { out = await handler(JSON.parse(line)); } catch (e) { out = { error: String(e && e.message || e).split('\n')[0] }; }
+      conn.end(JSON.stringify(out) + '\n');
+    });
   });
-}).listen(socket, () => console.error('browser sidecar listening')));
+}
+
+if (require.main === module) {
+  socket = arg('--socket');
+  executablePath = process.env.MAGNUS_CHROMIUM;
+  bwrap = process.env.MAGNUS_BWRAP;
+  // In a browser VM: this identity's profile, and the proxy that is the VM's
+  // only way out. The host's jail and destination list are for the host.
+  vmProfile = process.env.MAGNUS_VM_PROFILE;
+  vmProxy = process.env.MAGNUS_VM_PROXY;
+  if (!socket || !executablePath || (!bwrap && !vmProfile)) {
+    console.error('usage: MAGNUS_CHROMIUM=<chrome> MAGNUS_BWRAP=<bwrap> node sidecar.js --socket <path> [--allow <site>]...');
+    process.exit(2);
+  }
+  // Internal sites the owner allows (`[browser] allow`); see destinations.js.
+  destinations = vmProfile ? null : policy(process.argv.flatMap((a, i) => a === '--allow' ? [process.argv[i + 1]] : []));
+  egress = vmProfile ? null : destinations.proxy();
+  // The only directory Chromium shares with the host: its profile, and the
+  // socket to the egress proxy. Made empty each start.
+  work = `${socket}.d`;
+  if (!vmProfile) {
+    fs.rmSync(work, { recursive: true, force: true });
+    fs.mkdirSync(work, { mode: 0o700 });
+    process.env.TMPDIR = work;
+  }
+  proxySocket = path.join(work, 'p');
+
+  try { fs.unlinkSync(socket); } catch {}
+  const listen = then => (egress ? egress.listen(proxySocket, then) : then());
+  listen(() => createServer(handle, MAX_REQ_BYTES).listen(socket, () => {
+    try { fs.chmodSync(socket, 0o600); } catch {}
+    console.error('browser sidecar listening');
+  }));
+}
+
+module.exports = { hide, createServer, MAX_REQ_BYTES };

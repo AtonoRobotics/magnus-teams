@@ -161,7 +161,8 @@ function policy(allowEntries) {
       let u;
       try { u = new URL(req.url); } catch { res.writeHead(400).end(); return; }
       if (u.protocol !== 'http:') { res.writeHead(400).end(); return; }
-      const port = Number(u.port) || 80;
+      const port = u.port === '' ? 80 : Number(u.port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) { res.writeHead(400).end(); return; }
       let addrs;
       try { addrs = await destination(u.hostname, port); } catch (e) {
         const body = Buffer.from(e.message);
@@ -179,18 +180,23 @@ function policy(allowEntries) {
         });
         up.on('error', () => { if (!res.headersSent) res.writeHead(502).end(); else res.destroy(); });
         req.pipe(up);
+        res.on('close', () => { if (!res.writableEnded) up.destroy(); });
       });
     });
     // HTTPS and WebSockets: a tunnel to the checked address.
     server.on('connect', async (req, client, head) => {
       client.on('error', () => {});
       const m = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(req.url);
+      const port = m ? Number(m[2]) : NaN;
       let addrs;
-      try { if (!m) throw new Refused('bad CONNECT target'); addrs = await destination(m[1], Number(m[2])); } catch (e) {
+      try {
+        if (!m || !Number.isInteger(port) || port < 1 || port > 65535) throw new Refused('bad CONNECT target');
+        addrs = await destination(m[1], port);
+      } catch (e) {
         client.end(`HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(e.message)}\r\nconnection: close\r\n\r\n${e.message}`);
         return;
       }
-      connect(addrs, Number(m[2]), (err, up) => {
+      connect(addrs, port, (err, up) => {
         if (err) { client.destroy(); return; }
         if (client.destroyed) { up.destroy(); return; }
         up.on('error', () => client.destroy());

@@ -232,3 +232,61 @@ fn a_base_installed_from_the_sandbox_image_is_replaced() {
     let s = staged.unwrap();
     assert!(s.base.starts_with(&r.paths.staging), "the computer image was copied in, not the installed sandbox image kept");
 }
+
+#[test]
+fn staging_refuses_planted_symlink_without_deleting_target() {
+    let r = release("0.2.6-test.81", "0.2.6-test.80");
+    let victim = r._dir.path().join("victim");
+    std::fs::create_dir_all(&victim).unwrap();
+    std::fs::write(victim.join("keep"), "important").unwrap();
+    std::os::unix::fs::symlink(&victim, &r.paths.staging).unwrap();
+    let (out, staged) = r.update();
+    let msg = format!("{:#}", out.unwrap_err());
+    assert!(msg.contains("must not be a symlink"), "{msg}");
+    assert!(staged.is_none());
+    assert_eq!(std::fs::read_to_string(victim.join("keep")).unwrap(), "important");
+}
+
+#[cfg(unix)]
+#[test]
+fn owner_mode_rejects_writable_images_dir_and_staging_parent() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let uid = std::fs::metadata(root).unwrap().uid();
+
+    let paths = Paths {
+        releases: root.join("updates/server"),
+        links_from: root.join("bin"),
+        key: root.join("etc/release.pub"),
+        program_dir: root.join("lib"),
+        images_dir: root.join("state/images"),
+        staging: root.join("state/update"),
+        owner: Some(uid),
+    };
+    for d in [root.join("updates"), paths.releases.clone(), paths.links_from.clone(), paths.program_dir.clone(), root.join("etc"), root.join("state"), paths.images_dir.clone()] {
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(&paths.key, "key").unwrap();
+    std::fs::set_permissions(&paths.key, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    let check_under_root = |path: &Path, owner: u32| -> Result<()> {
+        let meta = std::fs::metadata(path)?;
+        ensure!(meta.uid() == owner, "{} must be owned by uid {owner}", path.display());
+        ensure!(meta.mode() & 0o022 == 0, "{} must not be writable by group or others", path.display());
+        Ok(())
+    };
+
+    check_owner_paths(&paths, uid, check_under_root).unwrap();
+
+    std::fs::set_permissions(&paths.images_dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let err_img = check_owner_paths(&paths, uid, check_under_root).unwrap_err();
+    assert!(format!("{err_img:#}").contains("must not be writable"), "{err_img:#}");
+    std::fs::set_permissions(&paths.images_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    std::fs::set_permissions(paths.staging.parent().unwrap(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let err_parent = check_owner_paths(&paths, uid, check_under_root).unwrap_err();
+    assert!(format!("{err_parent:#}").contains("must not be writable"), "{err_parent:#}");
+    std::fs::set_permissions(paths.staging.parent().unwrap(), std::fs::Permissions::from_mode(0o755)).unwrap();
+}

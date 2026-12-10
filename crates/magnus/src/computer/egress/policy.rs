@@ -10,7 +10,11 @@ const WEB_PORTS: [u16; 2] = [80, 443];
 
 fn matches(pattern: &str, host: &str) -> bool {
     match pattern.strip_prefix("*.") {
-        Some(suffix) => host.len() > suffix.len() + 1 && host.ends_with(suffix) && host.as_bytes()[host.len() - suffix.len() - 1] == b'.',
+        Some(suffix) => {
+            host.len() > suffix.len() + 1
+                && host.as_bytes()[host.len() - suffix.len() - 1] == b'.'
+                && host.as_bytes()[host.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+        }
         None => pattern.eq_ignore_ascii_case(host),
     }
 }
@@ -273,5 +277,16 @@ mod tests {
         let mut c = computer(&mut l);
         c.status = Status::Paused;
         assert!(classify(&["pypi.org".to_string()], &c, &Learned::new(), &|_| false, "pypi.org", 443, "GET").is_err());
+    }
+
+    #[test]
+    fn wildcard_pattern_matching_is_case_insensitive() {
+        let mut l = Ledger::default();
+        let c = computer(&mut l);
+        let reg = vec!["*.pythonhosted.org".to_string(), "*.EXAMPLE.COM".to_string()];
+        let none = Learned::new();
+        assert!(classify(&reg, &c, &none, &|_| false, "FILES.PYTHONHOSTED.ORG", 443, "GET").is_ok());
+        assert!(classify(&reg, &c, &none, &|_| false, "sub.example.com", 443, "GET").is_ok());
+        assert!(classify(&reg, &c, &none, &|_| false, "PYTHONHOSTED.ORG", 443, "GET").is_err());
     }
 }

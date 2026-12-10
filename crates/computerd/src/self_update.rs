@@ -163,12 +163,23 @@ pub fn sha256_file(path: &Path) -> Result<String> {
     Ok(format!("{:x}", h.finalize()))
 }
 
+fn check_owner_paths(p: &Paths, owner: u32, check_owner: impl Fn(&Path, u32) -> Result<()>) -> Result<()> {
+    check_owner(&p.key, owner)?;
+    check_owner(&p.program_dir, owner)?;
+    if p.images_dir.exists() {
+        check_owner(&p.images_dir, owner)?;
+    }
+    if let Some(parent) = p.staging.parent().filter(|d| d.exists()) {
+        check_owner(parent, owner)?;
+    }
+    Ok(())
+}
+
 /// Install the latest release when it is newer than what is installed.
 /// `install` runs the staged installer; nothing reaches it unchecked.
 pub fn run(p: &Paths, install: impl FnOnce(&Staged) -> Result<()>) -> Result<Outcome> {
     if let Some(owner) = p.owner {
-        crate::config::root_only(&p.key, owner)?;
-        crate::config::root_only(&p.program_dir, owner)?;
+        check_owner_paths(p, owner, crate::config::root_only)?;
     }
     let key = std::fs::read_to_string(&p.key).with_context(|| format!("read {}", p.key.display()))?;
     let m: Manifest = serde_json::from_slice(&read_limited(&p.releases.join("latest.json"), MAX_MANIFEST_BYTES)?).context("parse latest.json")?;
@@ -187,7 +198,8 @@ pub fn run(p: &Paths, install: impl FnOnce(&Staged) -> Result<()>) -> Result<Out
 
 /// Unpack what was signed into root's directory and bring the images in.
 fn stage(p: &Paths, package: &[u8], version: &str) -> Result<Staged> {
-    if p.staging.exists() {
+    if let Ok(meta) = std::fs::symlink_metadata(&p.staging) {
+        ensure!(!meta.file_type().is_symlink(), "{} must not be a symlink", p.staging.display());
         std::fs::remove_dir_all(&p.staging)?;
     }
     if let Some(parent) = p.staging.parent() {

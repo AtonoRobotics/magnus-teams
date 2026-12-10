@@ -21,6 +21,7 @@ const EXEC_LIMIT_SECS: Duration = Duration::from_secs(120);
 #[cfg(target_os = "macos")]
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const RETRY_DELAY_SECS: Duration = Duration::from_secs(2);
+const CONNECT_TIMEOUT_SECS: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT_SECS: Duration = Duration::from_secs(60);
 
 /// The folders the person granted, each resolved once at startup.
@@ -37,6 +38,9 @@ impl Folders {
             let real = p.canonicalize().with_context(|| format!("{}", p.display()))?;
             if !real.is_dir() || real.parent().is_none() {
                 bail!("{} cannot be granted", real.display());
+            }
+            if real.to_string_lossy().chars().any(char::is_control) {
+                bail!("{} contains control characters and cannot be granted", real.display());
             }
             v.push(real);
         }
@@ -123,13 +127,34 @@ async fn job_result(job: &Value, folders: &Folders, bwrap: &Path) -> Result<Stri
     }
 }
 
-fn read(path: &Path) -> Result<String> {
-    let size = std::fs::metadata(path).with_context(|| path.display().to_string())?.len();
-    if size > MAX_FILE_BYTES {
-        bail!("{} is {size} bytes, over the limit of {MAX_FILE_BYTES}", path.display());
+fn read_regular_limited(path: &Path, limit: u64) -> Result<std::result::Result<Vec<u8>, u64>> {
+    use std::io::Read;
+    let meta = std::fs::metadata(path).with_context(|| path.display().to_string())?;
+    if !meta.is_file() {
+        bail!("{} is not a regular file", path.display());
     }
+    if meta.len() > limit {
+        return Ok(Err(meta.len()));
+    }
+    let f = std::fs::File::open(path).with_context(|| path.display().to_string())?;
+    if !f.metadata().with_context(|| path.display().to_string())?.is_file() {
+        bail!("{} is not a regular file", path.display());
+    }
+    let mut buf = Vec::new();
+    f.take(limit + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > limit {
+        return Ok(Err(buf.len() as u64));
+    }
+    Ok(Ok(buf))
+}
+
+fn read(path: &Path) -> Result<String> {
+    let bytes = match read_regular_limited(path, MAX_FILE_BYTES)? {
+        Ok(b) => b,
+        Err(size) => bail!("{} is {size} bytes, over the limit of {MAX_FILE_BYTES}", path.display()),
+    };
     // Within what one answer may carry, and saying so where cut.
-    Ok(magnus_local_proto::cut(&String::from_utf8_lossy(&std::fs::read(path)?)))
+    Ok(magnus_local_proto::cut(&String::from_utf8_lossy(&bytes)))
 }
 
 /// A file Magnus made, for the person to download: its whole bytes as
@@ -138,14 +163,10 @@ fn read(path: &Path) -> Result<String> {
 fn download(path: &Path) -> Result<String> {
     use base64::Engine;
     use magnus_local_proto::{MAX_DOWNLOAD_BYTES, TOO_LARGE};
-    let size = std::fs::metadata(path).with_context(|| path.display().to_string())?.len();
-    if size > MAX_DOWNLOAD_BYTES as u64 {
-        bail!("{TOO_LARGE} {} is {size} bytes, over the {MAX_DOWNLOAD_BYTES} one download may be", path.display());
-    }
-    let bytes = std::fs::read(path)?;
-    if bytes.len() > MAX_DOWNLOAD_BYTES {
-        bail!("{TOO_LARGE} {} is {} bytes, over the {MAX_DOWNLOAD_BYTES} one download may be", path.display(), bytes.len());
-    }
+    let bytes = match read_regular_limited(path, MAX_DOWNLOAD_BYTES as u64)? {
+        Ok(b) => b,
+        Err(size) => bail!("{TOO_LARGE} {} is {size} bytes, over the {MAX_DOWNLOAD_BYTES} one download may be", path.display()),
+    };
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
@@ -176,45 +197,39 @@ fn delete(path: &Path) -> Result<String> {
     Ok(format!("deleted {}", path.display()))
 }
 
-/// Runs a command inside OS-enforced confinement: Linux `bwrap` namespaces,
-/// macOS `sandbox-exec` Seatbelt `(deny default)`, or Windows Job Object +
-/// privilege-stripped isolated sandbox home.
-#[cfg_attr(target_os = "windows", allow(unused_variables))]
+/// Runs a command inside OS-enforced confinement: Linux `bwrap` namespaces or
+/// macOS `sandbox-exec` Seatbelt `(deny default)`. Fails closed on Windows
+/// and unsupported platforms.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_variables))]
 async fn exec(command: &str, cwd: &Path, folders: &Folders, bwrap: &Path, network: bool) -> Result<String> {
-    #[cfg(target_os = "windows")]
+    confine::ensure_exec_supported(std::env::consts::OS)?;
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new(bwrap);
+        c.args(confine::bubblewrap_args(cwd, folders, command, network));
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new(SANDBOX_EXEC);
+        c.args(["-p", &confine::seatbelt_profile(folders, network), "/bin/sh", "-c", command]).current_dir(cwd);
+        c
+    };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        return confine::windows::exec_confined(command, cwd, folders, network, EXEC_LIMIT_SECS).await;
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        #[cfg(target_os = "linux")]
-        let mut cmd = {
-            let mut c = tokio::process::Command::new(bwrap);
-            c.args(confine::bubblewrap_args(cwd, folders, command, network));
-            c
-        };
-        #[cfg(target_os = "macos")]
-        let mut cmd = {
-            let mut c = tokio::process::Command::new(SANDBOX_EXEC);
-            c.args(["-p", &confine::seatbelt_profile(folders, network), "/bin/sh", "-c", command]).current_dir(cwd);
-            c
-        };
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        bail!("commands cannot be confined on this operating system yet, so they do not run");
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", cwd).stdin(Stdio::null()).kill_on_drop(true);
-            let out = tokio::time::timeout(EXEC_LIMIT_SECS, cmd.output())
-                .await
-                .map_err(|_| anyhow!("the command ran past {EXEC_LIMIT_SECS:?} and was stopped"))?
-                .context("the confinement did not start")?;
-            let text = output_text(&out.stdout, &out.stderr);
-            if !out.status.success() {
-                bail!("exit {}: {text}", out.status.code().unwrap_or(-1));
-            }
-            Ok(text)
+        cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", cwd).stdin(Stdio::null()).kill_on_drop(true);
+        let out = tokio::time::timeout(EXEC_LIMIT_SECS, cmd.output())
+            .await
+            .map_err(|_| anyhow!("the command ran past {EXEC_LIMIT_SECS:?} and was stopped"))?
+            .context("the confinement did not start")?;
+        let text = output_text(&out.stdout, &out.stderr);
+        if !out.status.success() {
+            bail!("exit {}: {text}", out.status.code().unwrap_or(-1));
         }
+        Ok(text)
     }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    bail!("commands cannot be confined on {} yet, so they do not run", std::env::consts::OS)
 }
 
 /// A command's output and errors as its answer's words: within what one
@@ -225,10 +240,15 @@ pub(crate) fn output_text(stdout: &[u8], stderr: &[u8]) -> String {
     magnus_local_proto::cut(&text)
 }
 
+fn build_http_client(trust: &Trust) -> Result<reqwest::Client> {
+    let builder = reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT_SECS).timeout(REQUEST_TIMEOUT_SECS).redirect(reqwest::redirect::Policy::none());
+    Ok(tls::apply(builder, trust)?.build()?)
+}
+
 /// Connects and works through jobs one at a time until the process ends.
 /// One at a time also means no job's symlink can race another job's check.
 pub async fn serve(cfg: Config) -> Result<()> {
-    let http = tls::apply(reqwest::Client::builder().timeout(REQUEST_TIMEOUT_SECS), &cfg.trust)?.build()?;
+    let http = build_http_client(&cfg.trust)?;
     // The system names the rules its folders' paths follow.
     let register = json!({ "name": cfg.name, "mode": cfg.mode, "folders": cfg.folders.list(), "os": std::env::consts::OS });
     let reply: Value = http.post(format!("{}/v1/local/computers", cfg.server)).bearer_auth(&cfg.token).json(&register).send().await?.error_for_status()?.json().await?;
@@ -440,5 +460,67 @@ mod tests {
         assert!(args.contains(&"--unshare-all".to_string()));
         let binds: Vec<&String> = args.windows(2).filter(|w| w[0] == "--bind").map(|w| &w[1]).collect();
         assert_eq!(binds, vec![&granted.display().to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folders_reject_control_characters() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad\ndir");
+        std::fs::create_dir(&bad).unwrap();
+        let err = Folders::new(&[bad]).unwrap_err();
+        assert!(err.to_string().contains("control characters"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_and_download_refuse_non_regular_files() {
+        let (_d, granted, _o, _f) = setup();
+        let sub = granted.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        assert!(read(&sub).unwrap_err().to_string().contains("not a regular file"));
+        assert!(download(&sub).unwrap_err().to_string().contains("not a regular file"));
+
+        let fifo = granted.join("pipe");
+        let st = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
+        assert!(st.success());
+        assert!(read(&fifo).unwrap_err().to_string().contains("not a regular file"));
+        assert!(download(&fifo).unwrap_err().to_string().contains("not a regular file"));
+    }
+
+    #[tokio::test]
+    async fn http_client_refuses_redirects_so_bearer_tokens_are_not_forwarded() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let target_hits = Arc::new(AtomicUsize::new(0));
+        let hits_clone = target_hits.clone();
+        let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = l2.local_addr().unwrap();
+        let s2 = tokio::spawn(async move {
+            while let Ok((mut s, _)) = l2.accept().await {
+                hits_clone.fetch_add(1, Ordering::SeqCst);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok").await;
+            }
+        });
+
+        let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr1 = l1.local_addr().unwrap();
+        let s1 = tokio::spawn(async move {
+            if let Ok((mut s, _)) = l1.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let reply = format!("HTTP/1.1 302 Found\r\nLocation: http://{addr2}/leak\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                let _ = s.write_all(reply.as_bytes()).await;
+            }
+        });
+
+        let client = build_http_client(&Trust::PublicRoots).unwrap();
+        let resp = client.get(format!("http://{addr1}/start")).bearer_auth("secret-token").send().await.unwrap();
+        assert_eq!(resp.status(), reqwest::StatusCode::FOUND);
+        assert_eq!(target_hits.load(Ordering::SeqCst), 0);
+        s1.abort();
+        s2.abort();
     }
 }

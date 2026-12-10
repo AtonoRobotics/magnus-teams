@@ -54,6 +54,7 @@ pub fn run(netns: &Path, uid: u32, socket_gid: u32, proxy: &Path, pids: &[i32]) 
         check(libc::setgroups(groups.len(), groups.as_ptr()), "setgroups")?;
         check(libc::setresgid(uid, uid, uid), "setgid")?;
         check(libc::setresuid(uid, uid, uid), "setuid")?;
+        check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), "no_new_privs")?;
     }
     let watched = pids.to_vec();
     std::thread::spawn(move || loop {

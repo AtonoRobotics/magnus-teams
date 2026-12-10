@@ -293,7 +293,7 @@ async fn display(State(k): K, h: HeaderMap, Path(id): Path<String>, ws: WebSocke
     let Some(person) = ticket.and_then(|t| super::takeover::redeem(t, &id)) else {
         return Ok(crate::api::err(StatusCode::FORBIDDEN, "that ticket is not valid"));
     };
-    if h.contains_key("authorization") && who(&k, &h).await.map(|p| p.id != person).unwrap_or(true) {
+    if (h.contains_key("authorization") || crate::api::credential(&h).is_some()) && who(&k, &h).await.map(|p| p.id != person).unwrap_or(true) {
         return Ok(crate::api::err(StatusCode::FORBIDDEN, "that ticket is not yours"));
     }
     let deflate = super::display::wants_deflate(offered);
@@ -302,4 +302,37 @@ async fn display(State(k): K, h: HeaderMap, Path(id): Path<String>, ws: WebSocke
         Ok(stream) => ws.protocols(super::display::PROTOCOLS).on_upgrade(move |socket| super::display::carry(socket, stream, deflate, id, cut)),
         Err(e) => answered(Err(e)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::admin_app::tests::server_with;
+    use crate::api::SESSION_COOKIE;
+    use axum::Router;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn display_rejects_mismatched_session_cookie_with_403() {
+        let s = server_with("", |_| Router::new()).await;
+        let mo_cookie = s.token("mo").await;
+        let ticket = crate::computer::takeover::issue_for_test("c1", "sam");
+        let host = s.base.trim_start_matches("http://");
+        let mut sock = tokio::net::TcpStream::connect(host).await.unwrap();
+        let protocols = format!("{}{ticket}, {}", crate::computer::takeover::TICKET_PROTOCOL_PREFIX, crate::computer::takeover::DISPLAY_PROTOCOL);
+        let req = format!(
+            "GET /v1/computers/c1/display HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {protocols}\r\nCookie: {SESSION_COOKIE}={mo_cookie}\r\n\r\n"
+        );
+        sock.write_all(req.as_bytes()).await.unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            if sock.read(&mut byte).await.unwrap() == 0 {
+                break;
+            }
+            head.push(byte[0]);
+        }
+        let text = String::from_utf8_lossy(&head);
+        assert!(text.starts_with("HTTP/1.1 403"), "expected 403 Forbidden for mismatched cookie, got:\n{text}");
+        s.done().await;
+    }
 }

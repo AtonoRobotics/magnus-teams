@@ -127,6 +127,23 @@ class VoiceServerTest(unittest.TestCase):
         self.assertIn('"-t", str(MAX_DECODE_SECS)', src)
         self.assertIn("timeout=FFMPEG_TIMEOUT_SECS", src)
 
+    def test_speak_rejects_non_object_json(self):
+        for payload in (b"[]", b'"hi"', b"123", b"null"):
+            st, _ = self.req("POST", "/speak", body=payload, headers={"Content-Length": str(len(payload))})
+            self.assertEqual(st, 400, f"payload {payload!r} should return 400")
+
+    def test_ipv4_mapped_ipv6_client_matches_ipv4_allowlist(self):
+        handler = server.Voice.__new__(server.Voice)
+        handler.headers = {}
+        handler.client_address = ("::ffff:127.0.0.1", 12345)
+        self.assertTrue(handler.allowed_here())
+        handler.client_address = ("::ffff:10.0.0.9", 12345)
+        self.assertFalse(handler.allowed_here())
+
+    def test_handler_sets_socket_timeout(self):
+        self.assertEqual(server.Voice.timeout, server.SOCKET_TIMEOUT_SECS)
+        self.assertGreater(server.Voice.timeout, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

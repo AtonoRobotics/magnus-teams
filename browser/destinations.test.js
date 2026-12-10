@@ -52,3 +52,37 @@ describe('proxy connect()', () => {
     assert.ok(Date.now() - t0 < 5000, 'hung instead of erroring');
   });
 });
+
+describe('proxy port validation', () => {
+  let proxy;
+  let proxyPort;
+  before(async () => {
+    proxy = policy([]).proxy();
+    await new Promise(r => proxy.listen(0, '127.0.0.1', r));
+    proxyPort = proxy.address().port;
+  });
+  after(() => proxy.close());
+
+  function rawRequest(payload) {
+    return new Promise((resolve, reject) => {
+      const sock = net.connect(proxyPort, '127.0.0.1', () => sock.write(payload));
+      const chunks = [];
+      sock.on('data', d => chunks.push(d));
+      sock.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      sock.on('error', reject);
+    });
+  }
+
+  it('refuses invalid CONNECT ports without crashing', async () => {
+    for (const target of ['example.com:0', 'example.com:99999']) {
+      const reply = await rawRequest(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+      assert.match(reply, /^HTTP\/1\.1 403 Forbidden\r\n/);
+      assert.match(reply, /bad CONNECT target/);
+    }
+  });
+
+  it('returns 400 for out-of-range HTTP proxy port 0', async () => {
+    const reply = await rawRequest('GET http://example.com:0/ HTTP/1.1\r\nHost: example.com:0\r\nConnection: close\r\n\r\n');
+    assert.match(reply, /^HTTP\/1\.1 400 /);
+  });
+});

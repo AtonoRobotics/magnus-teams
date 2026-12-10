@@ -16,6 +16,7 @@ const UPSTREAM_WAIT_SECS: Duration = Duration::from_secs(300);
 const MAX_HEAD_BYTES: usize = 64 << 10;
 const MAX_BODY_BYTES: u64 = 256 << 20;
 const MAX_PAGE_BYTES: usize = 2 << 20;
+const MAX_PAGE_ASSETS_PER_PAGE: usize = 64;
 const COPY_BUFFER_BYTES: usize = 64 << 10;
 const HOP_BY_HOP: [&str; 8] = ["connection", "proxy-connection", "proxy-authorization", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade"];
 
@@ -29,6 +30,10 @@ impl Head {
     fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
+}
+
+fn is_tchar(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
 }
 
 async fn read_head(from: &mut (impl AsyncBufRead + Unpin)) -> Result<Option<Head>> {
@@ -53,13 +58,21 @@ async fn read_head(from: &mut (impl AsyncBufRead + Unpin)) -> Result<Option<Head
     let request_line = lines.next().unwrap_or_default();
     anyhow::ensure!(!request_line.contains('\r'), "a bare CR in a request head");
     let mut first = request_line.split(' ');
-    let (Some(method), Some(target), Some(_)) = (first.next(), first.next(), first.next()) else { bail!("not an HTTP request") };
+    let (Some(method), Some(target), Some(version), None) = (first.next(), first.next(), first.next(), first.next()) else { bail!("not an HTTP request") };
+    anyhow::ensure!(!method.is_empty() && method.bytes().all(is_tchar), "a bad HTTP method");
+    anyhow::ensure!(!target.is_empty() && target.bytes().all(|b| (0x21..=0x7e).contains(&b)), "a bad HTTP target");
+    anyhow::ensure!(matches!(version, "HTTP/1.1" | "HTTP/1.0"), "an unsupported HTTP version");
     let mut headers = Vec::new();
     for line in lines {
         anyhow::ensure!(!line.contains('\r'), "a bare CR in a request head");
-        if let Some((n, v)) = line.split_once(':') {
-            headers.push((n.trim().to_string(), v.trim().to_string()));
+        if line.is_empty() {
+            continue;
         }
+        let Some((n, v)) = line.split_once(':') else { bail!("a malformed HTTP header") };
+        anyhow::ensure!(!n.is_empty() && n.bytes().all(is_tchar), "a bad HTTP header name");
+        let val = v.trim();
+        anyhow::ensure!(!val.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f), "a control character in an HTTP header");
+        headers.push((n.to_string(), val.to_string()));
     }
     Ok(Some(Head { method: method.to_string(), target: target.to_string(), headers }))
 }
@@ -109,18 +122,49 @@ async fn respond(to: &mut (impl AsyncWrite + Unpin), status: &str, extra: &str, 
     Ok(())
 }
 
-fn host_and_port(authority: &str, default_port: u16) -> Option<(String, u16)> {
-    match authority.rsplit_once(':') {
-        Some((h, p)) if !h.ends_with(']') || p.parse::<u16>().is_ok() => Some((h.trim_matches(['[', ']']).to_string(), p.parse().ok()?)),
-        _ => Some((authority.trim_matches(['[', ']']).to_string(), default_port)),
+fn parse_port(raw: &str) -> Option<u16> {
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
+    let port: u16 = raw.parse().ok()?;
+    (port >= 1).then_some(port)
+}
+
+fn host_and_port(authority: &str, default_port: u16) -> Option<(String, u16)> {
+    if default_port == 0 {
+        return None;
+    }
+    if let Some(after_open) = authority.strip_prefix('[') {
+        let (host, rest) = after_open.split_once(']')?;
+        host.parse::<std::net::Ipv6Addr>().ok()?;
+        let port = if rest.is_empty() { default_port } else { parse_port(rest.strip_prefix(':')?)? };
+        return Some((host.to_string(), port));
+    }
+    if authority.contains(['[', ']']) {
+        return None;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => {
+            if h.contains(':') {
+                return None;
+            }
+            (h, parse_port(p)?)
+        }
+        None => (authority, default_port),
+    };
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) {
+        return None;
+    }
+    Some((host.to_string(), port))
 }
 
 pub(super) async fn serve_connection(proxy: Arc<Proxy>, computer: String, conn: UnixStream) -> Result<()> {
     let mut stream = BufReader::new(conn);
     let Some(first) = read_head(&mut stream).await? else { return Ok(()) };
     if first.method == "CONNECT" {
-        let Some((host, port)) = host_and_port(&first.target, 443) else { bail!("a bad CONNECT target") };
+        let Some((host, port)) = host_and_port(&first.target, 443) else {
+            return respond(&mut stream, "400 Bad Request", "", "a bad CONNECT target\n").await;
+        };
         stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await?;
         stream.flush().await?;
         // The CA is unavailable while the vault is sealed: nothing leaves then.
@@ -345,7 +389,14 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
                 entry.insert(h);
             }
             drop(learned);
-            proxy.page_assets.lock().unwrap_or_else(|e| e.into_inner()).entry(page).or_default().extend(assets);
+            let mut page_assets = proxy.page_assets.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = page_assets.entry(page).or_default();
+            for url in assets {
+                if entry.len() >= MAX_PAGE_ASSETS_PER_PAGE {
+                    break;
+                }
+                entry.insert(url);
+            }
         }
     } else if let Some(pid) = asset_page {
         if is_script_or_css && !seen.is_empty() {
@@ -441,5 +492,30 @@ mod tests {
         assert_eq!(host_and_port("a.test:8443", 443), Some(("a.test".to_string(), 8443)));
         assert_eq!(host_and_port("a.test", 443), Some(("a.test".to_string(), 443)));
         assert_eq!(host_and_port("[::1]:8080", 443), Some(("::1".to_string(), 8080)));
+    }
+
+    #[tokio::test]
+    async fn read_head_rejects_smuggled_lines_and_bad_headers() {
+        for bad in [
+            &b"GET / HTTP/1.1 extra\r\nHost: a.test\r\n\r\n"[..],
+            &b"GET / HTTP/2.0\r\nHost: a.test\r\n\r\n"[..],
+            &b"BAD\x00METHOD / HTTP/1.1\r\nHost: a.test\r\n\r\n"[..],
+            &b"GET /\x7fbad HTTP/1.1\r\nHost: a.test\r\n\r\n"[..],
+            &b"GET / HTTP/1.1\r\nHost : a.test\r\n\r\n"[..],
+            &b"GET / HTTP/1.1\r\nHost: a.test\r\nno-colon-here\r\n\r\n"[..],
+            &b"GET / HTTP/1.1\r\nHost: a.test\r\nX-Ctrl: ok\x00bad\r\n\r\n"[..],
+        ] {
+            let mut reader = BufReader::new(bad);
+            assert!(read_head(&mut reader).await.is_err(), "expected error for {:?}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn host_and_port_handles_ipv6_and_rejects_invalid_authorities() {
+        assert_eq!(host_and_port("[::1]", 443), Some(("::1".to_string(), 443)));
+        assert_eq!(host_and_port("[::1]:8080", 443), Some(("::1".to_string(), 8080)));
+        for bad in ["", ":443", "a.test:0", "a.test:+443", "2001:db8::1", "[::1]:0", "[]", "a.test/evil:443", "a.test\r\n:443", "user@a.test:443", "[not-ip]:443"] {
+            assert_eq!(host_and_port(bad, 443), None, "expected None for {bad:?}");
+        }
     }
 }

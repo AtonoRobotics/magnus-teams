@@ -185,23 +185,46 @@ pub(super) const CONTROL_TIMEOUT_SECS: Duration = Duration::from_secs(20);
 /// Poll interval while waiting for a bounded OS control subprocess.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 const SUBPROCESS_POLL_MS: Duration = Duration::from_millis(25);
+/// Maximum bytes kept from stdout or stderr of an OS control subprocess.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const MAX_CONTROL_OUTPUT_BYTES: usize = 1024 * 1024;
+/// Chunk size when draining child stdout/stderr pipes.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const PIPE_CHUNK_BYTES: usize = 8192;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn drain_pipe(mut pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let mut chunk = [0u8; PIPE_CHUNK_BYTES];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let room = MAX_CONTROL_OUTPUT_BYTES.saturating_sub(out.len());
+                    if room > 0 {
+                        out.extend_from_slice(&chunk[..n.min(room)]);
+                    }
+                }
+            }
+        }
+        out
+    })
+}
 
 /// Runs `cmd` with stdin closed and kills + reaps it if it runs past `timeout`.
+/// Drains `stdout` and `stderr` concurrently so subprocesses producing >64 KiB
+/// never deadlock on full OS pipe buffers.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn run_bounded(cmd: &mut std::process::Command, timeout: Duration) -> std::io::Result<std::process::Output> {
-    use std::io::Read;
     let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()?;
+    let out_reader = child.stdout.take().map(drain_pipe);
+    let err_reader = child.stderr.take().map(drain_pipe);
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.try_wait()? {
-            let mut stdout = Vec::new();
-            let mut stderr = Vec::new();
-            if let Some(mut s) = child.stdout.take() {
-                let _ = s.read_to_end(&mut stdout);
-            }
-            if let Some(mut s) = child.stderr.take() {
-                let _ = s.read_to_end(&mut stderr);
-            }
+            let stdout = out_reader.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
+            let stderr = err_reader.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
             return Ok(std::process::Output { status, stdout, stderr });
         }
         if Instant::now() >= deadline {

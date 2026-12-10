@@ -54,6 +54,11 @@ fn issue(computer: &str, person: &str) -> String {
     ticket
 }
 
+#[cfg(test)]
+pub(super) fn issue_for_test(computer: &str, person: &str) -> String {
+    issue(computer, person)
+}
+
 /// The person a ticket was issued to. A presented ticket is spent, whatever
 /// else is wrong with it.
 pub(super) fn redeem(raw: &str, computer: &str) -> Option<String> {

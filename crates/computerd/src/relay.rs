@@ -5,7 +5,7 @@
 
 use anyhow::{bail, Context, Result};
 use std::ffi::CString;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -19,6 +19,10 @@ pub const DISPLAY_PORT: u32 = 5900;
 pub const VSOCK_IN_JAIL: &str = "/v.sock";
 const STDIN: i32 = 0;
 const STDOUT: i32 = 1;
+const HANDSHAKE_TIMEOUT_SECS: Duration = Duration::from_secs(10);
+const MAX_ACK_BYTES: u64 = 256;
+const API_CALL_TIMEOUT_SECS: Duration = Duration::from_secs(60);
+const MAX_API_STATUS_BYTES: u64 = 4096;
 
 fn check(rc: i32, what: &str) -> Result<()> {
     if rc != 0 {
@@ -37,6 +41,7 @@ fn confine(root: &Path, uid: u32) -> Result<()> {
         check(libc::setgroups(0, std::ptr::null()), "setgroups")?;
         check(libc::setresgid(uid, uid, uid), "setgid")?;
         check(libc::setresuid(uid, uid, uid), "setuid")?;
+        check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), "no_new_privs")?;
     }
     Ok(())
 }
@@ -49,16 +54,27 @@ fn send_connect(to: &mut impl Write, port: u32) -> std::io::Result<()> {
     to.write_all(format!("CONNECT {port}\n").as_bytes())
 }
 
-fn connect_guest(port: u32) -> Result<(UnixStream, BufReader<UnixStream>)> {
-    let mut guest = UnixStream::connect(VSOCK_IN_JAIL).context("reach the computer")?;
+fn handshake_guest(mut guest: UnixStream, port: u32, timeout: Duration) -> Result<(UnixStream, BufReader<UnixStream>)> {
+    guest.set_read_timeout(Some(timeout))?;
+    guest.set_write_timeout(Some(timeout))?;
     send_connect(&mut guest, port)?;
     let mut reader = BufReader::new(guest.try_clone()?);
     let mut ack = String::new();
-    reader.read_line(&mut ack)?;
+    (&mut reader).take(MAX_ACK_BYTES).read_line(&mut ack)?;
+    if !ack.ends_with('\n') {
+        bail!("the guest handshake line was incomplete or too long");
+    }
     if !ack.starts_with("OK") {
         bail!("the guest agent is not listening");
     }
+    guest.set_read_timeout(None)?;
+    guest.set_write_timeout(None)?;
     Ok((guest, reader))
+}
+
+fn connect_guest(port: u32) -> Result<(UnixStream, BufReader<UnixStream>)> {
+    let guest = UnixStream::connect(VSOCK_IN_JAIL).context("reach the computer")?;
+    handshake_guest(guest, port, HANDSHAKE_TIMEOUT_SECS)
 }
 
 /// Runs with the client's connection as stdin and stdout.
@@ -103,10 +119,15 @@ fn api_call(method: &str, path: &str, body: &str) -> Result<()> {
             Err(_) => std::thread::sleep(API_POLL_MS),
         }
     };
+    s.set_read_timeout(Some(API_CALL_TIMEOUT_SECS))?;
+    s.set_write_timeout(Some(API_CALL_TIMEOUT_SECS))?;
     write!(s, "{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len())?;
-    let mut reader = BufReader::new(s);
+    let mut reader = BufReader::new(s.take(MAX_API_STATUS_BYTES));
     let mut status = String::new();
     reader.read_line(&mut status)?;
+    if !status.ends_with('\n') {
+        bail!("firecracker status line was incomplete or too long for {method} {path}");
+    }
     if !status.split_whitespace().nth(1).is_some_and(|c| c.starts_with('2')) {
         bail!("firecracker refused {method} {path}: {}", status.trim());
     }
@@ -153,5 +174,32 @@ mod tests {
         let mut to = Writes::default();
         send_connect(&mut to, GUEST_PORT).unwrap();
         assert_eq!(to.0, vec![b"CONNECT 52\n".to_vec()], "the line went in pieces, and Firecracker drops a stream whose line is cut");
+    }
+
+    #[test]
+    fn handshake_guest_rejects_oversized_ack_and_timeout_and_preserves_trailing_bytes() {
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let huge = format!("OK {}", "x".repeat(512));
+        b.write_all(huge.as_bytes()).unwrap();
+        b.shutdown(Shutdown::Write).unwrap();
+        let err = handshake_guest(a, GUEST_PORT, Duration::from_secs(1)).unwrap_err();
+        assert!(err.to_string().contains("incomplete or too long"), "{err:#}");
+        drop(b);
+
+        let (a, _b) = UnixStream::pair().unwrap();
+        let err = handshake_guest(a, GUEST_PORT, Duration::from_millis(100)).unwrap_err();
+        assert!(!err.to_string().is_empty(), "{err:#}");
+
+        let (a, mut b) = UnixStream::pair().unwrap();
+        b.write_all(b"OK 52\nhello-payload\n").unwrap();
+        b.shutdown(Shutdown::Write).unwrap();
+        let (_guest, mut reader) = handshake_guest(a, GUEST_PORT, Duration::from_secs(1)).unwrap();
+        let mut req = [0u8; 11];
+        b.read_exact(&mut req).unwrap();
+        assert_eq!(&req, b"CONNECT 52\n");
+        drop(b);
+        let mut rest = String::new();
+        reader.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "hello-payload\n");
     }
 }

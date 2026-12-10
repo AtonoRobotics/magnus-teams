@@ -8,13 +8,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 /// How often, and how many times, a starting sidecar's socket is tried.
 const START_POLL_MS: Duration = Duration::from_millis(100);
 const START_TRIES: u32 = 100;
 /// The longest one browser request may take to answer.
 const ANSWER_WAIT_SECS: Duration = Duration::from_secs(90);
+/// Largest one-line JSON reply accepted from the browser sidecar.
+const MAX_BROWSER_REPLY_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The browser sidecar's settings (`[browser]`).
 #[derive(Deserialize, Clone, Debug)]
@@ -100,13 +102,7 @@ impl Browser {
         let s = tokio::net::UnixStream::connect(&self.socket).await?;
         let (r, mut w) = s.into_split();
         w.write_all(format!("{req}\n").as_bytes()).await?;
-        let mut line = String::new();
-        tokio::time::timeout(ANSWER_WAIT_SECS, BufReader::new(r).read_line(&mut line)).await.map_err(|_| anyhow!("the browser did not answer in time"))??;
-        let v: Value = serde_json::from_str(&line).map_err(|_| anyhow!("the browser sent an unreadable answer"))?;
-        if let Some(e) = v["error"].as_str() {
-            return Err(anyhow!("{e}"));
-        }
-        Ok(v)
+        read_reply(r, MAX_BROWSER_REPLY_BYTES).await
     }
 
     pub async fn close(&self, run: &str) {
@@ -126,9 +122,22 @@ impl Browser {
     }
 }
 
+async fn read_reply(r: impl tokio::io::AsyncRead + Unpin, limit: u64) -> Result<Value> {
+    let mut line = String::new();
+    tokio::time::timeout(ANSWER_WAIT_SECS, BufReader::new(r.take(limit)).read_line(&mut line)).await.map_err(|_| anyhow!("the browser did not answer in time"))??;
+    anyhow::ensure!(!line.is_empty(), "the browser closed the connection");
+    anyhow::ensure!(line.ends_with('\n'), "the browser's answer was cut short or longer than {limit} bytes");
+    let v: Value = serde_json::from_str(&line).map_err(|_| anyhow!("the browser sent an unreadable answer"))?;
+    if let Some(e) = v["error"].as_str() {
+        return Err(anyhow!("{e}"));
+    }
+    Ok(v)
+}
+
 #[cfg(test)]
 mod jail_tests {
-    use super::check_jail;
+    use super::{check_jail, read_reply};
+    use serde_json::json;
     use std::path::Path;
 
     #[test]
@@ -136,5 +145,17 @@ mod jail_tests {
         assert!(check_jail(Path::new("/nonexistent/bwrap")).is_err(), "a missing jail passed");
         assert!(check_jail(Path::new("/usr/bin/false")).is_err(), "a jail that fails to start passed");
         assert!(check_jail(Path::new("/usr/bin/true")).is_ok());
+    }
+
+    #[tokio::test]
+    async fn read_reply_caps_oversized_lines_and_handles_errors() {
+        assert_eq!(read_reply(&b"{\"ok\":true}\n"[..], 1024).await.unwrap(), json!({ "ok": true }));
+        let err = read_reply(&b"{\"error\":\"boom\"}\n"[..], 1024).await.unwrap_err();
+        assert_eq!(err.to_string(), "boom");
+        let eof = read_reply(&b"{\"ok\":true}"[..], 1024).await.unwrap_err();
+        assert!(eof.to_string().contains("cut short or longer than"), "{eof}");
+        let big = vec![b'a'; 256];
+        let over = read_reply(&big[..], 64).await.unwrap_err();
+        assert!(over.to_string().contains("longer than 64 bytes"), "{over}");
     }
 }

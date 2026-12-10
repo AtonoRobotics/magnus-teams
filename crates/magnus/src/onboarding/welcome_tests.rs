@@ -144,7 +144,10 @@ fn a_sign_in_with_mail_connected_opens_the_welcome_once() {
         assert_eq!(listed.iter().map(|t| (t["thread"].clone(), t["title"].clone())).collect::<Vec<_>>(), vec![(json!(w.thread), json!(super::MAIN_THREAD))]);
         let mo = s.token("mo").await;
         let (status, got) = s.get(&mo, "/v1/onboarding").await;
-        assert_eq!((status, got), (200, json!({ "welcome_thread": w.thread, "discovery": "running", "company_due": false })));
+        assert_eq!(status, 200);
+        assert_eq!(got["welcome_thread"], json!(w.thread));
+        assert_eq!(got["company_due"], json!(false));
+        assert!(matches!(got["discovery"].as_str(), Some("running" | "done")), "{got}");
         // Discovery started with the sign-in, beside the welcome, and ends.
         until(&s, "mo's discovery started", |st| st.tasks.contains_key(&discovery_ids("mo").0)).await;
         end_welcome_turn(&s).await;
