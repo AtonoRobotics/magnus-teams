@@ -46,38 +46,34 @@ assert.deepEqual(JSON.parse(JSON.stringify(SheetDoc.read(body))), { sheets: [
 assert.equal(SheetDoc.plain(wb).split("\n")[0], "Item\tCost", "Copy takes its cells as a spreadsheet pastes them");
 assert.deepEqual(SheetDoc.tools.map(t => t[0]).slice(0, 5), ["row", "col", "delrow", "delcol", "sheet"]);
 
-// A presentation: each slide as its layout draws it.
-const deck = { slides: [
-  { layout: "title", title: "Pilot", subtitle: "Two weeks" },
-  { layout: "bullets", title: "Steps", items: ["Book trucks", "Call <depot>"] },
-  { layout: "text", title: "Why", text: "Fuel rose.\nDrivers free." },
-  { layout: "quote", text: "Start small.", subtitle: "Jillian" },
-  { layout: "table", title: "Costs", columns: ["Item", "Cost"], rows: [["Trucks", "1200"]] },
+// A presentation: each slide placed, sized and coloured as its .pptx is
+// (crates/magnus/src/artifact/ooxml/slide_layout.rs), in the theme's colours.
+const run = text => ({ text });
+const deck = { theme: { accent: "#C2410C", heading_font: "Georgia" }, slides: [
+  { layout: "title", title: "Pilot", subtitle: "Two weeks", notes: "Say hello" },
+  { layout: "bullets", title: "Steps", body: [{ runs: [run("Book "), { text: "trucks", bold: true, color: "#C2410C", size: 28 }], bullet: true }, { runs: [run("Call <depot>")], bullet: true, level: 1 }] },
+  { layout: "section", title: "Part two" },
+  { layout: "quote", body: [{ runs: [run("Start small.")] }], subtitle: "Jillian" },
+  { layout: "table", title: "Costs", table: [["Item", "Cost"], ["Trucks", "1200"]] },
+  { layout: "chart", title: "Growth", chart: { kind: "bar", labels: ["Q1", "Q2"], series: [{ name: "Sales", values: [3, 5] }] } },
+  { layout: "stats", title: "In numbers", stats: [{ value: "42", label: "people" }, { value: "3", label: "days" }] },
+  { layout: "blank", background: "#0F172A", shapes: [{ kind: "rounded", x: 10, y: 20, w: 40, h: 25, fill: "#FDE68A", body: [{ runs: [run("Day one")] }] }] },
 ] };
 const shtml = SlideDoc.html(deck);
-assert.equal((shtml.match(/<section class="slide"/g) || []).length, 5);
-assert.ok(shtml.includes('data-layout="bullets"><h1>Steps</h1><ul><li>Book trucks</li><li>Call &lt;depot&gt;</li></ul>'), shtml);
-assert.ok(shtml.includes("<blockquote>Start small.</blockquote>") && shtml.includes("<tr><th>Item</th><th>Cost</th></tr><tr><td>Trucks</td>"), shtml);
-assert.ok(shtml.includes('<span class="n" contenteditable="false">5</span>'), "slides are numbered, not as content");
-
-// Edited slides come back with the layout what they now hold says.
-const slide = (...kids) => E("section", { class: "slide" }, ...kids, E("span", { class: "n" }, "9"));
-const sbody = E("body", {},
-  slide(E("h1", {}, "Pilot"), E("p", { class: "sub" }, "Two weeks")),
-  slide(E("h1", {}, "Steps"), E("ul", {}, E("li", {}, "Book trucks"), E("li", {}, "Call the depot"), E("li", {}, " "))),
-  slide(E("h1", {}, "Why"), E("div", { class: "text" }, E("p", {}, "Fuel rose."), E("p", {}, "Drivers free."))),
-  slide(E("blockquote", {}, "Start small."), E("p", { class: "sub" }, "Jillian")),
-  slide(E("h1", {}, "Costs"), E("table", {}, E("tbody", {}, E("tr", {}, E("th", {}, "Item"), E("th", {}, "Cost")), E("tr", {}, E("td", {}, "Trucks"), E("td", {}, "1300"))))),
-  slide(E("h1", {}, "New"), E("ul", {}, E("li", {}))),
-);
-const back = JSON.parse(JSON.stringify(SlideDoc.read(sbody)));
-assert.deepEqual(back.slides.slice(0, 5), [
-  deck.slides[0],
-  { layout: "bullets", title: "Steps", items: ["Book trucks", "Call the depot"] },
-  deck.slides[2],
-  deck.slides[3],
-  { layout: "table", title: "Costs", columns: ["Item", "Cost"], rows: [["Trucks", "1300"]] },
-]);
-assert.deepEqual(back.slides[5], { layout: "title", title: "New" }, "an added slide with only a title is a title slide");
-assert.match(SlideDoc.plain(deck), /^Pilot\nTwo weeks\n\nSteps\n• Book trucks/);
+assert.equal((shtml.match(/<section class="slide"/g) || []).length, 8);
+assert.ok(shtml.includes('data-role="title" style="left:8%;top:28%;width:84%;height:24%;font-size:calc(44 * var(--pt));font-weight:700'), "a title slide's title is where and as big as PowerPoint draws it");
+assert.ok(shtml.includes("font-family:'Georgia'"), "headings are in the theme's heading font");
+assert.ok(shtml.includes('<p class="pt" data-bullet>Book <strong><span style="color:#C2410C;font-size:calc(28 * var(--pt))">trucks</span></strong></p>'), "a run keeps its look, its size scaled with the slide");
+assert.ok(shtml.includes('data-level="1"') && shtml.includes("Call &lt;depot&gt;"), "points keep their level; words are escaped");
+assert.match(shtml, /data-layout="section"[^>]*style="background:#C2410C;color:#FFFFFF/, "a section slide is the accent, in white");
+assert.ok(shtml.includes("<th style=\"background:#C2410C;color:#FFFFFF\">Item</th>"), "a table's heading row is the accent");
+assert.ok(/data-role="chart"[^>]*data-chart="\{&quot;kind&quot;:&quot;bar&quot;/.test(shtml) && shtml.includes("<rect"), "a chart is drawn and keeps its numbers");
+assert.equal((shtml.match(/data-role="stat"/g) || []).length, 2);
+assert.ok(shtml.includes('data-kind="rounded" data-fill="#FDE68A"') && shtml.includes("left:10%;top:20%;width:40%;height:25%"), "a shape is where it was put");
+assert.ok(shtml.includes('<aside class="notes"><p>Say hello</p></aside>'), "speaker notes are under their slide");
+assert.ok(shtml.includes('<span class="n" contenteditable="false">8</span>'), "slides are numbered, not as content");
+assert.match(SlideDoc.page(deck, "Pilot"), /^<!doctype html>.*<title>Pilot<\/title>.*data-theme="\{&quot;accent&quot;/s);
+assert.equal(SlideDoc.mix("#000000", "#FFFFFF", 0.5), "#808080", "colours mix as the server mixes them");
+assert.match(SlideDoc.plain(deck), /^Pilot\nTwo weeks\n\nSteps\n• Book trucks\n• Call <depot>/);
+assert.deepEqual(SlideDoc.LAYOUTS.map(l => l[0]), ["title", "section", "bullets", "two_column", "picture", "cover", "quote", "table", "chart", "stats", "blank"], "every layout the server has");
 console.log("sheet and slide docs ok");

@@ -17,7 +17,7 @@ pub fn view(name: &str, bytes: &[u8]) -> Option<String> {
     match ext.as_str() {
         "docx" => Some(word(&parts.text("word/document.xml")?)),
         "xlsx" => Some(sheets(&parts)),
-        "pptx" => Some(slides(&parts)),
+        "pptx" => super::slides::read(bytes).map(|d| slides(&d)),
         _ => None,
     }
 }
@@ -305,16 +305,28 @@ fn sheets(parts: &Zip) -> String {
     out
 }
 
-/// Each slide of a deck: its first line as its title, the rest under it.
-fn slides(parts: &Zip) -> String {
+/// Each slide of a deck: its title, then its words, points, table and numbers.
+fn slides(d: &super::slides::Deck) -> String {
     let mut out = String::new();
-    for (i, part) in numbered(parts, "ppt/slides/", "slide").into_iter().enumerate() {
-        let Some(xml) = parts.text(part) else { continue };
-        let lines: Vec<String> = texts_in(&xml, "a:p", "a:t").into_iter().filter(|l| !l.trim().is_empty()).collect();
-        let (title, rest) = lines.split_first().map_or((format!("Slide {}", i + 1), &[][..]), |(t, r)| (t.clone(), r));
+    for (i, s) in d.slides.iter().enumerate() {
+        let title = if s.title.is_empty() { format!("Slide {}", i + 1) } else { s.title.clone() };
         out.push_str(&format!("<section class=\"slide\"><h2>{}</h2>", esc(&title)));
-        for l in rest {
-            out.push_str(&format!("<p>{}</p>", esc(l)));
+        let mut line = |l: &str| out.push_str(&format!("<p>{}</p>", esc(l)));
+        if !s.subtitle.is_empty() {
+            line(&s.subtitle);
+        }
+        for p in s.body.iter().chain(&s.right).chain(s.shapes.iter().flat_map(|sh| &sh.body)) {
+            line(&format!("{}{}", if p.bullet { "\u{2022} " } else { "" }, p.plain()));
+        }
+        for st in &s.stats {
+            line(&format!("{} {}", st.value, st.label));
+        }
+        if !s.table.is_empty() {
+            out.push_str("<table>");
+            for row in &s.table {
+                out.push_str(&format!("<tr>{}</tr>", row.iter().map(|c| format!("<td>{}</td>", esc(c))).collect::<String>()));
+            }
+            out.push_str("</table>");
         }
         out.push_str("</section>");
     }

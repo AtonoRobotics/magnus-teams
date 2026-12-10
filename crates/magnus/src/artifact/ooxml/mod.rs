@@ -3,7 +3,7 @@
 //! file is made on the server with no Office, LibreOffice or python-docx.
 //! Word documents are `docx` (written from `word::Word`, read back by
 //! `word::read`), spreadsheets `xlsx` (`sheet::Workbook`), presentations
-//! `pptx` (`slides::Deck`, written by `ui::deck`). Charts are native Office
+//! `pptx` (`slides::Deck`, written by `pptx`, read by `pptx_read`). Charts are native Office
 //! charts (`chart`). `Parts` is any of the three as the app edits it.
 
 mod chart;
@@ -11,7 +11,10 @@ mod docx;
 pub mod markup;
 pub mod media;
 mod parts;
+pub mod pptx;
+mod pptx_read;
 pub mod sheet;
+pub mod slide_layout;
 pub mod slides;
 pub mod view;
 pub mod word;

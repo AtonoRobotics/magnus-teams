@@ -35,6 +35,18 @@ const STUBS = `
   function sizeComposedFrame(f) { const d = f.contentDocument; if (d && d.body) f.style.height = (d.documentElement.scrollHeight + 4) + "px"; }
   const ArtifactRender = { documentOf: t => "<p>" + t + "</p>" }, RichText = { htmlToMarkdown: h => h }, Magnus = { download: async (p, n) => n };
   const pdfView = () => document.createElement("div"), Panel = { what: null }, drawPanel = () => {}, closePanel = () => {};
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const pt = (text, more = {}) => ({ runs: [{ text }], bullet: true, ...more });
+  const DECK = { theme: { accent: "#C2410C", heading_font: "Georgia" }, slides: [
+    { layout: "title", title: "Talk", subtitle: "Why", notes: "Open warmly" },
+    { layout: "bullets", title: "Why", body: [{ runs: [{ text: "Cost " }, { text: "falls", bold: true, color: "#C2410C", size: 28 }], bullet: true }, pt("Time", { level: 1 }), { runs: [{ text: "Right", italic: true }], align: "right" }] },
+    { layout: "picture", title: "The lodge", picture: PNG, body: [pt("Twelve rooms")] },
+    { layout: "table", title: "Costs", table: [["Item", "Cost"], ["Lodge", "1200"]] },
+    { layout: "chart", title: "Sign-ups", chart: { kind: "bar", labels: ["W1", "W2"], series: [{ name: "People", values: [10, 20.5] }] }, body: [pt("Doubled")] },
+    { layout: "stats", title: "In numbers", stats: [{ value: "42", label: "people" }, { value: "3", label: "days" }] },
+    { layout: "section", title: "Part two" },
+    { layout: "blank", background: "#0F172A", shapes: [{ kind: "rounded", x: 10, y: 20, w: 40, h: 25, fill: "#FDE68A", line: "#C2410C", body: [{ runs: [{ text: "Day one" }] }] }, { kind: "picture", x: 60, y: 50, w: 30, h: 30, src: PNG }] },
+  ] };
   const RICH = [
     { type: "heading", level: 1, runs: [{ text: "Spring Retreat", color: "#1F4E79", size: 28, font: "Georgia" }], align: "center" },
     { type: "para", runs: [{ text: "Plan: " }, { text: "book by Friday", bold: true, highlight: "#FFF2CC" }], align: "justify", fill: "#EAF2FB" },
@@ -49,7 +61,7 @@ const STUBS = `
       { type: "para", runs: [{ text: "Ends here." }] } ] } },
     rich: { artifact: { id: "rich", title: "Retreat", format: "docx", version: 1, changed: "2026-12-10T00:00:00Z" }, word: { blocks: RICH } },
     book: { artifact: { id: "book", title: "Budget", format: "xlsx", version: 1, changed: "2026-12-07T00:00:00Z" }, sheet: { sheets: [{ name: "Budget", rows: [["Item", "Cost"], ["Rent", "100"], ["Power", "50"], ["Total", ""]] }] } },
-    deck: { artifact: { id: "deck", title: "Talk", format: "pptx", version: 1, changed: "2026-12-07T00:00:00Z" }, slides: { slides: [{ layout: "title", title: "Talk", subtitle: "Why" }, { layout: "bullets", title: "Why", items: ["Cost", "Time"] }] } },
+    deck: { artifact: { id: "deck", title: "Talk", format: "pptx", version: 1, changed: "2026-12-07T00:00:00Z" }, slides: DECK },
   };
   const Server = { artifacts: {
     get: async id => JSON.parse(JSON.stringify(FILES[id])),
@@ -59,13 +71,13 @@ const STUBS = `
       redos.push([id, body]);
       if (id === "doc") return { element: { blocks: [{ type: "para", runs: [{ text: "We build the east wing " }, { text: "by March.", bold: true }] }] } };
       if (id === "book") return { element: { cell: "=SUM(B2:B3)" } };
-      return { element: { slides: [{ layout: "bullets", title: "Why now", items: ["Cost falls", "Time saved", "Fewer errors"] }] } };
+      return { element: { slides: [{ layout: "bullets", title: "Why now", body: [{ runs: [{ text: "Cost falls" }], bullet: true }, { runs: [{ text: "Time saved" }], bullet: true }, { runs: [{ text: "Fewer errors" }], bullet: true }] }] } };
     },
   } };`;
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>${ui("base.css")}${ui("chat.css")}</style></head>
 <style>:root { --bg: #1c1c1e; --surface: #2c2c2e; --fg: #f2f2f7; --muted: #a1a1aa; --line: #3a3a3c; --accent: #0a84ff; }</style>
 <body style="margin:0;background:var(--bg);color:var(--fg)"><div id="root" style="width:600px;padding:8px"></div>
-<script>${STUBS}</script>${["word-doc.js", "sheet-doc.js", "slide-doc.js", "artifact-format.js", "artifacts.js"].map(f => `<script>${ui(f)}</script>`).join("")}
+<script>${STUBS}</script>${["word-doc.js", "sheet-doc.js", "slide-doc.js", "slide-edit.js", "artifact-format.js", "artifacts.js"].map(f => `<script>${ui(f)}</script>`).join("")}
 <script>window.open1 = async id => { const r = document.getElementById("root"); r.innerHTML = ""; const v = await Artifacts.view(id); r.innerHTML = v.body; v.after(r); };</script></body></html>`;
 
 const browser = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -202,23 +214,65 @@ await page.locator('[data-art="save"]').click();
 [[id, body]] = await writes();
 assert.deepEqual(body.sheet.sheets[0].rows, [["Item", "Cost"], ["Rent and rates", "100"], ["Power", "50"], ["Total", "=SUM(B2:B3)"]], JSON.stringify(body));
 
-// A presentation: a slide is redone on its own; Save writes its slides.
+// A presentation: drawn as PowerPoint draws it and read back as it was, every
+// slide, run, picture, table, chart, number, shape and note; a slide is
+// redone on its own; the bar lays out, bullets, indents and adds; a shape is
+// dragged; Save writes the slides.
 await page.evaluate(() => { writes.length = 0; redos.length = 0; });
 f = await open("deck");
-await f.locator("li", { hasText: "Time" }).click();
+const frameBody = () => document.querySelector("#root iframe.composed").contentDocument.body;
+assert.deepEqual(await page.evaluate(`SlideDoc.read((${frameBody})())`), await page.evaluate(() => DECK), "the drawn page reads back as the presentation");
+const title = await f.locator('[data-role="title"]').first().boundingBox(), slide = await f.locator("section.slide").first().boundingBox();
+assert.ok(Math.abs((title.x - slide.x) / slide.width - 0.08) < 0.01 && Math.abs((title.y - slide.y) / slide.height - 0.28) < 0.01, `a title is where PowerPoint puts it: ${JSON.stringify([title, slide])}`);
+const sizes = await f.locator('[data-role="title"]').first().evaluate(e => [parseFloat(getComputedStyle(e).fontSize), e.closest("section").getBoundingClientRect().width]);
+assert.ok(Math.abs(sizes[0] - 44 * sizes[1] / 960) < 0.5, `44pt on a 960pt-wide slide: ${sizes}`);
+assert.equal(await f.locator("section.slide").nth(6).evaluate(e => getComputedStyle(e).backgroundColor), "rgb(194, 65, 12)", "a section slide is the accent");
+assert.ok(await f.locator('[data-role="picture"] img').first().evaluate(i => i.complete && i.naturalWidth > 0), "a picture is shown");
+await shoot("editor-slides-open.png");
+await f.locator("p", { hasText: "Time" }).click();
 assert.match(await page.locator('[data-redo="open"]').getAttribute("data-tooltip"), /redo this slide/);
 await page.locator('[data-redo="open"]').click();
 await page.keyboard.press("Enter");
-await f.locator("h1", { hasText: "Why now" }).waitFor({ timeout: 3000 });
+await f.locator('[data-role="title"]', { hasText: "Why now" }).waitFor({ timeout: 3000 });
 [[, sent]] = await page.evaluate(() => redos);
-assert.deepEqual(sent.element, { slides: [{ layout: "bullets", title: "Why", items: ["Cost", "Time"] }] });
-await f.locator("h1", { hasText: "Talk" }).click();
+assert.deepEqual(sent.element, await page.evaluate(() => ({ theme: DECK.theme, slides: [DECK.slides[1]] })), "the slide is sent with the theme it is drawn in");
+// Typing, then a new slide laid out as two columns, a point bulleted and indented.
+await f.locator('[data-role="title"]', { hasText: "Talk" }).click();
 await page.keyboard.press("End");
 await page.keyboard.type(" today");
+await page.locator(".art-insert > summary").click();
+await page.locator('[data-fmt="slide"]').click();
+assert.equal(await f.locator("section.slide").count(), 9);
+await page.keyboard.type("Choices");
+await page.locator("[data-fmt-layout]").focus();
+await page.locator("[data-fmt-layout]").selectOption("two_column");
+await f.locator("section.slide").nth(1).locator('[data-role="body"] p').click();
+await page.keyboard.type("Paper");
+await page.keyboard.press("Tab");
+await f.locator("section.slide").nth(1).locator('[data-role="right"] p').click();
+await page.keyboard.type("Sheet");
+// A box added and dragged by its handle.
+await page.locator(".art-insert > summary").click();
+await page.locator('[data-fmt="rounded"]').click();
+await page.keyboard.type("Note");
+const grip = f.locator("section.slide").nth(1).locator(".shape .move");
+const g = await grip.boundingBox(), sw = (await f.locator("section.slide").nth(1).boundingBox()).width;
+await page.mouse.move(g.x + 6, g.y + 6); await page.mouse.down(); await page.mouse.move(g.x + 6 - sw * 0.2, g.y + 6, { steps: 4 }); await page.mouse.up();
 await shoot("editor-slides.png");
 await page.locator('[data-art="save"]').click();
 [[id, body]] = await writes();
-assert.deepEqual(body.slides.slides.map(s => [s.title, s.items?.length]), [["Talk today", undefined], ["Why now", 3]], JSON.stringify(body));
+const saved = body.slides.slides;
+assert.equal(saved[0].title, "Talk today");
+assert.equal(saved[0].notes, "Open warmly", "speaker notes are kept");
+assert.equal(saved[1].layout, "two_column", JSON.stringify(saved[1]));
+assert.equal(saved[1].title, "Choices");
+assert.deepEqual(saved[1].body, [{ runs: [{ text: "Paper" }], bullet: true, level: 1 }], "a point typed and indented");
+assert.deepEqual(saved[1].right, [{ runs: [{ text: "Sheet" }], bullet: true }]);
+assert.equal(saved[1].shapes?.[0]?.kind, "rounded");
+assert.ok(Math.abs(saved[1].shapes[0].x - 15) < 1.5, `the box was dragged 20% left: ${JSON.stringify(saved[1].shapes)}`);
+assert.deepEqual(saved[1].shapes[0].body, [{ runs: [{ text: "Note" }] }]);
+assert.equal(saved[2].title, "Why now");
+assert.deepEqual(saved.slice(3), await page.evaluate(() => DECK.slides.slice(2)), "the rest is untouched");
 
 // On a touchscreen (the owner's Windows laptop) a tap on the bar formats
 // the words selected in the page too.

@@ -303,6 +303,6 @@ const WordDoc = (() => {
     };
   }
 
-  return { page, html, read, plain, element, hex, SAFE_PICTURE };
+  return { page, html, read, plain, element, hex, SAFE_PICTURE, inline, runsOf, joined };
 })();
 if (typeof module !== "undefined") module.exports = WordDoc;

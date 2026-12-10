@@ -59,6 +59,7 @@ const UI: &[(&str, &str, &[u8])] = &[
     ("word-doc.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/word-doc.js")),
     ("sheet-doc.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/sheet-doc.js")),
     ("slide-doc.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/slide-doc.js")),
+    ("slide-edit.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/slide-edit.js")),
     ("artifact-format.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/artifact-format.js")),
     ("artifacts.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/artifacts.js")),
     ("channels.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/channels.js")),

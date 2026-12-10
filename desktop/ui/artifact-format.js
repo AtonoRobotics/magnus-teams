@@ -6,8 +6,8 @@
 // and undo in its + menu. It acts on the page in the document's frame, whose
 // own scripts are off. A Word document keeps all of it in its .docx; a
 // Markdown file has no colours, pictures or underline, so its bar has none.
-// A spreadsheet's and a presentation's bars are their own (SheetDoc,
-// SlideDoc): rows, columns and sheets; slides and lists.
+// A presentation's bar has its layouts, points, pictures, shapes and
+// colours (SlideEdit); a spreadsheet's is its own (SheetDoc).
 "use strict";
 
 /** The largest picture a document takes (`media::MAX_IMAGE_BYTES`). */
@@ -28,6 +28,16 @@ const ArtifactFormat = (() => {
   ];
   /** What a Markdown file has no room for: colours, pictures, shading, underline. */
   const NOT_IN_MARKDOWN = new Set(["underline", "fill", "image", "foreColor", "hiliteColor"]);
+  /** A presentation's + menu: its slides, what can be added to one, and the rest of the formatting. */
+  const SLIDE_MORE = [
+    ["slide", "New slide", "Add a slide after this one"], ["dupslide", "Duplicate slide", "Copy this slide"], ["delslide", "Delete slide", "Delete this slide"],
+    ["image", "Picture…", "Add a picture"], ["textbox", "Text box", "Add a text box"], ["rect", "Box", "Add a box"], ["rounded", "Rounded box", "Add a rounded box"],
+    ["ellipse", "Circle", "Add a circle"], ["arrow", "Arrow", "Add an arrow"], ["delshape", "Delete shape", "Delete the picked shape"],
+    ["row", "Table row", "Add a row to the table"], ["col", "Table column", "Add a column to the table"],
+    ["indent", "Indent", "Indent the point (Tab)"], ["outdent", "Outdent", "Outdent the point (Shift+Tab)"],
+    ["underline", "Underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough", "Strikethrough"],
+    ["removeFormat", "Clear formatting", "Clear the selected words' formatting"], ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"],
+  ];
   /** A shaded box's colour, a pale blue. */
   const FILL = "#EAF2FB";
 
@@ -46,17 +56,24 @@ const ArtifactFormat = (() => {
    * @param {"word"|"md"|"sheet"|"slides"} [kind]
    */
   const html = (kind = "word") => {
-    if (kind === "sheet" || kind === "slides") {
-      const tools = kind === "sheet" ? SheetDoc.tools : SlideDoc.tools;
-      return `<div class="art-format" role="toolbar" aria-label="Formatting">${tools.map(t => button(t)).join("")}</div>`;
+    if (kind === "sheet") return `<div class="art-format" role="toolbar" aria-label="Formatting">${SheetDoc.tools.map(t => button(t)).join("")}</div>`;
+    const align = `<details class="art-align"><summary aria-label="Alignment" data-tooltip="Alignment">≡</summary><div class="art-menu">${ALIGNS.map(([k, l]) => item([k, l, l])).join("")}</div></details>`;
+    if (kind === "slides") {
+      const layout = `<select class="art-style" data-fmt-layout aria-label="Slide layout" data-tooltip="Slide layout"><option value="">Layout</option>${SlideDoc.LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
+      const menuSwatch = (/** @type {string} */ cmd, /** @type {string} */ label, /** @type {string} */ full, /** @type {string} */ value) => swatch(cmd, label, full, value).replace('class="art-swatch"', 'class="art-swatch art-item"');
+      const more = SLIDE_MORE.map(item).join("") + menuSwatch("hiliteColor", "Highlight", "Highlight the selected words", "#FFF2CC")
+        + menuSwatch("shapeFill", "Shape colour", "Colour the picked shape", "#FDE68A") + menuSwatch("slideBg", "Slide colour", "Colour this slide's background", "#0F172A")
+        + menuSwatch("accent", "Theme colour", "The presentation's accent colour", "#2563EB");
+      return `<div class="art-format" role="toolbar" aria-label="Formatting">${layout}${TOOLS.map(t => button(t)).join("")}${swatch("foreColor", "A", "Text colour", "#C00000")}${align}${button(["bullet", "•", "Bulleted point"])}`
+        + `<details class="art-insert"><summary aria-label="Slides, pictures, shapes and more" data-tooltip="Slides, pictures, shapes and more">+</summary><div class="art-menu">${more}</div></details>`
+        + `<input type="file" accept="image/png,image/jpeg" data-fmt-picture hidden></div>`;
     }
     const md = kind === "md";
     const style = `<select class="art-style" data-fmt-style aria-label="Paragraph style" data-tooltip="Paragraph style">${STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
     const colour = md ? "" : swatch("foreColor", "A", "Text colour", "#C00000");
-    const align = md ? "" : `<details class="art-align"><summary aria-label="Alignment" data-tooltip="Alignment">≡</summary><div class="art-menu">${ALIGNS.map(([k, l]) => item([k, l, l])).join("")}</div></details>`;
     const more = MORE.filter(([k]) => !md || !NOT_IN_MARKDOWN.has(k)).map(item).join("")
       + (md ? "" : swatch("hiliteColor", "Highlight", "Highlight the selected words", "#FFF2CC").replace('class="art-swatch"', 'class="art-swatch art-item"'));
-    return `<div class="art-format" role="toolbar" aria-label="Formatting">${style}${TOOLS.map(t => button(t)).join("")}${colour}${align}${LISTS.map(t => button(t)).join("")}`
+    return `<div class="art-format" role="toolbar" aria-label="Formatting">${style}${TOOLS.map(t => button(t)).join("")}${colour}${md ? "" : align}${LISTS.map(t => button(t)).join("")}`
       + `<details class="art-insert"><summary aria-label="More formatting and insert" data-tooltip="More formatting and insert">+</summary><div class="art-menu">${more}</div></details>`
       + `<input type="file" accept="image/png,image/jpeg" data-fmt-picture hidden>`
       + `<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
@@ -64,9 +81,10 @@ const ArtifactFormat = (() => {
 
   /**
    * Wires the bar in `root` to the page in `frame`; `act` handles a tool of
-   * the file's own (a row, a slide) and says whether it did.
+   * the file's own (a row, a slide, a slide's colour or picture) and says
+   * whether it did.
    * @param {HTMLElement} root @param {HTMLIFrameElement} frame
-   * @param {(doc: Document, key: string) => boolean} [act]
+   * @param {(doc: Document, key: string, value?: string) => boolean} [act]
    */
   function wire(root, frame, act) {
     const bar = /** @type {HTMLElement} */ (root.querySelector(".art-format"));
@@ -76,6 +94,7 @@ const ArtifactFormat = (() => {
     const url = /** @type {HTMLInputElement} */ (bar.querySelector(".art-link input"));
     const picture = /** @type {HTMLInputElement|null} */ (bar.querySelector("[data-fmt-picture]"));
     const styleMenu = /** @type {HTMLSelectElement|null} */ (bar.querySelector("[data-fmt-style]"));
+    const layoutMenu = /** @type {HTMLSelectElement|null} */ (bar.querySelector("[data-fmt-layout]"));
     /** The page's selection when the bar was last pressed, put back before acting. @type {Range|null} */
     let kept = null;
     const doc = () => /** @type {Document} */ (frame.contentDocument);
@@ -91,6 +110,8 @@ const ArtifactFormat = (() => {
     /** The paragraph the caret is in, if it is one. */
     const paragraph = () => { restore(); let n = doc().getSelection()?.anchorNode || null; let el = n && n.nodeType !== 1 ? n.parentElement : /** @type {HTMLElement|null} */ (n); while (el && el.parentElement && el.parentElement !== doc().body) el = el.parentElement; return el && el.tagName === "P" ? el : null; };
     const changed = () => doc().body.dispatchEvent(new Event("input", { bubbles: true }));
+    /** The file's own tool, on what was selected. @param {string} key @param {string} [value] */
+    const own = (key, value) => { if (!act) return false; frame.contentWindow?.focus(); restore(); return act(doc(), key, value); };
     const addLink = () => {
       const href = url.value.trim();
       linkBox.hidden = true;
@@ -110,7 +131,7 @@ const ArtifactFormat = (() => {
       if (b.hasAttribute("data-fmt-link")) { addLink(); return; }
       const k = /** @type {string} */ (b.getAttribute("data-fmt"));
       closeMenus();
-      if (act) { frame.contentWindow?.focus(); if (act(doc(), k)) return; }
+      if (own(k)) return;
       if (k === "hr") run("insertHorizontalRule");
       else if (k === "table") run("insertHTML", TABLE);
       else if (k === "image") picture?.click();
@@ -126,10 +147,12 @@ const ArtifactFormat = (() => {
       else run(k);
     });
     styleMenu?.addEventListener("change", () => { run("formatBlock", styleMenu.value); styleMenu.value = "p"; });
+    layoutMenu?.addEventListener("change", () => { if (layoutMenu.value) own("layout", layoutMenu.value); layoutMenu.value = ""; });
     [...(bar.querySelectorAll?.("[data-fmt-color]") || [])].forEach(i => i.addEventListener("change", () => {
       const input = /** @type {HTMLInputElement} */ (i);
       closeMenus();
-      run(/** @type {string} */ (input.dataset.fmtColor), input.value);
+      const cmd = /** @type {string} */ (input.dataset.fmtColor);
+      if (!own(cmd, input.value)) run(cmd, input.value);
     }));
     picture?.addEventListener("change", () => {
       const file = picture.files?.[0];
@@ -141,6 +164,7 @@ const ArtifactFormat = (() => {
       reader.onload = () => {
         const src = String(reader.result || "");
         if (!WordDoc.SAFE_PICTURE.test(src)) { toast("That picture cannot be read"); return; }
+        if (own("picture", src)) return;
         run("insertHTML", WordDoc.html({ blocks: [{ type: "image", src, align: "center" }] }) + "<p><br></p>");
       };
       reader.readAsDataURL(file);

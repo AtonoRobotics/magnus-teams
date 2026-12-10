@@ -99,19 +99,25 @@ async fn a_documents_block_comes_back_redone_and_unsaved() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slide_and_a_cell_come_back_in_their_own_structure() {
     let (s, f) = server().await;
-    let deck = made(&s, "Talk.pptx", Format::Pptx, json!({ "slides": [{ "title": "Why", "items": ["Cost", "Time"] }] })).await;
-    f.says("{\"title\": \"Why now\", \"items\": [\"Cost falls\", \"Time saved\", \"Fewer errors\"]}");
+    let deck = made(
+        &s,
+        "Talk.pptx",
+        Format::Pptx,
+        json!({ "slides": [{ "title": "Why", "body": [{ "runs": [{ "text": "Cost" }], "bullet": true }, { "runs": [{ "text": "Time" }], "bullet": true }] }] }),
+    )
+    .await;
+    f.says(r#"{"title": "Why now", "body": [{"runs": [{"text": "Cost falls"}], "bullet": true}, {"runs": [{"text": "Time saved"}], "bullet": true}, {"runs": [{"text": "Fewer errors"}], "bullet": true}]}"#);
     let (st, v) = call(
         &s,
         "sam",
         Method::POST,
         &format!("/v1/artifacts/{deck}/redo"),
-        Some(json!({ "element": { "slides": [{ "layout": "bullets", "title": "Why", "items": ["Cost", "Time"] }] } })),
+        Some(json!({ "element": { "slides": [{ "layout": "bullets", "title": "Why", "body": [{ "runs": [{ "text": "Cost" }], "bullet": true }, { "runs": [{ "text": "Time" }], "bullet": true }] }] } })),
     )
     .await;
     assert_eq!(st, 200, "{v}");
     let slide = &v["element"]["slides"][0];
-    assert_eq!((slide["layout"].as_str(), slide["items"].as_array().map(Vec::len)), (Some("bullets"), Some(3)), "a slide on its own is the one slide, laid out: {v}");
+    assert_eq!((slide["layout"].as_str(), slide["body"].as_array().map(Vec::len)), (Some("bullets"), Some(3)), "a slide on its own is the one slide, laid out: {v}");
     let book = made(&s, "Budget.xlsx", Format::Xlsx, json!({ "sheets": [{ "name": "Budget", "rows": [["Item", "Cost"], ["Rent", "100"], ["Total", ""]] }] })).await;
     f.says("=SUM(B2:B2)");
     let (st, v) =

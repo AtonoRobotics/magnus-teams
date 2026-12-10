@@ -21,7 +21,8 @@ const scope = vm.createContext({
   route() {}, esc: String, enc: encodeURIComponent, toast: m => toasts.push(m), fontCss: () => "", look: () => [], sizeComposedFrame() {},
   ArtifactRender: { documentOf: () => "<p>page</p>" },
   // The page's words as one paragraph (word-doc-check.mjs checks the real reading).
-  WordDoc: { page: () => "<p>page</p>", read: body => W(body.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()), plain: w => w.blocks.map(b => b.runs.map(r => r.text).join("")).join("\n\n") },
+  WordDoc: { page: () => "<p>page</p>", read: body => W(body.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()), plain: w => w.blocks.map(b => b.runs.map(r => r.text).join("")).join("\n\n"),
+    hex: c => (/^#[0-9a-f]{6}$/i.test(String(c)) ? String(c).toUpperCase() : undefined), inline: runs => runs.map(r => r.text).join(""), SAFE_PICTURE: /^data:image\/(png|jpeg);base64,/ },
   RichText: { htmlToMarkdown: html => html.replace(/<h1>(.*?)<\/h1>/g, "# $1\n\n").replace(/<p>(.*?)<\/p>/g, "$1\n\n").trim() },
   UiSpec: { split: t => /```magnus-ui/.test(t) ? [{ kind: "ui" }] : [{ kind: "text", text: t }] },
   $: () => null, Event: class {}, copyText: async t => { copied.push(t); },
@@ -45,7 +46,7 @@ const scope = vm.createContext({
 });
 let panelDraws = 0, panelClosed = false;
 const copied = [];
-for (const f of ["sheet-doc.js", "slide-doc.js", "artifact-format.js"]) vm.runInContext(readFileSync(`${here}../ui/${f}`, "utf8").replace(/^const (\w+) = /m, "var $1 = "), scope, { filename: f });
+for (const f of ["sheet-doc.js", "slide-doc.js", "slide-edit.js", "artifact-format.js"]) vm.runInContext(readFileSync(`${here}../ui/${f}`, "utf8").replace(/^const (\w+) = /m, "var $1 = "), scope, { filename: f });
 // The page's cells as one sheet row (sheet-slide-doc-check.mjs checks the real reading).
 const sheetsActed = [];
 vm.runInContext("SheetDoc", scope).read = body => ({ sheets: [{ name: "Costs", rows: [body.innerHTML.replace(/<[^>]+>/g, " ").trim().split(/\s+/)] }] });

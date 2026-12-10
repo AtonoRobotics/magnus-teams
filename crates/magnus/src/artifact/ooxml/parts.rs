@@ -51,9 +51,13 @@ impl Parts {
                 Ok(if format == Format::Pdf { Parts::Pdf(w) } else { Parts::Word(w) })
             }
             Format::Xlsx => serde_json::from_value(content.clone()).map(Parts::Sheet).map_err(wrong),
-            Format::Pptx => serde_json::from_value::<slides::Deck>(content.clone())
-                .map(|d| Parts::Slides(slides::Deck { slides: d.slides.into_iter().map(slides::Slide::laid_out).collect() }))
-                .map_err(wrong),
+            Format::Pptx => {
+                let d = serde_json::from_value::<slides::Deck>(content.clone()).map_err(wrong)?.laid_out();
+                if let Some(p) = d.problem() {
+                    return Err(format!("that is not a {}'s content: {p}", format.name()));
+                }
+                Ok(Parts::Slides(d))
+            }
             f => Err(format!("a {} is its text", f.name())),
         }
     }

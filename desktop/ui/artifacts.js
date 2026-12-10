@@ -19,7 +19,7 @@
 
 const Artifacts = (() => {
   /** Each kind of Office file, by the key the server sends its parts under. */
-  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string) => boolean, element?: (doc: Document, at: Node|null) => any }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
+  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string, value?: string) => boolean, prepare?: (doc: Document) => void, element?: (doc: Document, at: Node|null) => any }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
   /** Which Office kind a version is, if one. @param {ArtifactVersion} v @returns {"word"|"sheet"|"slides"|"pdf"|undefined} */
   const kindOf = v => /** @type {const} */ (["word", "sheet", "slides", "pdf"]).find(k => v[k]);
   /** The kind an artifact's format is, for its bar. @param {Artifact} a */
@@ -279,6 +279,7 @@ const Artifacts = (() => {
       doc.addEventListener("keydown", onKey);
       if (!live()) return;
       doc.designMode = "on";
+      if (kind) OFFICE[kind].prepare?.(doc);
       before = JSON.stringify(edited());
       doc.addEventListener("input", changed);
       for (const ev of ["selectionchange", "mouseup", "keyup"]) doc.addEventListener(ev, pick);

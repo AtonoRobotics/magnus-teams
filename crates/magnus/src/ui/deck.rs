@@ -1,11 +1,9 @@
-//! Slides drawn by deterministic code: the agent fills the template's slots
-//! and these write the file. PPTX is a zip of XML; PDF is written directly.
-use crate::artifact::ooxml::{rels, xml, zip, HEAD};
+//! A deck drawn in a chat, as a file: its PowerPoint is written as a
+//! presentation is (`artifact::ooxml::pptx`), its PDF directly here.
+use crate::artifact::ooxml::slides::{Deck, Para, Slide};
+use crate::artifact::ooxml::word::Run;
 use serde_json::Value;
 
-const SLIDE_WIDTH_EMU: u64 = 12_192_000;
-const SLIDE_HEIGHT_EMU: u64 = 6_858_000;
-const MARGIN_EMU: u64 = 600_000;
 const PAGE_WIDTH_PT: u32 = 960;
 const PAGE_HEIGHT_PT: u32 = 540;
 const PAGE_MARGIN_PT: u32 = 48;
@@ -53,78 +51,45 @@ fn slides_of(deck: &Value) -> &[Value] {
     deck["slides"].as_array().map_or(&[], Vec::as_slice)
 }
 
-const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main""#;
-const GROUP: &str = r#"<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"#;
-
-fn text_box(id: u32, y: u64, height: u64, size_pt: u32, bold: bool, lines: &[String]) -> String {
-    let paragraphs: String =
-        lines.iter().map(|l| format!(r#"<a:p><a:r><a:rPr lang="en-US" sz="{}" b="{}"/><a:t>{}</a:t></a:r></a:p>"#, size_pt * 100, u8::from(bold), xml(l))).collect();
-    let width = SLIDE_WIDTH_EMU - 2 * MARGIN_EMU;
-    format!(
-        r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Text {id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{MARGIN_EMU}" y="{y}"/><a:ext cx="{width}" cy="{height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"#
-    )
-}
-
-fn slide_xml(slide: &Value) -> String {
-    let (title, body) = plain(slide);
-    let heading = text_box(2, MARGIN_EMU, 1_200_000, TITLE_SIZE_PT, true, &[title]);
-    let rest = text_box(3, MARGIN_EMU + 1_400_000, SLIDE_HEIGHT_EMU - 2 * MARGIN_EMU - 1_400_000, BODY_SIZE_PT, false, &body);
-    // The slide is named by its layout, so a presentation kept as its file
-    // reads back as the slides it was (`artifact::ooxml::slides::read`).
-    let layout = xml(str_of(slide, "layout"));
-    format!(r#"{HEAD}<p:sld {NS}><p:cSld name="{layout}"><p:spTree>{GROUP}{heading}{rest}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#)
-}
-
-const THEME_COLORS: &str = r#"<a:dk1><a:srgbClr val="1C1C1E"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="3F3F44"/></a:dk2><a:lt2><a:srgbClr val="F6F6F3"/></a:lt2><a:accent1><a:srgbClr val="3B5BDB"/></a:accent1><a:accent2><a:srgbClr val="C2410C"/></a:accent2><a:accent3><a:srgbClr val="0F766E"/></a:accent3><a:accent4><a:srgbClr val="7C3AED"/></a:accent4><a:accent5><a:srgbClr val="A16207"/></a:accent5><a:accent6><a:srgbClr val="BE123C"/></a:accent6><a:hlink><a:srgbClr val="3B5BDB"/></a:hlink><a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>"#;
-const THEME_FONT: &str = r#"<a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/>"#;
-const FILL: &str = r#"<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#;
-const LINE: &str = r#"<a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>"#;
-
-fn theme() -> String {
-    format!(
-        r#"{HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Magnus"><a:themeElements><a:clrScheme name="Magnus">{THEME_COLORS}</a:clrScheme><a:fontScheme name="Magnus"><a:majorFont>{THEME_FONT}</a:majorFont><a:minorFont>{THEME_FONT}</a:minorFont></a:fontScheme><a:fmtScheme name="Magnus"><a:fillStyleLst>{FILL}{FILL}{FILL}</a:fillStyleLst><a:lnStyleLst>{LINE}{LINE}{LINE}</a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst>{FILL}{FILL}{FILL}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"#
-    )
-}
-
-pub fn pptx(deck: &Value) -> Vec<u8> {
-    let slides = slides_of(deck);
-    let n = slides.len();
-    let slide_types: String = (1..=n)
-        .map(|i| format!(r#"<Override PartName="/ppt/slides/slide{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>"#))
+/// A drawn deck as a presentation: each slide's layout, words and table as
+/// the presentation's own (`artifact::ooxml::slides`).
+fn presentation(deck: &Value) -> Deck {
+    let point = |text: String, bullet: bool| Para { runs: vec![Run { text, ..Run::default() }], bullet, ..Para::default() };
+    let slides = slides_of(deck)
+        .iter()
+        .map(|s| {
+            let (title, body) = plain(s);
+            let mut slide = Slide { layout: "bullets".into(), title, ..Slide::default() };
+            match str_of(s, "layout") {
+                "title" => {
+                    slide.layout = "title".into();
+                    slide.subtitle = str_of(s, "subtitle").to_string();
+                }
+                "quote" => {
+                    slide.layout = "quote".into();
+                    slide.body = vec![point(str_of(s, "text").to_string(), false)];
+                    slide.subtitle = str_of(s, "subtitle").to_string();
+                }
+                "bullets" => slide.body = s["items"].as_array().into_iter().flatten().filter_map(|i| i.as_str()).map(|i| point(i.to_string(), true)).collect(),
+                "table" => {
+                    let cells = |r: &Value| r.as_array().map_or(vec![], |a| a.iter().map(|c| c.as_str().map(String::from).unwrap_or_else(|| c.to_string())).collect::<Vec<_>>());
+                    slide.layout = "table".into();
+                    slide.table = std::iter::once(cells(&s["columns"])).chain(s["rows"].as_array().into_iter().flatten().map(cells)).filter(|r| !r.is_empty()).collect();
+                    if slide.table.is_empty() {
+                        slide.layout = "bullets".into();
+                    }
+                }
+                _ => slide.body = body.into_iter().map(|l| point(l, false)).collect(),
+            }
+            slide
+        })
         .collect();
-    let types = format!(
-        r#"{HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>{slide_types}</Types>"#
-    );
-    let ids: String = (1..=n).map(|i| format!(r#"<p:sldId id="{}" r:id="rId{}"/>"#, 255 + i, i + 1)).collect();
-    let presentation = format!(
-        r#"{HEAD}<p:presentation {NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx="{SLIDE_WIDTH_EMU}" cy="{SLIDE_HEIGHT_EMU}"/><p:notesSz cx="{SLIDE_HEIGHT_EMU}" cy="{SLIDE_WIDTH_EMU}"/></p:presentation>"#
-    );
-    let mut presentation_rels = vec![("slideMaster", "slideMasters/slideMaster1.xml".to_string())];
-    presentation_rels.extend((1..=n).map(|i| ("slide", format!("slides/slide{i}.xml"))));
-    let tree = format!("<p:cSld><p:spTree>{GROUP}</p:spTree></p:cSld>");
-    let map = r#"<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>"#;
-    let mut files = vec![
-        ("[Content_Types].xml".to_string(), types),
-        ("_rels/.rels".to_string(), rels(&[("officeDocument", "ppt/presentation.xml".to_string())])),
-        ("ppt/presentation.xml".to_string(), presentation),
-        ("ppt/_rels/presentation.xml.rels".to_string(), rels(&presentation_rels)),
-        ("ppt/theme/theme1.xml".to_string(), theme()),
-        (
-            "ppt/slideMasters/slideMaster1.xml".to_string(),
-            format!(r#"{HEAD}<p:sldMaster {NS}>{tree}{map}<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>"#),
-        ),
-        (
-            "ppt/slideMasters/_rels/slideMaster1.xml.rels".to_string(),
-            rels(&[("slideLayout", "../slideLayouts/slideLayout1.xml".to_string()), ("theme", "../theme/theme1.xml".to_string())]),
-        ),
-        ("ppt/slideLayouts/slideLayout1.xml".to_string(), format!(r#"{HEAD}<p:sldLayout {NS} type="blank">{tree}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"#)),
-        ("ppt/slideLayouts/_rels/slideLayout1.xml.rels".to_string(), rels(&[("slideMaster", "../slideMasters/slideMaster1.xml".to_string())])),
-    ];
-    for (i, s) in slides.iter().enumerate() {
-        files.push((format!("ppt/slides/slide{}.xml", i + 1), slide_xml(s)));
-        files.push((format!("ppt/slides/_rels/slide{}.xml.rels", i + 1), rels(&[("slideLayout", "../slideLayouts/slideLayout1.xml".to_string())])));
-    }
-    zip(&files)
+    Deck { slides, ..Deck::default() }
+}
+
+/// The deck as a .pptx file.
+pub fn pptx(deck: &Value) -> Vec<u8> {
+    crate::artifact::ooxml::pptx::write(&presentation(deck))
 }
 
 /// Text for a PDF string: its own escapes, WinAnsi punctuation, and readable ASCII fallbacks.
