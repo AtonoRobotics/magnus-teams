@@ -146,8 +146,8 @@ async fn set_token(State(k): K, Caller(p): Caller, Path(name): Path<String>, Jso
     let Some(c) = k.generated_of(&p.id, &name) else { return err(StatusCode::NOT_FOUND, "no such connector of yours") };
     let Some(credential) = &c.credential else { return err(StatusCode::CONFLICT, "this connector takes no token") };
     let token = b["token"].as_str().map(str::trim).unwrap_or_default();
-    if token.is_empty() || token.len() > MAX_TOKEN_BYTES {
-        return err(StatusCode::BAD_REQUEST, "give the token");
+    if token.is_empty() || token.len() > MAX_TOKEN_BYTES || token.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return err(StatusCode::BAD_REQUEST, "give a valid token without control characters");
     }
     match k.vault.put(credential, token) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),

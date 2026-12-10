@@ -28,10 +28,13 @@ use serde_json::Value;
 pub mod testing;
 
 use std::path::Path;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 pub const CONTRACT: &str = "magnus.adapter/1";
+pub const MAX_ADAPTER_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_ADAPTER_EVENT_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_SSE_BUFFER_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Envelope {
@@ -354,6 +357,75 @@ impl Sink {
     }
 }
 
+/// Byte-buffered SSE frame decoder: buffers raw bytes up to a frame delimiter
+/// (`\r\n\r\n`, `\n\n`, or `\n\r\n`) before decoding UTF-8 so split multi-byte
+/// characters across network chunks are never corrupted, and caps buffered bytes.
+pub struct SseFrames {
+    buf: Vec<u8>,
+    max_bytes: usize,
+}
+
+impl Default for SseFrames {
+    fn default() -> Self {
+        Self::with_max_bytes(MAX_SSE_BUFFER_BYTES)
+    }
+}
+
+impl SseFrames {
+    pub fn with_max_bytes(max_bytes: usize) -> Self {
+        Self { buf: Vec::new(), max_bytes }
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> Result<(), String> {
+        if self.buf.len().saturating_add(chunk.len()) > self.max_bytes {
+            return Err(format!("stream frame exceeded {} bytes", self.max_bytes));
+        }
+        self.buf.extend_from_slice(chunk);
+        Ok(())
+    }
+
+    pub fn next_data(&mut self) -> Option<String> {
+        while let Some((payload_end, consume_end)) = find_sse_frame_end(&self.buf) {
+            let raw = self.buf[..payload_end].to_vec();
+            self.buf.drain(..consume_end);
+            let frame = String::from_utf8_lossy(&raw);
+            let data: String = frame.lines().filter_map(|l| l.strip_prefix("data:")).map(str::trim).collect::<Vec<_>>().join("");
+            if !data.is_empty() {
+                return Some(data);
+            }
+        }
+        None
+    }
+}
+
+fn find_sse_frame_end(buf: &[u8]) -> Option<(usize, usize)> {
+    for i in 0..buf.len() {
+        let rest = &buf[i..];
+        if rest.starts_with(b"\r\n\r\n") {
+            return Some((i, i + 4));
+        }
+        if rest.starts_with(b"\n\r\n") {
+            return Some((i, i + 3));
+        }
+        if rest.starts_with(b"\n\n") {
+            return Some((i, i + 2));
+        }
+    }
+    None
+}
+
+pub(crate) async fn read_request_line_bounded<R: tokio::io::AsyncRead + Unpin>(r: R, max_bytes: u64) -> std::io::Result<Option<String>> {
+    let mut line = String::new();
+    let n = BufReader::new(r).take(max_bytes.saturating_add(1)).read_line(&mut line).await?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if (n as u64) > max_bytes {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("request exceeds {max_bytes} bytes")));
+    }
+    Ok(Some(line))
+}
+
 /// Run an adapter: listen on `socket` and hand each request to `handle`.
 pub async fn serve<H, F>(socket: &Path, handle: H) -> anyhow::Result<()>
 where
@@ -362,16 +434,25 @@ where
 {
     let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+    }
     loop {
         let (stream, _) = listener.accept().await?;
         let handle = handle.clone();
         tokio::spawn(async move {
             let (r, w) = stream.into_split();
             let mut sink = Sink { w };
-            let mut line = String::new();
-            if BufReader::new(r).read_line(&mut line).await.is_err() {
-                return;
-            }
+            let line = match read_request_line_bounded(r, MAX_ADAPTER_REQUEST_BYTES).await {
+                Ok(Some(line)) => line,
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = sink.error(ErrorClass::InvalidRequest, format!("bad request: {e}")).await;
+                    return;
+                }
+            };
             match serde_json::from_str::<Envelope>(&line) {
                 Ok(env) if env.contract == CONTRACT => {
                     if let Err(e) = handle(env.request, sink).await {
@@ -397,7 +478,7 @@ pub fn socket_arg() -> anyhow::Result<std::path::PathBuf> {
 
 /// Kernel side: send one request and receive its events.
 pub struct Call {
-    lines: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
+    r: BufReader<tokio::net::unix::OwnedReadHalf>,
     _w: tokio::net::unix::OwnedWriteHalf,
 }
 
@@ -408,17 +489,25 @@ impl Call {
         let mut line = serde_json::to_vec(&Envelope { contract: CONTRACT.into(), request })?;
         line.push(b'\n');
         w.write_all(&line).await?;
-        Ok(Call { lines: BufReader::new(r).lines(), _w: w })
+        Ok(Call { r: BufReader::new(r), _w: w })
     }
 
     /// The next event, or `None` when the adapter closed the connection.
     pub async fn next(&mut self) -> anyhow::Result<Option<Event>> {
-        match self.lines.next_line().await? {
-            Some(l) => Ok(Some(serde_json::from_str(&l)?)),
-            None => Ok(None),
+        let mut line = String::new();
+        let n = (&mut self.r).take(MAX_ADAPTER_EVENT_BYTES.saturating_add(1)).read_line(&mut line).await?;
+        if n == 0 {
+            return Ok(None);
         }
+        if (n as u64) > MAX_ADAPTER_EVENT_BYTES {
+            anyhow::bail!("adapter event exceeds {MAX_ADAPTER_EVENT_BYTES} bytes");
+        }
+        Ok(Some(serde_json::from_str(&line)?))
     }
 }
+
+#[cfg(test)]
+mod proto_tests;
 
 #[cfg(test)]
 mod redaction {

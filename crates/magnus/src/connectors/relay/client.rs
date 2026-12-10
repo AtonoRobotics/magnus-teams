@@ -39,7 +39,7 @@ impl<'a> HttpRelay<'a> {
             .await
             .context("could not reach the relay")?;
         anyhow::ensure!(r.status().is_success(), "the relay answered HTTP {}", r.status());
-        let back: Signed = r.json().await.context("the relay's answer is not a signed message")?;
+        let back: Signed = crate::egress_client::read_bounded_json(r, super::super::MAX_OAUTH_RESPONSE_BYTES).await.context("the relay's answer is not a signed message")?;
         open(&back, &self.s.key()?).context("the relay's answer")
     }
 }

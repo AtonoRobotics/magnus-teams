@@ -127,6 +127,9 @@ pub fn allows(c: &Connector) -> (String, Vec<String>) {
 
 /// A sign-in left unfinished this long is dropped.
 pub(crate) const PENDING_FOR: Duration = Duration::from_secs(15 * 60);
+pub(crate) const MAX_PENDING_SIGN_INS: usize = 4096;
+pub(crate) const MAX_OAUTH_RESPONSE_BYTES: usize = 1 << 20;
+pub(crate) const MAX_PROBE_RESPONSE_BYTES: usize = 64 * 1024;
 pub(crate) const CONNECT_WAIT_SECS: Duration = Duration::from_secs(10); // a call to a provider: the connection, then the whole call
 pub(crate) const CALL_WAIT_SECS: Duration = Duration::from_secs(30);
 pub(crate) const RETRY_AFTER_MOST: Duration = Duration::from_secs(10); // the most of a registration's `Retry-After` that is waited

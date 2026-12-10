@@ -21,6 +21,23 @@ use serde_json::{json, Value};
 const DEFAULT_BASE: &str = "https://api.anthropic.com";
 const DEFAULT_VERSION: &str = "2023-06-01";
 const CONNECT_TIMEOUT_S: std::time::Duration = std::time::Duration::from_secs(10);
+const STREAM_IDLE_TIMEOUT_SECS: std::time::Duration = std::time::Duration::from_secs(300);
+const MAX_NON_STREAM_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+pub(crate) fn build_http_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT_S).read_timeout(STREAM_IDLE_TIMEOUT_SECS).redirect(reqwest::redirect::Policy::none()).build()
+}
+
+async fn read_bounded_text(mut resp: reqwest::Response, max_bytes: usize) -> Result<String, String> {
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("response stream broke: {e}"))? {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("response body exceeded {max_bytes} bytes"));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
 
 pub fn main() {
     let socket = match proto::socket_arg() {
@@ -37,7 +54,7 @@ pub fn main() {
             std::process::exit(1);
         }
     };
-    let http = match reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT_S).build() {
+    let http = match build_http_client() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("http client: {e}");
@@ -90,7 +107,9 @@ async fn handle(http: reqwest::Client, req: Request, mut sink: Sink) -> anyhow::
             match r {
                 Ok(r) if r.status().is_success() => sink.send(&Event::AuthDone { credential: key }).await,
                 Ok(r) => {
-                    let (class, msg) = classify_status(r.status().as_u16(), &r.text().await.unwrap_or_default());
+                    let status = r.status().as_u16();
+                    let body = read_bounded_text(r, MAX_NON_STREAM_BODY_BYTES).await.unwrap_or_default();
+                    let (class, msg) = classify_status(status, &body);
                     sink.error(class, msg).await
                 }
                 Err(e) => sink.error(ErrorClass::Unavailable, format!("could not reach Anthropic: {e}")).await,
@@ -117,7 +136,16 @@ async fn catalog(http: &reqwest::Client, settings: &Value, credential: Option<St
         Err(e) => return sink.error(ErrorClass::Unavailable, format!("could not reach Anthropic: {e}")).await,
     };
     let status = r.status().as_u16();
-    let text = r.text().await.unwrap_or_default();
+    let text = match read_bounded_text(r, MAX_NON_STREAM_BODY_BYTES).await {
+        Ok(t) => t,
+        Err(e) => {
+            if !(200..300).contains(&status) {
+                let (class, msg) = classify_status(status, &e);
+                return sink.error(class, msg).await;
+            }
+            return sink.error(ErrorClass::Malformed, e).await;
+        }
+    };
     if !(200..300).contains(&status) {
         let (class, msg) = classify_status(status, &text);
         return sink.error(class, msg).await;
@@ -294,7 +322,8 @@ async fn complete(http: &reqwest::Client, p: proto::CompleteParams, sink: &mut S
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<f64>().ok());
-        let (class, message) = classify_status(status, &resp.text().await.unwrap_or_default());
+        let body = read_bounded_text(resp, MAX_NON_STREAM_BODY_BYTES).await.unwrap_or_default();
+        let (class, message) = classify_status(status, &body);
         return sink.send(&Event::Error { class, message, retry_after_s: retry_after }).await;
     }
 
@@ -302,19 +331,16 @@ async fn complete(http: &reqwest::Client, p: proto::CompleteParams, sink: &mut S
     let mut turn = Turn::default();
     if is_sse {
         let mut stream = resp.bytes_stream();
-        let mut buf = String::new();
+        let mut frames = proto::SseFrames::default();
         while let Some(chunk) = stream.next().await {
             let chunk = match chunk {
                 Ok(c) => c,
                 Err(e) => return turn.fail(&p.model, &p.settings, sink, ErrorClass::Unavailable, format!("stream broke: {e}")).await,
             };
-            buf.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(i) = buf.find("\n\n") {
-                let frame: String = buf.drain(..i + 2).collect();
-                let data: String = frame.lines().filter_map(|l| l.strip_prefix("data:")).map(str::trim).collect::<Vec<_>>().join("");
-                if data.is_empty() {
-                    continue;
-                }
+            if let Err(e) = frames.push(&chunk) {
+                return turn.fail(&p.model, &p.settings, sink, ErrorClass::Malformed, e).await;
+            }
+            while let Some(data) = frames.next_data() {
                 let Ok(ev) = serde_json::from_str::<Value>(&data) else {
                     return turn.fail(&p.model, &p.settings, sink, ErrorClass::Malformed, "unparseable stream event").await;
                 };
@@ -324,7 +350,11 @@ async fn complete(http: &reqwest::Client, p: proto::CompleteParams, sink: &mut S
             }
         }
     } else {
-        let v: Value = match resp.json().await {
+        let text = match read_bounded_text(resp, MAX_NON_STREAM_BODY_BYTES).await {
+            Ok(t) => t,
+            Err(e) => return sink.error(ErrorClass::Malformed, e).await,
+        };
+        let v: Value = match serde_json::from_str(&text) {
             Ok(v) => v,
             Err(_) => return sink.error(ErrorClass::Malformed, "response is not JSON").await,
         };

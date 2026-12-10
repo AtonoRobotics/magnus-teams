@@ -86,3 +86,18 @@ async fn only_http_and_https_are_reached() {
         assert!(e.send(reqwest::Method::POST, "ftp://example.com/", |r| r).await.is_err());
     }
 }
+
+#[tokio::test]
+async fn bounded_response_readers_reject_oversized_bodies() {
+    let app =
+        axum::Router::new().route("/big", axum::routing::get(|| async { "0123456789abcdef0123456789abcdef" })).route("/json", axum::routing::get(|| async { "{\"ok\":true}" }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await });
+    let e = Egress::new(true, WAIT, WAIT);
+    let r = e.get(&format!("{base}/big"), |r| r).await.unwrap();
+    assert!(read_bounded_bytes(r, 16).await.is_err());
+    let r = e.get(&format!("{base}/json"), |r| r).await.unwrap();
+    let v: serde_json::Value = read_bounded_json(r, 64).await.unwrap();
+    assert_eq!(v["ok"], true);
+}

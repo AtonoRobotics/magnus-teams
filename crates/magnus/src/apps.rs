@@ -191,17 +191,7 @@ impl Mcp {
         }
         let sse = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).map(|v| v.starts_with("text/event-stream")).unwrap_or(false);
         let text = bounded_text(resp).await?;
-        let msg: Value = if sse {
-            text.split("\n\n")
-                .filter_map(|frame| {
-                    let data: String = frame.lines().filter_map(|l| l.strip_prefix("data:")).map(str::trim).collect();
-                    serde_json::from_str::<Value>(&data).ok()
-                })
-                .find(|v| v.get("id") == Some(&json!(id)))
-                .ok_or_else(|| CallError::Unknown("no response in event stream".into()))?
-        } else {
-            serde_json::from_str(&text).map_err(|_| CallError::Unknown("response is not JSON".into()))?
-        };
+        let msg: Value = if sse { parse_sse_response(&text, id)? } else { serde_json::from_str(&text).map_err(|_| CallError::Unknown("response is not JSON".into()))? };
         if let Some(err) = msg.get("error") {
             return Err(CallError::NotSent(format!("app error: {}", err["message"].as_str().unwrap_or("unknown"))));
         }
@@ -327,6 +317,27 @@ impl Mcp {
         let text = r["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n");
         Ok(CallOutput { text, structured: r.get("structuredContent").cloned().filter(|v| !v.is_null()), is_error: r["isError"].as_bool().unwrap_or(false) })
     }
+}
+
+fn parse_sse_response(text: &str, id: Option<u64>) -> Result<Value, CallError> {
+    let normalized = text.replace("\r\n", "\n");
+    normalized
+        .split("\n\n")
+        .filter_map(|frame| {
+            let data: String = frame.lines().filter_map(|l| l.strip_prefix("data:")).map(str::trim).collect();
+            serde_json::from_str::<Value>(&data).ok()
+        })
+        .find(|v| v.get("id") == Some(&json!(id)))
+        .ok_or_else(|| CallError::Unknown("no response in event stream".into()))
+}
+
+#[cfg(test)]
+#[test]
+fn sse_response_parser_supports_crlf_and_lf_frames() {
+    let crlf = "event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"ok\":true}}\r\n\r\n";
+    let lf = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"ok\":true}}\n\n";
+    assert_eq!(parse_sse_response(crlf, Some(7)).unwrap()["result"]["ok"], true);
+    assert_eq!(parse_sse_response(lf, Some(8)).unwrap()["result"]["ok"], true);
 }
 
 /// Hash of a tool definition, for pinning (B10).

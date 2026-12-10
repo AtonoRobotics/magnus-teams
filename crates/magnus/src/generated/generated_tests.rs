@@ -173,3 +173,23 @@ fn two_people_can_use_the_same_title_and_org_names_deduplicate() {
     assert_ne!(connector_name("alice", "Weather"), connector_name("bob", "Weather"));
     assert_eq!(org_connector_name("Internal ERP", |n| n == "custom-internal-erp"), "custom-internal-erp-2");
 }
+
+#[tokio::test]
+async fn address_enforces_segment_boundary_and_rejects_dot_segments_and_ctrl_secrets() {
+    let mut d = weather();
+    d.tools.push(DefinedTool { name: "twin".into(), description: "t".into(), method: "GET".into(), path: "/{a}/{b}".into(), input_schema: any_object(), risk: None });
+    assert!(address(&d, &d.tools[1], &json!({ "a": "..", "b": "v2-admin" })).is_err());
+
+    // Direct path escaping to sibling prefix /v2-admin must fail segment boundary check under /v2.
+    d.tools[1].path = "/../v2-admin".into();
+    assert!(address(&d, &d.tools[1], &json!({})).is_err());
+
+    // Exact base path (/v2) and subpath (/v2/items) are allowed.
+    d.tools[1].path = "/".into();
+    assert!(address(&d, &d.tools[1], &json!({})).is_ok());
+
+    d.base_url = "http://127.0.0.1:9".into();
+    d.tools[0].path = "/ok".into();
+    let err = call(&d, Some("bad\r\nX-Inject: 1"), &json!({ "name": "forecast", "arguments": { "city": "nyc" } }), true).await.unwrap_err();
+    assert!(matches!(err, crate::apps::CallError::NotSent(_)), "{err:?}");
+}

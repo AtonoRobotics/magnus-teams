@@ -6,6 +6,8 @@ use crate::{bearer, classify, fail, finish, request, retry_after, tool_specs, ze
 use magnus_adapter_proto::{Block, CompleteParams, ErrorClass, Event, Role, Sink};
 use serde_json::{json, Value};
 
+const MAX_TOOL_CALLS_PER_TURN: usize = 256;
+
 fn text_of(content: &[Block]) -> String {
     content
         .iter()
@@ -123,7 +125,7 @@ pub async fn complete(http: &reqwest::Client, p: CompleteParams, sink: &mut Sink
         }
         if !(200..300).contains(&status) {
             let h = r.headers().clone();
-            let text = r.text().await.unwrap_or_default();
+            let text = crate::read_bounded_text(r, crate::MAX_NON_STREAM_BODY_BYTES).await.unwrap_or_default();
             let (class, message) = classify(status, &text);
             return sink.send(&Event::Error { class, message, retry_after_s: retry_after(&h, &text) }).await;
         }
@@ -137,7 +139,7 @@ pub async fn complete(http: &reqwest::Client, p: CompleteParams, sink: &mut Sink
     let mut served: Option<String> = None;
     let mut stop = "end_turn".to_string();
     let mut stream = Sse::new(resp);
-    let r: Result<(), (ErrorClass, String)> = loop {
+    let r: Result<(), (ErrorClass, String)> = 'stream: loop {
         let v = match stream.next().await {
             None => break Ok(()),
             Some(Err(e)) => break Err(e),
@@ -164,7 +166,11 @@ pub async fn complete(http: &reqwest::Client, p: CompleteParams, sink: &mut Sink
                 reasoning.push_str(t);
             }
             for tc in d["tool_calls"].as_array().into_iter().flatten() {
-                let i = tc["index"].as_u64().unwrap_or(calls.len() as u64) as usize;
+                let raw_i = tc["index"].as_u64().unwrap_or(calls.len() as u64);
+                if raw_i >= MAX_TOOL_CALLS_PER_TURN as u64 {
+                    break 'stream Err((ErrorClass::Malformed, format!("tool call index {raw_i} exceeds limit {MAX_TOOL_CALLS_PER_TURN}")));
+                }
+                let i = raw_i as usize;
                 while calls.len() <= i {
                     calls.push(Default::default());
                 }

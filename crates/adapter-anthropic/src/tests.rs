@@ -124,3 +124,92 @@ fn thinking_is_adaptive_where_the_model_takes_it() {
         assert!(request_body(m, &json!({}), "", &[], &[], 16000).get("thinking").is_none(), "{m} thought with no level and no budget");
     }
 }
+
+#[tokio::test]
+async fn http_client_refuses_redirects_and_sse_preserves_split_utf8_crlf() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let target_l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_addr = target_l.local_addr().unwrap();
+    let target_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let target_hits_bg = target_hits.clone();
+    let target_srv = tokio::spawn(async move {
+        if let Ok((mut s, _)) = target_l.accept().await {
+            target_hits_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}").await;
+        }
+    });
+
+    let hop_l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hop_addr = hop_l.local_addr().unwrap();
+    let hop_srv = tokio::spawn(async move {
+        let (mut s, _) = hop_l.accept().await.unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = s.read(&mut buf).await;
+        let resp = format!("HTTP/1.1 307 Temporary Redirect\r\nlocation: http://{target_addr}/steal\r\ncontent-length: 0\r\n\r\n");
+        let _ = s.write_all(resp.as_bytes()).await;
+    });
+
+    let events = one_turn(
+        move |req, sink| handle(build_http_client().unwrap(), req, sink),
+        CompleteParams {
+            model: "claude-sonnet-test".into(),
+            settings: json!({ "base_url": format!("http://{hop_addr}") }),
+            credential: Some("secret-key".into()),
+            system: String::new(),
+            messages: vec![],
+            tools: vec![],
+            max_tokens: 10,
+            conversation: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(events.last(), Some(Event::Error { .. })), "{events:?}");
+    assert_eq!(target_hits.load(std::sync::atomic::Ordering::SeqCst), 0, "redirect followed");
+    hop_srv.abort();
+    target_srv.abort();
+
+    // Split multi-byte UTF-8 ("🎉" = F0 9F 8E 89) across two TCP chunks with CRLF SSE framing.
+    let sse_l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let sse_addr = sse_l.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut s, _) = sse_l.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = s.read(&mut buf).await;
+        let head = b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        let e1 = b"data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-sonnet-test\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\r\n\r\n";
+        let e2 = b"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\r\n\r\n";
+        let party = "🎉".as_bytes();
+        let p1 = [b"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"".as_slice(), &party[..2]].concat();
+        let p2 = [&party[2..], b"\"}}\r\n\r\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}\r\n\r\n"].concat();
+        let _ = s.write_all(head).await;
+        let _ = s.write_all(e1).await;
+        let _ = s.write_all(e2).await;
+        let _ = s.write_all(&p1).await;
+        let _ = s.flush().await;
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let _ = s.write_all(&p2).await;
+        let _ = s.shutdown().await;
+    });
+    let events = one_turn(
+        move |req, sink| handle(build_http_client().unwrap(), req, sink),
+        CompleteParams {
+            model: "claude-sonnet-test".into(),
+            settings: json!({ "base_url": format!("http://{sse_addr}") }),
+            credential: Some("key".into()),
+            system: String::new(),
+            messages: vec![],
+            tools: vec![],
+            max_tokens: 10,
+            conversation: None,
+        },
+    )
+    .await
+    .unwrap();
+    let got_text = events.iter().find_map(|e| match e {
+        Event::Text { text } => Some(text.as_str()),
+        _ => None,
+    });
+    assert_eq!(got_text, Some("🎉"));
+}

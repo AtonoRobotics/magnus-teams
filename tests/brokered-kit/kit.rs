@@ -292,3 +292,52 @@ fn a_token_goes_in_the_providers_own_header() {
     assert!(sent.contains("\r\nX-Shopify-Access-Token: shpat_x\r\n") && !sent.contains("Authorization"), "{sent}");
     assert_eq!(r.status, 200);
 }
+
+#[test]
+fn crlf_control_injection_oversized_response_and_dechunk_overflow_are_rejected() {
+    for (method, host, path, auth, extra, accept, kind) in [
+        ("GET\r\nX: 1", "api.example", "/v1", ("Authorization", "Bearer t"), &[][..], "application/json", "application/json"),
+        ("GET", "api.example\r\nEvil: 1", "/v1", ("Authorization", "Bearer t"), &[], "application/json", "application/json"),
+        ("GET", "api.example", "/v1 HTTP/1.1\r\n", ("Authorization", "Bearer t"), &[], "application/json", "application/json"),
+        ("GET", "api.example", "relative", ("Authorization", "Bearer t"), &[], "application/json", "application/json"),
+        ("GET", "api.example", "/v1", ("Bad Name", "Bearer t"), &[], "application/json", "application/json"),
+        ("GET", "api.example", "/v1", ("Authorization", "Bearer t\r\nX: 1"), &[], "application/json", "application/json"),
+        ("GET", "api.example", "/v1", ("Authorization", "Bearer t"), &[("xero-tenant-id", "t\r\nEvil: 1")], "application/json", "application/json"),
+        ("GET", "api.example", "/v1", ("Authorization", "Bearer t"), &[], "text/plain\r\nX: 1", "application/json"),
+        ("POST", "api.example", "/v1", ("Authorization", "Bearer t"), &[], "application/json", "application/json\r\nX: 1"),
+    ] {
+        let mut p = Peer(vec![], std::io::Cursor::new(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec()), None);
+        let err = send_as_over_limited(&mut p, method, host, path, auth, extra, accept, Some(Body { kind, bytes: b"{}" }), 1024).unwrap_err();
+        assert!(p.0.is_empty(), "bytes written on invalid input ({err})");
+    }
+
+    // Overflowing chunk size never panics and returns None.
+    assert_eq!(dechunk(b"ffffffffffffffff\r\nabc\r\n0\r\n\r\n"), None);
+
+    // Oversized response returns an error.
+    let mut p = Peer(vec![], std::io::Cursor::new(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n01234567890123456789".to_vec()), None);
+    let err = send_as_over_limited(&mut p, "GET", "api.example", "/v1", ("Authorization", "Bearer t"), &[], "application/json", None, 16).unwrap_err();
+    assert!(err.contains("exceeded 16 bytes"), "{err}");
+
+    // exchange_with_headers_over sends extra headers and dechunks properly.
+    let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n".to_vec();
+    let mut p = Peer(vec![], std::io::Cursor::new(chunked), None);
+    let r = exchange_with_headers_over(&mut p, "GET", "api.xero.com", "/api.xro/2.0/Invoices", "tok", &[("xero-tenant-id", "tid-1")], None).unwrap();
+    let sent = String::from_utf8(p.0).unwrap();
+    assert!(sent.contains("\r\nxero-tenant-id: tid-1\r\n"), "{sent}");
+    assert_eq!(r.body, b"{}");
+}
+
+#[test]
+fn call_host_resets_even_if_tool_panics() {
+    fn panicking_tool(_: &Value, _: &str) -> Result<Value, Failure> {
+        assert_eq!(call_host().as_deref(), Some("acme.myshopify.com"));
+        panic!("simulated tool panic");
+    }
+    let tools = vec![Tool { name: "boom", description: "d", input: json!({ "type": "object" }), output: json!({ "type": "object" }), run: panicking_tool }];
+    let msg =
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "boom", "arguments": {}, "_meta": { TOKEN_META: "t", HOST_META: "acme.myshopify.com" } } });
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&msg, "s", &tools)));
+    assert!(res.is_err());
+    assert_eq!(call_host(), None, "CALL_HOST leaked after panic");
+}

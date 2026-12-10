@@ -118,7 +118,7 @@ impl Kernel {
             t.account = g.account;
         }
         t.lifetime = g.expires.or(t.lifetime).or(Some(DEFAULT_LIFETIME_SECONDS));
-        t.expires_at = t.lifetime.map(|s| now + s);
+        t.expires_at = t.lifetime.map(|s| now.saturating_add(s));
         let made = serde_json::to_string(&t)?;
         let onto = |stored: &str| -> Result<String> {
             let mut kept: Tokens = serde_json::from_str(stored).context("stored sign-in")?;
@@ -362,7 +362,7 @@ async fn refresh_at_app(k: &Kernel, c: &Connector, t: &Tokens, refresh: String) 
         form.push(("client_secret", s.clone()));
     }
     match crate::token_endpoint::post(&k.app_egress(), &t.client.token_endpoint, &form).await {
-        Ok(r) if r.status().is_success() => Answer::Tokens(r.json().await.unwrap_or_default()),
+        Ok(r) if r.status().is_success() => Answer::Tokens(crate::egress_client::read_bounded_json(r, super::MAX_OAUTH_RESPONSE_BYTES).await.unwrap_or_default()),
         Ok(r) => {
             tracing::warn!("refresh for {}: HTTP {}", c.name, r.status());
             if r.status().is_client_error() {

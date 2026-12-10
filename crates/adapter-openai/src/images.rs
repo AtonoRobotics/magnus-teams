@@ -24,10 +24,15 @@ use std::time::Duration;
 
 /// How long one picture may take at the provider.
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(180);
+const MAX_GEMINI_MODEL_LEN: usize = 128;
 const FAST_QUALITY: &str = "medium";
 const PREMIUM_QUALITY: &str = "high";
 const HOST_INSTRUCTIONS: &str = "Make the picture the person describes with the image generation tool. Do not ask questions.";
 pub(crate) const CANNOT: &str = "this adapter cannot make images: set image_api in its settings to \"images\", \"responses\" or \"gemini\"";
+
+fn valid_gemini_model(model: &str) -> bool {
+    !model.is_empty() && model.len() <= MAX_GEMINI_MODEL_LEN && !model.contains("..") && model.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+}
 
 /// The provider route for pictures, if this adapter makes them.
 fn route(settings: &Value) -> Option<&str> {
@@ -74,6 +79,9 @@ pub(crate) fn request_body(p: &ImageParams) -> Result<(String, Value), String> {
         }
         Some("gemini") => {
             let model = p.model.strip_prefix("models/").unwrap_or(&p.model);
+            if !valid_gemini_model(model) {
+                return Err(format!("invalid Gemini model name {model:?}"));
+            }
             let mut parts = vec![json!({ "text": p.prompt })];
             if let Some(s) = &p.source {
                 parts.push(json!({ "inlineData": { "mimeType": s.media_type, "data": s.data_b64 } }));
@@ -167,9 +175,12 @@ pub async fn make(http: &reqwest::Client, p: ImageParams, sink: &mut Sink) -> an
             }
         }
     } else {
-        match resp.json::<Value>().await {
-            Ok(v) => in_reply(&v),
-            Err(e) => Err((ErrorClass::Malformed, format!("the provider's reply is not JSON: {e}"))),
+        match crate::read_bounded_text(resp, crate::MAX_NON_STREAM_BODY_BYTES).await {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(v) => in_reply(&v),
+                Err(e) => Err((ErrorClass::Malformed, format!("the provider's reply is not JSON: {e}"))),
+            },
+            Err(e) => Err((ErrorClass::Malformed, e)),
         }
     };
     match made {
@@ -316,5 +327,14 @@ mod tests {
         assert_eq!(in_event(&empty).unwrap().unwrap_err().0, ErrorClass::Malformed);
         let limited = json!({ "type": "response.failed", "response": { "error": { "code": "usage_limit_reached", "message": "later" } } });
         assert_eq!(in_event(&limited).unwrap().unwrap_err().0, ErrorClass::UsageLimit);
+    }
+
+    #[test]
+    fn gemini_model_rejects_path_traversal_and_query_injection() {
+        for bad in ["../secret", "gemini?key=abc", "gemini#frag", "a/b", "gemini\r\nX: 1", ""] {
+            let mut p = params(json!({ "api": "chat", "image_api": "gemini" }), None, false);
+            p.model = bad.into();
+            assert!(request_body(&p).is_err(), "{bad:?}");
+        }
     }
 }

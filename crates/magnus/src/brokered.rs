@@ -46,6 +46,8 @@ const CONNECT_WAIT_SECS: Duration = Duration::from_secs(10);
 const HEAD_MAX: usize = 8192;
 /// The most one line of a connector's answers may hold.
 const MAX_ANSWER_LINE_BYTES: usize = 32 << 20;
+const MAX_CONNECT_ACK_BYTES: u64 = 256;
+const MAX_PROXY_CONNECTIONS: usize = 128;
 
 /// One line of a connector's answers. A line that never ends would hold
 /// the server's memory without bound: one past `max` is no answer.
@@ -260,11 +262,25 @@ impl Brokered {
         anyhow::ensure!(hex::encode(sha2::Sha256::digest(&bytes)) == hex, "{}'s server image on this server is not the one its manifest names", c.name);
         let dir = self.root.join(&uuid::Uuid::new_v4().simple().to_string()[..12]);
         std::fs::create_dir_all(&dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        }
         let vsock = dir.join("v.sock");
         let admitted = hosts.clone().unwrap_or_default();
         let proxy = match hosts {
             // Where Firecracker sends the guest's connections to the host's port.
-            Some(h) => Some(tokio::spawn(proxy(UnixListener::bind(dir.join(format!("v.sock_{PROXY_PORT}")))?, h, c.name.clone(), Arc::new(self.cfg.resolve.clone())))),
+            Some(h) => {
+                let proxy_sock = dir.join(format!("v.sock_{PROXY_PORT}"));
+                let listener = UnixListener::bind(&proxy_sock)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&proxy_sock, std::fs::Permissions::from_mode(0o600))?;
+                }
+                Some(tokio::spawn(proxy(listener, h, c.name.clone(), Arc::new(self.cfg.resolve.clone()))))
+            }
             None => None,
         };
         let inst =
@@ -418,20 +434,20 @@ impl Brokered {
             return Err(CallError::NotSent(format!("{tool}: the input does not match its schema: {e}")));
         }
         let inst = self.instance(c, account, hosts, fence).await.map_err(|e| CallError::NotSent(format!("{e:#}")))?;
-        inst.busy.fetch_add(1, Ordering::SeqCst);
-        let out = tokio::time::timeout(CALL_WAIT_SECS, async {
-            let mut s = Session::open(&inst.vsock).await?;
-            fence().map_err(CallError::NotSent)?;
-            let mut meta = json!({ TOKEN_META: token });
-            if let Some(h) = host.filter(|_| c.store_domain.is_some()) {
-                meta[HOST_META] = json!(h);
-            }
-            s.rpc("tools/call", json!({ "name": tool, "arguments": args, "_meta": meta })).await
-        })
-        .await
-        .unwrap_or_else(|_| Err(CallError::Unknown(format!("{} did not answer within {}s", c.name, CALL_WAIT_SECS.as_secs()))));
-        *inst.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-        inst.busy.fetch_sub(1, Ordering::SeqCst);
+        let out = {
+            let _busy = BusyGuard::enter(inst.clone());
+            tokio::time::timeout(CALL_WAIT_SECS, async {
+                let mut s = Session::open(&inst.vsock).await?;
+                fence().map_err(CallError::NotSent)?;
+                let mut meta = json!({ TOKEN_META: token });
+                if let Some(h) = host.filter(|_| c.store_domain.is_some()) {
+                    meta[HOST_META] = json!(h);
+                }
+                s.rpc("tools/call", json!({ "name": tool, "arguments": args, "_meta": meta })).await
+            })
+            .await
+            .unwrap_or_else(|_| Err(CallError::Unknown(format!("{} did not answer within {}s", c.name, CALL_WAIT_SECS.as_secs()))))
+        };
         let r = out.map_err(|e| Mcp::clean_err(e, Some(token)))?;
         let text = r["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n");
         let structured = r.get("structuredContent").cloned().filter(|v| !v.is_null());
@@ -491,6 +507,22 @@ impl Brokered {
     }
 }
 
+struct BusyGuard(Arc<Instance>);
+
+impl BusyGuard {
+    fn enter(inst: Arc<Instance>) -> Self {
+        inst.busy.fetch_add(1, Ordering::SeqCst);
+        Self(inst)
+    }
+}
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        *self.0.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        self.0.busy.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// An MCP session with a server in its microVM, over vsock.
 struct Session {
     r: BufReader<unix::OwnedReadHalf>,
@@ -498,17 +530,28 @@ struct Session {
     n: u64,
 }
 
+async fn connect_stream(stream: UnixStream, timeout: Duration) -> std::io::Result<Session> {
+    tokio::time::timeout(timeout, async move {
+        let (r, mut w) = stream.into_split();
+        // Firecracker's host side of vsock: answered OK once the guest listens.
+        w.write_all(format!("CONNECT {MCP_PORT}\n").as_bytes()).await?;
+        let mut r = BufReader::new(r);
+        let mut ack = String::new();
+        let n = (&mut r).take(MAX_CONNECT_ACK_BYTES + 1).read_line(&mut ack).await?;
+        if n == 0 || (n as u64) > MAX_CONNECT_ACK_BYTES || !ack.ends_with('\n') || !ack.starts_with("OK") {
+            return Err(std::io::Error::other("the server is not listening"));
+        }
+        Ok(Session { r, w, n: 0 })
+    })
+    .await
+    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out waiting for microVM ack"))?
+}
+
 async fn connect(vsock: &Path) -> std::io::Result<Session> {
-    let (r, mut w) = UnixStream::connect(vsock).await?.into_split();
-    // Firecracker's host side of vsock: answered OK once the guest listens.
-    w.write_all(format!("CONNECT {MCP_PORT}\n").as_bytes()).await?;
-    let mut r = BufReader::new(r);
-    let mut ack = String::new();
-    r.read_line(&mut ack).await?;
-    if !ack.starts_with("OK") {
-        return Err(std::io::Error::other("the server is not listening"));
-    }
-    Ok(Session { r, w, n: 0 })
+    let stream = tokio::time::timeout(CONNECT_WAIT_SECS, UnixStream::connect(vsock))
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out connecting to microVM"))??;
+    connect_stream(stream, CONNECT_WAIT_SECS).await
 }
 
 impl Session {
@@ -562,31 +605,71 @@ fn error_answer(method: &str, e: &Value) -> CallError {
     }
 }
 
-/// A microVM's egress proxy: each connection from it asks to CONNECT to a
-/// host, and only the manifest's hosts are reached.
-async fn proxy(l: UnixListener, hosts: Vec<String>, app: String, resolve: Arc<std::collections::BTreeMap<String, String>>) {
-    while let Ok((s, _)) = l.accept().await {
-        tokio::spawn(tunnel(s, hosts.clone(), app.clone(), resolve.clone()));
+fn parse_connect_target(head: &[u8]) -> Option<&str> {
+    let line_end = head.windows(2).position(|w| w == b"\r\n")?;
+    let line = std::str::from_utf8(&head[..line_end]).ok()?;
+    if line.bytes().any(|b| b == b'\r' || b == b'\n') {
+        return None;
+    }
+    let mut parts = line.split(' ');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("CONNECT"), Some(target), Some("HTTP/1.1" | "HTTP/1.0"), None) if !target.is_empty() => Some(target),
+        _ => None,
     }
 }
 
-async fn tunnel(mut s: UnixStream, hosts: Vec<String>, app: String, resolve: Arc<std::collections::BTreeMap<String, String>>) {
-    let mut head = vec![];
-    let mut b = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        match s.read(&mut b).await {
-            Ok(1) if head.len() < HEAD_MAX => head.push(b[0]),
-            _ => return,
+/// A microVM's egress proxy: each connection from it asks to CONNECT to a
+/// host, and only the manifest's hosts are reached.
+async fn proxy(l: UnixListener, hosts: Vec<String>, app: String, resolve: Arc<std::collections::BTreeMap<String, String>>) {
+    let limit = Arc::new(tokio::sync::Semaphore::new(MAX_PROXY_CONNECTIONS));
+    while let Ok((mut s, _)) = l.accept().await {
+        match limit.clone().try_acquire_owned() {
+            Ok(permit) => {
+                let (hosts, app, resolve) = (hosts.clone(), app.clone(), resolve.clone());
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    tunnel(s, hosts, app, resolve).await;
+                });
+            }
+            Err(_) => {
+                tracing::warn!("{app}: egress proxy connection limit ({MAX_PROXY_CONNECTIONS}) reached");
+                tokio::spawn(async move {
+                    let _ = s.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                });
+            }
         }
     }
-    let line = String::from_utf8_lossy(&head).lines().next().unwrap_or_default().to_string();
-    let mut words = line.split_whitespace();
-    let (method, target) = (words.next().unwrap_or_default(), words.next().unwrap_or_default().to_string());
-    if method != "CONNECT" || !admits(&hosts, &target) {
-        tracing::warn!("{app}: the egress proxy refused {line:?}: its manifest names only {}", hosts.join(", "));
-        let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+}
+
+async fn tunnel(s: UnixStream, hosts: Vec<String>, app: String, resolve: Arc<std::collections::BTreeMap<String, String>>) {
+    tunnel_with_timeout(s, hosts, app, resolve, CONNECT_WAIT_SECS).await;
+}
+
+async fn tunnel_with_timeout(mut s: UnixStream, hosts: Vec<String>, app: String, resolve: Arc<std::collections::BTreeMap<String, String>>, head_timeout: Duration) {
+    let mut head = vec![];
+    let read_head = tokio::time::timeout(head_timeout, async {
+        let mut b = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            match s.read(&mut b).await {
+                Ok(1) if head.len() < HEAD_MAX => head.push(b[0]),
+                _ => return Err(()),
+            }
+        }
+        Ok(())
+    })
+    .await;
+    if !matches!(read_head, Ok(Ok(()))) {
         return;
     }
+    let target = match parse_connect_target(&head) {
+        Some(t) if admits(&hosts, t) => t.to_string(),
+        _ => {
+            let line = String::from_utf8_lossy(&head).lines().next().unwrap_or_default().to_string();
+            tracing::warn!("{app}: the egress proxy refused {line:?}: its manifest names only {}", hosts.join(", "));
+            let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            return;
+        }
+    };
     let to = if target.contains(':') { target.to_ascii_lowercase() } else { format!("{}:443", target.to_ascii_lowercase()) };
     let mut up = match tokio::time::timeout(CONNECT_WAIT_SECS, dial(&to, &resolve)).await {
         Ok(Ok(u)) => u,

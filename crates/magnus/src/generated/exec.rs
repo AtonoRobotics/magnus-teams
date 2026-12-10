@@ -27,11 +27,16 @@ pub(super) fn address(d: &Definition, t: &DefinedTool, args: &Value) -> Result<(
         let close = path[open..].find('}').map(|n| n + open).ok_or("an unclosed placeholder")?;
         let name = path[open + 1..close].to_string();
         let value = rest.remove(&name).as_ref().and_then(encoded_arg).ok_or(format!("{name} is needed, as text or a number"))?;
+        if value == "." || value == ".." {
+            return Err("path argument cannot be a dot segment".into());
+        }
         path.replace_range(open..=close, &value);
     }
     let url = url::Url::parse(&format!("{}{path}", d.base_url.trim_end_matches('/'))).map_err(|_| "not a usable address".to_string())?;
     let base = url::Url::parse(&d.base_url).map_err(|_| "not a usable address".to_string())?;
-    if url.origin() != base.origin() || !url.path().starts_with(base.path().trim_end_matches('/')) {
+    let base_path = base.path().trim_end_matches('/');
+    let under_base = base_path.is_empty() || url.path() == base_path || url.path().strip_prefix(base_path).is_some_and(|r| r.starts_with('/'));
+    if url.origin() != base.origin() || !under_base {
         return Err("that leaves the connector's address".into());
     }
     Ok((url, rest))
@@ -66,11 +71,18 @@ fn apply_auth(req: reqwest::RequestBuilder, auth: &AuthKind, secret: Option<&str
     let Some(secret) = secret.filter(|s| !s.is_empty()) else {
         return Ok(req);
     };
+    if secret.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return Err(CallError::NotSent("credential contains invalid control characters".into()));
+    }
     match auth {
         AuthKind::None => Ok(req),
-        AuthKind::Bearer => Ok(req.bearer_auth(secret)),
+        AuthKind::Bearer => {
+            reqwest::header::HeaderValue::from_str(&format!("Bearer {secret}")).map_err(|e| CallError::NotSent(format!("invalid bearer token: {e}")))?;
+            Ok(req.bearer_auth(secret))
+        }
         AuthKind::Header { header } => {
             let name = reqwest::header::HeaderName::from_bytes(header.trim().as_bytes()).map_err(|e| CallError::NotSent(format!("invalid auth header: {e}")))?;
+            reqwest::header::HeaderValue::from_str(secret).map_err(|e| CallError::NotSent(format!("invalid auth credential: {e}")))?;
             Ok(req.header(name, secret))
         }
         AuthKind::Basic => {
@@ -109,7 +121,7 @@ pub(super) async fn call(d: &Definition, credential: Option<&str>, params: &Valu
         req = req.json(&Value::Object(rest));
     }
     let resp = req.send().await.map_err(|e| {
-        if e.is_connect() {
+        if e.is_connect() || e.is_builder() {
             CallError::NotSent(format!("could not connect: {e}"))
         } else {
             CallError::Unknown(format!("request failed after sending: {e}"))

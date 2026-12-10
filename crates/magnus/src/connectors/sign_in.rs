@@ -156,7 +156,7 @@ pub(crate) fn fresh_tokens(g: Grant, client: Client) -> Tokens {
     Tokens {
         access_token: g.access,
         refresh_token: g.refresh,
-        expires_at: g.expires.map(|s| now + s),
+        expires_at: g.expires.map(|s| now.saturating_add(s)),
         lifetime: g.expires,
         client,
         connected_at: Some(now),
@@ -184,10 +184,19 @@ impl SignIns {
     }
 
     /// Keep a sign-in until its code comes back, dropping any left
-    /// unfinished too long.
+    /// unfinished too long and bounding total pending entries.
     pub(super) fn wait(&self, state: String, p: Pending) {
+        self.wait_capped(state, p, super::MAX_PENDING_SIGN_INS);
+    }
+
+    pub(crate) fn wait_capped(&self, state: String, p: Pending, max: usize) {
         let mut m = self.lock();
         m.retain(|_, x| x.at.elapsed() < PENDING_FOR);
+        if !m.contains_key(&state) && m.len() >= max {
+            if let Some(oldest) = m.iter().min_by_key(|(_, x)| x.at).map(|(k, _)| k.clone()) {
+                m.remove(&oldest);
+            }
+        }
         m.insert(state, p);
     }
 
@@ -296,9 +305,23 @@ pub(crate) fn scopes_asked(manifest: &[String], listed: &[String], wanted: &[Str
     scopes
 }
 
+pub(crate) fn check_authorize_endpoint(endpoint: &str, allow_private: bool) -> Result<url::Url> {
+    let u = url::Url::parse(endpoint).map_err(|e| anyhow!("invalid authorization endpoint {endpoint:?}: {e}"))?;
+    if u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() || u.fragment().is_some() {
+        bail!("unsafe authorization endpoint {endpoint:?}");
+    }
+    if u.scheme() != "https" && !(u.scheme() == "http" && allow_private) {
+        bail!("the authorization server's endpoint must be https");
+    }
+    Ok(u)
+}
+
 /// The address the person's browser opens to sign in, for `client_id`.
 pub(crate) fn authorize_url(a: &Authorize, client_id: &str) -> Result<url::Url> {
     let mut u = url::Url::parse(a.endpoint)?;
+    if !matches!(u.scheme(), "https" | "http") || u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() || u.fragment().is_some() {
+        bail!("unsafe authorization endpoint");
+    }
     let mut q = u.query_pairs_mut();
     q.append_pair("response_type", "code").append_pair("client_id", client_id).append_pair("redirect_uri", a.redirect_uri).append_pair("state", a.state);
     if let Some(v) = a.verifier {
@@ -387,7 +410,7 @@ async fn probe(e: &Egress, authorize: &str) -> Result<reqwest::Response> {
 /// invalid_client, as GitLab.com answers).
 pub(crate) async fn unknown(e: &Egress, authorize: &str) -> bool {
     match probe(e, authorize).await {
-        Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED => r.text().await.unwrap_or_default().contains("invalid_client"),
+        Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED => crate::egress_client::read_prefix_text(r, super::MAX_PROBE_RESPONSE_BYTES).await.contains("invalid_client"),
         _ => false,
     }
 }
@@ -400,7 +423,7 @@ pub(crate) async fn unknown(e: &Egress, authorize: &str) -> bool {
 /// Redirects are not followed.
 pub(crate) async fn refused(e: &Egress, authorize: &str) -> bool {
     match probe(e, authorize).await {
-        Ok(r) if matches!(r.status().as_u16(), 400 | 401) => r.text().await.unwrap_or_default().to_lowercase().contains("client"),
+        Ok(r) if matches!(r.status().as_u16(), 400 | 401) => crate::egress_client::read_prefix_text(r, super::MAX_PROBE_RESPONSE_BYTES).await.to_lowercase().contains("client"),
         _ => false,
     }
 }
@@ -441,7 +464,7 @@ impl Kernel {
         for attempt in 0..3 {
             let r = registration_request(&self.app_egress(), registration, &body).await?;
             if r.status().is_success() {
-                let v: Value = r.json().await?;
+                let v: Value = crate::egress_client::read_bounded_json(r, super::MAX_OAUTH_RESPONSE_BYTES).await?;
                 let id = v["client_id"].as_str().ok_or_else(|| anyhow!("registration returned no client id"))?.to_string();
                 let secret = v["client_secret"].as_str().map(String::from);
                 self.vault.put(name, &json!({ "client_id": id, "client_secret": secret }).to_string())?;
@@ -494,6 +517,7 @@ impl Kernel {
         let (Some(authorize), Some(token)) = (s("authorization_endpoint"), s("token_endpoint")) else {
             bail!("the app's authorization server names no authorization or token endpoint")
         };
+        check_authorize_endpoint(&authorize, self.cfg.web.allow_private_networks)?;
         if c.pkce && asm["code_challenge_methods_supported"].as_array().is_some_and(|m| !m.iter().any(|x| x == "S256")) {
             bail!("the app's authorization server does not support PKCE (S256), which MCP requires");
         }
@@ -607,13 +631,13 @@ impl Kernel {
             let status = r.status();
             // A kept client the provider dropped: the next sign-in registers.
             if let Some(name) = &p.kept {
-                if r.text().await.unwrap_or_default().contains("invalid_client") {
+                if crate::egress_client::read_prefix_text(r, super::MAX_PROBE_RESPONSE_BYTES).await.contains("invalid_client") {
                     let _ = self.vault.remove(name);
                 }
             }
             bail!("the app's authorization server refused the sign-in: HTTP {status}");
         }
-        let v: Value = r.json().await?;
+        let v: Value = crate::egress_client::read_bounded_json(r, super::MAX_OAUTH_RESPONSE_BYTES).await?;
         let mut t = fresh_tokens(granted(&v).map_err(|e| anyhow!(e))?, p.client);
         if let Some(store) = p.store {
             t.account = Some(store.clone());

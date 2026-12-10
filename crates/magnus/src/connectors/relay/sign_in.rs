@@ -49,6 +49,50 @@ impl Waits {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Waiting>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn insert_capped(&self, nonce: String, w: Waiting, max: usize) {
+        let mut m = self.lock();
+        m.retain(|_, x| x.at.elapsed() < PENDING_FOR);
+        if !m.contains_key(&nonce) && m.len() >= max {
+            if let Some(oldest) = m.iter().min_by_key(|(_, x)| x.at).map(|(k, _)| k.clone()) {
+                m.remove(&oldest);
+            }
+        }
+        m.insert(nonce, w);
+    }
+
+    fn insert(&self, nonce: String, w: Waiting) {
+        self.insert_capped(nonce, w, super::super::MAX_PENDING_SIGN_INS);
+    }
+}
+
+#[cfg(test)]
+pub(super) fn waiting_count(k: &Kernel) -> usize {
+    k.connecting.relayed.lock().len()
+}
+
+#[cfg(test)]
+pub(super) fn insert_dummy_for_test(k: &Kernel, nonce: &str, max: usize) {
+    let dummy = Waiting {
+        app: "relayed".into(),
+        also: vec![],
+        account: crate::connectors::AccountRef::primary("sam"),
+        provider: "slack".into(),
+        client: Client {
+            token_endpoint: "https://auth.example/token".into(),
+            revocation_endpoint: None,
+            client_id: "c".into(),
+            client_secret: None,
+            resource: String::new(),
+            relay: None,
+        },
+        verifier: None,
+        issuer: "https://auth.example".into(),
+        iss_required: false,
+        claimed: false,
+        at: Instant::now(),
+    };
+    k.connecting.relayed.insert_capped(nonce.to_string(), dummy, max);
 }
 
 /// Makes a waiting sign-in older, as if started `by` ago.
@@ -80,6 +124,7 @@ impl Kernel {
         let (Some(authorize), Some(token)) = (field("authorization_endpoint"), field("token_endpoint")) else {
             bail!("the app's authorization server names no authorization or token endpoint")
         };
+        super::super::sign_in::check_authorize_endpoint(&authorize, self.cfg.web.allow_private_networks)?;
         if c.pkce && asm["code_challenge_methods_supported"].as_array().is_some_and(|m| !m.iter().any(|x| x == "S256")) {
             bail!("the app's authorization server does not support PKCE (S256), which MCP requires");
         }
@@ -96,9 +141,7 @@ impl Kernel {
         let u = authorize_url(&ask, &client_id)?;
         let client = Client { token_endpoint: token, revocation_endpoint: field("revocation_endpoint"), client_id, client_secret: None, resource, relay: Some(provider.clone()) };
         let iss_required = asm["authorization_response_iss_parameter_supported"] == true;
-        let mut w = self.connecting.relayed.lock();
-        w.retain(|_, x| x.at.elapsed() < PENDING_FOR);
-        w.insert(
+        self.connecting.relayed.insert(
             nonce,
             Waiting {
                 app: c.name.clone(),

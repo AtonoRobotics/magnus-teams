@@ -34,6 +34,8 @@ pub const HOST_META: &str = "io.magnus/host";
 pub const PROTOCOL: &str = "2025-06-18";
 /// The most a proxy's answer to CONNECT may be (its status line and headers).
 const HEAD_MAX: usize = 8192;
+const PROXY_TIMEOUT_SECS: std::time::Duration = std::time::Duration::from_secs(120);
+const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Where a failed call's result says what it means for what happened at the
 /// provider (`unknown`, `needs_scope` or `bad_answer`; nothing said,
@@ -94,6 +96,14 @@ fn failed(text: String) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": true })
 }
 
+struct HostGuard;
+
+impl Drop for HostGuard {
+    fn drop(&mut self) {
+        CALL_HOST.with(|h| *h.borrow_mut() = None);
+    }
+}
+
 fn call(params: &Value, tools: &[Tool]) -> Value {
     let name = params["name"].as_str().unwrap_or_default();
     let Some(t) = tools.iter().find(|t| t.name == name) else { return failed(format!("no tool {name}")) };
@@ -105,12 +115,11 @@ fn call(params: &Value, tools: &[Tool]) -> Value {
         return failed(format!("{name}: no access token came with this call"));
     };
     let host = params["_meta"][HOST_META].as_str().map(String::from);
-    let out = CALL_HOST.with(|h| {
-        *h.borrow_mut() = host;
-        let out = (t.run)(&args, token);
-        *h.borrow_mut() = None;
-        out
-    });
+    let out = {
+        CALL_HOST.with(|h| *h.borrow_mut() = host);
+        let _guard = HostGuard;
+        (t.run)(&args, token)
+    };
     match out {
         Ok(v) => match schema::check(&t.output, &v) {
             Ok(()) => json!({ "content": [{ "type": "text", "text": v.to_string() }], "structuredContent": v, "isError": false }),
@@ -199,11 +208,31 @@ pub fn serve(server: &'static str, tools: Vec<Tool>) -> ! {
     }
 }
 
+fn valid_token(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+fn valid_request_target(s: &str) -> bool {
+    s.starts_with('/') && s.bytes().all(|b| (0x21..=0x7E).contains(&b))
+}
+
+fn valid_host(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| (0x21..=0x7E).contains(&b))
+}
+
+fn valid_header_value(s: &str) -> bool {
+    s.bytes().all(|b| b == b'\t' || (0x20..=0x7E).contains(&b))
+}
+
 /// A connection to `target` (`host:port`) through the server's egress
 /// proxy, which admits only the hosts in the connector's manifest: the
 /// proxy's refusal when it does not. Only TLS is carried on it (`https`).
 fn tunnel(target: &str) -> Result<UnixStream, String> {
+    if !valid_host(target) {
+        return Err(format!("invalid proxy target {target:?}"));
+    }
     let mut s = vsock(libc::VMADDR_CID_HOST, PROXY_PORT, false).map_err(|e| format!("could not reach the server's proxy: {e}"))?;
+    s.set_read_timeout(Some(PROXY_TIMEOUT_SECS)).and_then(|_| s.set_write_timeout(Some(PROXY_TIMEOUT_SECS))).map_err(|e| format!("could not configure proxy timeout: {e}"))?;
     write!(s, "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").map_err(|e| e.to_string())?;
     let mut head = vec![];
     let mut b = [0u8; 1];
@@ -295,9 +324,36 @@ pub fn exchange(s: Https, method: &str, host: &str, path: &str, token: &str, bod
     exchange_over(s, method, host, path, token, body)
 }
 
-fn exchange_over(s: impl Read + Write, method: &str, host: &str, path: &str, token: &str, body: Option<&Value>) -> Result<Response, String> {
+pub fn exchange_with_headers(s: Https, method: &str, host: &str, path: &str, token: &str, extra: &[(&str, &str)], body: Option<&Value>) -> Result<Response, String> {
+    exchange_with_headers_over(s, method, host, path, token, extra, body)
+}
+
+pub fn exchange_with_headers_over(
+    s: impl Read + Write,
+    method: &str,
+    host: &str,
+    path: &str,
+    token: &str,
+    extra: &[(&str, &str)],
+    body: Option<&Value>,
+) -> Result<Response, String> {
     let data = body.map(|b| b.to_string());
-    send_over(s, method, host, path, token, "application/json", data.as_deref().map(|d| Body { kind: "application/json", bytes: d.as_bytes() }))
+    let bearer = format!("Bearer {token}");
+    send_as_over_limited(
+        s,
+        method,
+        host,
+        path,
+        ("Authorization", &bearer),
+        extra,
+        "application/json",
+        data.as_deref().map(|d| Body { kind: "application/json", bytes: d.as_bytes() }),
+        MAX_RESPONSE_BYTES,
+    )
+}
+
+fn exchange_over(s: impl Read + Write, method: &str, host: &str, path: &str, token: &str, body: Option<&Value>) -> Result<Response, String> {
+    exchange_with_headers_over(s, method, host, path, token, &[], body)
 }
 
 /// A request's body: its media type and its bytes as sent.
@@ -330,10 +386,53 @@ pub fn exchange_as_over(s: impl Read + Write, method: &str, host: &str, path: &s
     send_as_over(s, method, host, path, auth, "application/json", data.as_deref().map(|d| Body { kind: "application/json", bytes: d.as_bytes() }))
 }
 
-fn send_as_over(mut s: impl Read + Write, method: &str, host: &str, path: &str, auth: (&str, &str), accept: &str, body: Option<Body>) -> Result<Response, String> {
-    let n = body.as_ref().map_or(0, |b| b.bytes.len());
+fn send_as_over(s: impl Read + Write, method: &str, host: &str, path: &str, auth: (&str, &str), accept: &str, body: Option<Body>) -> Result<Response, String> {
+    send_as_over_limited(s, method, host, path, auth, &[], accept, body, MAX_RESPONSE_BYTES)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn send_as_over_limited(
+    mut s: impl Read + Write,
+    method: &str,
+    host: &str,
+    path: &str,
+    auth: (&str, &str),
+    extra: &[(&str, &str)],
+    accept: &str,
+    body: Option<Body>,
+    max_bytes: u64,
+) -> Result<Response, String> {
+    if !valid_token(method) {
+        return Err(format!("invalid HTTP method {method:?}"));
+    }
+    if !valid_host(host) {
+        return Err(format!("invalid HTTP host {host:?}"));
+    }
+    if !valid_request_target(path) {
+        return Err(format!("invalid HTTP path {path:?}"));
+    }
     let (auth_name, auth_value) = auth;
+    if !valid_token(auth_name) || !valid_header_value(auth_value) {
+        return Err(format!("invalid auth header {auth_name:?}"));
+    }
+    if !valid_header_value(accept) {
+        return Err(format!("invalid Accept header {accept:?}"));
+    }
+    for (k, v) in extra {
+        if !valid_token(k) || !valid_header_value(v) {
+            return Err(format!("invalid header {k:?}"));
+        }
+    }
+    if let Some(b) = &body {
+        if !valid_header_value(b.kind) {
+            return Err(format!("invalid Content-Type {:?}", b.kind));
+        }
+    }
+    let n = body.as_ref().map_or(0, |b| b.bytes.len());
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth_name}: {auth_value}\r\nAccept: {accept}\r\nConnection: close\r\nContent-Length: {n}\r\n");
+    for (k, v) in extra {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
     if let Some(b) = &body {
         req.push_str(&format!("Content-Type: {}\r\n", b.kind));
     }
@@ -345,11 +444,14 @@ fn send_as_over(mut s: impl Read + Write, method: &str, host: &str, path: &str, 
     // A TLS peer may end without its closing alert (rustls says so as an
     // unexpected end); that is an end only where the answer says it is
     // whole, by its length or its last chunk.
-    let ended = match s.read_to_end(&mut raw) {
+    let ended = match (&mut s).take(max_bytes.saturating_add(1)).read_to_end(&mut raw) {
         Ok(_) => None,
         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Some(e),
         Err(e) => return Err(format!("reading {host}'s answer: {e}")),
     };
+    if raw.len() as u64 > max_bytes {
+        return Err(format!("{host}'s answer exceeded {max_bytes} bytes"));
+    }
     let cut = || format!("{host}'s answer was cut short");
     let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| format!("{host} gave no answer"))?;
     let head = String::from_utf8_lossy(&raw[..split]).to_string();
@@ -382,12 +484,15 @@ fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
         if size == 0 {
             return Some(out);
         }
-        let data = b.get(eol + 2..eol + 2 + size)?;
-        if b.get(eol + 2 + size..eol + 4 + size)? != b"\r\n" {
+        let start = eol.checked_add(2)?;
+        let end = start.checked_add(size)?;
+        let next = end.checked_add(2)?;
+        let data = b.get(start..end)?;
+        if b.get(end..next)? != b"\r\n" {
             return None;
         }
         out.extend_from_slice(data);
-        b = &b[eol + 4 + size..];
+        b = b.get(next..)?;
     }
 }
 

@@ -354,4 +354,18 @@ fn a_message_opens_only_with_its_signers_key() {
     let bare = Signed { payload: env.payload.clone(), signature: B64.encode(pair(RELAY_SEED).sign(&B64.decode(&env.payload).unwrap()).as_ref()) };
     assert!(open(&bare, &key).is_err());
     assert!(!timely(now() - ISSUED_SKEW_SECS - 1) && timely(now() - ISSUED_SKEW_SECS + 5));
+    assert!(!timely(i64::MIN) && !timely(i64::MAX));
+}
+
+#[tokio::test]
+async fn relayed_waits_map_evicts_oldest_when_capped() {
+    let (s, _) = relayed().await;
+    super::sign_in::insert_dummy_for_test(&s.k, "n1", 2);
+    super::sign_in::age(&s.k, "n1", Duration::from_secs(30));
+    super::sign_in::insert_dummy_for_test(&s.k, "n2", 2);
+    super::sign_in::insert_dummy_for_test(&s.k, "n3", 2);
+    assert_eq!(super::sign_in::waiting_count(&s.k), 2);
+    assert!(!is_waiting(&s.k, "n1"));
+    assert!(is_waiting(&s.k, "n2") && is_waiting(&s.k, "n3"));
+    s.done().await;
 }

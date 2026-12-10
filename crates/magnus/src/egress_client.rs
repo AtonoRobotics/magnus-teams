@@ -168,6 +168,38 @@ pub(crate) fn configured_connect(connect_wait: Duration) -> Result<reqwest::Clie
     reqwest::Client::builder().connect_timeout(connect_wait).redirect(reqwest::redirect::Policy::none()).build().context("an HTTP client")
 }
 
+pub(crate) async fn read_bounded_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            anyhow::bail!("response exceeded {max_bytes} bytes");
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+pub(crate) async fn read_bounded_json<T: serde::de::DeserializeOwned>(resp: reqwest::Response, max_bytes: usize) -> Result<T> {
+    let bytes = read_bounded_bytes(resp, max_bytes).await?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(crate) async fn read_prefix_text(mut resp: reqwest::Response, max_bytes: usize) -> String {
+    let mut out = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        let remaining = max_bytes.saturating_sub(out.len());
+        if remaining == 0 {
+            break;
+        }
+        let take = remaining.min(chunk.len());
+        out.extend_from_slice(&chunk[..take]);
+        if out.len() >= max_bytes {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 #[path = "egress_client_tests.rs"]
 pub(crate) mod tests;

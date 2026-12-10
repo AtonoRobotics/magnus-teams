@@ -221,3 +221,70 @@ async fn a_persons_stop_covers_every_account_of_theirs() {
     assert_eq!((b.generation("google", &primary), b.generation("google", &work), b.generation("google", &bob)), (1, 2, 0));
     assert_eq!(b.generation("microsoft", &work), 1, "a person's stop covers every app");
 }
+
+#[tokio::test]
+async fn connect_stream_and_tunnel_enforce_bounds_timeouts_and_strict_request_line() {
+    // 1. connect_stream rejects oversized ack without trailing newline or > MAX_CONNECT_ACK_BYTES.
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    let srv = tokio::spawn(async move {
+        let mut buf = [0u8; 64];
+        let _ = theirs.read(&mut buf).await;
+        let _ = theirs.write_all(&vec![b'A'; (MAX_CONNECT_ACK_BYTES as usize) + 32]).await;
+    });
+    let err = match connect_stream(ours, Duration::from_secs(1)).await {
+        Ok(_) => panic!("oversized ack unexpectedly accepted"),
+        Err(e) => e,
+    };
+    assert_eq!(err.kind(), std::io::ErrorKind::Other);
+    srv.await.unwrap();
+
+    // 2. connect_stream rejects OK without newline or times out on stalled peer.
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    let err = match connect_stream(ours, Duration::from_millis(50)).await {
+        Ok(_) => panic!("stalled peer unexpectedly succeeded"),
+        Err(e) => e,
+    };
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+
+    // 3. tunnel_with_timeout rejects malformed CONNECT request lines with 403 and drops stalled clients.
+    for bad_req in [
+        "CONNECT api.example:443 HTTP/1.1 EXTRA\r\nHost: api.example:443\r\n\r\n",
+        "CONNECT api.example:443 HTTP/2.0\r\nHost: api.example:443\r\n\r\n",
+        "CONNECT api.example:443\r\nHost: api.example:443\r\n\r\n",
+    ] {
+        let (mut vm, host_side) = UnixStream::pair().unwrap();
+        let hosts = vec!["api.example".to_string()];
+        let t = tokio::spawn(tunnel_with_timeout(host_side, hosts, "mail".into(), Arc::default(), Duration::from_secs(1)));
+        vm.write_all(bad_req.as_bytes()).await.unwrap();
+        let mut line = String::new();
+        BufReader::new(&mut vm).read_line(&mut line).await.unwrap();
+        assert!(line.starts_with("HTTP/1.1 403"), "{bad_req:?}: {line}");
+        drop(vm);
+        t.await.unwrap();
+    }
+
+    let (mut vm, host_side) = UnixStream::pair().unwrap();
+    let t = tokio::spawn(tunnel_with_timeout(host_side, vec!["api.example".into()], "mail".into(), Arc::default(), Duration::from_millis(50)));
+    t.await.unwrap();
+    let mut b = [0u8; 8];
+    assert_eq!(vm.read(&mut b).await.unwrap(), 0);
+}
+
+#[test]
+fn busy_guard_decrements_even_when_dropped_early() {
+    let dir = tempfile::tempdir().unwrap();
+    let inst = Arc::new(Instance {
+        hosts: vec![],
+        dir: dir.path().join("inst"),
+        vsock: dir.path().join("v.sock"),
+        child: Mutex::new(None),
+        proxy: None,
+        used: Mutex::new(Instant::now()),
+        busy: AtomicUsize::new(0),
+    });
+    {
+        let _guard = BusyGuard::enter(inst.clone());
+        assert_eq!(inst.busy.load(Ordering::SeqCst), 1);
+    }
+    assert_eq!(inst.busy.load(Ordering::SeqCst), 0);
+}

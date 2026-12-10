@@ -295,7 +295,7 @@ pub fn open(s: &Signed, key: &[u8; 32]) -> Result<Message> {
 
 /// Whether `issued_at` is close enough to now.
 pub fn timely(issued_at: i64) -> bool {
-    (chrono::Utc::now().timestamp() - issued_at).abs() <= ISSUED_SKEW_SECS
+    chrono::Utc::now().timestamp().abs_diff(issued_at) <= ISSUED_SKEW_SECS as u64
 }
 
 pub fn now() -> i64 {

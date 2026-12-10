@@ -32,6 +32,27 @@ use magnus_adapter_proto::{self as proto, CompleteParams, ErrorClass, Event, Mod
 use serde_json::{json, Value};
 
 const CONNECT_TIMEOUT_S: std::time::Duration = std::time::Duration::from_secs(10);
+const STREAM_IDLE_TIMEOUT_SECS: std::time::Duration = std::time::Duration::from_secs(300);
+const VERSION_FETCH_TIMEOUT_SECS: std::time::Duration = std::time::Duration::from_secs(10);
+const MAX_VERSION_CACHE_ENTRIES: usize = 64;
+const MAX_VERSION_BODY_BYTES: usize = 64 * 1024;
+const MAX_VERSION_LEN: usize = 64;
+pub(crate) const MAX_NON_STREAM_BODY_BYTES: usize = 32 * 1024 * 1024;
+
+pub(crate) fn build_http_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT_S).read_timeout(STREAM_IDLE_TIMEOUT_SECS).redirect(reqwest::redirect::Policy::none()).build()
+}
+
+pub(crate) async fn read_bounded_text(mut resp: reqwest::Response, max_bytes: usize) -> Result<String, String> {
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("response stream broke: {e}"))? {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("response body exceeded {max_bytes} bytes"));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
 
 pub fn main() {
     let socket = match proto::socket_arg() {
@@ -48,7 +69,7 @@ pub fn main() {
             std::process::exit(1);
         }
     };
-    let http = match reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT_S).build() {
+    let http = match build_http_client() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("http client: {e}");
@@ -132,7 +153,7 @@ pub(crate) async fn post_signed_in(
         }
         if !(200..300).contains(&status) {
             let h = r.headers().clone();
-            let text = r.text().await.unwrap_or_default();
+            let text = read_bounded_text(r, MAX_NON_STREAM_BODY_BYTES).await.unwrap_or_default();
             let (class, message) = classify(status, &text);
             return sink.send(&Event::Error { class, message, retry_after_s: retry_after(&h, &text) }).await.map(|_| None);
         }
@@ -227,6 +248,15 @@ async fn with_client_version(http: &reqwest::Client, settings: &mut Value) -> Re
     Ok(())
 }
 
+fn valid_client_version(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= MAX_VERSION_LEN
+        && v.split('.').count() >= 3
+        && v.starts_with(|c: char| c.is_ascii_digit())
+        && !v.contains("..")
+        && v.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_+".contains(&b))
+}
+
 async fn client_version(http: &reqwest::Client, url: &str, refresh_s: u64) -> Result<String, String> {
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
@@ -239,17 +269,24 @@ async fn client_version(http: &reqwest::Client, url: &str, refresh_s: u64) -> Re
         }
     }
     let fetched = async {
-        let body = http.get(url).send().await.ok()?.error_for_status().ok()?.text().await.ok()?;
+        let resp = http.get(url).timeout(VERSION_FETCH_TIMEOUT_SECS).send().await.ok()?.error_for_status().ok()?;
+        let body = read_bounded_text(resp, MAX_VERSION_BODY_BYTES).await.ok()?;
         let v = match serde_json::from_str::<Value>(&body) {
-            Ok(j) => j["version"].as_str()?.to_string(),
+            Ok(j) => j["version"].as_str()?.trim().to_string(),
             Err(_) => body.lines().next()?.trim().to_string(),
         };
-        (v.split('.').count() >= 3 && v.starts_with(|c: char| c.is_ascii_digit())).then_some(v)
+        valid_client_version(&v).then_some(v)
     }
     .await;
     match (fetched, cached) {
         (Some(v), _) => {
-            cache.lock().unwrap_or_else(|e| e.into_inner()).insert(url.to_string(), (v.clone(), Instant::now()));
+            let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if map.len() >= MAX_VERSION_CACHE_ENTRIES && !map.contains_key(url) {
+                if let Some(oldest) = map.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| k.clone()) {
+                    map.remove(&oldest);
+                }
+            }
+            map.insert(url.to_string(), (v.clone(), Instant::now()));
             Ok(v)
         }
         (None, Some((v, _))) => Ok(v),
@@ -335,7 +372,16 @@ async fn catalog(http: &reqwest::Client, settings: &Value, credential: Option<St
         Err(e) => return sink.error(ErrorClass::Unavailable, format!("could not reach the provider: {e}")).await,
     };
     let status = resp.status().as_u16();
-    let body = resp.text().await.unwrap_or_default();
+    let body = match read_bounded_text(resp, MAX_NON_STREAM_BODY_BYTES).await {
+        Ok(t) => t,
+        Err(e) => {
+            if !(200..300).contains(&status) {
+                let (c, m) = classify(status, &e);
+                return sink.error(c, m).await;
+            }
+            return sink.error(ErrorClass::Malformed, e).await;
+        }
+    };
     if !(200..300).contains(&status) {
         let (c, m) = classify(status, &body);
         return sink.error(c, m).await;
@@ -384,27 +430,29 @@ pub(crate) async fn finish(sink: &mut Sink, settings: &Value, model: &str, mut u
 /// callers can forward each text delta as it arrives.
 pub(crate) struct Sse {
     stream: std::pin::Pin<Box<dyn futures::Stream<Item = reqwest::Result<bytes::Bytes>> + Send>>,
-    buf: String,
+    frames: proto::SseFrames,
 }
 
 impl Sse {
     pub fn new(resp: reqwest::Response) -> Sse {
-        Sse { stream: Box::pin(resp.bytes_stream()), buf: String::new() }
+        Sse { stream: Box::pin(resp.bytes_stream()), frames: proto::SseFrames::default() }
     }
 
     pub async fn next(&mut self) -> Option<Result<Value, (ErrorClass, String)>> {
         use futures::StreamExt;
         loop {
-            while let Some(i) = self.buf.find("\n\n") {
-                let frame: String = self.buf.drain(..i + 2).collect();
-                let data: String = frame.lines().filter_map(|l| l.strip_prefix("data:")).map(str::trim).collect::<Vec<_>>().join("");
-                if data.is_empty() || data == "[DONE]" {
+            while let Some(data) = self.frames.next_data() {
+                if data == "[DONE]" {
                     continue;
                 }
                 return Some(serde_json::from_str::<Value>(&data).map_err(|_| (ErrorClass::Malformed, "unparseable stream event".to_string())));
             }
             match self.stream.next().await {
-                Some(Ok(chunk)) => self.buf.push_str(&String::from_utf8_lossy(&chunk).replace("\r\n", "\n")),
+                Some(Ok(chunk)) => {
+                    if let Err(e) = self.frames.push(&chunk) {
+                        return Some(Err((ErrorClass::Malformed, e)));
+                    }
+                }
                 Some(Err(e)) => return Some(Err((ErrorClass::Unavailable, format!("stream broke: {e}")))),
                 None => return None,
             }

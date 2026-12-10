@@ -18,6 +18,35 @@ use std::time::{Duration, Instant};
 
 /// RFC 8628 §3.2: poll every 5 seconds when the provider names no interval.
 const DEFAULT_INTERVAL_S: u64 = 5;
+const DEFAULT_EXPIRES_SECS: i64 = 3600;
+const REFRESH_EARLY_SECS: i64 = 300;
+const SLOW_DOWN_STEP_SECS: u64 = 5;
+const MAX_DEVICE_WAIT_SECS: u64 = 1800;
+const MAX_POLL_INTERVAL_SECS: u64 = 60;
+const MAX_AUTH_RESPONSE_BYTES: usize = 1 << 20;
+
+fn is_loopback_http(u: &reqwest::Url) -> bool {
+    u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))
+}
+
+pub(crate) fn valid_auth_url(candidate: &str, allow_http_loopback: bool) -> Result<String, String> {
+    let u = reqwest::Url::parse(candidate).map_err(|e| format!("invalid URL {candidate:?}: {e}"))?;
+    if u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() || u.fragment().is_some() {
+        return Err(format!("URL cannot have userinfo, fragment, or empty host: {candidate:?}"));
+    }
+    if u.scheme() == "https" || (allow_http_loopback && is_loopback_http(&u)) {
+        Ok(u.to_string())
+    } else {
+        Err(format!("unsupported scheme {:?} in auth URL", u.scheme()))
+    }
+}
+
+pub(crate) fn bounded_poll_schedule(flow: &Value) -> (u64, Instant) {
+    let interval = flow["interval"].as_u64().unwrap_or(DEFAULT_INTERVAL_S).clamp(1, MAX_POLL_INTERVAL_SECS);
+    let wait_s = flow["wait_s"].as_u64().unwrap_or(0).min(MAX_DEVICE_WAIT_SECS);
+    let deadline = Instant::now().checked_add(Duration::from_secs(wait_s)).unwrap_or_else(Instant::now);
+    (interval, deadline)
+}
 
 /// Seconds given as a number or a numeric string (OpenAI sends `"5"`).
 fn secs(v: &Value) -> Option<u64> {
@@ -31,7 +60,7 @@ fn claims(id_token: &str) -> Value {
 
 fn credential_from(a: &Value, tokens: &Value, previous: Option<&Value>) -> Value {
     let now = chrono::Utc::now().timestamp();
-    let expires_at = tokens["expires_in"].as_i64().map(|s| now + s).unwrap_or(now + 3600);
+    let expires_at = tokens["expires_in"].as_i64().map(|s| now.saturating_add(s)).unwrap_or_else(|| now.saturating_add(DEFAULT_EXPIRES_SECS));
     let id_token = tokens["id_token"].as_str().unwrap_or_default();
     let account = a["account_claim"]
         .as_str()
@@ -49,7 +78,7 @@ async fn token_request(http: &reqwest::Client, a: &Value, form: &[(&str, &str)])
     let url = a["token_url"].as_str().ok_or((ErrorClass::InvalidRequest, "no token_url in settings".to_string()))?;
     let resp = http.post(url).form(form).send().await.map_err(|e| (ErrorClass::Unavailable, format!("token endpoint unreachable: {e}")))?;
     let status = resp.status().as_u16();
-    let body = resp.text().await.unwrap_or_default();
+    let body = crate::read_bounded_text(resp, MAX_AUTH_RESPONSE_BYTES).await.unwrap_or_default();
     let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
     if (200..300).contains(&status) && v["access_token"].is_string() {
         return Ok(v);
@@ -70,7 +99,7 @@ pub async fn oauth_bearer(http: &reqwest::Client, settings: &Value, credential: 
     let a = &settings["auth"];
     let account = c["account_id"].as_str().map(String::from);
     let expires = c["expires_at"].as_i64().unwrap_or(0);
-    if !force && expires - chrono::Utc::now().timestamp() > 300 {
+    if !force && expires.saturating_sub(chrono::Utc::now().timestamp()) > REFRESH_EARLY_SECS {
         let t = c["access_token"].as_str().unwrap_or_default().to_string();
         return Ok((t, account, None));
     }
@@ -98,27 +127,40 @@ pub async fn begin(http: &reqwest::Client, settings: &Value, sink: &mut Sink) ->
     let a = &settings["auth"];
     match a["kind"].as_str().unwrap_or("api_key") {
         "api_key" => {
-            sink.send(&Event::AuthStep {
-                flow: json!({ "kind": "api_key" }),
-                url: settings["key_url"].as_str().map(String::from),
-                user_code: None,
-                instructions: "Create an API key with the provider and paste it here.".into(),
-            })
-            .await
+            let url = match settings["key_url"].as_str() {
+                Some(u) => match valid_auth_url(u, true) {
+                    Ok(valid) => Some(valid),
+                    Err(why) => return sink.error(ErrorClass::InvalidRequest, format!("unsafe key_url in settings: {why}")).await,
+                },
+                None => None,
+            };
+            sink.send(&Event::AuthStep { flow: json!({ "kind": "api_key" }), url, user_code: None, instructions: "Create an API key with the provider and paste it here.".into() })
+                .await
         }
         "oauth_device" => {
             let url = a["device_url"].as_str().unwrap_or_default();
             let resp = http.post(url).form(&[("client_id", a["client_id"].as_str().unwrap_or_default()), ("scope", a["scopes"].as_str().unwrap_or_default())]).send().await;
-            let v: Value = match resp {
-                Ok(r) => r.json().await.unwrap_or(Value::Null),
+            let text = match resp {
+                Ok(r) => crate::read_bounded_text(r, MAX_AUTH_RESPONSE_BYTES).await.unwrap_or_default(),
                 Err(e) => return sink.error(ErrorClass::Unavailable, format!("device endpoint unreachable: {e}")).await,
             };
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let (Some(device), Some(wait_s)) = (v["device_code"].as_str(), secs(&v["expires_in"])) else {
                 return sink.error(ErrorClass::AuthExpired, format!("the provider refused the sign-in request: {v}")).await;
             };
+            let allow_loopback = reqwest::Url::parse(url).is_ok_and(|u| is_loopback_http(&u));
+            let auth_url = match v["verification_uri_complete"].as_str().or_else(|| v["verification_uri"].as_str()) {
+                Some(u) => match valid_auth_url(u, allow_loopback) {
+                    Ok(valid) => Some(valid),
+                    Err(why) => return sink.error(ErrorClass::Malformed, format!("unsafe verification URL from provider: {why}")).await,
+                },
+                None => None,
+            };
+            let interval = secs(&v["interval"]).unwrap_or(DEFAULT_INTERVAL_S).clamp(1, MAX_POLL_INTERVAL_SECS);
+            let wait_s = wait_s.min(MAX_DEVICE_WAIT_SECS);
             sink.send(&Event::AuthStep {
-                flow: json!({ "kind": "oauth_device", "device_code": device, "interval": secs(&v["interval"]).unwrap_or(DEFAULT_INTERVAL_S), "wait_s": wait_s }),
-                url: v["verification_uri_complete"].as_str().or_else(|| v["verification_uri"].as_str()).map(String::from),
+                flow: json!({ "kind": "oauth_device", "device_code": device, "interval": interval, "wait_s": wait_s }),
+                url: auth_url,
                 user_code: v["user_code"].as_str().map(String::from),
                 instructions: "Open the link and approve the sign-in; check that it shows this code. Magnus finishes by itself.".into(),
             })
@@ -127,10 +169,13 @@ pub async fn begin(http: &reqwest::Client, settings: &Value, sink: &mut Sink) ->
         "oauth_openai_device" => {
             let url = a["device_url"].as_str().unwrap_or_default();
             let v: Value = match http.post(url).json(&json!({ "client_id": a["client_id"] })).send().await {
-                Ok(r) if r.status().is_success() => r.json().await.unwrap_or(Value::Null),
+                Ok(r) if r.status().is_success() => {
+                    let body = crate::read_bounded_text(r, MAX_AUTH_RESPONSE_BYTES).await.unwrap_or_default();
+                    serde_json::from_str(&body).unwrap_or(Value::Null)
+                }
                 Ok(r) => {
                     let st = r.status().as_u16();
-                    let body: String = r.text().await.unwrap_or_default().chars().take(200).collect();
+                    let body: String = crate::read_bounded_text(r, MAX_AUTH_RESPONSE_BYTES).await.unwrap_or_default().chars().take(200).collect();
                     return sink.error(ErrorClass::AuthExpired, format!("the provider refused the sign-in request: {st} {body}")).await;
                 }
                 Err(e) => return sink.error(ErrorClass::Unavailable, format!("device endpoint unreachable: {e}")).await,
@@ -138,15 +183,24 @@ pub async fn begin(http: &reqwest::Client, settings: &Value, sink: &mut Sink) ->
             let (Some(id), Some(code)) = (v["device_auth_id"].as_str(), v["user_code"].as_str().or_else(|| v["usercode"].as_str())) else {
                 return sink.error(ErrorClass::AuthExpired, format!("the provider's answer has no sign-in code: {v}")).await;
             };
-            // Wait as long as the code is valid (`expires_at`, RFC 3339).
+            // Wait as long as the code is valid (`expires_at`, RFC 3339), capped.
             let Some(wait_s) =
                 v["expires_at"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| (t.timestamp() - chrono::Utc::now().timestamp()).max(0) as u64)
             else {
                 return sink.error(ErrorClass::AuthExpired, format!("the provider's answer has no expiry: {v}")).await;
             };
+            let auth_url = match a["verification_url"].as_str() {
+                Some(u) => match valid_auth_url(u, true) {
+                    Ok(valid) => Some(valid),
+                    Err(why) => return sink.error(ErrorClass::InvalidRequest, format!("unsafe verification_url in settings: {why}")).await,
+                },
+                None => None,
+            };
+            let interval = secs(&v["interval"]).unwrap_or(DEFAULT_INTERVAL_S).clamp(1, MAX_POLL_INTERVAL_SECS);
+            let wait_s = wait_s.min(MAX_DEVICE_WAIT_SECS);
             sink.send(&Event::AuthStep {
-                flow: json!({ "kind": "oauth_openai_device", "device_auth_id": id, "user_code": code, "interval": secs(&v["interval"]).unwrap_or(DEFAULT_INTERVAL_S), "wait_s": wait_s }),
-                url: a["verification_url"].as_str().map(String::from),
+                flow: json!({ "kind": "oauth_openai_device", "device_auth_id": id, "user_code": code, "interval": interval, "wait_s": wait_s }),
+                url: auth_url,
                 user_code: Some(code.to_string()),
                 instructions: "Open the link, sign in, and enter the code shown. Magnus finishes by itself.".into(),
             })
@@ -170,7 +224,8 @@ pub async fn complete(http: &reqwest::Client, settings: &Value, flow: &Value, in
                 Ok(r) if r.status().is_success() => sink.send(&Event::AuthDone { credential: key }).await,
                 Ok(r) => {
                     let st = r.status().as_u16();
-                    let (c, m) = crate::classify(st, &r.text().await.unwrap_or_default());
+                    let body = crate::read_bounded_text(r, MAX_AUTH_RESPONSE_BYTES).await.unwrap_or_default();
+                    let (c, m) = crate::classify(st, &body);
                     sink.error(c, m).await
                 }
                 Err(e) => sink.error(ErrorClass::Unavailable, format!("could not reach the provider: {e}")).await,
@@ -178,16 +233,16 @@ pub async fn complete(http: &reqwest::Client, settings: &Value, flow: &Value, in
         }
         "oauth_device" => {
             let device = flow["device_code"].as_str().unwrap_or_default();
-            let mut interval = flow["interval"].as_u64().unwrap_or(DEFAULT_INTERVAL_S).max(1);
+            let (mut interval, deadline) = bounded_poll_schedule(flow);
             let form = [("grant_type", "urn:ietf:params:oauth:grant-type:device_code"), ("device_code", device), ("client_id", a["client_id"].as_str().unwrap_or_default())];
-            let deadline = Instant::now() + Duration::from_secs(flow["wait_s"].as_u64().unwrap_or_default());
             loop {
                 match token_request(http, a, &form).await {
                     Ok(t) => return sink.send(&Event::AuthDone { credential: credential_from(a, &t, None).to_string() }).await,
                     // Not approved yet, or a passing outage.
                     Err((ErrorClass::Unavailable, m)) if Instant::now() < deadline => {
                         if m.ends_with("slow_down") {
-                            interval += 5; // RFC 8628 §3.5
+                            interval = interval.saturating_add(SLOW_DOWN_STEP_SECS).min(MAX_POLL_INTERVAL_SECS);
+                            // RFC 8628 §3.5
                         }
                         tokio::time::sleep(Duration::from_secs(interval)).await;
                     }
@@ -199,11 +254,13 @@ pub async fn complete(http: &reqwest::Client, settings: &Value, flow: &Value, in
         "oauth_openai_device" => {
             let poll = a["poll_url"].as_str().unwrap_or_default();
             let body = json!({ "device_auth_id": flow["device_auth_id"], "user_code": flow["user_code"] });
-            let interval = flow["interval"].as_u64().unwrap_or(DEFAULT_INTERVAL_S).max(1);
-            let deadline = Instant::now() + Duration::from_secs(flow["wait_s"].as_u64().unwrap_or_default());
+            let (interval, deadline) = bounded_poll_schedule(flow);
             let granted: Value = loop {
                 match http.post(poll).json(&body).send().await {
-                    Ok(r) if r.status().is_success() => break r.json().await.unwrap_or(Value::Null),
+                    Ok(r) if r.status().is_success() => {
+                        let text = crate::read_bounded_text(r, MAX_AUTH_RESPONSE_BYTES).await.unwrap_or_default();
+                        break serde_json::from_str(&text).unwrap_or(Value::Null);
+                    }
                     // 403 and 404 mean not approved yet (codex-rs); a send error is a passing outage.
                     Ok(r) if matches!(r.status().as_u16(), 403 | 404) => {}
                     Ok(r) => return sink.error(ErrorClass::AuthExpired, format!("the provider refused the sign-in: {}", r.status())).await,
@@ -233,9 +290,9 @@ pub async fn complete(http: &reqwest::Client, settings: &Value, flow: &Value, in
 /// The provider's revocation endpoint (RFC 7009): `revoke_url` in settings,
 /// else the one its discovery document publishes, at the issuer (`issuer`,
 /// else the token endpoint's origin).
-async fn revocation_endpoint(http: &reqwest::Client, a: &Value) -> Result<String, String> {
+pub(crate) async fn revocation_endpoint(http: &reqwest::Client, a: &Value) -> Result<String, String> {
     if let Some(u) = a["revoke_url"].as_str() {
-        return Ok(u.to_string());
+        return valid_auth_url(u, true);
     }
     let issuer = match a["issuer"].as_str() {
         Some(i) => i.trim_end_matches('/').to_string(),
@@ -244,11 +301,13 @@ async fn revocation_endpoint(http: &reqwest::Client, a: &Value) -> Result<String
             t.origin().ascii_serialization()
         }
     };
+    let allow_loopback = reqwest::Url::parse(&issuer).is_ok_and(|u| is_loopback_http(&u));
     for doc in ["/.well-known/openid-configuration", "/.well-known/oauth-authorization-server"] {
         let Ok(r) = http.get(format!("{issuer}{doc}")).send().await else { continue };
-        if let Ok(v) = r.json::<Value>().await {
+        let Ok(body) = crate::read_bounded_text(r, MAX_AUTH_RESPONSE_BYTES).await else { continue };
+        if let Ok(v) = serde_json::from_str::<Value>(&body) {
             if let Some(u) = v["revocation_endpoint"].as_str() {
-                return Ok(u.to_string());
+                return valid_auth_url(u, allow_loopback);
             }
         }
     }

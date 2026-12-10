@@ -23,7 +23,14 @@ pub(crate) fn challenge(verifier: &str) -> String {
 pub(crate) fn loopback(uri: &str) -> Result<()> {
     let u = url::Url::parse(uri).context("the redirect address is not a URL")?;
     let host = u.host_str().unwrap_or_default();
-    if u.scheme() != "http" || !matches!(host, "127.0.0.1" | "[::1]" | "localhost") || u.port().is_none() {
+    if u.scheme() != "http"
+        || !matches!(host, "127.0.0.1" | "[::1]" | "localhost")
+        || u.port().is_none()
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+        || u.fragment().is_some()
+    {
         bail!("the redirect address must be http://127.0.0.1:<port>/... on the person's computer");
     }
     Ok(())

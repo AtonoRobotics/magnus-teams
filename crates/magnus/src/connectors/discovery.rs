@@ -23,7 +23,7 @@ pub(crate) async fn first_json(e: &Egress, urls: &[String]) -> Option<Value> {
     for u in urls {
         if let Ok(r) = e.get(u, |r| r.header("accept", "application/json")).await {
             if r.status().is_success() {
-                if let Ok(v) = r.json::<Value>().await {
+                if let Ok(v) = crate::egress_client::read_bounded_json::<Value>(r, super::MAX_OAUTH_RESPONSE_BYTES).await {
                     return Some(v);
                 }
             }

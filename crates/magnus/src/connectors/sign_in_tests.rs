@@ -165,3 +165,29 @@ fn fresh_tokens_expire_when_the_answer_says_and_are_not_lapsed() {
     let never = fresh_tokens(Grant { access: "a".into(), refresh: None, expires: None, account: None }, client("", None));
     assert_eq!((never.expires_at, never.lifetime), (None, None));
 }
+
+#[test]
+fn authorize_endpoint_validation_sign_ins_cap_and_loopback_checks_hold() {
+    for bad in ["javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd", "https://u:p@auth.example/a", "https://auth.example/a#frag"] {
+        assert!(check_authorize_endpoint(bad, true).is_err(), "{bad}");
+        let ask = Authorize { endpoint: bad, redirect_uri: "http://127.0.0.1:4711/cb", state: "s", verifier: None, resource: "", scopes: &[] };
+        assert!(authorize_url(&ask, "c").is_err(), "{bad}");
+    }
+    assert!(check_authorize_endpoint("http://auth.example/a", false).is_err());
+    assert!(check_authorize_endpoint("http://127.0.0.1:9999/a", true).is_ok());
+    assert!(check_authorize_endpoint("https://auth.example/a", false).is_ok());
+
+    let s = SignIns::default();
+    let now = Instant::now();
+    s.wait_capped("k1".into(), waiting("a", "mo", true, "", now.checked_sub(Duration::from_secs(30)).unwrap_or(now)), 2);
+    s.wait_capped("k2".into(), waiting("a", "mo", true, "", now.checked_sub(Duration::from_secs(10)).unwrap_or(now)), 2);
+    s.wait_capped("k3".into(), waiting("a", "mo", true, "", now), 2);
+    assert!(s.take("k1", "a", "mo").is_none(), "oldest pending entry evicted when capped");
+    assert!(s.take("k2", "a", "mo").is_some());
+    assert!(s.take("k3", "a", "mo").is_some());
+
+    assert!(crate::oauth::loopback("http://127.0.0.1:1234/cb").is_ok());
+    for bad_lb in ["http://user:pw@127.0.0.1:1234/cb", "http://127.0.0.1:1234/cb?q=1", "http://127.0.0.1:1234/cb#frag", "http://evil.com:1234/cb"] {
+        assert!(crate::oauth::loopback(bad_lb).is_err(), "{bad_lb}");
+    }
+}

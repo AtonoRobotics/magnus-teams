@@ -4,9 +4,8 @@
 //! and Profit & Loss reports, and creates draft invoices (`Status: "DRAFT"`,
 //! `reach = "self"`). Every tool is classified in `catalog/xero.toml`.
 
-use magnus_brokered_kit::{exchange, https, serve, Failure, Response, Tool};
+use magnus_brokered_kit::{exchange, exchange_with_headers, https, serve, Failure, Response, Tool};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
 
 const HOST: &str = "api.xero.com";
 const CLIP_CHARS: usize = 180;
@@ -78,27 +77,15 @@ fn resolve_tenant(a: &Value, token: &str) -> Result<String, Failure> {
 
 fn xero_call(method: &str, path: &str, tenant_id: &str, token: &str, body: Option<&Value>) -> Result<Value, Failure> {
     let wrote = method != "GET";
-    let mut s = https(&format!("{HOST}:443")).map_err(|e| Failure::NotDone(format!("{e}. Nothing was changed.")))?;
-    let payload = body.map(Value::to_string);
-    let len = payload.as_ref().map_or(0, String::len);
-    let mut req = format!(
-        "{method} /api.xro/2.0{path} HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {token}\r\nxero-tenant-id: {tenant_id}\r\nAccept: application/json\r\nConnection: close\r\nContent-Length: {len}\r\n"
-    );
-    if payload.is_some() {
-        req.push_str("Content-Type: application/json\r\n");
-    }
-    req.push_str("\r\n");
-    let mut bytes = req.into_bytes();
-    if let Some(p) = &payload {
-        bytes.extend_from_slice(p.as_bytes());
-    }
-    s.write_all(&bytes).and_then(|_| s.flush()).map_err(|e| if wrote { Failure::Unknown(e.to_string()) } else { Failure::NotDone(e.to_string()) })?;
-    let mut raw = Vec::new();
-    let _ = s.read_to_end(&mut raw);
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| Failure::NotDone("Xero returned an empty response.".into()))?;
-    let head = String::from_utf8_lossy(&raw[..split]).to_string();
-    let status: u16 = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(502);
-    interpret(&Response { status, head, body: raw[split + 4..].to_vec() }, wrote)
+    let s = https(&format!("{HOST}:443")).map_err(|e| Failure::NotDone(format!("{e}. Nothing was changed.")))?;
+    let r = exchange_with_headers(s, method, HOST, &format!("/api.xro/2.0{path}"), token, &[("xero-tenant-id", tenant_id)], body).map_err(|e| {
+        if wrote {
+            Failure::Unknown(e)
+        } else {
+            Failure::NotDone(e)
+        }
+    })?;
+    interpret(&r, wrote)
 }
 
 fn list_organisations(_: &Value, t: &str) -> Result<Value, Failure> {
