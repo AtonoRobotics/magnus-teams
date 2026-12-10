@@ -24,6 +24,7 @@ mod pin;
 mod programs;
 mod session;
 mod speech;
+mod sse;
 mod store;
 mod update;
 mod voice;
@@ -76,6 +77,9 @@ impl App {
             return Ok((url, None, Some(device)));
         }
         let pinned = cfg.pins.get(&url).cloned();
+        if url.to_ascii_lowercase().starts_with("https://") && pinned.is_none() {
+            return Err("the server's certificate is not pinned yet".into());
+        }
         Ok((url, pinned, None))
     }
 
@@ -147,7 +151,7 @@ fn message(body: &Value, status: u16) -> String {
 }
 
 #[tauri::command]
-async fn restore(app: State<'_, App>) -> Res<Value> {
+async fn restore(app: State<'_, App>, displays: State<'_, display::Displays>, frames: State<'_, frames::Frames>) -> Res<Value> {
     let Ok((url, c, token)) = app.session() else { return Ok(Value::Null) };
     match c.get(format!("{url}/v1/me")).bearer_auth(&token).send().await {
         Ok(r) if r.status().is_success() => {
@@ -166,12 +170,16 @@ async fn restore(app: State<'_, App>) -> Res<Value> {
                 return Ok(json!({ "note": msg }));
             }
             app.person.end(&app.store, &url);
+            displays.close_all();
+            frames.clear();
             Ok(json!({ "note": "Your session ended. Sign in again." }))
         }
         Ok(r) if r.status().as_u16() == 403 && pin::is_public_server(&url) => {
             let _ = body_of(r).await;
             app.store.clear_device(&url);
             app.person.end(&app.store, &url);
+            displays.close_all();
+            frames.clear();
             Ok(json!({ "note": "This computer is no longer paired with the server. Pair it again from the private address." }))
         }
         // The server no longer accepts this version; the updater still can reach it.
@@ -317,7 +325,7 @@ async fn sign_in_method(app: State<'_, App>) -> Res<Value> {
 
 /// Sign-out ends everything that was the person's here (`session::Session::end`).
 #[tauri::command]
-async fn sign_out(app: State<'_, App>) -> Res<()> {
+async fn sign_out(app: State<'_, App>, displays: State<'_, display::Displays>, frames: State<'_, frames::Frames>) -> Res<()> {
     events_sse::stop();
     if let Ok((url, c, token)) = app.session() {
         let _ = c.post(format!("{url}/v1/sign-out")).bearer_auth(&token).send().await;
@@ -325,6 +333,8 @@ async fn sign_out(app: State<'_, App>) -> Res<()> {
     if let Some(url) = app.store.config().server {
         app.person.end(&app.store, &url);
     }
+    displays.close_all();
+    frames.clear();
     Ok(())
 }
 
@@ -336,7 +346,7 @@ fn allowed(path: &str) -> Res<()> {
     // in that form, with no encoded dot, slash or backslash to decode later.
     let route = path.split('?').next().unwrap_or_default();
     let lower = route.to_ascii_lowercase();
-    if route.contains('\\') || ["%2e", "%2f", "%5c"].iter().any(|e| lower.contains(e)) {
+    if route.contains('\\') || path.bytes().any(|b| b < 0x20 || b == 0x7f) || ["%2e", "%2f", "%5c"].iter().any(|e| lower.contains(e)) {
         return refused();
     }
     let normal = url::Url::parse("https://server.invalid").ok().and_then(|b| b.join(route).ok()).map(|u| u.path().to_string());
@@ -418,17 +428,7 @@ async fn download(app: State<'_, App>, path: String, name: String) -> Res<String
         .filter(|n: &String| !n.trim_matches('.').is_empty())
         .unwrap_or_else(|| "file".into());
     let dir = dirs::download_dir().or_else(dirs::home_dir).ok_or("no Downloads folder")?;
-    let (stem, ext) = match safe.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-        _ => (safe.clone(), String::new()),
-    };
-    let mut target = dir.join(&safe);
-    let mut n = 1;
-    while target.exists() {
-        target = dir.join(format!("{stem} ({n}){ext}"));
-        n += 1;
-    }
-    std::fs::write(&target, data).map_err(|e| format!("save {}: {e}", target.display()))?;
+    let target = files::save_unique(&dir, &safe, &data)?;
     Ok(target.display().to_string())
 }
 
@@ -453,19 +453,16 @@ async fn live_start(handle: AppHandle, app: State<'_, App>, task: String, listen
         let handle = page;
         let Ok(r) = c.get(format!("{url}/v1/tasks/{t}/live")).bearer_auth(&token).send().await else { return };
         let mut stream = r.bytes_stream();
-        let mut buf = String::new();
+        let mut frames = sse::SseFrames::default();
         while let Some(Ok(chunk)) = stream.next().await {
-            buf.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(end) = buf.find("\n\n") {
-                let event: String = buf.drain(..end + 2).collect();
-                for line in event.lines() {
-                    if let Some(data) = line.strip_prefix("data: ") {
-                        if let Some(text) = serde_json::from_str::<Value>(data).ok().and_then(|v| v["text"].as_str().map(String::from)) {
-                            handle.state::<App>().person.live.push(&t, &text, |text| {
-                                let _ = handle.emit("live", json!({ "task": t, "text": text }));
-                            });
-                        }
-                    }
+            if frames.push(&chunk).is_err() {
+                break;
+            }
+            while let Some(data) = frames.next_data() {
+                if let Some(text) = serde_json::from_str::<Value>(&data).ok().and_then(|v| v["text"].as_str().map(String::from)) {
+                    handle.state::<App>().person.live.push(&t, &text, |text| {
+                        let _ = handle.emit("live", json!({ "task": t, "text": text }));
+                    });
                 }
             }
         }
@@ -531,7 +528,14 @@ fn sign_in_listen(redirect: Option<&str>) -> Res<String> {
     let Some(redirect) = redirect.filter(|s| !s.is_empty()) else { return Ok("127.0.0.1:0".into()) };
     let u = url::Url::parse(redirect).map_err(|_| "the sign-in address is not a link".to_string())?;
     let port = u.port().ok_or("the sign-in address names no port")?;
-    if u.scheme() != "http" || u.host_str() != Some("127.0.0.1") || u.path() != "/callback" {
+    if u.scheme() != "http"
+        || u.host_str() != Some("127.0.0.1")
+        || u.path() != "/callback"
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+        || u.fragment().is_some()
+    {
         return Err("the sign-in address must be http://127.0.0.1:<port>/callback on this computer".into());
     }
     Ok(format!("127.0.0.1:{port}"))
@@ -544,10 +548,7 @@ fn sign_in_listen(redirect: Option<&str>) -> Res<String> {
 async fn loopback_open(app: State<'_, App>, redirect: Option<String>) -> Res<String> {
     let bind = sign_in_listen(redirect.as_deref())?;
     let l = tokio::net::TcpListener::bind(&bind).await.map_err(|e| format!("cannot listen on this computer ({bind}): {e}"))?;
-    let back = match redirect.filter(|s| !s.is_empty()) {
-        Some(u) => u,
-        None => format!("http://127.0.0.1:{}/callback", l.local_addr().map_err(|e| e.to_string())?.port()),
-    };
+    let back = format!("http://127.0.0.1:{}/callback", l.local_addr().map_err(|e| e.to_string())?.port());
     *app.loopback.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(l);
     Ok(back)
 }
@@ -601,7 +602,9 @@ async fn provider_sign_in(handle: AppHandle, app: State<'_, App>, login_hint: Op
     }
     handle.opener().open_url(page.as_str(), None::<&str>).map_err(|e| format!("cannot open the browser: {e}"))?;
     // As long as the server keeps the sign-in open.
-    let wait = std::time::Duration::from_secs(begun["expires_in"].as_u64().unwrap_or(SIGN_IN_WAIT_SECS.as_secs()));
+    const MIN_SIGN_IN_WAIT_SECS: u64 = 1;
+    const MAX_SIGN_IN_WAIT_SECS: u64 = 3600;
+    let wait = std::time::Duration::from_secs(begun["expires_in"].as_u64().unwrap_or(SIGN_IN_WAIT_SECS.as_secs()).clamp(MIN_SIGN_IN_WAIT_SECS, MAX_SIGN_IN_WAIT_SECS));
     let q = unless_cancelled(redirected(l, wait), &mut cancel).await?;
     if q.get("state").map(String::as_str) != Some(state) {
         return Err("the browser came back from a different sign-in; start again".into());

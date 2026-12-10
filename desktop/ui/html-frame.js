@@ -84,6 +84,7 @@ const HtmlFrame = (() => {
   else observe();
   window.addEventListener("load", measure);
   window.addEventListener("message", function(e){
+    if (e.source !== window.parent) return;
     var d = e.data;
     if (!d || d.type !== "magnus:theme") return;
     if (d.vars) {

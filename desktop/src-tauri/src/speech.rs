@@ -22,9 +22,14 @@ pub struct Speech {
     generation: AtomicU64,
 }
 
+const MAX_SPEECH_BYTES: usize = 32 * 1024;
+
 impl Speech {
     /// Startup and stop are ordered; playback itself never holds the startup lock.
     pub async fn speak(&self, text: &str) -> Result<(), String> {
+        if text.len() > MAX_SPEECH_BYTES {
+            return Err("Text is too long to read aloud.".into());
+        }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let (child, cancel, finished) = {
             let _startup = self.startup.lock().await;

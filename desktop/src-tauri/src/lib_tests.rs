@@ -53,7 +53,9 @@ fn the_page_cannot_reach_beyond_the_api_or_take_a_session() {
     }
     // The request URL is normalised before it is sent: a dot segment or
     // an encoded dot or slash must not hide a sign-in call.
-    for bad in ["/v1/./sign-in/device", "/v1/%2e/sign-in", "/v1/%2E/sign-out", "/v1/x/%2e%2e/devices", "/v1/x/.%2E/sign-in", "/v1/%2fsign-in", "/v1\\sign-in", "/v1/x?y#z"] {
+    for bad in
+        ["/v1/./sign-in/device", "/v1/%2e/sign-in", "/v1/%2E/sign-out", "/v1/x/%2e%2e/devices", "/v1/x/.%2E/sign-in", "/v1/%2fsign-in", "/v1\\sign-in", "/v1/x?y#z", "/v1/inbox\n"]
+    {
         assert!(allowed(bad).is_err(), "{bad} was allowed");
     }
     assert!(allowed("/v1/inbox").is_ok());
@@ -67,6 +69,9 @@ fn a_registered_sign_in_address_is_listened_on_exactly() {
     assert_eq!(sign_in_listen(Some("http://127.0.0.1:17321/callback")).unwrap(), "127.0.0.1:17321");
     assert!(sign_in_listen(Some("http://localhost:17321/callback")).is_err());
     assert!(sign_in_listen(Some("https://teams.pyrallon.ai/oauth/slack/callback")).is_err());
+    assert!(sign_in_listen(Some("http://u@127.0.0.1:17321/callback")).is_err());
+    assert!(sign_in_listen(Some("http://127.0.0.1:17321/callback?a=1")).is_err());
+    assert!(sign_in_listen(Some("http://127.0.0.1:17321/callback#frag")).is_err());
 }
 
 #[test]

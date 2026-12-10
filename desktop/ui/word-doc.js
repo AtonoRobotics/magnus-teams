@@ -68,7 +68,11 @@ const WordDoc = (() => {
     (word.blocks || []).forEach((b, i) => {
       if (b.type !== "item") closeTo(0);
       switch (b.type) {
-        case "heading": out.push(`<h${b.level}>${inline(b.runs)}</h${b.level}>`); break;
+        case "heading": {
+          const lv = Math.min(6, Math.max(1, Math.floor(Number(b.level)) || 1));
+          out.push(`<h${lv}>${inline(b.runs)}</h${lv}>`);
+          break;
+        }
         case "para": out.push(`<p>${inline(b.runs)}</p>`); break;
         case "quote": out.push(`<blockquote>${inline(b.runs)}</blockquote>`); break;
         case "code": out.push(`<pre>${esc((b.lines || []).join("\n"))}</pre>`); break;
@@ -90,7 +94,7 @@ const WordDoc = (() => {
   }
 
   /** The whole page for a frame. @param {Word} word @param {string} [title] */
-  const page = (word, title = "") => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${html(word)}</body></html>`;
+  const page = (word, title = "") => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${html(word)}</body></html>`;
 
   /**
    * The runs of an element's words, with how each looks.

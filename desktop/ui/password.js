@@ -179,7 +179,7 @@ async function totpCard(el) {
       <div class="card" data-totp-card>
         <p class="small">${st.enrolled ? `<span class="chip ok">Enrolled</span> Your account asks for a 6-digit code from your authenticator app at sign-in.` : `Add an authenticator app (1Password, Google Authenticator, Apple Passwords) for a 6-digit second factor at sign-in.`}</p>
         ${pending ? `<div class="stack" data-totp-setup>
-          <p class="small">Enter this key in your authenticator app or open <a href="${esc(pending.uri)}">the setup link</a>:</p>
+          <p class="small">Enter this key in your authenticator app${/^otpauth:\/\/totp\//i.test(pending.uri || "") ? ` or open <a href="${esc(pending.uri)}" rel="noopener noreferrer">the setup link</a>` : ""}:</p>
           <input readonly class="mono" value="${esc(pending.secret)}" aria-label="Authenticator secret key" data-totp-secret>
           <label for="totp-code">6-digit code from your app</label>
           <label for="totp-password">Current password</label>

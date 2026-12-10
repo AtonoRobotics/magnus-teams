@@ -34,6 +34,7 @@ const UiSpec = (() => {
       out.push({ key, parts, quoted: flags });
     }
   }
+  const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
   const toNumber = (raw, what) => {
     const t = String(raw).trim(), n = t === "" ? NaN : Number(t);
     if (!Number.isFinite(n)) throw new Error(`${what} must be a number, not ${JSON.stringify(raw)}`);
@@ -41,7 +42,7 @@ const UiSpec = (() => {
   };
   const loose = (raw, quoted) => { const t = String(raw).trim(), n = t === "" ? NaN : Number(t); return !quoted && Number.isFinite(n) ? n : raw; };
 
-  function fill(shape, words, into) {
+  function fill(shape, words, into, allowType = false) {
     const lead = [];
     for (const w of words) {
       if (w.key === null) {
@@ -52,6 +53,8 @@ const UiSpec = (() => {
         continue;
       }
       const k = w.key;
+      if (FORBIDDEN_KEYS.has(k)) throw new Error(`forbidden attribute ${JSON.stringify(k)}`);
+      if (!allowType && k === "type") throw new Error('attribute "type" is reserved');
       if (shape.number_lists.includes(k)) into[k] = w.parts.map(p => toNumber(p, k));
       else if (shape.lists.includes(k)) into[k] = w.parts.map((p, n) => loose(p, w.quoted[n]));
       else if (shape.numbers.includes(k)) into[k] = toNumber(w.parts.join(","), k);
@@ -64,7 +67,7 @@ const UiSpec = (() => {
   function childValue(child, rest, words) {
     if (child.takes === "text") { const t = rest.trim(); return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1) : t; }
     if (child.takes === "row") return wordsOf(rest).flatMap(w => w.parts.map((p, n) => loose(p, w.quoted[n])));
-    const o = {}; fill(child.shape, words, o); return o;
+    const o = {}; fill(child.shape, words, o, true); return o;
   }
 
   // Throws with why, as the server's compiler does.
@@ -86,7 +89,8 @@ const UiSpec = (() => {
       const element = named(first);
       if (!element) throw new Error(`unknown element ${JSON.stringify(first)}: use one of ${catalog.elements.map(e => e.name).join(", ")}`);
       const c = { type: element.name };
-      fill(element.shape, wordsOf(rest), c);
+      fill(element.shape, wordsOf(rest), c, false);
+      c.type = element.name;
       if (element.child) c[element.child.into] = [];
       out.push(c);
       open = element;

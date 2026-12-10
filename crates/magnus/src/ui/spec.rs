@@ -76,7 +76,7 @@ fn loose(raw: &str, quoted: bool) -> Value {
 }
 
 /// Reads a line's words into `into`, by the shape they are written in.
-fn fill(shape: &Shape, words: &[Word], into: &mut Map<String, Value>) -> Result<(), String> {
+fn fill(shape: &Shape, words: &[Word], into: &mut Map<String, Value>, allow_type: bool) -> Result<(), String> {
     let mut lead: Vec<String> = vec![];
     for w in words {
         let Some(key) = &w.key else {
@@ -91,6 +91,12 @@ fn fill(shape: &Shape, words: &[Word], into: &mut Map<String, Value>) -> Result<
             continue;
         };
         let k = key.as_str();
+        if matches!(k, "__proto__" | "constructor" | "prototype") {
+            return Err(format!("forbidden attribute {k:?}"));
+        }
+        if !allow_type && k == "type" {
+            return Err("attribute \"type\" is reserved".to_string());
+        }
         let value = if shape.number_lists.contains(&k) {
             Value::Array(w.parts.iter().map(|p| number(p, k)).collect::<Result<_, _>>()?)
         } else if shape.lists.contains(&k) {
@@ -123,7 +129,7 @@ fn child_value(child: &Child, rest: &str, words: &[Word]) -> Result<Value, Strin
         }
         Takes::Object => {
             let mut o = Map::new();
-            fill(&child.shape, words, &mut o)?;
+            fill(&child.shape, words, &mut o, true)?;
             Ok(Value::Object(o))
         }
     }
@@ -152,8 +158,8 @@ pub fn compile(text: &str, allowed: &[&str]) -> Result<Vec<Value>, String> {
         }
         let element = element_named(first).filter(|e| allowed.contains(&e.name)).ok_or(format!("unknown element {first:?}: use one of {}", allowed.join(", ")))?;
         let mut o = Map::new();
+        fill(&element.shape, &words_of(rest)?, &mut o, false)?;
         o.insert("type".to_string(), json!(element.name));
-        fill(&element.shape, &words_of(rest)?, &mut o)?;
         if let Some(c) = &element.child {
             o.insert(c.into.to_string(), json!([]));
         }

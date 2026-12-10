@@ -54,7 +54,7 @@ impl Drop for Agent {
 
 fn dir() -> Res<PathBuf> {
     let d = dirs::config_dir().ok_or("this computer has no settings folder")?.join("magnus");
-    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    crate::store::ensure_private_dir(&d).map_err(|e| e.to_string())?;
     Ok(d)
 }
 
@@ -89,10 +89,19 @@ fn check(c: &Connection) -> Res<()> {
     if c.folders.is_empty() || c.folders.len() > MAX_FOLDERS {
         return Err(format!("Name between 1 and {MAX_FOLDERS} folders."));
     }
-    match c.folders.iter().find(|f| !Path::new(f).is_absolute() || !Path::new(f).is_dir()) {
-        Some(f) => Err(format!("{f} is not a folder on this computer.")),
-        None => Ok(()),
+    for f in &c.folders {
+        if f.bytes().any(|b| b < 0x20 || b == 0x7f) {
+            return Err("A folder name cannot carry control characters.".into());
+        }
+        let p = Path::new(f);
+        if p.parent().is_none() {
+            return Err("Pick a folder under this computer, not the whole drive.".into());
+        }
+        if !p.is_absolute() || !p.is_dir() {
+            return Err(format!("{f} is not a folder on this computer."));
+        }
     }
+    Ok(())
 }
 
 /// Beside the app when installed (`magnus-local.exe` on Windows); in debug
@@ -322,5 +331,7 @@ mod tests {
         assert!(check(&connection(vec![])).is_err());
         assert!(check(&connection(vec!["relative/path".into()])).is_err());
         assert!(check(&connection(vec!["/no/such/folder/here".into()])).is_err());
+        assert!(check(&connection(vec!["/".into()])).is_err());
+        assert!(check(&connection(vec!["/tmp/bad\nline".into()])).is_err());
     }
 }

@@ -57,7 +57,8 @@ export function node(attrs = {}, parent = null) {
 export function load(file, answers = {}) {
   const calls = [], toasts = [], els = new Map(), sections = new Map();
   const ctx = {
-    calls, toasts, els, sections, console, URLSearchParams, encodeURIComponent, Promise, JSON, Math, Date, Number, String, Object, Array, Map,
+    calls, toasts, els, sections, console, URL, URLSearchParams, encodeURIComponent, Promise, JSON, Math, Date, Number, String, Object, Array, Map,
+    Compose: { safeUrl(u) { try { const p = new URL(String(u ?? "")); return p.protocol === "http:" || p.protocol === "https:" ? p.href : ""; } catch { return ""; } } },
     location: { hash: "#/admin" },
     enc: encodeURIComponent,
     esc: s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`),

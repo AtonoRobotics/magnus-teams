@@ -10,6 +10,7 @@ const Compose = (() => {
   // secrets) shows as a masked value, with what it was for screen readers.
   /** @param {string} s @returns {string} HTML */
   const maskedText = s => esc(s).replace(/\[hidden ([A-Za-z ]+?)(?: ending (\d{4}))?\]/g, (_, what, last) => `<span class="masked-secret" title="Hidden ${what}: it is not kept, and Magnus never sees it">••••${last ? ` ${last}` : ""}<span class="sr"> (hidden ${what})</span></span>`);
+  const safeImageDataUrl = u => typeof u === "string" && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(u) ? u : null;
   const fmt = v => typeof v === "number" ? (Math.abs(v) >= 1000 ? v.toLocaleString() : String(Math.round(v * 1000) / 1000)) : esc(v);
 
   function frame(c, inner) {
@@ -279,15 +280,15 @@ const Compose = (() => {
     return `<label>${label}${input}</label>`;
   }
 
-  function part(c, files, limit) {
+  function part(c, files, limit, allowFileOffice = false, allowOffice = false) {
     switch (c.type) {
       case "deck": return `<div class="deck" data-deck><div class="deck-bar"><span class="fname">${esc(c.title)}</span><div class="deck-acts"><button type="button" class="deck-export" data-format="pptx">PPTX</button><button type="button" class="deck-export" data-format="pdf">PDF</button><button type="button" class="deck-present">Present</button></div></div>${c.slides.map(slide).join("")}</div>`;
       case "card": return frame({ title: c.title }, `<p>${esc(c.text)}</p>`);
-      case "gallery": return frame(c, `<div class="gallery">${c.items.map(g => { const f = files[g.file]; return `<div>${f?.image ? `<img src="${esc(f.image)}" alt="${esc(g.caption || g.file)}">` : `<p class="cap">${esc(g.file)}</p>`}${g.caption ? `<p class="cap">${esc(g.caption)}</p>` : ""}</div>`; }).join("")}</div>`);
+      case "gallery": return frame(c, `<div class="gallery">${c.items.map(g => { const img = safeImageDataUrl(files[g.file]?.image); return `<div>${img ? `<img src="${esc(img)}" alt="${esc(g.caption || g.file)}">` : `<p class="cap">${esc(g.file)}</p>`}${g.caption ? `<p class="cap">${esc(g.caption)}</p>` : ""}</div>`; }).join("")}</div>`);
       case "form": return frame(c, `<div class="uiform">${c.fields.map(field).join("")}<button type="button" class="action form-send">${esc(c.submit)}</button></div>`);
       case "heading": return c.level > 2 ? `<h4>${esc(c.text)}</h4>` : `<h2>${esc(c.text)}</h2>`;
       case "markdown": return markdown(c.text,limit);
-      case "office": return `<div class="markdown">${c.html}</div>`;
+      case "office": return allowOffice ? `<div class="markdown">${c.html}</div>` : "";
       case "text": return `<p${c.muted ? ` class="cap"` : ""}>${markdownInline(c.text || "")}</p>`;
       case "list": return frame(c, c.ordered ? `<ol>${c.items.map(i => `<li>${esc(i)}</li>`).join("")}</ol>` : `<ul>${c.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>`);
       case "table": {
@@ -322,24 +323,27 @@ const Compose = (() => {
       case "action": return `<p><button type="button" class="action">${esc(c.label)}</button></p>`;
       case "code": return frame(c, `<div class="markdown">${codeBlock(c.code,c.language)}</div>`);
       case "app": return "";
-      case "image": if (c.placeholder && !files[c.placeholder]?.image) return frame(c, `<div class="placeholder">${files[c.placeholder]?.failed ? "This image could not be made." : "Making this image…"}</div>`);
+      case "image": {
+        if (c.placeholder && !files[c.placeholder]?.image) return frame(c, `<div class="placeholder">${files[c.placeholder]?.failed ? "This image could not be made." : "Making this image…"}</div>`);
         if (c.placeholder) c = { ...c, file: c.placeholder };
-        return files[c.file]?.image ? frame(c, `<img src="${files[c.file].image}" alt="${esc(c.caption || c.file)}">`) : frame(c, `<p class="cap">${esc(c.file)} (not an image this app can show)</p>`);
-      case "file": return `<section class="file" data-file="${esc(c.file)}"><p class="fname">${esc(c.file)}</p>${fileParts(c.file, files[c.file], limit).map(x => part(x, files, limit)).join("\n")}</section>`;
+        const img = safeImageDataUrl(files[c.file]?.image);
+        return img ? frame(c, `<img src="${esc(img)}" alt="${esc(c.caption || c.file)}">`) : frame(c, `<p class="cap">${esc(c.file)} (not an image this app can show)</p>`);
+      }
+      case "file": return `<section class="file" data-file="${esc(c.file)}"><p class="fname">${esc(c.file)}</p>${fileParts(c.file, files[c.file], limit).map(x => part(x, files, limit, false, allowFileOffice)).join("\n")}</section>`;
       default: return "";
     }
   }
 
   /** Render validated UiSpec components into HTML, auto-grouping consecutive stats into a KPI strip. */
-  function renderParts(view, files, limit) {
+  function renderParts(view, files, limit, allowFileOffice = false) {
     const out = [];
     for (let i = 0; i < (view || []).length; ) {
       if (view[i].type === "stat") {
         const group = [];
-        while (i < view.length && view[i].type === "stat") group.push(part(view[i++], files, limit));
+        while (i < view.length && view[i].type === "stat") group.push(part(view[i++], files, limit, allowFileOffice, false));
         out.push(`<div class="stat-grid">${group.join("")}</div>`);
       } else {
-        out.push(part(view[i++], files, limit));
+        out.push(part(view[i++], files, limit, allowFileOffice, false));
       }
     }
     return out.join("\n");
@@ -347,14 +351,15 @@ const Compose = (() => {
 
   /** Render validated UiSpec components directly for native DOM insertion (zero iframe overhead). */
   function renderNative(view, files, limit) {
-    return `<div class="ui-native">${renderParts(view, files || {}, limit || { chars: 160000, rows: 200 })}</div>`;
+    return `<div class="ui-native">${renderParts(view, files || {}, limit || { chars: 160000, rows: 200 }, false)}</div>`;
   }
 
   // Colors come from the app's look (theme.js tokens), so a result reads the
   // same as the cards around it; without them, a light and a dark default.
   const VARS = ["fg", "fg2", "muted", "line", "hair", "surface", "raised", "shadow", "accent", "accent-text", "r-sm", "r-md", "r-lg"];
   const DEFAULT_LIGHT = { fg: "#111318", fg2: "#4B5563", muted: "#565E6B", line: "#E5E7EB", hair: "#EDF0F4", surface: "#FFFFFF", raised: "#EEF1F6", shadow: "0 1px 3px rgba(15,23,42,0.04), 0 8px 24px rgba(15,23,42,0.06)", accent: "#111318", "accent-text": "#111318", "r-sm": "6px", "r-md": "8px", "r-lg": "10px" };
-  const vars = t => VARS.map(k => `--${k}:${(t || DEFAULT_LIGHT)[k] ?? DEFAULT_LIGHT[k]};`).join("");
+  const safeCss = v => String(v ?? "").replace(/[<>;\n\r{}]/g, " ").replace(/url\s*\(/gi, "").trim();
+  const vars = t => VARS.map(k => `--${k}:${safeCss((t || DEFAULT_LIGHT)[k] ?? DEFAULT_LIGHT[k])};`).join("");
   const markdownStyles = `.markdown { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; min-width: 0; }
 .markdown p { margin: 8px 0; white-space: pre-wrap; }
 .markdown p:first-child { margin-top: 0; }
@@ -539,7 +544,7 @@ const Compose = (() => {
   /// `tokens`, the app's look (Theme.tokens), colors it; `mode` is its
   /// light or dark, so the frame's own color scheme agrees with the page.
   function documentFor(view, files, fontCss, limit, tokens, mode) {
-    const body = renderParts(view, files || {}, limit || { chars: 160000, rows: 200 })
+    const body = renderParts(view, files || {}, limit || { chars: 160000, rows: 200 }, true)
       .replace(/<button type="button" data-code-copy[^>]*>Copy code<\/button>/g,'<span data-code-copy-anchor aria-hidden="true" style="display:inline-flex;align-items:center;min-height:44px;padding:0 12px">Copy code</span>')
       .replace(/<a href="([^"]*)" data-prose-link rel="noopener noreferrer">([\s\S]*?)<\/a>/g,'<span data-prose-url="$1" style="color:var(--accent-text);text-decoration:underline">$2</span>');
     return `<!doctype html><html style="color-scheme: ${mode === "dark" ? "dark" : "light"}"><head><meta charset="utf-8">

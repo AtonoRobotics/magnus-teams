@@ -77,7 +77,13 @@ fn build(want: Option<String>) -> Result<(reqwest::Client, Seen), String> {
     if let Ok(v) = reqwest::header::HeaderValue::from_str(&crate::app_version()) {
         headers.insert("x-magnus-app", v);
     }
-    let client = reqwest::Client::builder().default_headers(headers).use_preconfigured_tls(tls).connect_timeout(CONNECT_TIMEOUT_S).build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder()
+        .default_headers(headers)
+        .use_preconfigured_tls(tls)
+        .connect_timeout(CONNECT_TIMEOUT_S)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())?;
     Ok((client, seen))
 }
 
@@ -151,7 +157,13 @@ pub fn public_client(cert_pem: &str, key_pem: &str) -> Result<reqwest::Client, S
     if let Ok(v) = reqwest::header::HeaderValue::from_str(&crate::app_version()) {
         headers.insert("x-magnus-app", v);
     }
-    reqwest::Client::builder().default_headers(headers).use_preconfigured_tls(tls).connect_timeout(CONNECT_TIMEOUT_S).build().map_err(|e| e.to_string())
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .use_preconfigured_tls(tls)
+        .connect_timeout(CONNECT_TIMEOUT_S)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 /// The innermost cause of a request error, which is the one a person can act on.
@@ -163,4 +175,25 @@ pub fn describe(e: &reqwest::Error) -> String {
         src = s.source();
     }
     msg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::client;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn client_refuses_redirects() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let _ = s.write_all(b"HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:1/secret\r\ncontent-length: 0\r\n\r\n").await;
+            }
+        });
+        let resp = client(None).unwrap().get(format!("http://{addr}/start")).send().await.unwrap();
+        assert_eq!(resp.status(), reqwest::StatusCode::FOUND);
+    }
 }

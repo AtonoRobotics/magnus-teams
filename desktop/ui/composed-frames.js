@@ -202,6 +202,8 @@ async function drawAppView(block, id) {
   let v;
   try { v = await Server.ui.app(id); }
   catch { frame.replaceWith(Object.assign(document.createElement("div"), { className: "small bad", textContent: "This view is no longer available." })); return; }
+  const MAX_VIEW_CALLS = 10;
+  let callCount = 0, callBusy = false;
   const send = m => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...m }, "*");
   const onMessage = e => {
     if (!frame.isConnected) return window.removeEventListener("message", onMessage);
@@ -211,10 +213,16 @@ async function drawAppView(block, id) {
     else if (method === "ui/notifications/initialized") {
       send({ method: "ui/notifications/tool-input", params: { arguments: v.input } });
       send({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: v.text }], structuredContent: v.structured ?? undefined } });
-    } else if (method === "tools/call") Server.ui.appRequest(id, { tool: String(params?.name), arguments: params?.arguments ?? {} })
-      .then(() => { toast("Started as a new request."); send({ id: rid, result: { content: [{ type: "text", text: "Started as a new request." }] } }); })
-      .catch(err => send({ id: rid, error: { code: -32000, message: err.message || String(err) } }));
-    else if (rid !== undefined) send({ id: rid, error: { code: -32601, message: "Not available here." } });
+    } else if (method === "tools/call") {
+      const name = typeof params?.name === "string" ? params.name.trim() : "";
+      if (!name) { send({ id: rid, error: { code: -32602, message: "Missing tool name." } }); return; }
+      if (callBusy || callCount >= MAX_VIEW_CALLS) { send({ id: rid, error: { code: -32029, message: "Too many requests from this view." } }); return; }
+      callCount++; callBusy = true;
+      Server.ui.appRequest(id, { tool: name, arguments: params?.arguments ?? {} })
+        .then(() => { toast("Started as a new request."); send({ id: rid, result: { content: [{ type: "text", text: "Started as a new request." }] } }); })
+        .catch(err => send({ id: rid, error: { code: -32000, message: err.message || String(err) } }))
+        .finally(() => { callBusy = false; });
+    } else if (rid !== undefined) send({ id: rid, error: { code: -32601, message: "Not available here." } });
   };
   window.addEventListener("message", onMessage);
   frame.src = await Magnus.sandboxUrl(`<!doctype html>${v.html}`);
@@ -280,7 +288,7 @@ const look = () => { const l = window.Theme?.look; return l ? [Theme.tokens(l), 
 const frameHeights = {};
 // (Set after the thread is drawn, not in its markup, so the markup stays the
 // same and a loaded frame does not make the thread draw itself again.)
-const shownFrame = (id, title) => `<iframe class="composed" sandbox="allow-same-origin" title="${title}" data-shown="${esc(id)}"></iframe>`;
+const shownFrame = (id, title) => `<iframe class="composed" sandbox="allow-same-origin" title="${esc(title)}" data-shown="${esc(id)}"></iframe>`;
 const keepHeights = el => $$("iframe[data-shown]", el).forEach(f => { if (frameHeights[f.dataset.shown]) f.style.height = frameHeights[f.dataset.shown] + "px"; });
 const frameSizing = new Map();
 // Native WebKit blocks frame event handlers when scripts are sandboxed. Keep
@@ -321,12 +329,15 @@ function frameActions(frame,doc) {
     const align=()=>alignFrameActions(frame,state);
     const schedule=()=>{if(!disposed && !scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;align();});};
     for(const marker of doc.querySelectorAll('[data-code-copy-anchor], [data-prose-url]')) {
-      const copy=marker.hasAttribute('data-code-copy-anchor'),control=document.createElement(copy?'button':'a');
+      const copy=marker.hasAttribute('data-code-copy-anchor');
+      let safeProse=null;
+      if(!copy){safeProse=Compose.safeUrl(marker.dataset.proseUrl);if(!safeProse)continue;}
+      const control=document.createElement(copy?'button':'a');
       control.className=copy?'frame-code-copy':'frame-prose-link';
       if(copy){control.type='button';control.dataset.codeCopy='';control.textContent='Copy code';control.setAttribute('aria-label','Copy code');control.dataset.tooltip='Copy code';
         const text=marker.closest('.code-block').querySelector('code').textContent;
         control.onclick=async e=>{e.preventDefault();e.stopPropagation();Tooltips.dismiss();try{await copyText(text);toast('Code copied.');}catch(err){toast(err.message);}};
-      }else{control.textContent=marker.textContent;control.setAttribute('aria-label',marker.textContent);control.href=marker.dataset.proseUrl;control.rel='noopener noreferrer';control.onclick=e=>{e.preventDefault();Magnus.openExternal(control.href).catch(err=>toast(err.message));};}
+      }else{control.textContent=marker.textContent;control.setAttribute('aria-label',marker.textContent);control.href=safeProse;control.rel='noopener noreferrer';control.onclick=e=>{e.preventDefault();Magnus.openExternal(control.href).catch(err=>toast(err.message));};}
       marker.style.scrollMargin='4px';
       control.onfocus=()=>{marker.scrollIntoView({block:'nearest',inline:'nearest'});align();};
       layer.append(control);control._marker=marker;state.controls.push(control);

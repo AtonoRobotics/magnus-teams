@@ -33,6 +33,7 @@ const PROBE_TIMEOUT_SECS: Duration = Duration::from_secs(2);
 /// Less than the server waits for an answer (two minutes).
 const CALL_TIMEOUT_SECS: Duration = Duration::from_secs(110);
 const MAX_TEXT_CHARS: usize = 512 * 1024;
+const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const MCP_PATH: &str = "/mcp";
 const MCP_VERSION: &str = "2025-06-18";
 
@@ -90,6 +91,7 @@ impl Mcp {
     }
 
     async fn rpc(&self, addr: SocketAddr, session: Option<&str>, body: Value, wait: Duration) -> Res<(Value, Option<String>)> {
+        use futures_util::StreamExt;
         let mut req = self.http.post(format!("http://{addr}{MCP_PATH}")).timeout(wait).header("accept", "application/json, text/event-stream").json(&body);
         if let Some(s) = session {
             req = req.header("mcp-session-id", s);
@@ -98,7 +100,16 @@ impl Mcp {
         let session = r.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()).map(String::from);
         let sse = r.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("text/event-stream"));
         let status = r.status();
-        let text = r.text().await.map_err(|e| e.to_string())?;
+        let mut stream = r.bytes_stream();
+        let mut raw = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|e| e.to_string())?;
+            if raw.len().saturating_add(bytes.len()) > MAX_MCP_RESPONSE_BYTES {
+                return Err(format!("the program's server sent more than {MAX_MCP_RESPONSE_BYTES} bytes"));
+            }
+            raw.extend_from_slice(&bytes);
+        }
+        let text = String::from_utf8(raw).map_err(|_| "the program's server sent invalid UTF-8".to_string())?;
         if !status.is_success() {
             return Err(format!("the program's server answered {status}"));
         }
@@ -208,7 +219,7 @@ fn keyed_file(dir: &Path, key: &str) -> PathBuf {
 }
 
 fn keep_id(dir: &Path, key: &str, id: &str) -> Res<()> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    crate::store::ensure_private_dir(dir).map_err(|e| e.to_string())?;
     std::fs::write(keyed_file(dir, key), json!({ "id": id }).to_string()).map_err(|e| e.to_string())
 }
 

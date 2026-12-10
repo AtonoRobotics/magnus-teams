@@ -31,17 +31,14 @@ pub(crate) async fn events_start(handle: AppHandle, app: State<'_, App>) -> Res<
         }
         let _ = page.emit("events-state", true);
         let mut stream = r.bytes_stream();
-        let mut buf = String::new();
+        let mut frames = crate::sse::SseFrames::default();
         while let Some(Ok(chunk)) = stream.next().await {
-            buf.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(end) = buf.find("\n\n") {
-                let event: String = buf.drain(..end + 2).collect();
-                for line in event.lines() {
-                    if let Some(data) = line.strip_prefix("data: ") {
-                        if let Ok(v) = serde_json::from_str::<Value>(data) {
-                            let _ = page.emit("events", v);
-                        }
-                    }
+            if frames.push(&chunk).is_err() {
+                break;
+            }
+            while let Some(data) = frames.next_data() {
+                if let Ok(v) = serde_json::from_str::<Value>(&data) {
+                    let _ = page.emit("events", v);
                 }
             }
         }

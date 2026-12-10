@@ -75,17 +75,28 @@ const Artifacts = (() => {
     rows[rows.length - 1].push(cell);
     return rows.filter(r => r.some(c => c !== ""));
   };
+  const INERT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+  const SAFE_IMG_MIME = /^image\/(png|jpeg|gif|webp)$/i;
+  function withInertCsp(rawHtml) {
+    const meta = `<meta http-equiv="Content-Security-Policy" content="${INERT_CSP}">`;
+    const s = String(rawHtml || "").replace(/^\uFEFF/, "");
+    const doctype = s.match(/^\s*<!doctype\b[^>]*>/i);
+    const rest = doctype ? s.slice(doctype[0].length) : s;
+    return `<!doctype html>${meta}${rest}`;
+  }
   /**
    * A file shown as it is, in a frame whose scripts are off: a web page as
    * written, a drawing or image on its own, a CSV table as a grid.
    * @param {ArtifactVersion} v @param {string} title @param {string} format
    */
   const pageAsItIs = (v, title, format) => {
-    if (format === "html") return String(v.text || "");
+    if (format === "html") return withInertCsp(String(v.text || ""));
     if (format === "csv") return SheetDoc.page({ sheets: [{ name: title, rows: csvRows(String(v.text || "")) }] }, title);
+    const mime = SAFE_IMG_MIME.test(v.media_type || "") ? v.media_type : "image/png";
+    const cleanB64 = String(v.file || "").replace(/[^A-Za-z0-9+/=]/g, "");
     const body = format === "svg" ? `<div class="shown">${String(v.text || "")}</div>`
-      : `<div class="shown"><img alt="${esc(title)}" src="data:${esc(v.media_type || "image/png")};base64,${esc(v.file || "")}"></div>`;
-    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{margin:0;padding:16px;background:#fff}.shown svg,.shown img{max-width:100%;height:auto;display:block;margin:0 auto}</style></head><body>${body}</body></html>`;
+      : `<div class="shown"><img alt="${esc(title)}" src="data:${esc(mime)};base64,${cleanB64}"></div>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${INERT_CSP}"><title>${esc(title)}</title><style>body{margin:0;padding:16px;background:#fff}.shown svg,.shown img{max-width:100%;height:auto;display:block;margin:0 auto}</style></head><body>${body}</body></html>`;
   };
   /** @param {ArtifactVersion} v @param {boolean} [printing] */
   const pageOfText = (v, printing) => printing ? ArtifactRender.documentOf(String(v.text || ""), fontCss(), undefined, "light") : ArtifactRender.documentOf(String(v.text || ""), fontCss(), ...look());
@@ -93,6 +104,7 @@ const Artifacts = (() => {
   /** Prints the drawn page: the system's dialog saves it as a PDF too. @param {ArtifactVersion} v @param {string} title @param {string} format */
   function print(v, title, format) {
     const f = document.createElement("iframe");
+    f.setAttribute("sandbox", "allow-same-origin allow-modals");
     f.style.cssText = "position:fixed;width:0;height:0;border:0";
     f.srcdoc = pageOf(v, title, true, format);
     f.onload = () => { f.contentWindow?.print(); setTimeout(() => f.remove(), 60000); };
@@ -124,7 +136,7 @@ const Artifacts = (() => {
     return `<div class="art-bar">${tools ? ArtifactFormat.html(barOf(a)) : ""}<span class="art-gap"></span>`
       + `${hasBlocks(v) ? `<button type="button" class="small" data-art="source">Edit text</button>` : ""}`
       + `<button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="discard" hidden>Discard</button><button type="button" class="small" data-art="restore" hidden>Restore</button>`
-      + `<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown data-tooltip="Version ${a.version} of ${a.version}">v${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span>`
+      + `<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown data-tooltip="Version ${esc(a.version)} of ${esc(a.version)}">v${esc(a.version)}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span>`
       + `<details class="art-more"><summary aria-label="More" data-tooltip="More">⋯</summary><div class="art-menu"><p class="small muted">${metaOf(a)}</p>${menu}${extra}</div></details></div>`;
   };
 

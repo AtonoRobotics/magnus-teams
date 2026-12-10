@@ -43,6 +43,9 @@ const SheetDoc = (() => {
   /** The most formulas one cell's result may pass through, so a loop ends. */
   const MAX_FORMULA_DEPTH = 50;
 
+  /** The most cells a formula range may span, preventing UI hangs. */
+  const MAX_RANGE_CELLS = 10_000;
+
   /**
    * A formula's result on its own sheet, as Excel would show it: numbers,
    * + - * / and brackets, cell references, and SUM, AVERAGE, MIN, MAX and
@@ -62,13 +65,22 @@ const SheetDoc = (() => {
     const range = (a, b) => {
       const [p, q] = [at(a), at(b)];
       if (!p || !q) return null;
+      const rMin = Math.max(0, Math.min(p[0], q[0])), rMax = Math.max(p[0], q[0]);
+      const cMin = Math.max(0, Math.min(p[1], q[1])), cMax = Math.max(p[1], q[1]);
+      if ((rMax - rMin + 1) * (cMax - cMin + 1) > MAX_RANGE_CELLS) return null;
+      const r1 = Math.min(rows.length - 1, rMax);
+      let maxWidth = 0;
+      for (let r = rMin; r <= r1; r++) maxWidth = Math.max(maxWidth, rows[r]?.length || 0);
+      const c1 = Math.min(maxWidth - 1, cMax);
       const out = [];
-      for (let r = Math.min(p[0], q[0]); r <= Math.max(p[0], q[0]); r++) for (let c = Math.min(p[1], q[1]); c <= Math.max(p[1], q[1]); c++) {
-        const v = String(rows[r]?.[c] ?? "").trim();
-        if (v === "") continue;
-        const n = cell(r, c);
-        if (n === null) { if (v.startsWith("=")) return null; continue; }
-        out.push(n);
+      if (r1 >= rMin && c1 >= cMin) {
+        for (let r = rMin; r <= r1; r++) for (let c = cMin; c <= c1; c++) {
+          const v = String(rows[r]?.[c] ?? "").trim();
+          if (v === "") continue;
+          const n = cell(r, c);
+          if (n === null) { if (v.startsWith("=")) return null; continue; }
+          out.push(n);
+        }
       }
       return out;
     };
@@ -132,7 +144,7 @@ const SheetDoc = (() => {
   const html = wb => (wb.sheets?.length ? wb.sheets : [{ name: "Sheet1", rows: [] }]).map(s => `<section class="s-sheet"><h2 class="s-name">${esc(s.name)}</h2>${grid(s)}</section>`).join("");
 
   /** The whole page for a frame. @param {Workbook} wb @param {string} [title] */
-  const page = (wb, title = "") => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${html(wb)}</body></html>`;
+  const page = (wb, title = "") => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${html(wb)}</body></html>`;
 
   const tag = (/** @type {Element} */ el) => el.tagName.toLowerCase();
   const kids = (/** @type {Element|undefined} */ el, /** @type {string} */ name) => el ? [...el.children].filter(c => tag(c) === name) : [];

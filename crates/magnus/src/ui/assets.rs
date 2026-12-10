@@ -175,6 +175,7 @@ fn static_file(media: &str, cache_control: &str, gzipped: bool, vary_encoding: b
         .header("content-security-policy", UI_CSP)
         .header("x-frame-options", "DENY")
         .header("x-content-type-options", "nosniff")
+        .header("referrer-policy", "no-referrer")
         .header("cache-control", cache_control);
     if vary_encoding {
         builder = builder.header("vary", "accept-encoding");

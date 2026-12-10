@@ -50,7 +50,11 @@ const ConnectWeb = (() => {
     } catch {
       throw new Error("This browser keeps nothing for this tab, so the sign-in could not come back here. Connect from the Magnus desktop app.");
     }
-    location.assign(r.authorize_url);
+    const target = new URL(r.authorize_url);
+    if (target.protocol !== "https:" && !(local() && target.protocol === "http:")) {
+      throw new Error("The sign-in page address is not valid.");
+    }
+    location.assign(target.href);
   }
 
   // The answer comes back in this page's address: it is taken out before
@@ -62,7 +66,8 @@ const ConnectWeb = (() => {
     let w = null;
     try { w = JSON.parse(sessionStorage.getItem(KEY) || "null"); sessionStorage.removeItem(KEY); } catch { w = null; }
     answer = { q: new URLSearchParams(location.search), w };
-    const back = w?.back || (w && !w.ws ? `#/library/${encodeURIComponent(w.name)}` : "");
+    const safeBack = typeof w?.back === "string" && w.back.startsWith("#") ? w.back : "";
+    const back = safeBack || (w && !w.ws ? `#/library/${encodeURIComponent(w.name)}` : "");
     history.replaceState(null, "", `/${back}`);
   }
 

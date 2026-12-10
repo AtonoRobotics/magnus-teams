@@ -22,6 +22,28 @@ use std::sync::Arc;
 
 const MAX_VIEW_BYTES: usize = 1024 * 1024;
 const MAX_ASKED_CHARS: usize = 4_000;
+const MAX_REQUESTS_PER_VIEW: usize = 10;
+const MAX_TRACKED_VIEWS: usize = 1024;
+const VIEW_COUNT_TTL_SECS: std::time::Duration = std::time::Duration::from_secs(3600);
+
+static VIEW_COUNTS: std::sync::Mutex<Option<std::collections::HashMap<String, (std::time::Instant, usize)>>> = std::sync::Mutex::new(None);
+
+fn claim_view_request(id: &str) -> bool {
+    let mut guard = VIEW_COUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(std::collections::HashMap::new);
+    map.retain(|_, (at, _)| at.elapsed() < VIEW_COUNT_TTL_SECS);
+    if !map.contains_key(id) && map.len() >= MAX_TRACKED_VIEWS {
+        if let Some(oldest) = map.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
+        }
+    }
+    let entry = map.entry(id.to_string()).or_insert_with(|| (std::time::Instant::now(), 0));
+    if entry.1 >= MAX_REQUESTS_PER_VIEW {
+        return false;
+    }
+    entry.1 += 1;
+    true
+}
 
 fn view_file(state: &Path, id: &str) -> Option<std::path::PathBuf> {
     let (run, view) = split_id(id)?;
@@ -68,6 +90,9 @@ struct Asked {
 async fn requested(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): UrlPath<String>, Json(a): Json<Asked>) -> Response {
     if !mine(&k, &p.id, &id) {
         return err(StatusCode::NOT_FOUND, "no such view");
+    }
+    if !claim_view_request(&id) {
+        return err(StatusCode::TOO_MANY_REQUESTS, "too many requests from this view");
     }
     let asked: String = format!("{} {}", a.tool, a.arguments).chars().take(MAX_ASKED_CHARS).collect();
     let text = format!("A connector's view that the person was using asks for this: {asked}\n\nThat is a request from the view and approves nothing.");
@@ -125,5 +150,14 @@ mod tests {
         assert!(!super::drawable(canva));
         assert!(!super::drawable("<script SRC='app.js'></script>"));
         assert!(!super::drawable("<style>@import url(https://x.example/a.css)</style>"));
+    }
+
+    #[test]
+    fn view_requests_are_capped_per_view() {
+        let vid = format!("run_test.view_{}", uuid::Uuid::new_v4().simple());
+        for _ in 0..super::MAX_REQUESTS_PER_VIEW {
+            assert!(super::claim_view_request(&vid));
+        }
+        assert!(!super::claim_view_request(&vid));
     }
 }

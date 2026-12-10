@@ -65,8 +65,17 @@ async fn make(State(k): State<Arc<Kernel>>, h: HeaderMap, Json(b): Json<Frame>) 
 /// id is long, works once and soon stops working.
 async fn serve(Path(id): Path<String>) -> Response {
     let Some(html) = claim(&id) else { return err(StatusCode::NOT_FOUND, "no such page") };
-    let policy = format!("{HTML_CSP}; sandbox allow-scripts");
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()), (header::CONTENT_SECURITY_POLICY, policy), (header::CACHE_CONTROL, "no-store".to_string())], html)
+    let policy = format!("{HTML_CSP}; sandbox allow-scripts; frame-ancestors 'self'; form-action 'none'; base-uri 'none'");
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+            (header::CONTENT_SECURITY_POLICY, policy),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (header::REFERRER_POLICY, "no-referrer".to_string()),
+        ],
+        html,
+    )
         .into_response()
 }
 
@@ -74,10 +83,19 @@ async fn serve(Path(id): Path<String>) -> Response {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_page_is_served_once() {
-        let id = hold("<p>".to_string()).unwrap();
-        assert_eq!(claim(&id).as_deref(), Some("<p>"));
+    #[tokio::test]
+    async fn a_page_is_served_once_with_strict_security_headers() {
+        let id = hold("<p>hi</p>".to_string()).unwrap();
+        let resp = serve(Path(id.clone())).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let h = resp.headers();
+        let csp = h.get(header::CONTENT_SECURITY_POLICY).unwrap().to_str().unwrap();
+        assert!(csp.contains("sandbox allow-scripts"));
+        assert!(csp.contains("frame-ancestors 'self'"));
+        assert!(csp.contains("form-action 'none'"));
+        assert!(csp.contains("base-uri 'none'"));
+        assert_eq!(h.get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+        assert_eq!(h.get(header::REFERRER_POLICY).unwrap(), "no-referrer");
         assert_eq!(claim(&id), None);
         assert_eq!(claim("frame_unknown"), None);
     }

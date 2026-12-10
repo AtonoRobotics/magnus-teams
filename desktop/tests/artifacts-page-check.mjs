@@ -242,7 +242,11 @@ await click(madeRoot, "save");
 assert.deepEqual(json(writes.at(-1)), { base: version - 1, pdf: W("Route sheet, day 2") }, "saved as its document's blocks");
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a7", title: "Launch page", format: "html", version, changed: "2026-12-05T00:00:00Z" }, text: "<!doctype html><h1># Not a heading</h1>" });
 const htmlRoot = el(); (await Artifacts.view("a7")).after(htmlRoot);
-assert.equal(htmlRoot.found["iframe.composed"].srcdoc, "<!doctype html><h1># Not a heading</h1>", "a web page is the page as written");
+assert.equal(
+  htmlRoot.found["iframe.composed"].srcdoc,
+  `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><h1># Not a heading</h1>`,
+  "a web page is the page as written, with inert CSP enforced",
+);
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a8", title: "Loads", format: "csv", version, changed: "2026-12-05T00:00:00Z" }, text: 'Route,Cost\n"Reno, NV",1200\n' });
 const csvRoot = el(); (await Artifacts.view("a8")).after(csvRoot);
 assert.match(csvRoot.found["iframe.composed"].srcdoc, /<td>Reno, NV<\/td><td>1200<\/td>/, "a CSV table is a grid, quoted commas kept");

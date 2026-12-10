@@ -81,6 +81,15 @@ pub(crate) fn voice_stop(id: String) {
     }
 }
 
+/// Stops all playing streams (e.g. when the session ends).
+pub(crate) fn stop_all() {
+    if let Some(mut map) = playing().take() {
+        for (_, job) in map.drain() {
+            job.abort();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::rate_of;

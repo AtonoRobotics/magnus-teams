@@ -26,7 +26,12 @@ async function paymentsSection(el) {
     const note = m => { $("[data-pay-note]", el).textContent = m; };
     const run = async fn => { try { await fn(); await draw(); } catch (e) { note(e.message || String(e)); } };
     el.querySelectorAll("[data-pay]").forEach(b => b.onclick = () => run(async () => {
-      if (b.dataset.pay === "connect") { const { url } = await Server.payments.link(); window.open(url, "_blank", "noopener"); }
+      if (b.dataset.pay === "connect") {
+        const { url } = await Server.payments.link();
+        const safe = Compose.safeUrl(url);
+        if (!safe) throw new Error("Invalid Link address.");
+        await Magnus.openExternal(safe);
+      }
       if (b.dataset.pay === "disconnect") await Server.payments.unlink();
       if (b.dataset.pay === "remove-card") await Server.payments.removeCard();
     }));
@@ -40,6 +45,9 @@ async function paymentsSection(el) {
   await draw();
 }
 
-const paymentCard = i => i.details.url
-  ? `<div class="what"><a class="btn primary" href="${esc(i.details.url)}" target="_blank" rel="noopener">Open Link</a></div>`
-  : `<div class="what muted">Open your Link app to respond.</div>`;
+const paymentCard = i => {
+  const safe = i.details.url ? Compose.safeUrl(i.details.url) : null;
+  return safe
+    ? `<div class="what"><a class="btn primary" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">Open Link</a></div>`
+    : `<div class="what muted">Open your Link app to respond.</div>`;
+};

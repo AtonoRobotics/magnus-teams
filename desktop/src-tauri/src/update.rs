@@ -78,6 +78,15 @@ fn source(app: &crate::App) -> Result<(url::Url, rustls::ClientConfig, Option<St
     Ok((url::Url::parse(&format!("{base}/v1/updates/desktop/latest.json")).map_err(|e| e.to_string())?, tls, token))
 }
 
+fn same_update_origin(endpoint: &url::Url, download_url: &str) -> Result<(), String> {
+    let download = url::Url::parse(download_url).map_err(|e| format!("invalid update address: {e}"))?;
+    let same_origin = endpoint.scheme() == download.scheme() && endpoint.host_str() == download.host_str() && endpoint.port_or_known_default() == download.port_or_known_default();
+    if !same_origin || !download.path().starts_with("/v1/updates/desktop/") {
+        return Err("update download address does not match the server".into());
+    }
+    Ok(())
+}
+
 /// Look for a newer release and download it; true when one is ready.
 pub async fn look<R: Runtime>(handle: &AppHandle<R>) -> Result<bool, String> {
     let app = handle.state::<crate::App>();
@@ -87,13 +96,15 @@ pub async fn look<R: Runtime>(handle: &AppHandle<R>) -> Result<bool, String> {
     }
     can_update()?;
     let (endpoint, tls, token) = source(&app)?;
-    let mut builder = handle.updater_builder().endpoints(vec![endpoint]).map_err(|e| e.to_string())?.header("x-magnus-app", crate::app_version()).map_err(|e| e.to_string())?;
+    let mut builder =
+        handle.updater_builder().endpoints(vec![endpoint.clone()]).map_err(|e| e.to_string())?.header("x-magnus-app", crate::app_version()).map_err(|e| e.to_string())?;
     if let Some(t) = token {
         builder = builder.header("authorization", format!("Bearer {t}")).map_err(|e| e.to_string())?;
     }
     let updater = builder.configure_client(move |b| b.tls_backend_preconfigured(tls.clone())).build().map_err(|e| e.to_string())?;
     *ups.looked.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(chrono_now());
     let Some(update) = updater.check().await.map_err(|e| e.to_string())? else { return Ok(false) };
+    same_update_origin(&endpoint, update.download_url.as_str())?;
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
     let version = update.version.clone();
     *ups.ready.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((update, bytes));
@@ -245,5 +256,15 @@ mod tests {
     #[test]
     fn nothing_is_installed_before_a_release_is_downloaded() {
         assert!(!install_unasked(false, PAGE_WORKS_WAIT_SECS * 10, false));
+    }
+
+    #[test]
+    fn same_update_origin_rejects_cross_origin_and_bad_paths() {
+        let endpoint = url::Url::parse("https://teams.example/v1/updates/desktop/latest.json").unwrap();
+        assert!(same_update_origin(&endpoint, "https://teams.example/v1/updates/desktop/files/app.tar.gz").is_ok());
+        assert!(same_update_origin(&endpoint, "https://evil.example/v1/updates/desktop/files/app.tar.gz").is_err());
+        assert!(same_update_origin(&endpoint, "http://teams.example/v1/updates/desktop/files/app.tar.gz").is_err());
+        assert!(same_update_origin(&endpoint, "https://teams.example:8443/v1/updates/desktop/files/app.tar.gz").is_err());
+        assert!(same_update_origin(&endpoint, "https://teams.example/v1/other/file").is_err());
     }
 }

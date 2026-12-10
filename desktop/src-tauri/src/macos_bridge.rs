@@ -14,6 +14,7 @@
 use crate::Res;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 const MAX_QUERY_CHARS: usize = 200;
@@ -192,7 +193,6 @@ async fn run_jxa(program: &str, script: &str, clean_args: &Value) -> (bool, Stri
 
 #[cfg(not(target_os = "macos"))]
 async fn run_jxa(program: &str, _script: &str, _clean_args: &Value) -> (bool, String) {
-    let _ = Duration::from_secs(0);
     (false, format!("{program} is only available on macOS"))
 }
 

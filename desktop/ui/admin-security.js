@@ -169,7 +169,9 @@ function wireIdp(el, failed) {
       const body = settings();
       const s = await Server.admin.testIdentityProvider(body);
       const url = s.verification_uri_complete || s.verification_uri;
-      paint(status, `Open <a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>, enter ${esc(s.user_code)} and sign in as yourself.`);
+      const safe = Compose.safeUrl(url);
+      const linkHtml = safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${esc(safe)}</a>` : esc(url || "");
+      paint(status, `Open ${linkHtml}, enter ${esc(s.user_code)} and sign in as yourself.`);
       const every = Math.max(1, s.interval);
       for (let waited = 0; waited < s.expires_in; waited += every) {
         await new Promise(r => setTimeout(r, every * 1000));

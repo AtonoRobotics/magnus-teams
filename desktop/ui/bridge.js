@@ -215,7 +215,12 @@ const appBridge = tauri && {
       close: () => { off.splice(0).forEach(u => u()); this.invoke("display_close", { handle }).catch(() => {}); },
     };
   },
-  async dataUrl(path, mediaType) { const file = await this.invoke("fetch_bytes", { path }); return `data:${mediaType || file.media_type};base64,${file.data_b64}`; },
+  async dataUrl(path, mediaType) {
+    const file = await this.invoke("fetch_bytes", { path });
+    const rawMime = String(mediaType || file.media_type || "").split(";")[0].trim();
+    const safeMime = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i.test(rawMime) ? rawMime : "application/octet-stream";
+    return `data:${safeMime};base64,${file.data_b64}`;
+  },
   // The app's own updates, served by the server and signed with the release key.
   async updateState() { return this.invoke("update_state"); },
   async updateLook() { return this.invoke("update_look"); },
@@ -340,11 +345,17 @@ const webBridge = {
     return sound;
   },
   async download(path, name) {
+    if (typeof path !== "string" || !path.startsWith("/v1/")) throw new Error("not a file path");
     const a = document.createElement("a");
     a.href = path; a.download = name; document.body.append(a); a.click(); a.remove();
     return name;
   },
-  async openExternal(url) { window.open(url, "_blank", "noopener"); },
+  async openExternal(url) {
+    let u;
+    try { u = new URL(url); } catch { throw new Error("Only http and https links can open from here."); }
+    if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("Only http and https links can open from here.");
+    window.open(u.href, "_blank", "noopener,noreferrer");
+  },
   // The server serves this page, so it is always the server's own version.
   async updateState() { return null; },
   async updateLook() { return null; },
@@ -356,7 +367,8 @@ const webBridge = {
   async systemLook() { return {}; },
   async sandboxUrl(html) { return (await this.api("POST", "/v1/ui/frames", { html })).url; },
   async putBytes(path, bytes) {
-    const r = await fetch(path, { method: "PUT", credentials: "same-origin", body: bytes });
+    if (typeof path !== "string" || !path.startsWith("/v1/")) throw new Error("not a file path");
+    const r = await fetch(path, { method: "PUT", credentials: "same-origin", headers: { "x-magnus-client": "web" }, body: bytes });
     if (!r.ok) throw errorOf(r.status, await r.text());
   },
   // Connecting this computer needs the desktop app.

@@ -29,9 +29,54 @@ pub(crate) fn file_path(path: &str) -> Res<()> {
     Ok(())
 }
 
+const MAX_DOWNLOAD_COLLISIONS: usize = 1000;
+
+pub(crate) fn save_unique(dir: &std::path::Path, safe_name: &str, data: &[u8]) -> Res<std::path::PathBuf> {
+    use std::io::Write;
+    let (stem, ext) = match safe_name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (safe_name.to_string(), String::new()),
+    };
+    for n in 0..=MAX_DOWNLOAD_COLLISIONS {
+        let candidate = if n == 0 { safe_name.to_string() } else { format!("{stem} ({n}){ext}") };
+        let target = dir.join(candidate);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
+            Ok(mut f) => {
+                f.write_all(data).map_err(|e| format!("save {}: {e}", target.display()))?;
+                return Ok(target);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("save {}: {e}", target.display())),
+        }
+    }
+    Err("too many files with the same name in Downloads".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_unique_never_overwrites_existing_files_or_dangling_symlinks() {
+        let dir = std::env::temp_dir().join(format!("magnus-dl-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = save_unique(&dir, "report.txt", b"one").unwrap();
+        assert_eq!(first, dir.join("report.txt"));
+        #[cfg(unix)]
+        {
+            let link_target = dir.join("secret.txt");
+            std::os::unix::fs::symlink(&link_target, dir.join("report (1).txt")).unwrap();
+            let next = save_unique(&dir, "report.txt", b"two").unwrap();
+            assert_eq!(next, dir.join("report (2).txt"));
+            assert!(!link_target.exists());
+        }
+        #[cfg(not(unix))]
+        {
+            let next = save_unique(&dir, "report.txt", b"two").unwrap();
+            assert_eq!(next, dir.join("report (1).txt"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn only_calls_that_deliver_a_file_are_fetched_as_one() {

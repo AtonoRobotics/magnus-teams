@@ -211,7 +211,11 @@ mod login {
     }
 
     pub fn turn_on(command: &Path) -> Res<()> {
-        let data = format!("\"{}\" {BACKGROUND_ARG}", command.display());
+        let raw = command.display().to_string();
+        if raw.contains('"') || raw.contains('\r') || raw.contains('\n') {
+            return Err("the app path contains invalid characters".into());
+        }
+        let data = format!("\"{raw}\" {BACKGROUND_ARG}");
         if reg(&["add", RUN_KEY, "/v", VALUE, "/t", "REG_SZ", "/d", &data, "/f"])? {
             Ok(())
         } else {

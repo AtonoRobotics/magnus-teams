@@ -254,5 +254,17 @@
  {
   "spec": "",
   "error": "empty"
+ },
+ {
+  "spec": "card type=office html=\"<img src=x>\"",
+  "error": "reserved"
+ },
+ {
+  "spec": "card __proto__=bad",
+  "error": "forbidden"
+ },
+ {
+  "spec": "form title=X submit=S request=R\n  field name=a __proto__=bad",
+  "error": "forbidden"
  }
 ]

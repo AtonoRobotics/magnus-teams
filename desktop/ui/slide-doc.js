@@ -50,7 +50,7 @@ const SlideDoc = (() => {
   const html = d => (d.slides?.length ? d.slides : [{ layout: "title" }]).map((s, i) => `<section class="slide" data-layout="${esc(s.layout || "text")}">${inside(s)}<span class="n" contenteditable="false">${i + 1}</span></section>`).join("");
 
   /** The whole page for a frame. @param {Deck} d @param {string} [title] */
-  const page = (d, title = "") => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${html(d)}</body></html>`;
+  const page = (d, title = "") => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${html(d)}</body></html>`;
 
   const tag = (/** @type {Element} */ el) => el.tagName.toLowerCase();
   const kids = (/** @type {Element|undefined} */ el, /** @type {string} */ name) => el ? [...el.children].filter(c => tag(c) === name) : [];

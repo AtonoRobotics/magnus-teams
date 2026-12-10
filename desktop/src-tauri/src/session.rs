@@ -61,12 +61,14 @@ impl Session {
     }
 
     /// Stop what runs for the person: the local agent (its process is
-    /// killed as it goes), the live streams, and the bridge's poll.
+    /// killed as it goes), the live streams, SSE/voice streams, and the bridge's poll.
     fn end_here(&self) {
         *self.local() = None;
         for job in self.live.end() {
             job.abort();
         }
+        crate::events_sse::stop();
+        crate::voice::stop_all();
         self.wake.notify_one();
     }
 }
