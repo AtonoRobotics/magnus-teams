@@ -2,7 +2,9 @@
 //! log. An allowed request has its row before it has a packet.
 
 use anyhow::{Context, Result};
-use tokio_postgres::Client;
+
+/// Maximum concurrent Postgres connections for egress audit writes.
+const EGRESS_AUDIT_POOL_SIZE: usize = 8;
 
 pub fn migrate_sql(role: &str) -> String {
     format!(
@@ -19,6 +21,8 @@ pub fn migrate_sql(role: &str) -> String {
            detail text
          );
          CREATE INDEX IF NOT EXISTS computer_egress_computer ON public.computer_egress (computer, id);
+         REVOKE ALL ON public.computer_egress FROM PUBLIC;
+         REVOKE ALL ON public.computer_egress FROM \"{role}\";
          GRANT SELECT, INSERT ON public.computer_egress TO \"{role}\";
          GRANT USAGE ON SEQUENCE public.computer_egress_id_seq TO \"{role}\";"
     )
@@ -36,22 +40,17 @@ pub struct Row<'a> {
 }
 
 pub struct Audit {
-    url: String,
-    client: tokio::sync::Mutex<Option<Client>>,
+    pool: crate::pg_pool::PgPool,
 }
 
 impl Audit {
     pub fn new(url: &str) -> Audit {
-        Audit { url: url.to_string(), client: tokio::sync::Mutex::new(None) }
+        Audit { pool: crate::pg_pool::PgPool::new(url, EGRESS_AUDIT_POOL_SIZE) }
     }
 
     /// The row's id, or an error, in which case the caller sends nothing.
     pub async fn write(&self, r: Row<'_>) -> Result<i64> {
-        let mut slot = self.client.lock().await;
-        if slot.as_ref().is_none_or(|c| c.is_closed()) {
-            *slot = Some(crate::log::connect(&self.url).await?);
-        }
-        let client = slot.as_ref().context("the audit connection")?;
+        let client = self.pool.get().await?;
         let row = client
             .query_one(
                 "INSERT INTO public.computer_egress (computer, phase, host, port, method, path, address, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",

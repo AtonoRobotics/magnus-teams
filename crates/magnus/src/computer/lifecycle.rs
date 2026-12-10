@@ -36,7 +36,7 @@ fn owner_of(name: &str) -> Option<&str> {
 pub(crate) fn forget_secrets(vault: &Vault, computer: &str) -> Result<usize> {
     let mine: Vec<String> = vault.names()?.into_iter().filter(|n| belongs_to(n, computer)).collect();
     for n in &mine {
-        vault.remove(n)?;
+        vault.purge(n)?;
     }
     Ok(mine.len())
 }
@@ -46,7 +46,7 @@ pub(crate) fn forget_secrets(vault: &Vault, computer: &str) -> Result<usize> {
 pub(crate) fn forget_surrogates(vault: &Vault, computer: &str) -> Result<usize> {
     let mine: Vec<String> = vault.names()?.into_iter().filter(|n| belongs_to(n, computer) && *n != super::egress::ca_secret_name(computer)).collect();
     for n in &mine {
-        vault.remove(n)?;
+        vault.purge(n)?;
     }
     Ok(mine.len())
 }
@@ -55,7 +55,7 @@ pub(crate) fn forget_surrogates(vault: &Vault, computer: &str) -> Result<usize> 
 pub(crate) fn sweep_secrets(vault: &Vault, known: impl Fn(&str) -> bool) -> Result<usize> {
     let orphans: Vec<String> = vault.names()?.into_iter().filter(|n| owner_of(n).is_some_and(|id| !known(id))).collect();
     for n in &orphans {
-        vault.remove(n)?;
+        vault.purge(n)?;
     }
     Ok(orphans.len())
 }

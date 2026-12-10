@@ -632,7 +632,7 @@ impl Kernel {
             // A kept client the provider dropped: the next sign-in registers.
             if let Some(name) = &p.kept {
                 if crate::egress_client::read_prefix_text(r, super::MAX_PROBE_RESPONSE_BYTES).await.contains("invalid_client") {
-                    let _ = self.vault.remove(name);
+                    let _ = self.vault.purge(name);
                 }
             }
             bail!("the app's authorization server refused the sign-in: HTTP {status}");

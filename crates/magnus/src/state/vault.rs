@@ -35,6 +35,7 @@ impl crate::forget::Forget for Ledger {
     fn forget(&mut self, who: &crate::forget::Erased) {
         self.secrets.retain(|n| !crate::forget::their_secret(n, &who.person));
         self.revoked.retain(|n, _| !crate::forget::their_secret(n, &who.person));
+        self.sealed.retain(|n| !crate::forget::their_secret(n, &who.person));
     }
 }
 

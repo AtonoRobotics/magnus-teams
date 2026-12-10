@@ -143,7 +143,7 @@ async fn save_card(State(k): K, Caller(p): Caller, Body(b): Body<Value>) -> Resp
 }
 
 async fn remove_card(State(k): K, Caller(p): Caller) -> Response {
-    match k.vault.remove(&super::card_name(&p.id)) {
+    match k.vault.purge(&super::card_name(&p.id)) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
     }

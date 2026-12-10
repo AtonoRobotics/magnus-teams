@@ -55,3 +55,17 @@ fn underline_and_strike_are_words_own() {
     assert!(doc.contains(r#"<w:u w:val="single"/></w:rPr><w:t xml:space="preserve">under</w:t>"#), "{doc}");
     assert!(doc.contains(r#"<w:strike/></w:rPr><w:t xml:space="preserve">struck</w:t>"#), "{doc}");
 }
+
+#[test]
+fn disallowed_link_schemes_and_illegal_xml_chars_are_stripped() {
+    assert_eq!(super::super::xml("a\x00\x07\x08\x0b\x0c\x1f\u{FFFE}\u{FFFF}\t\n\r b"), "a\t\n\r b");
+
+    let parts = unzip(&docx("Clean\x00\x07", &word_of("[evil](javascript:alert(1)) and [ok](https://example.com) and [mail](mailto:a@b.c) txt\x00\x07")));
+    let doc = &parts["word/document.xml"];
+    assert!(!doc.contains("javascript:"), "{doc}");
+    assert!(!doc.contains('\0') && !doc.contains('\x07'));
+    let rels = &parts["word/_rels/document.xml.rels"];
+    assert!(rels.contains("https://example.com"), "{rels}");
+    assert!(rels.contains("mailto:a@b.c"), "{rels}");
+    assert!(!rels.contains("javascript:"), "{rels}");
+}

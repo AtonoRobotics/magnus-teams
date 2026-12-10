@@ -70,7 +70,7 @@ pub fn pptx(deck: &Deck) -> Vec<u8> {
 pub fn read(bytes: &[u8]) -> Option<Deck> {
     let zip = Zip::open(bytes)?;
     zip.text("ppt/presentation.xml")?;
-    let slides = numbered(&zip, "ppt/slides/", "slide").into_iter().filter_map(|part| zip.text(part)).map(|xml| slide_of(&xml)).collect();
+    let slides = numbered(&zip, "ppt/slides/", "slide").into_iter().take(super::view::MAX_DECK_SLIDES).filter_map(|part| zip.text(part)).map(|xml| slide_of(&xml)).collect();
     Some(Deck { slides })
 }
 
@@ -80,9 +80,9 @@ fn slide_of(xml: &str) -> Slide {
     let (mut layout, mut boxes, mut para, mut inside) = (String::new(), Vec::<Vec<String>>::new(), String::new(), false);
     for bit in bits(xml) {
         match bit {
-            Bit::Open("p:cSld", a) => layout = attr(a, "name").map(unescape).unwrap_or_default(),
-            Bit::Open("p:sp", _) => boxes.push(vec![]),
-            Bit::Open("a:t", a) if !a.ends_with('/') => inside = true,
+            Bit::Open("p:cSld", a, _) => layout = attr(a, "name").map(unescape).unwrap_or_default(),
+            Bit::Open("p:sp", _, false) => boxes.push(vec![]),
+            Bit::Open("a:t", _, false) => inside = true,
             Bit::Close("a:t") => inside = false,
             Bit::Text(t) if inside => para.push_str(&unescape(t)),
             Bit::Close("a:p") => {

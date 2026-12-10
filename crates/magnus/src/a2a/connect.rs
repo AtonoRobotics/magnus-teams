@@ -144,7 +144,7 @@ impl Kernel {
         let sent = self.cancel_sent_tasks(&agent, |_| true).await;
         let received = self.end_requests(&agent.id, "the outside agent was disconnected").await.map_err(failed)?;
         for name in [credential_name(&agent.id), inbound_key_name(&agent.id)] {
-            self.vault.remove(&name).map_err(failed)?;
+            self.vault.purge(&name).map_err(failed)?;
         }
         self.emit(&format!("person:{actor}"), Ev::OutsideAgent(Change::Disconnected { agent: agent.id.clone() })).await.map_err(failed)?;
         Ok(json!({ "disconnected": agent.id, "cancelled_sent": sent, "ended_received": received }))

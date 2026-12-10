@@ -23,10 +23,14 @@ use std::sync::Arc;
 
 type K = State<Arc<Kernel>>;
 
+const ARTIFACT_BODY_OVERHEAD_BYTES: usize = 256 * 1024;
+const MAX_ARTIFACT_HTTP_BODY_BYTES: usize = super::MAX_ARTIFACT_FILE_BYTES / 3 * 4 + ARTIFACT_BODY_OVERHEAD_BYTES;
+
 pub fn router() -> Router<Arc<Kernel>> {
     Router::new()
         .route("/v1/artifacts", get(list).post(make))
         .route("/v1/artifacts/{id}", get(one).put(write).delete(remove))
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_ARTIFACT_HTTP_BODY_BYTES))
         .route("/v1/artifacts/{id}/versions/{n}", get(version))
         .route("/v1/artifacts/{id}/file", get(file))
         .merge(super::exports::router())

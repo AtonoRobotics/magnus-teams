@@ -32,12 +32,19 @@ struct Doc {
     ordered_lists: usize,
 }
 
+/// Only safe external link schemes are emitted into `.rels`.
+fn safe_link(u: &str) -> bool {
+    let t = u.trim().to_ascii_lowercase();
+    t.starts_with("http://") || t.starts_with("https://") || t.starts_with("mailto:")
+}
+
 impl Doc {
     fn run_xml(&mut self, r: &Run) -> String {
+        let valid_link = r.link.as_deref().map(str::trim).filter(|u| safe_link(u));
         let mut props = String::new();
         if r.code {
             props.push_str(r#"<w:rStyle w:val="CodeChar"/>"#);
-        } else if r.link.is_some() {
+        } else if valid_link.is_some() {
             props.push_str(r#"<w:rStyle w:val="Hyperlink"/>"#);
         }
         if r.bold {
@@ -53,9 +60,9 @@ impl Doc {
             props.push_str("<w:strike/>");
         }
         let run = format!(r#"<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#, text_of(&r.text));
-        match &r.link {
+        match valid_link {
             Some(url) => {
-                self.links.push(url.clone());
+                self.links.push(url.to_string());
                 format!(r#"<w:hyperlink r:id="rId{}">{run}</w:hyperlink>"#, FIRST_LINK_REL + self.links.len() - 1)
             }
             None => run,
@@ -123,6 +130,10 @@ impl Doc {
 
     /// A native chart, drawn inline across the text width.
     fn chart(&mut self, part: &str) {
+        let lower = part.to_ascii_lowercase();
+        if lower.contains("<!doctype") || lower.contains("<!entity") || !part.contains("<c:chartSpace") {
+            return;
+        }
         self.charts.push(part.to_string());
         let n = self.charts.len();
         self.body.push_str(&format!(

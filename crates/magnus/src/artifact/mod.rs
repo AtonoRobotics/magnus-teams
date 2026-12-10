@@ -248,9 +248,14 @@ impl Body {
 
     /// The version stored in a change's content (`Log::contents`).
     pub(crate) fn from_content(v: &serde_json::Value, title: &str) -> Option<Body> {
-        let format = serde_json::from_value(v["format"].clone()).ok();
-        let (file, text) = (v["file"].as_str().unwrap_or_default(), v["text"].as_str());
-        (format.is_some() || text.is_some()).then(|| Body::of_change(format, file, text.unwrap_or_default(), v["title"].as_str().unwrap_or(title)))
+        let format: Option<Format> = serde_json::from_value(v["format"].clone()).ok();
+        let (file, text) = (v["file"].as_str(), v["text"].as_str());
+        let has_payload = match format {
+            Some(Format::Md) | None => text.is_some(),
+            Some(f) if f.is_text() => file.is_some() || text.is_some(),
+            Some(_) => file.is_some_and(|s| !s.is_empty()),
+        };
+        has_payload.then(|| Body::of_change(format, file.unwrap_or_default(), text.unwrap_or_default(), v["title"].as_str().unwrap_or(title)))
     }
 }
 
@@ -404,17 +409,20 @@ impl Ledger {
             }
             Change::Edited { id, person, version, base, title, text, format, file, run, label, sources, at } => {
                 let Some(a) = self.by_id.get_mut(id) else { return };
-                let body = Body::of_change(*format, file, text, title.as_deref().unwrap_or(&a.title));
                 a.label = a.label.join(*label);
                 a.sources.extend(sources.iter().cloned());
                 a.versions.push(Mark { number: *version, base: *base, seq, by: person.clone(), run: run.clone(), at: *at });
                 a.version = *version;
-                a.format = body.format();
-                a.body = body;
                 a.changed = *at;
                 if let Some(t) = title {
                     a.title = t.clone();
                 }
+                if format.is_some_and(|f| f != Format::Md && !f.is_text()) && file.is_empty() {
+                    return;
+                }
+                let body = Body::of_change(*format, file, text, title.as_deref().unwrap_or(&a.title));
+                a.format = body.format();
+                a.body = body;
             }
             Change::Deleted { id, .. } => {
                 self.by_id.remove(id);
@@ -425,6 +433,10 @@ impl Ledger {
                 }
             }
         }
+    }
+
+    pub fn owner(&self, id: &str) -> Option<&str> {
+        self.by_id.get(id).map(|a| a.person.as_str())
     }
 
     /// The artifacts any of whose versions `runs` wrote: what a chat made.

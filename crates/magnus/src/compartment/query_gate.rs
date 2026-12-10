@@ -249,7 +249,11 @@ impl Kernel {
         if let Some(reason) = scrub_check(query) {
             if run.private && run.untrusted {
                 record_query_denial(scope_key);
-                let _ = self.emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: 0, denied: true })).await;
+                if let Err(e) =
+                    self.emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: 0, denied: true })).await
+                {
+                    tracing::error!("persist query_gate denial: {e:#}");
+                }
             }
             return Ok(Some(format!("web query denied: {reason}. Rephrase without credentials or sensitive identifiers")));
         }
@@ -278,19 +282,30 @@ impl Kernel {
         match self.outgoing_finding(a, &a.input, run).await {
             Some(None) => {
                 charge_query_bytes(scope_key, qbytes);
-                let _ = self
-                    .emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: qbytes, denied: false }))
-                    .await;
+                if let Err(e) =
+                    self.emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: qbytes, denied: false })).await
+                {
+                    tracing::error!("persist query_gate budget charge: {e:#}");
+                    return Ok(Some("web query denied: could not record tainted query budget".into()));
+                }
                 Ok(None)
             }
             Some(Some(finding)) => {
                 record_query_denial(scope_key);
-                let _ = self.emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: 0, denied: true })).await;
+                if let Err(e) =
+                    self.emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: 0, denied: true })).await
+                {
+                    tracing::error!("persist query_gate denial: {e:#}");
+                }
                 Ok(Some(format!("web query denied: the outgoing classifier flagged sensitive data ({finding}). Rephrase using only general public terms")))
             }
             None => {
                 record_query_denial(scope_key);
-                let _ = self.emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: 0, denied: true })).await;
+                if let Err(e) =
+                    self.emit("kernel", crate::events::Ev::QueryGateRecorded(crate::events::QueryGatePayload { scope: scope_key.into(), bytes_added: 0, denied: true })).await
+                {
+                    tracing::error!("persist query_gate denial: {e:#}");
+                }
                 Ok(Some("web query denied: the outgoing classifier could not be reached while this run holds private data and untrusted content".into()))
             }
         }

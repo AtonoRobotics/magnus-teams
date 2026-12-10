@@ -182,7 +182,12 @@ impl Ev {
             | KnowledgeExtraction(KnowledgeExtractionPayload { run, .. })
             | DraftScoped(DraftScopedPayload { run, .. })
             | ReviewWoken { run, .. }
-            | Output(OutputPayload { run, .. }) => Some(run),
+            | Output(OutputPayload { run, .. })
+            | SafetyBlocked(super::security::SafetyBlockedPayload { run, .. })
+            | FactNoticed(super::onboarding::FactNoticedPayload { run, .. })
+            | ScheduleNoticed(super::onboarding::ScheduleNoticedPayload { run, .. })
+            | DisagreementRecorded(DisagreementRecordedPayload { run, .. })
+            | DisagreementOutcome(DisagreementOutcomePayload { run, .. }) => Some(run),
             Item { run, .. } | ScheduleEnded(ScheduleEndedPayload { run, .. }) | Tools(crate::tool_gate::Change::Screened { run, .. }) => run.as_deref(),
             Evidence(c) => Some(c.run()),
             OpenWork(c) => c.run(),

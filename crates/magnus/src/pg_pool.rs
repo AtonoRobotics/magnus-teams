@@ -8,8 +8,14 @@ use anyhow::{Context, Result};
 use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio_postgres::Client;
+use tokio_postgres::{Client, Transaction};
+
+/// Maximum time a caller waits for a Postgres pool slot.
+const PG_POOL_ACQUIRE_TIMEOUT_SECS: u64 = 15;
+/// Maximum time a caller waits to establish a new Postgres connection.
+const PG_CONNECT_TIMEOUT_SECS: u64 = 10;
 
 /// A bounded pool of `tokio_postgres::Client` connections to one database URL.
 pub(crate) struct PgPool {
@@ -19,11 +25,46 @@ pub(crate) struct PgPool {
 }
 
 /// A checked-out connection that returns to the pool's idle list on drop
-/// unless it has closed.
+/// unless it has closed or was cancelled mid-transaction.
 pub(crate) struct PooledClient {
     client: ManuallyDrop<Client>,
     idle: Arc<Mutex<Vec<Client>>>,
+    dirty: bool,
     _permit: OwnedSemaphorePermit,
+}
+
+/// Transaction wrapper that marks the underlying pooled connection clean on commit/rollback.
+pub(crate) struct PooledTransaction<'a> {
+    tx: Transaction<'a>,
+    dirty: &'a mut bool,
+}
+
+impl<'a> Deref for PooledTransaction<'a> {
+    type Target = Transaction<'a>;
+    fn deref(&self) -> &Transaction<'a> {
+        &self.tx
+    }
+}
+
+impl<'a> DerefMut for PooledTransaction<'a> {
+    fn deref_mut(&mut self) -> &mut Transaction<'a> {
+        &mut self.tx
+    }
+}
+
+impl<'a> PooledTransaction<'a> {
+    pub(crate) async fn commit(self) -> std::result::Result<(), tokio_postgres::Error> {
+        self.tx.commit().await?;
+        *self.dirty = false;
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub(crate) async fn rollback(self) -> std::result::Result<(), tokio_postgres::Error> {
+        self.tx.rollback().await?;
+        *self.dirty = false;
+        Ok(())
+    }
 }
 
 impl Deref for PooledClient {
@@ -37,6 +78,20 @@ impl PooledClient {
     pub(crate) fn as_mut(&mut self) -> Option<&mut Client> {
         Some(&mut self.client)
     }
+
+    /// Start a transaction, marking the connection dirty until committed or rolled back.
+    pub(crate) async fn transaction(&mut self) -> std::result::Result<PooledTransaction<'_>, tokio_postgres::Error> {
+        self.dirty = true;
+        let tx = self.client.transaction().await?;
+        Ok(PooledTransaction { tx, dirty: &mut self.dirty })
+    }
+
+    /// Start a read-only transaction, marking the connection dirty until committed or rolled back.
+    pub(crate) async fn read_only_transaction(&mut self) -> std::result::Result<PooledTransaction<'_>, tokio_postgres::Error> {
+        self.dirty = true;
+        let tx = self.client.build_transaction().read_only(true).start().await?;
+        Ok(PooledTransaction { tx, dirty: &mut self.dirty })
+    }
 }
 
 impl DerefMut for PooledClient {
@@ -49,7 +104,7 @@ impl Drop for PooledClient {
     fn drop(&mut self) {
         // SAFETY: `self.client` is only taken once, here in `Drop`.
         let client = unsafe { ManuallyDrop::take(&mut self.client) };
-        if !client.is_closed() {
+        if !self.dirty && !client.is_closed() {
             self.idle.lock().unwrap_or_else(|e| e.into_inner()).push(client);
         }
     }
@@ -69,7 +124,10 @@ impl PgPool {
 
     /// Borrow an open connection from the pool, opening a new one when none is idle.
     pub(crate) async fn get(&self) -> Result<PooledClient> {
-        let permit = self.permits.clone().acquire_owned().await.context("pg pool closed")?;
+        let permit = tokio::time::timeout(Duration::from_secs(PG_POOL_ACQUIRE_TIMEOUT_SECS), self.permits.clone().acquire_owned())
+            .await
+            .context("timed out waiting for a Postgres pool slot")?
+            .context("pg pool closed")?;
         let existing = {
             let mut idle = self.idle.lock().unwrap_or_else(|e| e.into_inner());
             let mut found = None;
@@ -83,9 +141,9 @@ impl PgPool {
         };
         let client = match existing {
             Some(c) => c,
-            None => crate::log::connect(&self.url).await?,
+            None => tokio::time::timeout(Duration::from_secs(PG_CONNECT_TIMEOUT_SECS), crate::log::connect(&self.url)).await.context("timed out connecting to Postgres")??,
         };
-        Ok(PooledClient { client: ManuallyDrop::new(client), idle: self.idle.clone(), _permit: permit })
+        Ok(PooledClient { client: ManuallyDrop::new(client), idle: self.idle.clone(), dirty: false, _permit: permit })
     }
 }
 
@@ -99,5 +157,12 @@ mod tests {
         assert_eq!(p.permits.available_permits(), 1);
         let p8 = PgPool::new("postgres://localhost/db", 8);
         assert_eq!(p8.permits.available_permits(), 8);
+    }
+
+    #[tokio::test]
+    async fn exhausted_pool_times_out_or_fails_without_blocking_indefinitely() {
+        let p = PgPool::new("postgres://127.0.0.1:1/db", 1);
+        let err = p.get().await.err().unwrap();
+        assert!(!err.to_string().is_empty());
     }
 }

@@ -199,9 +199,12 @@ impl Kernel {
     /// Persists a blocked outbound send via `Ev::SafetyBlocked` (W1.4).
     pub(crate) async fn remember_blocked(&self, run: &str, tool: &str, hash: &str, reason: &str) -> String {
         let msg = blocked(run, tool, hash, reason);
-        let _ = self
+        if let Err(e) = self
             .emit("kernel", crate::events::Ev::SafetyBlocked(crate::events::SafetyBlockedPayload { run: run.into(), tool: tool.into(), hash: hash.into(), reason: reason.into() }))
-            .await;
+            .await
+        {
+            tracing::error!("persist safety_blocked event: {e:#}");
+        }
         msg
     }
 }

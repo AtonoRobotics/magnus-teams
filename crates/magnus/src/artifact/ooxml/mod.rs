@@ -27,9 +27,23 @@ pub const PPTX_TYPE: &str = "application/vnd.openxmlformats-officedocument.prese
 pub(crate) const HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
 pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
-/// Text made safe for an XML element or attribute.
+/// Text made safe for an XML element or attribute, stripping illegal XML 1.0 characters.
 pub(crate) fn xml(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let legal = matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{FFFE}' | '\u{FFFF}'));
+        if !legal {
+            continue;
+        }
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// A part's relationships, numbered rId1 on in the order given.

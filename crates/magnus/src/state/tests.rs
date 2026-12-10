@@ -1,4 +1,5 @@
 use super::State;
+use crate::events::Ev;
 use crate::log::Event;
 use serde_json::json;
 
@@ -218,4 +219,74 @@ fn a_second_resolution_does_not_overwrite_the_first() {
     let r = s.inbox.items()["i1"].resolution.clone().unwrap();
     assert_eq!((r.0.as_str(), r.3.as_str()), ("decline", "person:alice"), "the second answer overwrote the first");
     assert_eq!(s.inbox.items_resolved_at()["i1"], first, "the second answer moved when it was decided");
+}
+
+#[test]
+fn content_owner_resolves_a2a_staged_spend_and_coedited_artifacts() {
+    let mut s = State::default();
+    let empty_runs = std::collections::HashMap::new();
+    let req = Ev::OutsideAgent(crate::a2a::Change::RequestReceived {
+        agent: "ag1".into(),
+        task: "at1".into(),
+        message_id: "m1".into(),
+        to: crate::a2a::Target::Person("alice".into()),
+        text: "hello".into(),
+        item: None,
+        message: None,
+    });
+    assert_eq!(s.content_owner(&req, &empty_runs).as_deref(), Some("alice"));
+    s.apply(&ev(1, "agent:ag1", serde_json::to_value(&req).unwrap()));
+    let held = Ev::OutsideAgent(crate::a2a::Change::ReplyHeld { task: "at1".into(), item: "i1".into(), draft: "reply".into(), held_because: "check".into() });
+    assert_eq!(s.content_owner(&held, &empty_runs).as_deref(), Some("alice"));
+
+    let staged_ev = json!({
+        "kind": "staged",
+        "change": "created",
+        "id": "st1",
+        "run": "r1",
+        "task": "t1",
+        "person": "alice",
+        "tool": "gmail__send_draft",
+        "app": "gmail",
+        "stage_kind": { "kind": "magnus_held" },
+        "created_at": "2026-12-10T00:00:00Z"
+    });
+    s.apply(&ev(2, "kernel", staged_ev));
+    let approved = Ev::Staged(crate::staging::Change::Approved { id: "st1".into(), by: "person:alice".into(), input: Some(json!({ "body": "hi" })), hash: None });
+    assert_eq!(s.content_owner(&approved, &empty_runs).as_deref(), Some("alice"));
+
+    let asked = Ev::Spend(crate::spend::Change::IncreaseAsked { id: "sp1".into(), person: "alice".into(), month: "2026-12".into(), usd: 10.0, reason: "more".into() });
+    s.apply(&ev(3, "person:alice", serde_json::to_value(&asked).unwrap()));
+    let decided = Ev::Spend(crate::spend::Change::IncreaseDecided { id: "sp1".into(), approved: true, usd: 10.0, by: "admin:sam".into(), note: "ok".into() });
+    assert_eq!(s.content_owner(&decided, &empty_runs).as_deref(), Some("alice"));
+
+    let made = Ev::Artifact(crate::artifact::Change::Made {
+        id: "art1".into(),
+        person: "alice".into(),
+        kind: crate::artifact::Kind::Doc,
+        title: "Doc".into(),
+        text: "v1".into(),
+        format: Some(crate::artifact::Format::Md),
+        file: String::new(),
+        run: None,
+        label: crate::tools::Label::PRINCIPAL,
+        sources: vec![],
+        at: chrono::Utc::now(),
+    });
+    s.apply(&ev(4, "person:alice", serde_json::to_value(&made).unwrap()));
+    let edited = Ev::Artifact(crate::artifact::Change::Edited {
+        id: "art1".into(),
+        person: "bob".into(),
+        version: 2,
+        base: 1,
+        title: None,
+        text: "v2".into(),
+        format: Some(crate::artifact::Format::Md),
+        file: String::new(),
+        run: None,
+        label: crate::tools::Label::PRINCIPAL,
+        sources: vec![],
+        at: chrono::Utc::now(),
+    });
+    assert_eq!(s.content_owner(&edited, &empty_runs).as_deref(), Some("alice"));
 }

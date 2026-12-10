@@ -48,14 +48,29 @@ impl std::fmt::Debug for Secret {
 }
 
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    {
+    let mut suffix = [0u8; 8];
+    rand::rngs::OsRng.fill_bytes(&mut suffix);
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let tmp = parent.join(format!(".{file_name}.{}.tmp", hex::encode(suffix)));
+    let write_res = (|| -> Result<()> {
         use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&tmp)?;
+        let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    std::fs::rename(&tmp, path)?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    if let Ok(dir) = std::fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
     Ok(())
 }
 
@@ -74,10 +89,26 @@ impl Vault {
         std::fs::create_dir_all(&dir)?;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
         let key_path = dir.join("key");
-        if !key_path.exists() {
-            let mut k = [0u8; 32];
-            rand::rngs::OsRng.fill_bytes(&mut k);
-            write_private(&key_path, &k)?;
+        let mut k = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut k);
+        match std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&key_path) {
+            Ok(mut f) => {
+                use std::io::Write;
+                let res = (|| -> Result<()> {
+                    f.write_all(&k)?;
+                    f.sync_all()?;
+                    Ok(())
+                })();
+                if let Err(e) = res {
+                    let _ = std::fs::remove_file(&key_path);
+                    return Err(e);
+                }
+                if let Ok(d) = std::fs::File::open(&dir) {
+                    let _ = d.sync_all();
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
         }
         let key = std::fs::read(&key_path).context("read vault key")?;
         anyhow::ensure!(key.len() == 32, "vault key is corrupt");
@@ -109,14 +140,8 @@ impl Vault {
         write_private(&self.path(), &serde_json::to_vec(&all)?)
     }
 
-    /// Every entry sealed again as releases before binding read it, for
-    /// going back to an earlier release: the release gone back to binds
-    /// them again when it starts, if it knows how. The vault stays sealed
-    /// until then, so nothing is stored bound in between.
-    pub fn unbind_all(&self) -> Result<()> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        self.sealed.store(true, std::sync::atomic::Ordering::SeqCst);
-        let mut all = self.read_all()?;
+    fn unbind_map(&self, all: &mut BTreeMap<String, String>) -> Result<bool> {
+        let mut changed = false;
         for (n, v) in all.iter_mut() {
             let Some(b64) = v.strip_prefix(BOUND) else { continue };
             let blob = base64::engine::general_purpose::STANDARD.decode(b64)?;
@@ -130,8 +155,27 @@ impl Vault {
             let mut out = nonce.to_vec();
             out.extend(self.cipher.encrypt(XNonce::from_slice(&nonce), pt.as_slice()).map_err(|_| anyhow::anyhow!("encrypt"))?);
             *v = base64::engine::general_purpose::STANDARD.encode(out);
+            changed = true;
         }
-        write_private(&self.path(), &serde_json::to_vec(&all)?)
+        Ok(changed)
+    }
+
+    /// Every entry sealed again as releases before binding read it, for
+    /// going back to an earlier release: the release gone back to binds
+    /// them again when it starts, if it knows how. The vault stays sealed
+    /// until then, so nothing is stored bound in between.
+    pub fn unbind_all(&self) -> Result<()> {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.sealed.store(true, std::sync::atomic::Ordering::SeqCst);
+        let mut all = self.read_all()?;
+        if self.unbind_map(&mut all)? {
+            write_private(&self.path(), &serde_json::to_vec(&all)?)?;
+        }
+        let mut pending = self.read_pending()?;
+        if self.unbind_map(&mut pending)? {
+            write_private(&self.dir.join(REVOKING), &serde_json::to_vec(&pending)?)?;
+        }
+        Ok(())
     }
 
     /// A value encrypted for the entry `name` alone: its name is the
@@ -171,10 +215,6 @@ impl Vault {
         if self.is_sealed() {
             return Ok(None);
         }
-        self.get_locked(name)
-    }
-
-    fn get_locked(&self, name: &str) -> Result<Option<Secret>> {
         let all = self.read_all()?;
         let Some(stored) = all.get(name) else { return Ok(None) };
         self.open_as(name, stored).map(Some)
@@ -267,26 +307,58 @@ impl Vault {
 
     fn seal_locked(&self) {
         // Best effort: sealed in memory whatever the disk says.
-        let _ = write_private(&self.dir.join(SEALED), b"");
         self.sealed.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Err(e) = write_private(&self.dir.join(SEALED), b"") {
+            tracing::error!("persist vault seal marker: {e:#}");
+        }
     }
 
     /// The vault's key and its encrypted contents as stored, for a backup.
     pub fn raw(&self) -> Result<(Vec<u8>, String)> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let key = std::fs::read(self.dir.join("key"))?;
-        let secrets = std::fs::read_to_string(self.path()).unwrap_or_else(|_| "{}".into());
+        let secrets = match std::fs::read_to_string(self.path()) {
+            Ok(s) => {
+                serde_json::from_str::<BTreeMap<String, String>>(&s).context("vault secrets.json is corrupt")?;
+                s
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".into(),
+            Err(e) => return Err(e).context("read vault secrets"),
+        };
         Ok((key, secrets))
     }
 
-    /// Remove a secret (a connector the owner removed).
+    /// Remove a secret (a connector the owner removed) and return its decrypted value.
     pub fn remove(&self, name: &str) -> Result<Option<Secret>> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        anyhow::ensure!(!self.is_sealed(), "the kill switch is engaged; nothing is read from the vault");
         let mut all = self.read_all()?;
-        let old = self.get_locked(name)?;
-        all.remove(name);
+        let Some(stored) = all.remove(name) else { return Ok(None) };
         write_private(&self.path(), &serde_json::to_vec(&all)?)?;
-        Ok(old)
+        match self.open_as(name, &stored) {
+            Ok(secret) => Ok(Some(secret)),
+            Err(e) => {
+                tracing::warn!("removed corrupt vault entry {name}: {e:#}");
+                Ok(None)
+            }
+        }
+    }
+
+    /// Delete a secret from storage and pending revocations without decrypting (safe while sealed).
+    pub fn purge(&self, name: &str) -> Result<bool> {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut removed = false;
+        let mut all = self.read_all()?;
+        if all.remove(name).is_some() {
+            write_private(&self.path(), &serde_json::to_vec(&all)?)?;
+            removed = true;
+        }
+        let mut pending = self.read_pending()?;
+        if pending.remove(name).is_some() {
+            write_private(&self.dir.join(REVOKING), &serde_json::to_vec(&pending)?)?;
+            removed = true;
+        }
+        Ok(removed)
     }
 
     /// Seal without emptying: the kill switch, before it takes anything, or
@@ -428,5 +500,38 @@ mod tests {
         let v = Vault::open(dir.path()).unwrap();
         assert!(!v.is_sealed(), "released, the vault stayed sealed");
         assert_eq!(v.get("app_key").unwrap().unwrap().expose(), "key");
+    }
+
+    #[test]
+    fn remove_refuses_while_sealed_and_purge_clears_sealed_and_corrupt_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path()).unwrap();
+        v.put("k1", "v1").unwrap();
+        v.put("k2", "v2").unwrap();
+        let mut raw_map = stored(dir.path());
+        raw_map.insert("corrupt".into(), "2:not-valid-base64".into());
+        write_private(&dir.path().join("vault/secrets.json"), &serde_json::to_vec(&raw_map).unwrap()).unwrap();
+        v.seal_and_take(&["k2".into()]).unwrap();
+        assert!(v.remove("k1").is_err(), "remove must refuse while vault is sealed");
+        assert!(v.purge("k1").unwrap());
+        assert!(v.purge("k2").unwrap());
+        assert!(v.purge("corrupt").unwrap());
+        assert!(!v.purge("missing").unwrap());
+        v.unseal();
+        assert!(v.names().unwrap().is_empty());
+        assert!(v.revoking().unwrap().is_empty());
+    }
+
+    #[test]
+    fn raw_propagates_corruption_and_unbind_all_covers_revoking() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path()).unwrap();
+        v.put("connector_calendar__alice", "alice-token").unwrap();
+        v.seal_and_take(&["connector_calendar__alice".into()]).unwrap();
+        v.unbind_all().unwrap();
+        let rev: BTreeMap<String, String> = serde_json::from_slice(&std::fs::read(dir.path().join("vault/revoking.json")).unwrap()).unwrap();
+        assert_eq!(read_as_before(&v, &rev["connector_calendar__alice"]).as_deref(), Some("alice-token"));
+        write_private(&dir.path().join("vault/secrets.json"), b"{bad json").unwrap();
+        assert!(v.raw().is_err(), "corrupt secrets.json must not silently read as empty");
     }
 }

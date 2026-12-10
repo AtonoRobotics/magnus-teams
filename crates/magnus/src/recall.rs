@@ -82,7 +82,7 @@ impl Recall {
     /// return only their rows.
     async fn walled(&self, person: &str, sql: &str, params: &[&(dyn tokio_postgres::types::ToSql + Sync)]) -> Result<Vec<tokio_postgres::Row>> {
         let mut c = self.pool.get().await?;
-        let tx = c.build_transaction().read_only(true).start().await?;
+        let tx = c.read_only_transaction().await?;
         tx.execute("SELECT set_config('role', $1, true), set_config('magnus.person', $2, true)", &[&self.reader, &person])
             .await
             .context("recall as the person (has `magnus migrate` run since this release was installed?)")?;

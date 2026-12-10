@@ -221,9 +221,10 @@ fn pages(doc: &Word) -> Vec<Vec<u8>> {
                 p.y -= BODY_SIZE_PT * AFTER;
             }
             Block::Item { ordered, level, runs } => {
-                let at = left + INDENT_PT * f32::from(*level + 1);
+                let level = (*level).min(crate::artifact::ooxml::word::MAX_LIST_LEVEL);
+                let at = left + INDENT_PT * f32::from(level + 1);
                 let mark = if *ordered {
-                    let depth = usize::from(*level);
+                    let depth = usize::from(level);
                     numbers.resize(depth + 1, 0);
                     numbers[depth] += 1;
                     format!("{}.", numbers[depth])
@@ -322,11 +323,14 @@ pub fn write(title: &str, doc: &Word) -> Vec<u8> {
 
 /// The document a PDF Magnus wrote keeps, if it is one.
 pub fn read(bytes: &[u8]) -> Option<Word> {
-    let at = bytes.windows(DOC_MARK.len()).position(|w| w == DOC_MARK)? + DOC_MARK.len();
+    let pos = bytes.windows(DOC_MARK.len()).rposition(|w| w == DOC_MARK)?;
+    let at = pos.checked_add(DOC_MARK.len())?;
     let digits: String = bytes[at..].iter().take_while(|b| b.is_ascii_digit()).map(|&b| b as char).collect();
     let len: usize = digits.parse().ok()?;
-    let start = at + bytes[at..].windows(7).position(|w| w == b"stream\n")? + 7;
-    serde_json::from_slice(bytes.get(start..start + len)?).ok()
+    let rel_start = bytes[at..].windows(7).position(|w| w == b"stream\n")?;
+    let start = at.checked_add(rel_start)?.checked_add(7)?;
+    let end = start.checked_add(len)?;
+    serde_json::from_slice(bytes.get(start..end)?).ok()
 }
 
 #[cfg(test)]

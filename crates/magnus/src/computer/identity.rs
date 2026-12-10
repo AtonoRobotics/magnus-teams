@@ -86,7 +86,7 @@ impl Kernel {
         self.vault.put(&seal_key_name(&pending), &id_key).map_err(failed)?;
         let id = self.new_browser(&actor, &who.id, Role::Identity { site: host.clone() }, vec![]).await.map_err(failed)?;
         self.vault.put(&seal_key_name(&id), &id_key).map_err(failed)?;
-        let _ = self.vault.remove(&seal_key_name(&pending));
+        let _ = self.vault.purge(&seal_key_name(&pending));
         let mut changes = vec![Change::DestinationAdded { id: id.clone(), host: host.clone() }];
         if crate::net_guard::may_grant_subdomains(&host) {
             changes.push(Change::DestinationAdded { id: id.clone(), host: format!("*.{host}") });
@@ -145,9 +145,9 @@ impl Kernel {
         self.own_identity(&who.id, id)?;
         let actor = format!("person:{}", who.id);
         self.delete_computers(vec![(actor.as_str(), Ev::Computer(Change::Killed { id: id.into(), mode: KillMode::Destroy, delete_volume: true }))]).await?;
-        let _ = self.vault.remove(&seal_key_name(id));
-        let _ = self.vault.remove(&password_name(id));
-        let _ = self.vault.remove(&username_name(id));
+        let _ = self.vault.purge(&seal_key_name(id));
+        let _ = self.vault.purge(&password_name(id));
+        let _ = self.vault.purge(&username_name(id));
         Ok(json!({ "deleted": id }))
     }
 
@@ -450,10 +450,10 @@ impl Kernel {
         let actor = format!("person:{}", who.id);
         self.emit_all(changes.into_iter().map(|ch| (actor.as_str(), Ev::Computer(ch))).collect()).await.map_err(failed)?;
         for h in &replaced {
-            let _ = self.vault.remove(&surrogate::vault_name(id, h));
+            let _ = self.vault.purge(&surrogate::vault_name(id, h));
         }
         if !replaced.is_empty() {
-            let _ = self.vault.remove(&surrogate::vault_name_by_name(id, name));
+            let _ = self.vault.purge(&surrogate::vault_name_by_name(id, name));
         }
         Ok(json!({ "surrogate": token }))
     }

@@ -315,9 +315,14 @@ impl Log {
         let sql = format!("SELECT e.body, c.body FROM {} WHERE e.run_id = $1 AND e.kind = 'output' AND e.body->>'id' = $2", self.rows());
         let row = self.readers.get().await?.query_opt(&sql, &[&run, &id]).await?;
         let Some(row) = row else { return Ok(None) };
-        let b = join(row.get(0), row.get(1));
+        let content: Option<Value> = row.get(1);
+        if self.store && content.is_none() {
+            return Ok(None);
+        }
+        let b = join(row.get(0), content);
+        let Some(data_b64) = b["data_b64"].as_str() else { return Ok(None) };
         use base64::Engine;
-        let bytes = base64::engine::general_purpose::STANDARD.decode(b["data_b64"].as_str().unwrap_or_default())?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
         Ok(Some((b["name"].as_str().unwrap_or("file").into(), b["media_type"].as_str().unwrap_or("application/octet-stream").into(), bytes)))
     }
 
@@ -449,12 +454,15 @@ impl Log {
     pub async fn run_events(&self, run: &str) -> Result<Vec<Event>> {
         let sql = format!("SELECT e.seq, e.at, e.actor, e.body, c.body FROM {} WHERE e.run_id = $1 ORDER BY e.seq", self.rows());
         let rows = self.readers.get().await?.query(&sql, &[&run]).await?;
-        rows.into_iter()
-            .map(|r| {
-                let ev: Ev = serde_json::from_value(join(r.get(3), r.get(4)))?;
-                Ok(Event { seq: r.get(0), at: r.get(1), actor: r.get(2), ev })
-            })
-            .collect()
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let seq: i64 = r.get(0);
+            let Some(ev) = parse_event(&join(r.get(3), r.get(4))).with_context(|| format!("event {seq} does not parse"))? else {
+                continue;
+            };
+            out.push(Event { seq, at: r.get(1), actor: r.get(2), ev });
+        }
+        Ok(out)
     }
 
     /// Every row as stored, with its content and salt, for a backup.

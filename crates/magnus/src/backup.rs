@@ -27,16 +27,47 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STA
 
 fn key(cfg: &Config, create: bool) -> Result<XChaCha20Poly1305> {
     let path = cfg.backup_key_file();
-    if !path.exists() {
-        if !create {
-            bail!("no backup key at {}: put the key kept with the backups there", path.display());
+    if create {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))?;
+            }
         }
         let mut k = [0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut k);
-        if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d)?;
+        #[cfg(unix)]
+        let open = {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path)
+        };
+        #[cfg(not(unix))]
+        let open = std::fs::OpenOptions::new().create_new(true).write(true).open(&path);
+        match open {
+            Ok(mut f) => {
+                use std::io::Write;
+                let res = (|| -> Result<()> {
+                    f.write_all(&k)?;
+                    f.sync_all()?;
+                    Ok(())
+                })();
+                if let Err(e) = res {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e);
+                }
+                if let Some(d) = path.parent() {
+                    if let Ok(dir) = std::fs::File::open(d) {
+                        let _ = dir.sync_all();
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
         }
-        crate::vault::write_private(&path, &k)?;
+    } else if !path.exists() {
+        bail!("no backup key at {}: put the key kept with the backups there", path.display());
     }
     let k = std::fs::read(&path).with_context(|| format!("read the backup key {}", path.display()))?;
     anyhow::ensure!(k.len() == 32, "the backup key is not 32 bytes");
@@ -69,6 +100,10 @@ pub fn check(v: &Value) -> Result<(usize, i64)> {
         let seq = e["seq"].as_i64().context("an event without seq")?;
         anyhow::ensure!(seq > last, "events out of order at {seq}");
         last = seq;
+        if !e["content"].is_null() {
+            let salt_ok = e["salt"].as_str().filter(|s| !s.is_empty()).and_then(|s| hex::decode(s).ok()).is_some();
+            anyhow::ensure!(salt_ok, "event {seq} has no valid salt");
+        }
         // As the log loads it: its content put back, and a kind from a later
         // release skipped.
         let body = crate::log::join(e["body"].clone(), Some(e["content"].clone()).filter(|c| !c.is_null()));
@@ -98,7 +133,8 @@ fn database(label: &str, url: &str) -> Result<(String, String, String)> {
     let mut u = url::Url::parse(url).with_context(|| format!("{label} holds a URL that does not parse"))?;
     let name = u.path().trim_start_matches('/').to_string();
     anyhow::ensure!(!name.is_empty() && u.scheme().starts_with("postgres"), "{label}: {} names no Postgres database", u.host_str().unwrap_or_default());
-    let password = url::form_urlencoded::parse(format!("p={}", u.password().unwrap_or_default()).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
+    let password =
+        percent_encoding::percent_decode_str(u.password().unwrap_or_default()).decode_utf8().with_context(|| format!("{label}: {name} password is not UTF-8"))?.into_owned();
     u.set_password(None).map_err(|_| anyhow::anyhow!("{label}: {name} has no password to take out"))?;
     Ok((name, u.to_string(), password))
 }
@@ -193,6 +229,11 @@ impl Kernel {
         let bytes = seal(&cipher, &plain)?;
         let dir = self.cfg.backup_dir();
         std::fs::create_dir_all(&dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        }
         let file = format!("magnus-{}.backup", made.format("%Y%m%dT%H%M%S%.3fZ"));
         let path = dir.join(&file);
         crate::vault::write_private(&path, &bytes)?;
@@ -230,8 +271,13 @@ impl Kernel {
 /// (#297): rsync, deletions included so a pruned backup leaves there too.
 /// Whether it held, and why not.
 async fn mirror(dir: &Path, dest: &str, timeout_secs: u32) -> (bool, String) {
+    if dest.trim().starts_with('-') {
+        return (false, format!("invalid backup copy destination {dest:?}"));
+    }
     let from = format!("{}/", dir.display());
-    let run = tokio::process::Command::new("rsync").args(["-a", "--delete", &from, dest]).output();
+    let mut cmd = tokio::process::Command::new("rsync");
+    cmd.args(["-a", "--delete", "--", &from, dest]).kill_on_drop(true);
+    let run = cmd.output();
     let out = match tokio::time::timeout(std::time::Duration::from_secs(timeout_secs.max(1) as u64), run).await {
         Err(_) => return (false, format!("the copy to {dest} took longer than {timeout_secs} seconds")),
         Ok(Err(e)) => return (false, format!("the copy to {dest} would not start ({e:#})")),
@@ -260,6 +306,7 @@ impl Kernel {
     /// content, until a later scrub rewrites it (`BackupsScrubbed`) (#195).
     pub async fn scrub_backups(&self) -> Result<usize> {
         let removals = self.log.removals().await?;
+        let erasures = self.log.of_kinds(&["person_erased"], i64::MAX).await?;
         // Every store that holds a person, not only the log's content: an
         // erasure that removed no content still takes their login, vault
         // entries and devices out of the backups (`person_stores`).
@@ -267,10 +314,13 @@ impl Kernel {
         if erased.is_empty() {
             return Ok(0);
         }
-        let latest = removals.last().map_or(0, |r| r.0);
+        let mut markers: Vec<i64> = removals.iter().map(|r| r.0).chain(erasures.iter().map(|e| e.0)).collect();
+        markers.sort_unstable();
+        markers.dedup();
+        let latest = markers.last().copied().unwrap_or(0);
         // With no scrub left pending, every backup has had the removals up
         // to the one before the latest.
-        let before = removals.iter().rev().nth(1).map_or(0, |r| r.0);
+        let before = markers.iter().rev().nth(1).copied().unwrap_or(0);
         let dir = self.cfg.backup_dir();
         // A directory backups were made in that is gone now (a disk not
         // mounted) is not one without backups: they are only out of reach.
@@ -278,16 +328,17 @@ impl Kernel {
         let shown = dir.display().to_string();
         let _one = backing_up().lock().await;
         let cfg = self.cfg.clone();
+        let dir_for_task = dir.clone();
         type ScrubFound = (usize, Vec<(String, i64, String)>);
         let found = tokio::task::spawn_blocking(move || -> std::result::Result<ScrubFound, String> {
             // What has been removed, where a restore of a backup that
             // could not be rewritten finds it (`restore`), and every
             // removal recorded before, in this log's history or another's.
             let gone = crate::person_stores::note(&cfg, erased);
-            let files = match try_list(&dir) {
+            let files = match try_list(&dir_for_task) {
                 Ok(files) => files,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound && !made => vec![],
-                Err(e) => return Err(format!("the backups directory {} cannot be read: {e}", dir.display())),
+                Err(e) => return Err(format!("the backups directory {} cannot be read: {e}", dir_for_task.display())),
             };
             let cipher = match key(&cfg, false) {
                 Ok(c) => c,
@@ -297,7 +348,7 @@ impl Kernel {
             let mut left: Vec<(String, i64, String)> = vec![];
             for (name, _) in files {
                 let mut done = 0;
-                match scrub_one(&cipher, &dir.join(&name), &gone, latest, &mut done) {
+                match scrub_one(&cipher, &dir_for_task.join(&name), &gone, latest, &mut done) {
                     Ok(true) => rewritten += 1,
                     Ok(false) => {}
                     Err(e) => left.push((name, done, format!("{e:#}"))),
@@ -306,7 +357,7 @@ impl Kernel {
             Ok((rewritten, left))
         })
         .await?;
-        let (rewritten, left) = match found {
+        let (rewritten, mut left) = match found {
             Ok(found) => found,
             // Not looked at, so not rewritten: whatever they held, they
             // still hold. The backups already pending stay so; with none,
@@ -316,8 +367,18 @@ impl Kernel {
                 (0, files.into_iter().map(|f| (f, from, detail.clone())).collect())
             }
         };
+        let copy_to = self.cfg.backup.copy_to.clone().filter(|d| !d.trim().is_empty());
+        let had_pending = self.read(|s| s.server_ops.scrub_pending().is_some());
         if left.is_empty() {
-            if self.read(|s| s.server_ops.scrub_pending().is_some()) {
+            if let Some(dest) = copy_to.filter(|_| rewritten > 0 || had_pending) {
+                let (ok, detail) = mirror(&dir, &dest, self.cfg.backup.copy_timeout_secs).await;
+                if !ok {
+                    left.push((format!("off-host:{dest}"), before, detail));
+                }
+            }
+        }
+        if left.is_empty() {
+            if had_pending {
                 self.emit("kernel", Ev::BackupsScrubbed { through: latest }).await?;
             }
             return Ok(rewritten);
@@ -399,16 +460,16 @@ pub fn schedule(k: Arc<Kernel>) {
     let fallback_secs = k.cfg.backup.fallback_wait_secs;
     let retry_secs = k.cfg.backup.retry_wait_secs;
     // The window is read each round: an admin may change it (`retention.rs`).
-    let drop_old = |k: &Kernel, dir: &Path| {
-        if let Err(e) = prune(dir, k.backup_keep_days()) {
-            tracing::error!("dropping old backups: {e:#}");
-        }
-    };
-    drop_old(&k, &dir);
-    if every == 0 {
-        return;
-    }
     tokio::spawn(async move {
+        {
+            let _one = backing_up().lock().await;
+            if let Err(e) = prune(&dir, k.backup_keep_days()) {
+                tracing::error!("dropping old backups: {e:#}");
+            }
+        }
+        if every == 0 {
+            return;
+        }
         let period = chrono::Duration::hours(every as i64);
         loop {
             let wait = next_wait(newest(&dir), chrono::Utc::now(), period, fallback_secs);
@@ -416,7 +477,12 @@ pub fn schedule(k: Arc<Kernel>) {
             if let Err(e) = k.back_up("kernel:backup").await {
                 tracing::error!("scheduled backup: {e:#}");
             }
-            drop_old(&k, &dir);
+            {
+                let _one = backing_up().lock().await;
+                if let Err(e) = prune(&dir, k.backup_keep_days()) {
+                    tracing::error!("dropping old backups: {e:#}");
+                }
+            }
             // A failing backup is tried again after the configured wait,
             // not at once.
             if let Some(wait) = retry_wait(newest(&dir), chrono::Utc::now(), period, retry_secs) {
@@ -469,8 +535,8 @@ pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usiz
     let devices_dir = devices_path.parent().map(Path::to_path_buf).unwrap_or_else(|| cfg.server.state_dir.clone());
     let old_devices = std::fs::read(&devices_path).ok();
     let vault_dir = cfg.server.state_dir.join("vault");
-    if vault_dir.join("secrets.json").exists() {
-        bail!("{} already holds secrets; restore into an empty state directory", vault_dir.display());
+    if vault_dir.join("secrets.json").exists() || vault_dir.join("sealed").exists() || vault_dir.join("revoking.json").exists() {
+        bail!("{} already holds vault state; restore into an empty state directory", vault_dir.display());
     }
     crate::log::migrate(admin_url, &cfg.database.url, None).await?;
     let admin = crate::log::connect(admin_url).await?;
@@ -491,7 +557,8 @@ pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usiz
         )
         .await?;
         if !e["content"].is_null() {
-            let salt = hex::decode(e["salt"].as_str().unwrap_or_default()).with_context(|| format!("event {} has no salt", e["seq"]))?;
+            let salt_hex = e["salt"].as_str().filter(|s| !s.is_empty()).with_context(|| format!("event {} has no salt", e["seq"]))?;
+            let salt = hex::decode(salt_hex).with_context(|| format!("event {} has invalid salt", e["seq"]))?;
             tx.execute("INSERT INTO public.content (seq, salt, body) VALUES ($1, $2, $3)", &[&e["seq"].as_i64(), &salt, &e["content"]]).await?;
         }
     }
@@ -634,5 +701,41 @@ mod tests {
         // None yet: soon after the first start.
         let wait = next_wait(None, now, period, 60);
         assert_eq!(wait, std::time::Duration::from_secs(600));
+    }
+
+    #[test]
+    fn database_preserves_plus_and_ampersand_in_password() {
+        let (name, dsn, pw) = database("[backup] databases", "postgres://magnus:a+b&c%25d@db.local:5432/magnus").unwrap();
+        assert_eq!(name, "magnus");
+        assert_eq!(dsn, "postgres://magnus@db.local:5432/magnus");
+        assert_eq!(pw, "a+b&c%d");
+    }
+
+    #[tokio::test]
+    async fn mirror_rejects_option_like_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ok, detail) = mirror(dir.path(), "--rsh=sh", 5).await;
+        assert!(!ok);
+        assert!(detail.contains("invalid"), "{detail}");
+    }
+
+    #[test]
+    fn check_rejects_content_event_without_valid_salt() {
+        let doc = json!({
+            "format": FORMAT,
+            "through_seq": 1,
+            "events": [{
+                "seq": 1,
+                "at": "2026-12-10T00:00:00Z",
+                "kind": "failed",
+                "actor": "kernel",
+                "run_id": null,
+                "body": { "kind": "failed", "run": "r1" },
+                "salt": null,
+                "content": { "reason": "boom" }
+            }],
+            "vault": { "key": B64.encode([0u8; 32]), "secrets": "{}" }
+        });
+        assert!(check(&doc).is_err());
     }
 }

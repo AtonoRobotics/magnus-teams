@@ -21,5 +21,6 @@ pub struct SafetyBlockedPayload {
     pub run: String,
     pub tool: String,
     pub hash: String,
+    #[serde(default)]
     pub reason: String,
 }

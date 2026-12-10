@@ -47,3 +47,18 @@ fn a_run_that_starts_mid_word_stays_in_it() {
     let ws = words(&[run("pre"), Run { text: "fix".into(), bold: true, ..Run::default() }, run(" and more")], false, false);
     assert_eq!(ws.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["pre", "\u{0}fix", "and", "more"]);
 }
+
+#[test]
+fn extreme_list_level_newline_escaping_and_trailing_doc_mark_hold() {
+    let deep = Word { blocks: vec![Block::Item { ordered: true, level: 255, runs: vec![run("deep")] }] };
+    assert!(!pages(&deep).is_empty());
+
+    let escaped = pdf_text("first\nsecond\rthird");
+    assert!(!escaped.contains(&b'\n') && !escaped.contains(&b'\r'), "{escaped:?}");
+
+    let real = Word { blocks: vec![Block::Heading { level: 1, runs: vec![run("Real")] }] };
+    let mut bytes = b"%PDF-1.4\n% /Type /MagnusDoc /Length 999999\nstream\n".to_vec();
+    bytes.extend_from_slice(&write("Real", &real));
+    let got = read(&bytes).expect("trailing real marker reads");
+    assert_eq!(got, real);
+}

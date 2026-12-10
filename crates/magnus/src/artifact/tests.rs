@@ -458,3 +458,38 @@ async fn listing_shared_artifacts_does_not_nest_kernel_reads() {
     assert_eq!(found["shared"].as_bool(), Some(true), "{found}");
     s.done().await;
 }
+
+#[tokio::test]
+async fn deleted_version_has_no_body_and_empty_edit_keeps_binary_body() {
+    assert!(super::Body::from_content(&json!({ "id": "gone", "person": "sam", "at": Utc::now() }), "Gone").is_none());
+
+    let s = server().await;
+    let pdf_bytes = b"%PDF-1.4\nbinary-body".to_vec();
+    let Wrote::Version { id, .. } =
+        s.k.artifact_make(Write { person: "sam", run: None, title: Some("Bin"), body: super::Body::of_file(super::Format::Pdf, pdf_bytes.clone()) }, Kind::Doc).await.unwrap()
+    else {
+        panic!("not made");
+    };
+    s.k.emit(
+        "person:sam",
+        crate::events::Ev::Artifact(Change::Edited {
+            id: id.clone(),
+            person: "sam".into(),
+            version: 2,
+            base: 1,
+            title: Some("Renamed".into()),
+            text: String::new(),
+            format: Some(super::Format::Pdf),
+            file: String::new(),
+            run: None,
+            label: crate::tools::Label::default(),
+            sources: vec![],
+            at: Utc::now(),
+        }),
+    )
+    .await
+    .unwrap();
+    let got = s.k.read(|st| st.artifact("sam", &id).map(|a| (a.title.clone(), a.body.bytes().to_vec()))).unwrap();
+    assert_eq!(got, ("Renamed".into(), pdf_bytes));
+    s.done().await;
+}

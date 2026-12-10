@@ -265,7 +265,7 @@ impl Kernel {
         self.edits_teach.forget(person);
         self.connecting.store.end(&self.vault, &format!("payments/link/{person}")).map_err(failed)?;
         for name in std::iter::once(format!("payments/card/{person}")).chain(built) {
-            self.vault.remove(&name).map_err(failed)?;
+            self.vault.purge(&name).map_err(failed)?;
         }
         // Their content: recorded as removed first (a removal cut short
         // finishes at the next start), then deleted, then out of the backups.

@@ -641,6 +641,49 @@ impl State {
             Ev::Shared(c) => return self.shared.content_owner(c),
             Ev::TeamMission(m) => return self.missions.content_owner(m),
             Ev::ScheduleEnded(crate::events::ScheduleEndedPayload { id, .. }) => return self.arrangements.schedules().get(id).map(|s| s.person.clone()),
+            Ev::OutsideAgent(c) => match c {
+                crate::a2a::Change::RequestReceived { agent, to, .. } => {
+                    return match to {
+                        crate::a2a::Target::Person(p) => Some(p.clone()),
+                        crate::a2a::Target::Project(_) => self.outside_agents.agent(agent).map(|a| a.person.clone()),
+                    };
+                }
+                crate::a2a::Change::ReplyHeld { task, .. } | crate::a2a::Change::Replied { task, .. } => {
+                    if let Some(i) = self.outside_agents.inbound(task) {
+                        if let Some(p) = &i.person {
+                            return Some(p.clone());
+                        }
+                        if let crate::a2a::Target::Person(p) = &i.to {
+                            return Some(p.clone());
+                        }
+                        if let Some(a) = self.outside_agents.agent(&i.agent) {
+                            return Some(a.person.clone());
+                        }
+                    }
+                    if let crate::a2a::Change::Replied { by, .. } = c {
+                        return by.strip_prefix("person:").map(String::from);
+                    }
+                    return None;
+                }
+                _ => return None,
+            },
+            Ev::Staged(c) => match c {
+                crate::staging::Change::Created(item) => return Some(item.person.clone()),
+                crate::staging::Change::Approved { id, by, .. } => {
+                    return self.staged.get(id).map(|s| s.person.clone()).or_else(|| Some(by.strip_prefix("person:").unwrap_or(by).to_string()));
+                }
+                _ => return None,
+            },
+            Ev::Spend(c) => match c {
+                crate::spend::Change::IncreaseAsked { person, .. } => return Some(person.clone()),
+                crate::spend::Change::IncreaseDecided { id, .. } => return self.spend.requests.get(id).map(|r| r.person.clone()),
+                _ => return None,
+            },
+            Ev::Artifact(c) => match c {
+                crate::artifact::Change::Made { person, .. } => return Some(person.clone()),
+                crate::artifact::Change::Edited { id, person, .. } => return Some(self.artifacts.owner(id).unwrap_or(person).to_string()),
+                _ => return None,
+            },
             _ => {}
         }
         if let Some(p) = serde_json::to_value(ev).ok().and_then(|v| v["person"].as_str().map(String::from)) {

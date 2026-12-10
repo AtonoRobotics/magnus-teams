@@ -47,9 +47,9 @@ pub fn read(bytes: &[u8]) -> Option<Workbook> {
     let zip = Zip::open(bytes)?;
     let book = zip.text("xl/workbook.xml")?;
     let shared = zip.text("xl/sharedStrings.xml").map(|x| texts_in(&x, "si", "t")).unwrap_or_default();
-    let names: Vec<String> = bits(&book).filter_map(|b| if let Bit::Open("sheet", a) = b { attr(a, "name").map(unescape) } else { None }).collect();
+    let names: Vec<String> = bits(&book).filter_map(|b| if let Bit::Open("sheet", a, _) = b { attr(a, "name").map(unescape) } else { None }).collect();
     let mut sheets = vec![];
-    for (i, part) in numbered(&zip, "xl/worksheets/", "sheet").into_iter().enumerate() {
+    for (i, part) in numbered(&zip, "xl/worksheets/", "sheet").into_iter().take(super::view::MAX_WORKBOOK_SHEETS).enumerate() {
         let Some(xml) = zip.text(part) else { continue };
         let name = names.get(i).cloned().unwrap_or_else(|| format!("Sheet{}", i + 1));
         sheets.push(Sheet { name, rows: rows_of(&xml, &shared) }.trimmed());
@@ -63,7 +63,7 @@ fn rows_of(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
     let (mut col, mut kind, mut value, mut formula, mut inside, mut over) = (0, String::new(), String::new(), String::new(), "", false);
     for bit in bits(xml) {
         match bit {
-            Bit::Open("row", a) => {
+            Bit::Open("row", a, false) => {
                 // A row's number places it: rows with nothing in them are left out of the file.
                 let at = attr(a, "r").and_then(|r| r.parse::<usize>().ok()).unwrap_or(rows.len() + 1);
                 over = at > MAX_SHEET_ROWS;
@@ -71,13 +71,13 @@ fn rows_of(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
                     rows.push(vec![]);
                 }
             }
-            Bit::Open("c", a) => {
+            Bit::Open("c", a, _) => {
                 col = attr(a, "r").map_or_else(|| rows.last().map_or(0, Vec::len), column);
                 kind = attr(a, "t").unwrap_or("").to_string();
                 value.clear();
                 formula.clear();
             }
-            Bit::Open(t @ ("v" | "t" | "f"), a) if !a.ends_with('/') => inside = t,
+            Bit::Open(t @ ("v" | "t" | "f"), _, false) => inside = t,
             Bit::Close("v" | "t" | "f") => inside = "",
             Bit::Text(t) if inside == "f" => formula.push_str(&unescape(t)),
             Bit::Text(t) if !inside.is_empty() => value.push_str(&unescape(t)),

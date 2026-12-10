@@ -106,13 +106,13 @@ fn ordered_numbers(numbering: &str) -> BTreeMap<String, bool> {
     let (mut nums, mut num_id) = (BTreeMap::new(), String::new());
     for bit in bits(numbering) {
         match bit {
-            Bit::Open("w:abstractNum", a) => abstract_id = attr(a, "w:abstractNumId").unwrap_or("").into(),
-            Bit::Open("w:lvl", a) => level0 = attr(a, "w:ilvl") == Some("0"),
-            Bit::Open("w:numFmt", a) if level0 => {
+            Bit::Open("w:abstractNum", a, _) => abstract_id = attr(a, "w:abstractNumId").unwrap_or("").into(),
+            Bit::Open("w:lvl", a, _) => level0 = attr(a, "w:ilvl") == Some("0"),
+            Bit::Open("w:numFmt", a, _) if level0 => {
                 formats.insert(abstract_id.clone(), attr(a, "w:val") != Some("bullet"));
             }
-            Bit::Open("w:num", a) => num_id = attr(a, "w:numId").unwrap_or("").into(),
-            Bit::Open("w:abstractNumId", a) => {
+            Bit::Open("w:num", a, _) => num_id = attr(a, "w:numId").unwrap_or("").into(),
+            Bit::Open("w:abstractNumId", a, _) => {
                 nums.insert(num_id.clone(), attr(a, "w:val").unwrap_or("").to_string());
             }
             _ => {}
@@ -125,7 +125,7 @@ fn ordered_numbers(numbering: &str) -> BTreeMap<String, bool> {
 fn targets(rels: &str) -> BTreeMap<String, String> {
     bits(rels)
         .filter_map(|b| match b {
-            Bit::Open("Relationship", a) => Some((attr(a, "Id")?.to_string(), unescape(attr(a, "Target")?))),
+            Bit::Open("Relationship", a, _) => Some((attr(a, "Id")?.to_string(), unescape(attr(a, "Target")?))),
             _ => None,
         })
         .collect()
@@ -152,48 +152,49 @@ pub fn read(bytes: &[u8]) -> Option<Word> {
     let ordered = zip.text("word/numbering.xml").map(|n| ordered_numbers(&n)).unwrap_or_default();
     let mut blocks: Vec<Block> = vec![];
     let (mut p, mut run, mut link) = (Para::default(), Run::default(), None::<String>);
-    let (mut in_ppr, mut in_text, mut in_run) = (false, false, false);
+    let (mut in_ppr, mut in_text, mut in_run, mut charts) = (false, false, false, 0usize);
     // Table rows being read; a cell's paragraphs join into its runs.
     let (mut table, mut row, mut cell, mut depth): (Vec<Row>, Row, Vec<Run>, usize) = (vec![], vec![], vec![], 0);
     for bit in bits(&xml) {
         match bit {
-            Bit::Open("w:pPr", _) => in_ppr = true,
+            Bit::Open("w:pPr", _, false) => in_ppr = true,
             Bit::Close("w:pPr") => in_ppr = false,
-            Bit::Open("w:pStyle", a) => p.style = attr(a, "w:val").unwrap_or("").to_ascii_lowercase(),
-            Bit::Open("w:ilvl", a) if in_ppr => p.level = attr(a, "w:val").and_then(|v| v.parse().ok()).unwrap_or(0).min(MAX_LIST_LEVEL),
-            Bit::Open("w:numId", a) if in_ppr => p.num = attr(a, "w:val").unwrap_or("").into(),
-            Bit::Open("w:bottom", _) if in_ppr => p.rule = true,
-            Bit::Open("w:hyperlink", a) => link = attr(a, "r:id").and_then(|id| rels.get(id)).cloned(),
+            Bit::Open("w:pStyle", a, _) => p.style = attr(a, "w:val").unwrap_or("").to_ascii_lowercase(),
+            Bit::Open("w:ilvl", a, _) if in_ppr => p.level = attr(a, "w:val").and_then(|v| v.parse().ok()).unwrap_or(0).min(MAX_LIST_LEVEL),
+            Bit::Open("w:numId", a, _) if in_ppr => p.num = attr(a, "w:val").unwrap_or("").into(),
+            Bit::Open("w:bottom", _, _) if in_ppr => p.rule = true,
+            Bit::Open("w:hyperlink", a, false) => link = attr(a, "r:id").and_then(|id| rels.get(id)).cloned(),
             Bit::Close("w:hyperlink") => link = None,
-            Bit::Open("w:r", _) => {
+            Bit::Open("w:r", _, false) => {
                 in_run = true;
                 run = Run { link: link.clone(), ..Run::default() };
             }
             Bit::Close("w:r") => in_run = false,
-            Bit::Open("w:b", a) if in_run && !in_ppr => run.bold = on(a),
-            Bit::Open("w:i", a) if in_run && !in_ppr => run.italic = on(a),
-            Bit::Open("w:u", a) if in_run && !in_ppr => run.underline = on(a),
-            Bit::Open("w:strike", a) if in_run && !in_ppr => run.strike = on(a),
-            Bit::Open("w:rStyle", a) if in_run => {
+            Bit::Open("w:b", a, _) if in_run && !in_ppr => run.bold = on(a),
+            Bit::Open("w:i", a, _) if in_run && !in_ppr => run.italic = on(a),
+            Bit::Open("w:u", a, _) if in_run && !in_ppr => run.underline = on(a),
+            Bit::Open("w:strike", a, _) if in_run && !in_ppr => run.strike = on(a),
+            Bit::Open("w:rStyle", a, _) if in_run => {
                 let s = attr(a, "w:val").unwrap_or("").to_ascii_lowercase();
                 run.code |= s.contains("code");
             }
-            Bit::Open("w:t", a) if !a.ends_with('/') => in_text = true,
+            Bit::Open("w:t", _, false) => in_text = true,
             Bit::Close("w:t") => in_text = false,
             Bit::Text(t) if in_text && in_run => p.runs.push(run.with(unescape(t))),
-            Bit::Open("w:tab", _) if in_run => p.runs.push(run.with("\t".into())),
-            Bit::Open("w:br", _) if in_run => p.runs.push(run.with("\n".into())),
-            Bit::Open("c:chart", a) => {
+            Bit::Open("w:tab", _, _) if in_run => p.runs.push(run.with("\t".into())),
+            Bit::Open("w:br", _, _) if in_run => p.runs.push(run.with("\n".into())),
+            Bit::Open("c:chart", a, _) if charts < super::view::MAX_DOC_CHARTS => {
                 if let Some(part) = attr(a, "r:id").and_then(|id| rels.get(id)).and_then(|t| zip.text(&format!("word/{}", t.trim_start_matches('/').trim_start_matches("word/")))) {
+                    charts += 1;
                     blocks.push(Block::Chart { part });
                 }
             }
-            Bit::Open("w:tbl", _) => {
+            Bit::Open("w:tbl", _, false) => {
                 depth += 1;
                 table.clear();
             }
-            Bit::Open("w:tr", _) => row.clear(),
-            Bit::Open("w:tc", _) => cell.clear(),
+            Bit::Open("w:tr", _, false) => row.clear(),
+            Bit::Open("w:tc", _, false) => cell.clear(),
             Bit::Close("w:tc") => row.push(std::mem::take(&mut cell)),
             Bit::Close("w:tr") => table.push(std::mem::take(&mut row)),
             Bit::Close("w:tbl") => {

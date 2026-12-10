@@ -521,6 +521,7 @@ pub enum Ev {
     Notice {
         run: String,
         step: u32,
+        #[serde(default)]
         text: String,
     },
     /// Recorded before an external call (intent first).

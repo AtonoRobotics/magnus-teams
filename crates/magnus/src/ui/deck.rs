@@ -133,6 +133,8 @@ pub(crate) fn pdf_text(s: &str) -> Vec<u8> {
     for c in s.chars() {
         match c {
             '(' | ')' | '\\' => out.extend([b'\\', c as u8]),
+            '\n' => out.extend_from_slice(b"\\n"),
+            '\r' => out.extend_from_slice(b"\\r"),
             '\u{2022}' => out.push(0x95),
             '\u{2018}' => out.push(0x91),
             '\u{2019}' => out.push(0x92),

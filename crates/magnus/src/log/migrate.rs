@@ -8,7 +8,42 @@ use tokio_postgres::Client;
 /// kernel sends it when it connects, and quoted for a SQL string.
 fn sql_password(in_url: &str) -> Result<String> {
     let pw = percent_encoding::percent_decode_str(in_url).decode_utf8().context("the database password is not UTF-8")?;
+    anyhow::ensure!(!pw.contains('\0'), "the database password contains a NUL byte");
     Ok(pw.replace('\'', "''"))
+}
+
+async fn check_role_privileges(admin: &Client, role: &str, allow_bypass_rls: bool) -> Result<()> {
+    let can: Vec<String> = admin
+        .query(
+            "SELECT rolname || ': ' || array_to_string(rights, ', ') FROM (
+                SELECT r.rolname, array_remove(ARRAY[
+                    CASE WHEN has_table_privilege(r.oid, 'public.events', 'UPDATE') THEN 'UPDATE events' END,
+                    CASE WHEN has_table_privilege(r.oid, 'public.events', 'DELETE') THEN 'DELETE events' END,
+                    CASE WHEN has_table_privilege(r.oid, 'public.events', 'TRUNCATE') THEN 'TRUNCATE events' END,
+                    CASE WHEN to_regclass('public.computer_egress') IS NOT NULL AND has_table_privilege(r.oid, 'public.computer_egress', 'UPDATE') THEN 'UPDATE computer_egress' END,
+                    CASE WHEN to_regclass('public.computer_egress') IS NOT NULL AND has_table_privilege(r.oid, 'public.computer_egress', 'DELETE') THEN 'DELETE computer_egress' END,
+                    CASE WHEN to_regclass('public.computer_egress') IS NOT NULL AND has_table_privilege(r.oid, 'public.computer_egress', 'TRUNCATE') THEN 'TRUNCATE computer_egress' END,
+                    CASE WHEN r.rolsuper THEN 'SUPERUSER' END,
+                    CASE WHEN r.rolcreatedb THEN 'CREATEDB' END,
+                    CASE WHEN r.rolcreaterole THEN 'CREATEROLE' END,
+                    CASE WHEN r.rolreplication THEN 'REPLICATION' END,
+                    CASE WHEN NOT $2 AND r.rolbypassrls THEN 'BYPASSRLS' END,
+                    CASE WHEN r.rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program') THEN 'server files' END
+                ], NULL) AS rights
+                FROM pg_roles r WHERE pg_has_role($1, r.oid, 'MEMBER')
+             ) m WHERE cardinality(rights) > 0 ORDER BY rolname",
+            &[&role, &allow_bypass_rls],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    anyhow::ensure!(
+        can.is_empty(),
+        "the role {role} can change the log or act past its grants ({}), through a grant or a role it is a member of, inherited or by SET ROLE; take that away and run migrate again",
+        can.join("; ")
+    );
+    Ok(())
 }
 
 /// Create the log table and the kernel role named in `kernel_url`, and,
@@ -62,40 +97,8 @@ pub async fn migrate(admin_url: &str, kernel_url: &str, root_url: Option<&str>) 
     // role that does), it must not be able to change or delete the log.
     // A membership counts whether or not the role inherits it: a NOINHERIT
     // role holds nothing through it until it switches to it with SET ROLE
-    // (#186). So every role it is a member of, directly or through others,
-    // itself included, is checked as if the kernel were that role: none may
-    // change the log, hold what the kernel was stripped of above, or reach
-    // the server's files and programs (Postgres documents those three roles
-    // as a way to superuser). Memberships are refused, not revoked, as an
-    // inherited one always was: they were given on purpose by someone, and
-    // taking them away is theirs to decide.
-    let can: Vec<String> = admin
-        .query(
-            "SELECT rolname || ': ' || array_to_string(rights, ', ') FROM (
-                SELECT r.rolname, array_remove(ARRAY[
-                    CASE WHEN has_table_privilege(r.oid, 'public.events', 'UPDATE') THEN 'UPDATE' END,
-                    CASE WHEN has_table_privilege(r.oid, 'public.events', 'DELETE') THEN 'DELETE' END,
-                    CASE WHEN has_table_privilege(r.oid, 'public.events', 'TRUNCATE') THEN 'TRUNCATE' END,
-                    CASE WHEN r.rolsuper THEN 'SUPERUSER' END,
-                    CASE WHEN r.rolcreatedb THEN 'CREATEDB' END,
-                    CASE WHEN r.rolcreaterole THEN 'CREATEROLE' END,
-                    CASE WHEN r.rolreplication THEN 'REPLICATION' END,
-                    CASE WHEN r.rolbypassrls THEN 'BYPASSRLS' END,
-                    CASE WHEN r.rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program') THEN 'server files' END
-                ], NULL) AS rights
-                FROM pg_roles r WHERE pg_has_role($1, r.oid, 'MEMBER')
-             ) m WHERE cardinality(rights) > 0 ORDER BY rolname",
-            &[&role],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
-    anyhow::ensure!(
-        can.is_empty(),
-        "the kernel's role {role} can change the log or act past its grants ({}), through a grant or a role it is a member of, inherited or by SET ROLE; take that away and run migrate again",
-        can.join("; ")
-    );
+    // (#186).
+    check_role_privileges(&admin, &role, false).await?;
     if let Some(root) = root_url {
         migrate_root(&admin, root, &db).await.context("the admin console's database role")?;
     }
@@ -147,7 +150,7 @@ async fn migrate_root(admin: &Client, root_url: &str, db: &str) -> Result<()> {
     let password = sql_password(r.password().context("admin.database_url has no password")?)?;
     let exists = admin.query_opt("SELECT 1 FROM pg_roles WHERE rolname = $1", &[&role]).await?.is_some();
     let verb = if exists { "ALTER" } else { "CREATE" };
-    admin.batch_execute(&format!("{verb} ROLE {role} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS")).await?;
+    admin.batch_execute(&format!("{verb} ROLE {role} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS")).await?;
     admin
         .batch_execute(&format!(
             "GRANT CONNECT ON DATABASE {db} TO {role};
@@ -157,6 +160,7 @@ async fn migrate_root(admin: &Client, root_url: &str, db: &str) -> Result<()> {
              GRANT SELECT ON public.content, public.knowledge TO {role};"
         ))
         .await?;
+    check_role_privileges(admin, &role, true).await?;
     Ok(())
 }
 
@@ -201,6 +205,25 @@ pub const CONTENT_OWNERS: &str = "UPDATE public.content c SET person = o.person 
             WHERE i.kind = 'item' AND i.body->>'id' = e.body->>'id' ORDER BY i.seq LIMIT 1)
         WHEN e.kind = 'schedule_ended' THEN (SELECT x.body->>'person' FROM public.events x
             WHERE x.kind = 'schedule_set' AND x.body->>'id' = e.body->>'id' ORDER BY x.seq LIMIT 1)
+        WHEN e.kind = 'outside_agent' THEN CASE e.body->>'change'
+            WHEN 'request_received' THEN COALESCE(e.body->'to'->>'person', (SELECT a.body->'agent'->>'person' FROM public.events a
+                WHERE a.kind = 'outside_agent' AND a.body->>'change' = 'connected' AND a.body->'agent'->>'id' = e.body->>'agent' ORDER BY a.seq DESC LIMIT 1))
+            WHEN 'reply_held' THEN COALESCE(
+                (SELECT r.body->>'person' FROM public.events r WHERE r.kind = 'outside_agent' AND r.body->>'change' = 'request_taken_up' AND r.body->>'task' = e.body->>'task' ORDER BY r.seq DESC LIMIT 1),
+                (SELECT r.body->'to'->>'person' FROM public.events r WHERE r.kind = 'outside_agent' AND r.body->>'change' = 'request_received' AND r.body->>'task' = e.body->>'task' ORDER BY r.seq LIMIT 1))
+            WHEN 'replied' THEN COALESCE(
+                (SELECT r.body->>'person' FROM public.events r WHERE r.kind = 'outside_agent' AND r.body->>'change' = 'request_taken_up' AND r.body->>'task' = e.body->>'task' ORDER BY r.seq DESC LIMIT 1),
+                (SELECT r.body->'to'->>'person' FROM public.events r WHERE r.kind = 'outside_agent' AND r.body->>'change' = 'request_received' AND r.body->>'task' = e.body->>'task' ORDER BY r.seq LIMIT 1),
+                NULLIF(regexp_replace(e.body->>'by', '^person:', ''), ''))
+            END
+        WHEN e.kind = 'staged' THEN COALESCE(e.body->>'person',
+            (SELECT s.body->>'person' FROM public.events s WHERE s.kind = 'staged' AND s.body->>'id' = e.body->>'id' AND s.body->>'person' IS NOT NULL ORDER BY s.seq LIMIT 1),
+            NULLIF(regexp_replace(e.body->>'by', '^person:', ''), ''))
+        WHEN e.kind = 'spend' THEN COALESCE(e.body->>'person',
+            (SELECT s.body->>'person' FROM public.events s WHERE s.kind = 'spend' AND s.body->>'change' = 'increase_asked' AND s.body->>'id' = e.body->>'id' ORDER BY s.seq LIMIT 1))
+        WHEN e.kind = 'artifact' THEN CASE e.body->>'change'
+            WHEN 'edited' THEN COALESCE((SELECT m.body->>'person' FROM public.events m WHERE m.kind = 'artifact' AND m.body->>'change' = 'made' AND m.body->>'id' = e.body->>'id' ORDER BY m.seq LIMIT 1), e.body->>'person')
+            ELSE e.body->>'person' END
         -- `shared::owner`: a message and its edits are the sender's, a
         -- request's are the requester's, a mark is its person's.
         WHEN e.kind = 'team' THEN NULLIF(CASE e.body->>'change'
