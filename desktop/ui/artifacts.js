@@ -180,7 +180,8 @@ const Artifacts = (() => {
     const versions = /** @type {HTMLElement|null} */ (root.querySelector(".art-versions"));
     const state = () => {
       btn("save").hidden = !dirty; btn("discard").hidden = !dirty;
-      if (versions) versions.hidden = dirty;
+      // The stepper shows once there is an older version to step to.
+      if (versions) versions.hidden = dirty || a.version <= 1;
     };
     state();
 

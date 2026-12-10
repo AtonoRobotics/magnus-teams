@@ -1,41 +1,65 @@
 // The formatting bar over a document being edited where it is shown
-// (artifacts.js): headings, bold, italic, underline, strikethrough, lists,
-// quotes, code, links, tables and dividers, as a word processor has them
-// (owner, 2026-12-06: "artifacts need to have formatting and full features
-// like claude"). It acts on the page in the document's frame, whose own
-// scripts are off. A Word document keeps all of it in its .docx; a Markdown
-// file has no underline, so its bar has none. A spreadsheet's and a
-// presentation's bars are their own (SheetDoc, SlideDoc): rows, columns and
-// sheets; slides and lists.
+// (artifacts.js), kept to one short row (owner, 2026-12-10: the top bar was
+// "oversized and crowding the document with useless pills"): the paragraph
+// style, bold, italic, text colour, alignment and lists, with underline,
+// strikethrough, highlight, shaded boxes, pictures, tables, links, dividers
+// and undo in its + menu. It acts on the page in the document's frame, whose
+// own scripts are off. A Word document keeps all of it in its .docx; a
+// Markdown file has no colours, pictures or underline, so its bar has none.
+// A spreadsheet's and a presentation's bars are their own (SheetDoc,
+// SlideDoc): rows, columns and sheets; slides and lists.
 "use strict";
 
+/** The largest picture a document takes (`media::MAX_IMAGE_BYTES`). */
+const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
+
 const ArtifactFormat = (() => {
-  /** [key, label, full name]: what each button does to the page. */
-  const TOOLS = [
-    ["p", "¶", "Normal text"], ["h1", "H1", "Heading 1"], ["h2", "H2", "Heading 2"], ["h3", "H3", "Heading 3"],
-    ["bold", "B", "Bold (Ctrl+B)"], ["italic", "I", "Italic (Ctrl+I)"], ["underline", "U", "Underline (Ctrl+U)"],
-    ["ul", "•", "Bulleted list"], ["ol", "1.", "Numbered list"],
-    ["undo", "↶", "Undo (Ctrl+Z)"], ["redo", "↷", "Redo (Ctrl+Y)"],
+  /** [key, label, full name]: the few tools a document's bar shows. */
+  const TOOLS = [["bold", "B", "Bold (Ctrl+B)"], ["italic", "I", "Italic (Ctrl+I)"]];
+  const LISTS = [["insertUnorderedList", "•", "Bulleted list"], ["insertOrderedList", "1.", "Numbered list"]];
+  /** What a paragraph is, in the style menu: [formatBlock value, name]. */
+  const STYLES = [["p", "Normal"], ["h1", "Title"], ["h2", "Heading"], ["h3", "Subheading"], ["blockquote", "Quote"], ["pre", "Code"]];
+  const ALIGNS = [["justifyLeft", "Align left"], ["justifyCenter", "Centre"], ["justifyRight", "Align right"], ["justifyFull", "Justify"]];
+  /** The + menu: the rest of the formatting, the inserts and undo, so the bar stays one short row. */
+  const MORE = [
+    ["underline", "Underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough", "Strikethrough"], ["fill", "Shaded box", "Shade the paragraph, as a callout"],
+    ["image", "Picture…", "Insert a picture"], ["table", "Table", "Insert a table"], ["link", "Link", "Link the selected words"], ["hr", "Divider", "Insert a divider"],
+    ["removeFormat", "Clear formatting", "Clear the selected words' formatting"], ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"],
   ];
-  /** What the bar's + menu inserts or sets, by name, to keep the bar one row. */
-  const INSERTS = [["strikeThrough", "Strikethrough", "Strikethrough"], ["blockquote", "Quote", "Quote"], ["pre", "Code block", "Code block"], ["link", "Link", "Link the selected words"], ["table", "Table", "Insert a table"], ["hr", "Divider", "Insert a divider"]];
+  /** What a Markdown file has no room for: colours, pictures, shading, underline. */
+  const NOT_IN_MARKDOWN = new Set(["underline", "fill", "image", "foreColor", "hiliteColor"]);
+  /** A shaded box's colour, a pale blue. */
+  const FILL = "#EAF2FB";
 
   /** A three-column table with a heading row, to fill in. */
   const TABLE = "<table><thead><tr><th>Column</th><th>Column</th><th>Column</th></tr></thead><tbody><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>";
 
+  const button = (/** @type {string[]} */ [k, l, full], cls = "small") => `<button type="button" class="${cls}" data-fmt="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`;
+  const item = (/** @type {string[]} */ [k, l, full]) => button([k, l, full], "art-item");
+  const swatch = (/** @type {string} */ cmd, /** @type {string} */ label, /** @type {string} */ full, /** @type {string} */ value) => `<label class="art-swatch" data-tooltip="${full}"><span aria-hidden="true">${label}</span><input type="color" value="${value}" data-fmt-color="${cmd}" aria-label="${full}"></label>`;
+
   /**
-   * The bar for a kind of file, shown while the file is open to edit.
+   * The bar for a kind of file, shown while the file is open to edit: for a
+   * document, its paragraph style, bold, italic, text colour, alignment and
+   * lists, the rest in the + menu; a spreadsheet's and a presentation's are
+   * their own (SheetDoc, SlideDoc).
    * @param {"word"|"md"|"sheet"|"slides"} [kind]
    */
-  const toolsOf = kind => kind === "sheet" ? SheetDoc.tools : kind === "slides" ? SlideDoc.tools : TOOLS.filter(([k]) => kind !== "md" || k !== "underline");
-  const button = (/** @type {string[]} */ [k, l, full]) => `<button type="button" class="small" data-fmt="${k}" aria-label="${full}" data-tooltip="${full}">${l}</button>`;
-  /** @param {"word"|"md"|"sheet"|"slides"} [kind] */
   const html = (kind = "word") => {
-    const word = kind === "word" || kind === "md";
-    // The undo and redo stay last, after a document's + menu.
-    const tools = toolsOf(kind), ends = word ? tools.slice(-2) : [], main = word ? tools.slice(0, -2) : tools;
-    const more = word ? `<details class="art-insert"><summary aria-label="Insert" data-tooltip="More formatting and insert">+</summary><div class="art-menu">${INSERTS.map(button).join("")}</div></details>` : "";
-    return `<div class="art-format" role="toolbar" aria-label="Formatting">${main.map(button).join("")}${more}${ends.map(button).join("")}<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
+    if (kind === "sheet" || kind === "slides") {
+      const tools = kind === "sheet" ? SheetDoc.tools : SlideDoc.tools;
+      return `<div class="art-format" role="toolbar" aria-label="Formatting">${tools.map(t => button(t)).join("")}</div>`;
+    }
+    const md = kind === "md";
+    const style = `<select class="art-style" data-fmt-style aria-label="Paragraph style" data-tooltip="Paragraph style">${STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
+    const colour = md ? "" : swatch("foreColor", "A", "Text colour", "#C00000");
+    const align = md ? "" : `<details class="art-align"><summary aria-label="Alignment" data-tooltip="Alignment">≡</summary><div class="art-menu">${ALIGNS.map(([k, l]) => item([k, l, l])).join("")}</div></details>`;
+    const more = MORE.filter(([k]) => !md || !NOT_IN_MARKDOWN.has(k)).map(item).join("")
+      + (md ? "" : swatch("hiliteColor", "Highlight", "Highlight the selected words", "#FFF2CC").replace('class="art-swatch"', 'class="art-swatch art-item"'));
+    return `<div class="art-format" role="toolbar" aria-label="Formatting">${style}${TOOLS.map(t => button(t)).join("")}${colour}${align}${LISTS.map(t => button(t)).join("")}`
+      + `<details class="art-insert"><summary aria-label="More formatting and insert" data-tooltip="More formatting and insert">+</summary><div class="art-menu">${more}</div></details>`
+      + `<input type="file" accept="image/png,image/jpeg" data-fmt-picture hidden>`
+      + `<span class="art-link" hidden><input type="url" placeholder="https://…" aria-label="Link address"><button type="button" class="small primary" data-fmt-link="add">Add link</button></span></div>`;
   };
 
   /**
@@ -47,40 +71,81 @@ const ArtifactFormat = (() => {
   function wire(root, frame, act) {
     const bar = /** @type {HTMLElement} */ (root.querySelector(".art-format"));
     if (!bar) return;
+    // A spreadsheet's and a presentation's bars have no link box.
     const linkBox = /** @type {HTMLElement} */ (bar.querySelector(".art-link"));
     const url = /** @type {HTMLInputElement} */ (bar.querySelector(".art-link input"));
-    /** @type {Range|null} */
+    const picture = /** @type {HTMLInputElement|null} */ (bar.querySelector("[data-fmt-picture]"));
+    const styleMenu = /** @type {HTMLSelectElement|null} */ (bar.querySelector("[data-fmt-style]"));
+    /** The page's selection when the bar was last pressed, put back before acting. @type {Range|null} */
     let kept = null;
     const doc = () => /** @type {Document} */ (frame.contentDocument);
-    const run = (/** @type {string} */ cmd, /** @type {string} */ value = "") => { frame.contentWindow?.focus(); doc().execCommand(cmd, false, value); };
+    const keep = () => { const sel = doc().getSelection(); if (sel?.rangeCount && doc().body.contains(sel.anchorNode)) kept = sel.getRangeAt(0).cloneRange(); };
     const restore = () => { const sel = doc().getSelection(); if (kept && sel) { sel.removeAllRanges(); sel.addRange(kept); } };
+    const run = (/** @type {string} */ cmd, /** @type {string} */ value = "") => {
+      frame.contentWindow?.focus(); restore();
+      // Colours as a page's style, so the document reads them back as colours.
+      doc().execCommand("styleWithCSS", false, ["foreColor", "hiliteColor", "justifyLeft", "justifyCenter", "justifyRight", "justifyFull"].includes(cmd) ? "true" : "false");
+      doc().execCommand(cmd, false, value);
+    };
+    const closeMenus = () => [...(bar.querySelectorAll?.("details[open]") || [])].forEach(d => d.removeAttribute("open"));
+    /** The paragraph the caret is in, if it is one. */
+    const paragraph = () => { restore(); let n = doc().getSelection()?.anchorNode || null; let el = n && n.nodeType !== 1 ? n.parentElement : /** @type {HTMLElement|null} */ (n); while (el && el.parentElement && el.parentElement !== doc().body) el = el.parentElement; return el && el.tagName === "P" ? el : null; };
+    const changed = () => doc().body.dispatchEvent(new Event("input", { bubbles: true }));
     const addLink = () => {
       const href = url.value.trim();
       linkBox.hidden = true;
       if (!/^https?:\/\/\S+$/i.test(href)) { if (href) toast("A link starts with https://"); return; }
-      frame.contentWindow?.focus(); restore();
       if (kept && !kept.collapsed) run("createLink", href);
       else run("insertHTML", `<a href="${esc(href)}">${esc(href)}</a>`);
       url.value = "";
     };
     // A press on the bar keeps the page's selection, so it acts on what is selected.
-    bar.addEventListener("mousedown", e => { if (!(/** @type {HTMLElement} */ (e.target)).closest("input")) e.preventDefault(); });
+    bar.addEventListener("pointerdown", keep, true);
+    // A colour picker or the style menu takes focus from the page: what was selected is kept first.
+    bar.addEventListener("focusin", keep, true);
+    bar.addEventListener("mousedown", e => { if (!(/** @type {HTMLElement} */ (e.target)).closest("input, select, label")) e.preventDefault(); });
     bar.addEventListener("click", e => {
       const b = /** @type {HTMLElement} */ (e.target).closest("[data-fmt], [data-fmt-link]");
       if (!b) return;
       if (b.hasAttribute("data-fmt-link")) { addLink(); return; }
       const k = /** @type {string} */ (b.getAttribute("data-fmt"));
-      bar.querySelector("details.art-insert")?.removeAttribute("open");
+      closeMenus();
       if (act) { frame.contentWindow?.focus(); if (act(doc(), k)) return; }
-      if (["p", "h1", "h2", "h3", "blockquote", "pre"].includes(k)) run("formatBlock", k);
-      else if (k === "ul") run("insertUnorderedList");
-      else if (k === "ol") run("insertOrderedList");
-      else if (k === "hr") run("insertHorizontalRule");
+      if (k === "hr") run("insertHorizontalRule");
       else if (k === "table") run("insertHTML", TABLE);
-      else if (k === "link") { const sel = doc().getSelection(); kept = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null; linkBox.hidden = false; url.focus(); }
+      else if (k === "image") picture?.click();
+      else if (k === "fill") {
+        const p = paragraph();
+        if (!p) { toast("Put the caret in a paragraph to shade it"); return; }
+        const on = !p.classList.contains("w-fill");
+        p.classList.toggle("w-fill", on);
+        if (on) { p.dataset.fill = FILL; p.style.background = FILL; } else { delete p.dataset.fill; p.style.background = ""; }
+        changed();
+      }
+      else if (k === "link") { linkBox.hidden = false; url.focus(); }
       else run(k);
     });
-    url.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addLink(); } if (e.key === "Escape") linkBox.hidden = true; });
+    styleMenu?.addEventListener("change", () => { run("formatBlock", styleMenu.value); styleMenu.value = "p"; });
+    [...(bar.querySelectorAll?.("[data-fmt-color]") || [])].forEach(i => i.addEventListener("change", () => {
+      const input = /** @type {HTMLInputElement} */ (i);
+      closeMenus();
+      run(/** @type {string} */ (input.dataset.fmtColor), input.value);
+    }));
+    picture?.addEventListener("change", () => {
+      const file = picture.files?.[0];
+      picture.value = "";
+      if (!file) return;
+      if (!/^image\/(png|jpeg)$/.test(file.type)) { toast("A picture is a PNG or a JPEG"); return; }
+      if (file.size > MAX_PICTURE_BYTES) { toast("A picture is 10 MB at most"); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const src = String(reader.result || "");
+        if (!WordDoc.SAFE_PICTURE.test(src)) { toast("That picture cannot be read"); return; }
+        run("insertHTML", WordDoc.html({ blocks: [{ type: "image", src, align: "center" }] }) + "<p><br></p>");
+      };
+      reader.readAsDataURL(file);
+    });
+    url?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addLink(); } if (e.key === "Escape") linkBox.hidden = true; });
   }
 
   /** Shows or hides the bar. @param {HTMLElement} root @param {boolean} on */

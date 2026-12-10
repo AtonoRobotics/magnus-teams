@@ -35,12 +35,19 @@ const STUBS = `
   function sizeComposedFrame(f) { const d = f.contentDocument; if (d && d.body) f.style.height = (d.documentElement.scrollHeight + 4) + "px"; }
   const ArtifactRender = { documentOf: t => "<p>" + t + "</p>" }, RichText = { htmlToMarkdown: h => h }, Magnus = { download: async (p, n) => n };
   const pdfView = () => document.createElement("div"), Panel = { what: null }, drawPanel = () => {}, closePanel = () => {};
+  const RICH = [
+    { type: "heading", level: 1, runs: [{ text: "Spring Retreat", color: "#1F4E79", size: 28, font: "Georgia" }], align: "center" },
+    { type: "para", runs: [{ text: "Plan: " }, { text: "book by Friday", bold: true, highlight: "#FFF2CC" }], align: "justify", fill: "#EAF2FB" },
+    { type: "image", src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAEklEQVR4nGOQC1jwHx9moL0CAL2EQaFKZw1ZAAAAAElFTkSuQmCC", width: 2, align: "center", caption: "The lodge" },
+    { type: "table", rows: [[[{ text: "Day" }], [{ text: "Plan" }]], [[{ text: "Fri" }], [{ text: "Arrive", color: "#C00000" }]]], header: "#1F4E79" },
+    { type: "para", runs: [{ text: "Ends here." }] } ];
   const FILES = {
     doc: { artifact: { id: "doc", title: "Plan", format: "docx", version: 1, changed: "2026-12-07T00:00:00Z" }, word: { blocks: [
       { type: "heading", level: 1, runs: [{ text: "Plan" }] },
       { type: "para", runs: [{ text: "We will build the east wing over a long period of time." }] },
       { type: "item", ordered: false, level: 0, runs: [{ text: "Cost" }] }, { type: "item", ordered: false, level: 0, runs: [{ text: "Time" }] },
       { type: "para", runs: [{ text: "Ends here." }] } ] } },
+    rich: { artifact: { id: "rich", title: "Retreat", format: "docx", version: 1, changed: "2026-12-10T00:00:00Z" }, word: { blocks: RICH } },
     book: { artifact: { id: "book", title: "Budget", format: "xlsx", version: 1, changed: "2026-12-07T00:00:00Z" }, sheet: { sheets: [{ name: "Budget", rows: [["Item", "Cost"], ["Rent", "100"], ["Power", "50"], ["Total", ""]] }] } },
     deck: { artifact: { id: "deck", title: "Talk", format: "pptx", version: 1, changed: "2026-12-07T00:00:00Z" }, slides: { slides: [{ layout: "title", title: "Talk", subtitle: "Why" }, { layout: "bullets", title: "Why", items: ["Cost", "Time"] }] } },
   };
@@ -84,7 +91,8 @@ const writes = () => page.evaluate(() => writes);
 let f = await open("doc");
 await shoot("editor-word-open.png");
 const bar = await page.locator(".art-bar").boundingBox();
-assert.ok(bar && bar.height <= 40, `the bar is one compact row, not ${bar?.height}px`);
+const tall = await page.locator(".art-format > *").evaluateAll(xs => xs.map(x => { const r = x.getBoundingClientRect(); return `${x.tagName}.${x.className}:${Math.round(r.top)}-${Math.round(r.bottom)}`; }).join(", "));
+assert.ok(bar && bar.height <= 40, `the bar is one compact row, not ${bar?.height}px (${tall})`);
 assert.equal(await page.locator('[data-art="edit"]').count(), 0, "no Edit button: it is open to edit");
 assert.equal(await visible('[data-art="save"]'), false, "Save shows only once it has changed");
 assert.equal(await visible(".art-more > .art-menu"), false, "the rest is in the menu, closed");
@@ -149,6 +157,32 @@ await f.locator("strong", { hasText: "by March." }).waitFor({ timeout: 3000 });
 await page.locator('[data-redo="back"]').click();
 assert.equal(await f.locator("p", { hasText: "long period" }).count(), 1, "Put back restores the element as it was");
 
+// A polished document (owner, 2026-12-10: "a shared word document ... that
+// has images, colors, and highly polished rich text formatting"): it is drawn
+// as written, and saving it keeps every colour, size, face, highlight,
+// alignment, shaded box, heading row and picture, with the bar's own colour,
+// alignment and shading added.
+await page.evaluate(() => { writes.length = 0; });
+f = await open("rich");
+await shoot("editor-word-rich.png");
+assert.equal(await f.locator("h1 span").evaluate(s => [getComputedStyle(s).color, getComputedStyle(s).fontFamily].join(" ")), "rgb(31, 78, 121) Georgia", "the heading's colour and face are drawn");
+assert.equal(await f.locator("figure.w-image img").evaluate(i => i.naturalWidth), 8, "the picture is drawn");
+assert.equal(await f.locator("th").first().evaluate(t => getComputedStyle(t).backgroundColor), "rgb(31, 78, 121)", "the heading row is coloured");
+assert.equal(await f.locator("p.w-fill").evaluate(p => getComputedStyle(p).backgroundColor), "rgb(234, 242, 251)", "the shaded box is shaded");
+await f.locator("p", { hasText: "Ends here." }).selectText();
+await page.locator('[data-fmt-color="foreColor"]').fill("#00b050");
+await f.locator("p", { hasText: "Ends here." }).click();
+await page.locator(".art-align > summary").click();
+await page.locator('.art-align [data-fmt="justifyCenter"]').click();
+await page.locator(".art-insert > summary").click();
+await page.locator('.art-insert [data-fmt="fill"]').click();
+await page.locator('[data-art="save"]').click();
+[[id, body]] = await writes();
+assert.equal(id, "rich");
+assert.deepEqual(body.word.blocks.slice(0, 4), await page.evaluate(() => RICH.slice(0, 4)), "every look of the document is kept");
+const last = body.word.blocks[4];
+assert.deepEqual([last.align, last.fill, last.runs.map(r => [r.text, r.color])], ["center", "#EAF2FB", [["Ends here.", "#00B050"]]], `the bar's colour, alignment and shading are kept: ${JSON.stringify(last)}`);
+
 // A spreadsheet: a cell is typed in and a cell is redone; Save writes its sheets.
 await page.evaluate(() => { writes.length = 0; redos.length = 0; });
 f = await open("book");
@@ -194,6 +228,10 @@ await touch.setContent(html);
 await touch.evaluate(() => window.open1("doc"));
 await touch.waitForFunction(() => document.querySelector("#root iframe.composed")?.contentDocument?.designMode === "on");
 const tf = touch.frames().find(x => x !== touch.mainFrame());
+assert.equal(await touch.evaluate(() => matchMedia("(pointer: coarse)").matches), true, "the touch page is a coarse pointer, as the owner's laptop is");
+const touchBar = await touch.locator(".art-bar").boundingBox();
+assert.ok(touchBar && touchBar.height <= 46, `on a touchscreen the bar is still one row, not ${touchBar?.height}px`);
+if (process.env.MAGNUS_SHOTS) await touch.screenshot({ path: join(process.env.MAGNUS_SHOTS, "editor-word-touch.png") });
 await tf.locator("h1").selectText();
 await touch.locator('.art-format [data-fmt="italic"]').tap();
 assert.match(await tf.locator("h1").innerHTML(), /<(i|em)>Plan<\/(i|em)>/, "a tap on the bar formats the selected words");

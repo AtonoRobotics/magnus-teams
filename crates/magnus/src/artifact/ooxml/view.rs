@@ -64,6 +64,11 @@ impl<'a> Zip<'a> {
     }
 
     pub(super) fn text(&self, name: &str) -> Option<String> {
+        self.bytes(name).map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+
+    /// A part's bytes, as stored or deflated.
+    pub(super) fn bytes(&self, name: &str) -> Option<Vec<u8>> {
         let (_, method, size, local) = self.entries.iter().find(|e| e.0 == name)?;
         let b = self.bytes;
         let start = local + 30 + u16_at(b, local + 26)? as usize + u16_at(b, local + 28)? as usize;
@@ -76,7 +81,7 @@ impl<'a> Zip<'a> {
             }
             _ => return None,
         }
-        (out.len() <= MAX_PART_BYTES).then(|| String::from_utf8_lossy(&out).into_owned())
+        (out.len() <= MAX_PART_BYTES).then_some(out)
     }
 }
 

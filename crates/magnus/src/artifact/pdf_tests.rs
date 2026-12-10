@@ -7,11 +7,11 @@ fn run(text: &str) -> Run {
 fn doc() -> Word {
     Word {
         blocks: vec![
-            Block::Heading { level: 1, runs: vec![run("Route sheet (day 1)")] },
-            Block::Para { runs: vec![run("Pick up at "), Run { text: "Reno".into(), bold: true, ..Run::default() }, run(" by 7:00.")] },
+            Block::heading(1, vec![run("Route sheet (day 1)")]),
+            Block::para(vec![run("Pick up at "), Run { text: "Reno".into(), bold: true, ..Run::default() }, run(" by 7:00.")]),
             Block::Item { ordered: true, level: 0, runs: vec![run("Load")] },
             Block::Item { ordered: true, level: 0, runs: vec![run("Drive")] },
-            Block::Table { rows: vec![vec![vec![run("Stop")], vec![run("Window")]], vec![vec![run("Sparks")], vec![run("8–9")]]] },
+            Block::table(vec![vec![vec![run("Stop")], vec![run("Window")]], vec![vec![run("Sparks")], vec![run("8–9")]]]),
             Block::Rule,
         ],
     }
@@ -35,7 +35,7 @@ fn a_document_is_written_as_a_pdf_and_reads_back() {
 /// A long document runs onto more pages.
 #[test]
 fn a_long_document_runs_onto_more_pages() {
-    let long = Word { blocks: (0..120).map(|i| Block::Para { runs: vec![run(&format!("Line {i} of the route notes."))] }).collect() };
+    let long = Word { blocks: (0..120).map(|i| Block::para(vec![run(&format!("Line {i} of the route notes."))])).collect() };
     let text = String::from_utf8_lossy(&write("Notes", &long)).into_owned();
     let count: usize = text.split("/Count ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
     assert!(count >= 3, "{count} pages");
@@ -46,4 +46,19 @@ fn a_long_document_runs_onto_more_pages() {
 fn a_run_that_starts_mid_word_stays_in_it() {
     let ws = words(&[run("pre"), Run { text: "fix".into(), bold: true, ..Run::default() }, run(" and more")], false, false);
     assert_eq!(ws.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["pre", "\u{0}fix", "and", "more"]);
+}
+
+/// A polished document's PDF draws its colours, shading and picture, and
+/// reads back as the document.
+#[test]
+fn a_pdf_draws_colours_shading_and_pictures() {
+    let w = crate::artifact::ooxml::word::tests::polished();
+    let pdf = write("Retreat", &w);
+    assert_eq!(read(&pdf), Some(w));
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/XObject << /Im1 ") && text.contains("/Subtype /Image /Width 40 /Height 20 /ColorSpace /DeviceRGB"), "the picture is an image");
+    assert!(text.contains("/SMask "), "its transparency is kept");
+    assert!(text.contains("/Im1 Do"), "the picture is drawn");
+    assert!(text.contains("0.122 0.306 0.475 rg"), "the heading's colour is drawn");
+    assert!(text.contains("0.918 0.949 0.984 rg"), "the shaded paragraph's colour is drawn");
 }

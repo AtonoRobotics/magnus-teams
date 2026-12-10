@@ -179,11 +179,25 @@ textarea.art-source { width: 100%; min-height: 60vh; font: 13px/1.5 var(--mono, 
 .art-format [data-fmt="italic"] { font-style: italic; }
 .art-format [data-fmt="strikeThrough"] { text-decoration: line-through; }
 .art-format [data-fmt="underline"] { text-decoration: underline; }
-.art-insert { position: relative; }
-.art-insert > summary { list-style: none; cursor: pointer; min-width: 26px; line-height: 26px; text-align: center; border-radius: 4px; color: var(--fg); font-size: 15px; }
-.art-insert > summary::-webkit-details-marker { display: none; }
-.art-insert > .art-menu { left: 0; right: auto; min-width: 160px; }
-.art-insert .art-menu button { text-align: left; padding: 6px 8px; }
+.art-insert, .art-align { position: relative; }
+.art-insert > summary, .art-align > summary { list-style: none; cursor: pointer; min-width: 26px; line-height: 26px; text-align: center; border-radius: 4px; color: var(--fg); font-size: 15px; }
+.art-insert > summary::-webkit-details-marker, .art-align > summary::-webkit-details-marker { display: none; }
+.art-insert > .art-menu, .art-align > .art-menu { left: 0; right: auto; min-width: 160px; }
+.art-insert .art-menu button, .art-align .art-menu button { text-align: left; padding: 6px 8px; }
+.art-style { height: 26px; max-width: 108px; padding: 0 4px; border: 0; border-radius: 4px; background: none; color: var(--fg); font-size: 13px; cursor: pointer; }
+.art-style:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.art-swatch { position: relative; display: inline-flex; margin: 0; align-items: center; justify-content: center; min-width: 26px; height: 26px; border-radius: 4px; color: var(--fg); font-size: 13px; font-weight: 600; cursor: pointer; }
+.art-swatch:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.art-swatch > span { border-bottom: 3px solid #C00000; line-height: 1.1; }
+.art-swatch > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
+.art-menu .art-swatch { justify-content: flex-start; height: auto; font-weight: 400; }
+.art-menu .art-swatch > span { border-bottom-color: #FFE699; }
+@media (pointer: coarse) {
+  /* Touch: one row still, each control a comfortable 34px, not the 44px that wrapped the bar. */
+  .art-bar :is(button, summary, .art-swatch) { min-width: 34px; min-height: 34px; }
+  .art-bar .art-style { height: 34px; min-height: 34px; min-width: 0; }
+  .art-bar summary { line-height: 34px; }
+}
 .art-link { display: inline-flex; gap: 4px; }
 .art-link[hidden] { display: none; }
 .art-link input { min-width: 160px; }

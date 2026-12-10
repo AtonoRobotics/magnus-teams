@@ -134,7 +134,7 @@ assert.equal(scope.location.hash, "#/chat/c1", "it stays in the chat");
 // Formatting, as a word processor has it (owner, 2026-12-06: "formatting
 // and full features like claude"): the bar shows while it is open to edit,
 // and each button acts on the page in the frame.
-for (const tool of ["Heading 1", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Underline (Ctrl+U)", "Bulleted list", "Numbered list", "Quote", "Code block", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
+for (const tool of ["Paragraph style", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Text colour", "Alignment", "Underline (Ctrl+U)", "Highlight the selected words", "Shade the paragraph, as a callout", "Insert a picture", "Bulleted list", "Numbered list", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
 const fv = await Artifacts.view("a1");
 const fsite = el(); fv.after(fsite);
 const bar = fsite.found[".art-format"];
@@ -142,8 +142,8 @@ assert.equal(bar.hidden, false, "the bar shows");
 open(fsite);
 const press = k => bar.listeners.click({ target: { closest: () => ({ hasAttribute: () => false, getAttribute: () => k }) } });
 fsite.found["iframe.composed"].contentDocument = { ...frameDoc(), execCommand: (c, _, v) => commands.push([c, v]) };
-press("h2"); press("bold"); press("ul"); press("table");
-assert.deepEqual(commands.slice(-4).map(c => c[0]), ["formatBlock", "bold", "insertUnorderedList", "insertHTML"]);
+press("bold"); press("insertUnorderedList"); press("justifyCenter"); press("table");
+assert.deepEqual(commands.filter(c => c[0] !== "styleWithCSS").slice(-4).map(c => c[0]), ["bold", "insertUnorderedList", "justifyCenter", "insertHTML"]);
 assert.match(commands.at(-1)[1], /<table>/);
 
 // Its versions, stepped through and restored, as Claude's are.
@@ -172,7 +172,7 @@ scope.Server.artifacts.get = async () => ({ artifact: { id: "a4", title: "Budget
 const xl = el();
 const xv = await Artifacts.view("a4");
 xv.after(xl);
-assert.ok(xv.body.includes('aria-label="Add a row below"') && xv.body.includes('aria-label="Add a sheet"') && !xv.body.includes("Heading 1"), "a spreadsheet's bar is its own");
+assert.ok(xv.body.includes('aria-label="Add a row below"') && xv.body.includes('aria-label="Add a sheet"') && !xv.body.includes("Paragraph style"), "a spreadsheet's bar is its own");
 assert.ok(xv.body.includes("Download the spreadsheet"));
 open(xl);
 const xbar = xl.found[".art-format"];
@@ -180,7 +180,7 @@ const xpress = k => xbar.listeners.click({ target: { closest: () => ({ hasAttrib
 const before = commands.length;
 xpress("row"); xpress("undo");
 assert.deepEqual(sheetsActed, ["row", "undo"], "the sheet's own tools act on its page");
-assert.deepEqual(commands.slice(before).map(c => c[0]), ["undo"], "a tool it does not own falls to the page's commands");
+assert.deepEqual(commands.slice(before).map(c => c[0]).filter(c => c !== "styleWithCSS"), ["undo"], "a tool it does not own falls to the page's commands");
 type(xl, "<td>Item</td><td>Price</td>");
 await click(xl, "save");
 assert.deepEqual(json(writes.at(-1)), { base: version - 1, sheet: { sheets: [{ name: "Costs", rows: [["Item", "Price"]] }] } }, "saved as the spreadsheet's sheets, never as Markdown");

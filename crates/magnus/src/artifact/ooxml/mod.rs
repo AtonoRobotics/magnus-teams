@@ -9,6 +9,7 @@
 mod chart;
 mod docx;
 pub mod markup;
+pub mod media;
 mod parts;
 pub mod sheet;
 pub mod slides;
@@ -40,11 +41,12 @@ pub(crate) fn rels(items: &[(&str, String)]) -> String {
 
 /// A zip with nothing compressed, which every reader accepts. Names are
 /// marked UTF-8 (general purpose bit 11).
-pub(crate) fn zip(entries: &[(String, String)]) -> Vec<u8> {
+pub(crate) fn zip<B: AsRef<[u8]>>(entries: &[(String, B)]) -> Vec<u8> {
     let (mut out, mut central, count) = (Vec::new(), Vec::new(), entries.len() as u16);
     for (name, body) in entries {
+        let body = body.as_ref();
         let offset = out.len() as u32;
-        let crc = crc32fast::hash(body.as_bytes());
+        let crc = crc32fast::hash(body);
         let size = body.len() as u32;
         let shared = |sig: &[u8], extra: &[u8], to: &mut Vec<u8>| {
             to.extend_from_slice(sig);
@@ -58,7 +60,7 @@ pub(crate) fn zip(entries: &[(String, String)]) -> Vec<u8> {
         };
         shared(&[0x50, 0x4b, 3, 4], &[], &mut out);
         out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(body.as_bytes());
+        out.extend_from_slice(body);
         shared(&[0x50, 0x4b, 1, 2], &[20, 0], &mut central);
         central.extend_from_slice(&[0; 10]);
         central.extend_from_slice(&offset.to_le_bytes());
@@ -94,7 +96,7 @@ pub(crate) mod tests {
             let body_at = local + 30 + u16_at(local + 26) + u16_at(local + 28);
             let body = &bytes[body_at..body_at + size];
             assert_eq!(crc32fast::hash(body) as usize, crc, "{name}'s checksum");
-            out.insert(name, String::from_utf8(body.to_vec()).unwrap());
+            out.insert(name, String::from_utf8_lossy(body).into_owned());
             at += 46 + name_len;
         }
         out

@@ -49,7 +49,7 @@ pub fn word_of(text: &str) -> Word {
     let mut para: Vec<String> = vec![];
     let flush = |para: &mut Vec<String>, out: &mut Vec<Block>| {
         if !para.is_empty() {
-            out.push(Block::Para { runs: runs(&para.join(" ")) });
+            out.push(Block::para(runs(&para.join(" "))));
             para.clear();
         }
     };
@@ -68,7 +68,7 @@ pub fn word_of(text: &str) -> Word {
             flush(&mut para, &mut out);
         } else if let Some((n, h)) = heading(t) {
             flush(&mut para, &mut out);
-            out.push(Block::Heading { level: n, runs: runs(&h) });
+            out.push(Block::heading(n, runs(&h)));
         } else if is_rule(t) {
             flush(&mut para, &mut out);
             out.push(Block::Rule);
@@ -81,7 +81,7 @@ pub fn word_of(text: &str) -> Word {
                 }
                 lines.next();
             }
-            out.push(Block::Table { rows: rows.iter().map(|r| r.iter().map(|c| runs(c)).collect()).collect() });
+            out.push(Block::table(rows.iter().map(|r| r.iter().map(|c| runs(c)).collect()).collect()));
         } else if let Some(q) = t.strip_prefix('>') {
             flush(&mut para, &mut out);
             let q = q.trim();
@@ -195,16 +195,16 @@ fn ui(c: &Value, out: &mut Vec<Block>) {
     }
     let Some(o) = c.as_object() else {
         if let Some(s) = c.as_str() {
-            out.push(Block::Para { runs: runs(s) });
+            out.push(Block::para(runs(s)));
         }
         return;
     };
     let words = |v: &Value| v.as_str().map(String::from).or_else(|| v.as_number().map(ToString::to_string));
     if let Some(t) = o.get("title").and_then(words) {
-        out.push(Block::Para { runs: vec![Run { text: t, bold: true, ..Run::default() }] });
+        out.push(Block::para(vec![Run { text: t, bold: true, ..Run::default() }]));
     }
     if let (Some(label), Some(value)) = (o.get("label").and_then(words), o.get("value").and_then(words)) {
-        out.push(Block::Para { runs: runs(&format!("{label}: **{value}**")) });
+        out.push(Block::para(runs(&format!("{label}: **{value}**"))));
     }
     let rows: Option<Vec<Vec<String>>> = o.get("rows").and_then(Value::as_array).map(|rows| {
         let line = |r: &Value| r.as_array().map_or_else(|| words(r).into_iter().collect(), |cells| cells.iter().map(|x| words(x).unwrap_or_else(|| x.to_string())).collect());
@@ -212,7 +212,7 @@ fn ui(c: &Value, out: &mut Vec<Block>) {
         (!head.is_empty()).then_some(head).into_iter().chain(rows.iter().map(line)).collect()
     });
     if let Some(rows) = rows.filter(|r| !r.is_empty()) {
-        out.push(Block::Table { rows: rows.iter().map(|r| r.iter().map(|c| runs(c)).collect()).collect() });
+        out.push(Block::table(rows.iter().map(|r| r.iter().map(|c| runs(c)).collect()).collect()));
     }
     for (k, v) in o {
         match (k.as_str(), v) {
@@ -222,7 +222,7 @@ fn ui(c: &Value, out: &mut Vec<Block>) {
                     out.push(Block::Item { ordered: false, level: 0, runs: runs(i) });
                 }
             }
-            (_, Value::String(s)) => out.push(Block::Para { runs: runs(s) }),
+            (_, Value::String(s)) => out.push(Block::para(runs(s))),
             (_, Value::Array(a)) => a.iter().for_each(|x| ui(x, out)),
             (_, Value::Object(_)) => ui(v, out),
             _ => {}
@@ -266,12 +266,12 @@ pub fn inline(runs: &[Run]) -> String {
 /// One block written in the markup.
 pub fn block_markup(b: &Block) -> String {
     match b {
-        Block::Heading { level, runs } => format!("{} {}", "#".repeat(usize::from(*level)), inline(runs)),
-        Block::Para { runs } => inline(runs),
+        Block::Heading { level, runs, .. } => format!("{} {}", "#".repeat(usize::from(*level)), inline(runs)),
+        Block::Para { runs, .. } => inline(runs),
         Block::Item { ordered, level, runs } => format!("{}{} {}", "  ".repeat(usize::from(*level)), if *ordered { "1." } else { "-" }, inline(runs)),
         Block::Quote { runs } => format!("> {}", inline(runs)),
         Block::Code { lines } => format!("```\n{}\n```", lines.join("\n")),
-        Block::Table { rows } => {
+        Block::Table { rows, .. } => {
             let line = |r: &Vec<Vec<Run>>| format!("| {} |", r.iter().map(|c| inline(c).replace('|', "\\|")).collect::<Vec<_>>().join(" | "));
             let mut lines: Vec<String> = rows.iter().map(line).collect();
             if let Some(first) = rows.first() {
@@ -281,6 +281,7 @@ pub fn block_markup(b: &Block) -> String {
         }
         Block::Rule => "---".into(),
         Block::Chart { .. } => "[chart]".into(),
+        Block::Image { caption, .. } => format!("[image{}]", caption.as_deref().map(|c| format!(": {c}")).unwrap_or_default()),
     }
 }
 

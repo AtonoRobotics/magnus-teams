@@ -11,7 +11,7 @@ use super::{Body, Format, Kind, Wrote};
 use crate::api::err;
 use crate::extract::Caller;
 use crate::kernel::Kernel;
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -23,10 +23,14 @@ use std::sync::Arc;
 
 type K = State<Arc<Kernel>>;
 
+/// The largest artifact the app sends: a document with several pictures,
+/// each up to `media::MAX_IMAGE_BYTES`, as base64.
+const MAX_BODY_BYTES: usize = 64 << 20;
+
 pub fn router() -> Router<Arc<Kernel>> {
     Router::new()
-        .route("/v1/artifacts", get(list).post(make))
-        .route("/v1/artifacts/{id}", get(one).put(write).delete(remove))
+        .route("/v1/artifacts", get(list).post(make).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)))
+        .route("/v1/artifacts/{id}", get(one).put(write).delete(remove).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)))
         .route("/v1/artifacts/{id}/versions/{n}", get(version))
         .route("/v1/artifacts/{id}/file", get(file))
         .merge(super::exports::router())

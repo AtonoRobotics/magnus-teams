@@ -7,14 +7,14 @@ pub(crate) const PLAN: &str = "# Logistics pilot\n\nA plan for **two weeks** wit
 fn markdown_reads_as_blocks() {
     let b = word_of(PLAN).blocks;
     let r = |t: &str| vec![Run { text: t.into(), ..Run::default() }];
-    assert_eq!(b[0], Block::Heading { level: 1, runs: r("Logistics pilot") });
-    assert!(matches!(&b[1], Block::Para { runs } if runs.iter().any(|x| x.bold && x.text == "two weeks")));
+    assert_eq!(b[0], Block::heading(1, r("Logistics pilot")));
+    assert!(matches!(&b[1], Block::Para { runs, .. } if runs.iter().any(|x| x.bold && x.text == "two weeks")));
     assert_eq!(b[3], Block::Item { ordered: true, level: 0, runs: r("Book trucks") });
     assert_eq!(b[5], Block::Item { ordered: false, level: 1, runs: r("morning slot") });
     assert!(b.contains(&Block::Quote { runs: r("Start small.") }), "the callout's marker is not words: {b:?}");
-    assert!(b.contains(&Block::Table { rows: vec![vec![r("Week"), r("Goal")], vec![r("1"), r("Routes <ready>")]] }), "{b:?}");
+    assert!(b.contains(&Block::table(vec![vec![r("Week"), r("Goal")], vec![r("1"), r("Routes <ready>")]])), "{b:?}");
     assert!(b.contains(&Block::Rule) && b.contains(&Block::Code { lines: vec!["let x = 1;".into()] }), "{b:?}");
-    assert!(matches!(b.last(), Some(Block::Table { rows }) if rows[0][0][0].text == "Name"), "the magnus-ui table is a table: {b:?}");
+    assert!(matches!(b.last(), Some(Block::Table { rows, .. }) if rows[0][0][0].text == "Name"), "the magnus-ui table is a table: {b:?}");
 }
 
 #[test]

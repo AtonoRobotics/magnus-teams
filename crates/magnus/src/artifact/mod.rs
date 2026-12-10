@@ -13,6 +13,7 @@ pub(crate) mod exports;
 pub(crate) mod ooxml;
 mod page;
 pub(crate) mod pdf;
+mod pictures;
 mod redo;
 mod routes;
 mod store;

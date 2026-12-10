@@ -4,7 +4,8 @@
 //! (decisions/2026-12-06-magnus-writes-its-files.md). The blocks are kept in
 //! the file too, so a PDF Magnus made reads back as the document it is and
 //! is changed as that, not as text pulled out of the pages.
-use super::ooxml::word::{Block, Run};
+use super::ooxml::media::{self, PdfImage, PIXELS_PER_INCH};
+use super::ooxml::word::{Align, Block, Run};
 use super::ooxml::Word;
 use crate::ui::deck::pdf_text;
 
@@ -19,6 +20,10 @@ const CELL_PAD_PT: f32 = 4.0;
 const LEADING: f32 = 1.35;
 /// Space after a block, as a multiple of its font size.
 const AFTER: f32 = 0.6;
+/// Points in an inch.
+const POINTS_PER_INCH: f32 = 72.0;
+/// The room a shaded paragraph's colour reaches past its words.
+const FILL_PAD_PT: f32 = 6.0;
 /// The dictionary that holds a PDF's document, so it reads back.
 const DOC_MARK: &[u8] = b"/Type /MagnusDoc /Length ";
 
@@ -33,12 +38,23 @@ fn heading_size(level: u8) -> f32 {
 
 /// A word as it is set: its text and look. One that starts with NUL
 /// continues the word before it, with no space between.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Piece {
     text: String,
     font: &'static str,
     underline: bool,
     link: bool,
+    /// Its own colour, and the colour behind it, as red, green and blue.
+    colour: Option<(f32, f32, f32)>,
+    back: Option<(f32, f32, f32)>,
+    /// Its own size in points, over the block's.
+    size: Option<f32>,
+}
+
+impl Piece {
+    fn plain(text: String, font: &'static str) -> Piece {
+        Piece { text, font, ..Piece::default() }
+    }
 }
 
 /// Helvetica's average width per point of size, by face; Courier's is fixed.
@@ -48,7 +64,7 @@ fn width(w: &Piece, size: f32) -> f32 {
         "F2" | "F4" => 0.56,
         _ => 0.5,
     };
-    w.text.chars().count() as f32 * per * size
+    w.text.chars().count() as f32 * per * w.size.unwrap_or(size)
 }
 
 fn font_of(r: &Run, base_bold: bool, base_italic: bool) -> &'static str {
@@ -72,7 +88,15 @@ fn words(runs: &[Run], bold: bool, italic: bool) -> Vec<Piece> {
             if piece.is_empty() {
                 continue;
             }
-            let w = Piece { text: piece.to_string(), font: font_of(r, bold, italic), underline: r.underline, link: r.link.is_some() };
+            let w = Piece {
+                text: piece.to_string(),
+                font: font_of(r, bold, italic),
+                underline: r.underline,
+                link: r.link.is_some(),
+                colour: r.color.as_deref().and_then(media::rgb),
+                back: r.highlight.as_deref().and_then(media::rgb),
+                size: r.size,
+            };
             // A run that starts mid-word (a bold letter) stays in its word.
             let glued = i == 0 && !apart && !out.is_empty();
             out.push(if glued { Piece { text: format!("\u{0}{}", w.text), ..w } } else { w });
@@ -89,11 +113,13 @@ struct Pages {
     done: Vec<Vec<u8>>,
     now: Vec<u8>,
     y: f32,
+    /// The pictures drawn, /Im1 on, each written once.
+    images: Vec<PdfImage>,
 }
 
 impl Pages {
     fn new() -> Pages {
-        Pages { done: vec![], now: vec![], y: PAGE_HEIGHT_PT - MARGIN_PT }
+        Pages { done: vec![], now: vec![], y: PAGE_HEIGHT_PT - MARGIN_PT, images: vec![] }
     }
 
     /// Room for `h` more points down the page, starting a new one if not.
@@ -104,13 +130,21 @@ impl Pages {
         }
     }
 
+    /// A box filled with a colour.
+    fn fill(&mut self, (r, g, b): (f32, f32, f32), x: f32, y: f32, w: f32, h: f32) {
+        self.now.extend_from_slice(format!("{r:.3} {g:.3} {b:.3} rg {x:.1} {y:.1} {w:.1} {h:.1} re f\n").as_bytes());
+    }
+
     fn put(&mut self, w: &Piece, x: f32, y: f32, size: f32, grey: bool) {
-        let colour = if w.link {
-            "0.16 0.32 0.75 rg"
-        } else if grey {
-            "0.35 0.35 0.38 rg"
-        } else {
-            "0 0 0 rg"
+        let size = w.size.unwrap_or(size);
+        if let Some(back) = w.back {
+            self.fill(back, x - 1.0, y - size * 0.25, width(w, size) + 2.0, size * 1.15);
+        }
+        let colour = match w.colour {
+            Some((r, g, b)) => format!("{r:.3} {g:.3} {b:.3} rg"),
+            None if w.link => "0.16 0.32 0.75 rg".into(),
+            None if grey => "0.35 0.35 0.38 rg".into(),
+            None => "0 0 0 rg".into(),
         };
         self.now.extend_from_slice(format!("{colour} BT /{} {size:.1} Tf {x:.1} {y:.1} Td (", w.font).as_bytes());
         self.now.extend(pdf_text(w.text.trim_start_matches('\u{0}')));
@@ -121,14 +155,36 @@ impl Pages {
         }
     }
 
-    /// Words set in lines between `left` and `right`, from the current y.
+    /// Words set in lines between `left` and `right`, from the current y,
+    /// placed as `align` says, on `fill` if given.
     fn flow(&mut self, ws: &[Piece], left: f32, right: f32, size: f32, grey: bool) {
+        self.flow_as(ws, left, right, size, grey, None, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn flow_as(&mut self, ws: &[Piece], left: f32, right: f32, size: f32, grey: bool, align: Option<Align>, fill: Option<(f32, f32, f32)>) {
         let space = size * 0.28;
         let lines = lines_of(ws, right - left, size, space);
-        for line in lines {
-            self.room(size * LEADING);
-            self.y -= size * LEADING;
-            let mut x = left;
+        let count = lines.len();
+        if let Some(c) = fill {
+            self.room(size * LEADING + FILL_PAD_PT);
+            self.fill(c, left - FILL_PAD_PT, self.y - FILL_PAD_PT, right - left + 2.0 * FILL_PAD_PT, FILL_PAD_PT);
+            self.y -= FILL_PAD_PT;
+        }
+        for (n, line) in lines.into_iter().enumerate() {
+            let tall = line.iter().map(|w| w.size.unwrap_or(size)).fold(size, f32::max) * LEADING;
+            self.room(tall);
+            if let Some(c) = fill {
+                let pad = if n + 1 == count { FILL_PAD_PT } else { 0.0 };
+                self.fill(c, left - FILL_PAD_PT, self.y - tall - pad, right - left + 2.0 * FILL_PAD_PT, tall + pad);
+            }
+            self.y -= tall;
+            let used: f32 = line.iter().map(|w| width(w, size) + space).sum::<f32>() - space;
+            let mut x = match align {
+                Some(Align::Center) => left + (right - left - used).max(0.0) / 2.0,
+                Some(Align::Right) => right - used,
+                _ => left,
+            };
             for w in line {
                 let glued = w.text.starts_with('\u{0}');
                 if glued {
@@ -140,15 +196,38 @@ impl Pages {
         }
     }
 
+    /// A picture across `width` points at most, placed as `align` says.
+    fn image(&mut self, src: &str, width_in: Option<f32>, align: Option<Align>, left: f32, right: f32) {
+        let Some(img) = media::of_url(src).ok().and_then(|(_, b)| media::pdf_image(&b)) else { return };
+        let room = right - left;
+        let natural = width_in.unwrap_or(img.width as f32 / PIXELS_PER_INCH) * POINTS_PER_INCH;
+        let mut w = natural.min(room);
+        let mut h = w * img.height as f32 / img.width as f32;
+        let page = PAGE_HEIGHT_PT - 2.0 * MARGIN_PT;
+        if h > page {
+            (w, h) = (w * page / h, page);
+        }
+        self.room(h);
+        self.y -= h;
+        let x = match align {
+            Some(Align::Center) => left + (room - w) / 2.0,
+            Some(Align::Right) => right - w,
+            _ => left,
+        };
+        self.images.push(img);
+        self.now.extend_from_slice(format!("q {w:.1} 0 0 {h:.1} {x:.1} {:.1} cm /Im{} Do Q\n", self.y, self.images.len()).as_bytes());
+        self.y -= BODY_SIZE_PT * AFTER;
+    }
+
     fn rule(&mut self, x0: f32, x1: f32, y: f32) {
         self.now.extend_from_slice(format!("0.75 w 0.6 0.6 0.6 RG {x0:.1} {y:.1} m {x1:.1} {y:.1} l S 0 0 0 RG\n").as_bytes());
     }
 
-    fn finish(mut self) -> Vec<Vec<u8>> {
+    fn finish(mut self) -> (Vec<Vec<u8>>, Vec<PdfImage>) {
         if !self.now.is_empty() || self.done.is_empty() {
             self.done.push(self.now);
         }
-        self.done
+        (self.done, self.images)
     }
 }
 
@@ -171,7 +250,9 @@ fn lines_of(ws: &[Piece], room: f32, size: f32, space: f32) -> Vec<Vec<Piece>> {
     lines
 }
 
-fn table(p: &mut Pages, rows: &[Vec<Vec<Run>>]) {
+fn table(p: &mut Pages, rows: &[Vec<Vec<Run>>], header: Option<&str>) {
+    let head_fill = header.and_then(media::rgb);
+    let white = header.is_some_and(media::dark);
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
     let col = (PAGE_WIDTH_PT - 2.0 * MARGIN_PT) / cols as f32;
     let size = BODY_SIZE_PT - 1.0;
@@ -184,12 +265,17 @@ fn table(p: &mut Pages, rows: &[Vec<Vec<Run>>]) {
         let top = p.y;
         for (c, lines) in cells.iter().enumerate() {
             let x = MARGIN_PT + c as f32 * col;
+            if let Some(c) = head_fill.filter(|_| r == 0) {
+                p.fill(c, x, top - tall, col, tall);
+            }
             p.now.extend_from_slice(format!("0.5 w 0.7 0.7 0.7 RG {x:.1} {:.1} {col:.1} {tall:.1} re S 0 0 0 RG\n", top - tall).as_bytes());
             let mut y = top - CELL_PAD_PT;
             for line in lines {
                 y -= size * LEADING;
                 let mut lx = x + CELL_PAD_PT;
                 for w in line {
+                    let on_dark = Piece { colour: Some((1.0, 1.0, 1.0)), ..w.clone() };
+                    let w = if r == 0 && white && w.colour.is_none() { &on_dark } else { w };
                     p.put(w, lx, y + size * 0.25, size, false);
                     lx += width(w, size) + space;
                 }
@@ -200,8 +286,8 @@ fn table(p: &mut Pages, rows: &[Vec<Vec<Run>>]) {
     p.y -= BODY_SIZE_PT * AFTER;
 }
 
-/// The document laid out as pages: one content stream each.
-fn pages(doc: &Word) -> Vec<Vec<u8>> {
+/// The document laid out as pages, one content stream each, and the pictures they draw.
+fn pages(doc: &Word) -> (Vec<Vec<u8>>, Vec<PdfImage>) {
     let mut p = Pages::new();
     let (left, right) = (MARGIN_PT, PAGE_WIDTH_PT - MARGIN_PT);
     let mut numbers: Vec<u32> = vec![];
@@ -210,14 +296,16 @@ fn pages(doc: &Word) -> Vec<Vec<u8>> {
             numbers.clear();
         }
         match b {
-            Block::Heading { level, runs } => {
+            Block::Heading { level, runs, align } => {
                 let size = heading_size(*level);
                 p.y -= size * 0.4;
-                p.flow(&words(runs, true, false), left, right, size, false);
+                p.flow_as(&words(runs, true, false), left, right, size, false, *align, None);
                 p.y -= size * AFTER * 0.6;
             }
-            Block::Para { runs } => {
-                p.flow(&words(runs, false, false), left, right, BODY_SIZE_PT, false);
+            Block::Para { runs, align, fill } => {
+                let fill = fill.as_deref().and_then(media::rgb);
+                let inset = if fill.is_some() { FILL_PAD_PT } else { 0.0 };
+                p.flow_as(&words(runs, false, false), left + inset, right - inset, BODY_SIZE_PT, false, *align, fill);
                 p.y -= BODY_SIZE_PT * AFTER;
             }
             Block::Item { ordered, level, runs } => {
@@ -232,7 +320,7 @@ fn pages(doc: &Word) -> Vec<Vec<u8>> {
                 };
                 p.room(BODY_SIZE_PT * LEADING);
                 let y = p.y - BODY_SIZE_PT * LEADING;
-                p.put(&Piece { text: mark, font: "F1", underline: false, link: false }, at - INDENT_PT * 0.9, y, BODY_SIZE_PT, false);
+                p.put(&Piece::plain(mark, "F1"), at - INDENT_PT * 0.9, y, BODY_SIZE_PT, false);
                 p.flow(&words(runs, false, false), at, right, BODY_SIZE_PT, false);
                 p.y -= BODY_SIZE_PT * AFTER * 0.4;
             }
@@ -242,14 +330,23 @@ fn pages(doc: &Word) -> Vec<Vec<u8>> {
             }
             Block::Code { lines } => {
                 for l in lines {
-                    let w = Piece { text: l.clone(), font: "F5", underline: false, link: false };
+                    let w = Piece::plain(l.clone(), "F5");
                     p.room(CODE_SIZE_PT * LEADING);
                     p.y -= CODE_SIZE_PT * LEADING;
                     p.put(&w, left + INDENT_PT * 0.5, p.y, CODE_SIZE_PT, false);
                 }
                 p.y -= BODY_SIZE_PT * AFTER;
             }
-            Block::Table { rows } => table(&mut p, rows),
+            Block::Table { rows, header } => table(&mut p, rows, header.as_deref()),
+            Block::Image { src, width, align, caption } => {
+                p.image(src, *width, *align, left, right);
+                if let Some(c) = caption.as_deref().filter(|c| !c.is_empty()) {
+                    let ws = words(&[Run { text: c.to_string(), italic: true, color: Some("#4B5563".into()), ..Run::default() }], false, false);
+                    p.y += BODY_SIZE_PT * AFTER * 0.5;
+                    p.flow_as(&ws, left, right, BODY_SIZE_PT - 2.0, false, *align, None);
+                    p.y -= BODY_SIZE_PT * AFTER;
+                }
+            }
             Block::Rule => {
                 p.room(BODY_SIZE_PT);
                 p.y -= BODY_SIZE_PT * 0.5;
@@ -290,7 +387,7 @@ fn stream(dict: &str, body: &[u8]) -> Vec<u8> {
 
 /// The PDF of a document, its blocks kept in it.
 pub fn write(title: &str, doc: &Word) -> Vec<u8> {
-    let pages = pages(doc);
+    let (pages, images) = pages(doc);
     const FONTS: [&str; 5] = ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique", "Courier"];
     // 1 catalog, 2 pages, 3 info, 4 the document, 5–9 fonts, then a page and its stream each.
     let first_page = 10;
@@ -307,16 +404,39 @@ pub fn write(title: &str, doc: &Word) -> Vec<u8> {
         objects.push(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{f} /Encoding /WinAnsiEncoding >>").into_bytes());
     }
     let fonts = "/F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R";
+    // The pictures follow the pages: each an image, and its transparency after it if it has one.
+    let mut next = first_page + 2 * pages.len();
+    let mut named = String::new();
+    let mut pictures: Vec<Vec<u8>> = vec![];
+    for (i, img) in images.iter().enumerate() {
+        named.push_str(&format!("/Im{} {next} 0 R ", i + 1));
+        let mask = img.alpha.as_ref().map(|_| format!(" /SMask {} 0 R", next + 1)).unwrap_or_default();
+        let dict = format!(
+            "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /{} /BitsPerComponent 8 /Filter /{}{mask} /Length ",
+            img.width, img.height, img.space, img.filter
+        );
+        pictures.push(stream(&dict, &img.data));
+        next += 1;
+        if let Some(a) = &img.alpha {
+            pictures.push(stream(
+                &format!("/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ", img.width, img.height),
+                a,
+            ));
+            next += 1;
+        }
+    }
+    let xobjects = if named.is_empty() { String::new() } else { format!(" /XObject << {named}>>") };
     for (i, content) in pages.iter().enumerate() {
         objects.push(
             format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH_PT} {PAGE_HEIGHT_PT}] /Resources << /Font << {fonts} >> >> /Contents {} 0 R >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH_PT} {PAGE_HEIGHT_PT}] /Resources << /Font << {fonts} >>{xobjects} >> /Contents {} 0 R >>",
                 first_page + 1 + 2 * i
             )
             .into_bytes(),
         );
         objects.push(stream("/Length ", content));
     }
+    objects.extend(pictures);
     assemble(&objects)
 }
 

@@ -136,6 +136,22 @@ async fn picture(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): U
     }
 }
 
+/// What became of a picture `person` had made, by its id: its PNG once it
+/// is made, None while it is being made, Err if it is not theirs or failed.
+pub(crate) fn made_for(k: &Kernel, person: &str, id: &str) -> Result<Option<Vec<u8>>, String> {
+    let theirs = split_id(id).is_some_and(|(run, _)| k.read(|s| s.runs.get(run).is_some_and(|r| r.person == person)));
+    let state = &k.cfg.server.state_dir;
+    match (theirs, png(state, id), failed_marker(state, id)) {
+        (true, Some(_), Some(failed)) if failed.exists() => Err(format!("the image {id} could not be made")),
+        (true, Some(path), _) => match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("the image {id} cannot be read: {e}")),
+        },
+        _ => Err(format!("there is no image {id} made for this person")),
+    }
+}
+
 /// One picture's PNG bytes, from whichever provider `[images]` names.
 async fn make(maker: Maker, model: String, prompt: String, source: Option<String>, premium: bool) -> Result<Vec<u8>> {
     let b64 = match maker {

@@ -32,7 +32,7 @@ pub const ACTIONS: [&str; 6] = [CREATE, UPDATE, docs::EDIT_TOOL, READ, LIST, EXP
 /// The formats Magnus writes.
 const WRITTEN: [Format; 8] = [Format::Docx, Format::Xlsx, Format::Pptx, Format::Pdf, Format::Html, Format::Svg, Format::Csv, Format::Md];
 
-const MADE: &str = "Make an artifact: a file you write, which the person keeps, opens, edits and downloads in the app, version by version. format: docx (Word), xlsx (Excel), pptx (PowerPoint), pdf, html (a web page), svg (a drawing), csv or md. content is the file in its own structure, from which the file is written. docx and pdf: {\"blocks\": [...]}, each block {\"type\": \"heading\", \"level\": 1-6, \"runs\"}, {\"type\": \"para\", \"runs\"}, {\"type\": \"item\", \"ordered\", \"level\": 0-8, \"runs\"}, {\"type\": \"quote\", \"runs\"}, {\"type\": \"code\", \"lines\"}, {\"type\": \"table\", \"rows\": [[runs per cell]]} or {\"type\": \"rule\"}; a run is {\"text\", \"bold\", \"italic\", \"underline\", \"strike\", \"code\", \"link\"}. xlsx: {\"sheets\": [{\"name\", \"rows\": [[cells]]}]}, each cell a string, one starting with = an Excel formula. pptx: {\"slides\": [{\"title\", \"subtitle\", \"items\", \"text\", \"columns\", \"rows\"}]}, its layout following from what it holds. html, svg, csv and md: the file's text as a string.";
+const MADE: &str = "Make an artifact: a file you write, which the person keeps, opens, edits and downloads in the app, version by version. format: docx (Word), xlsx (Excel), pptx (PowerPoint), pdf, html (a web page), svg (a drawing), csv or md. content is the file in its own structure, from which the file is written. docx and pdf: {\"blocks\": [...]}, each block {\"type\": \"heading\", \"level\": 1-6, \"runs\", \"align\"}, {\"type\": \"para\", \"runs\", \"align\", \"fill\"}, {\"type\": \"item\", \"ordered\", \"level\": 0-8, \"runs\"}, {\"type\": \"quote\", \"runs\"}, {\"type\": \"code\", \"lines\"}, {\"type\": \"table\", \"rows\": [[runs per cell]], \"header\"}, {\"type\": \"image\", \"src\", \"width\", \"align\", \"caption\"} or {\"type\": \"rule\"}; a run is {\"text\", \"bold\", \"italic\", \"underline\", \"strike\", \"code\", \"link\", \"color\", \"highlight\", \"size\", \"font\"}. Colours are #RRGGBB: a run's color and highlight, a paragraph's fill (a shaded box), a table's header row. size is in points, font a typeface name, align left, center, right or justify. An image's src is the id image_generate gave (it is waited for), or media:N for the Nth picture already in the document; width is in inches, up to 6.5. xlsx: {\"sheets\": [{\"name\", \"rows\": [[cells]]}]}, each cell a string, one starting with = an Excel formula. pptx: {\"slides\": [{\"title\", \"subtitle\", \"items\", \"text\", \"columns\", \"rows\"}]}, its layout following from what it holds. html, svg, csv and md: the file's text as a string.";
 const UPDATED: &str = "Change an artifact: content is all of it, in the structure artifact_read gives and artifact_create takes, made on version (the one you read). Changes the person made since are merged into a document, spreadsheet, presentation or PDF; a page, drawing or table is replaced whole.";
 const EDITED: &str = "Change a named magnus-ui or magnus-html block of an answer by search and replace: find must appear exactly once in it.";
 const READS: &str = "An artifact's content in its own structure, as artifact_update takes it, with its version.";
@@ -72,7 +72,7 @@ pub(super) fn written(format: Format, title: &str, content: &Value) -> Result<Bo
 /// parts, or a text file's text.
 fn content_of(body: &Body) -> Option<Value> {
     match body.parts() {
-        Some(p) => serde_json::to_value(p).ok().and_then(|v| v.as_object().and_then(|o| o.values().next().cloned())),
+        Some(p) => serde_json::to_value(p).ok().and_then(|v| v.as_object().and_then(|o| o.values().next().cloned())).map(super::pictures::named),
         None => body.format().is_text().then(|| Value::String(body.markup())),
     }
 }
@@ -150,7 +150,11 @@ impl Kernel {
         let Some(format) = input["format"].as_str().and_then(Format::of_ext) else {
             return Ok(refused(format!("format is one of {}", WRITTEN.iter().map(|f| f.ext()).collect::<Vec<_>>().join(", "))));
         };
-        Ok(match written(format, title, &input["content"]) {
+        let content = match self.with_pictures(&run.person, input["content"].clone(), None).await {
+            Ok(c) => c,
+            Err(why) => return Ok(refused(why)),
+        };
+        Ok(match written(format, title, &content) {
             Ok(body) => said(self.artifact_make(Write { person: &run.person, run: Some(run), title: Some(title), body }, Kind::Doc).await?),
             Err(why) => refused(why),
         })
@@ -158,11 +162,20 @@ impl Kernel {
 
     async fn update_called(&self, run: &Run, input: &Value) -> Result<Said> {
         let id = s_id(input);
-        let Some((head, title, format)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.version, a.title.clone(), a.format))) else {
+        let Some((head, title, format, body)) = self.read(|s| s.artifact(&run.person, id).map(|a| (a.version, a.title.clone(), a.format, a.body.clone()))) else {
             return Ok((format!("There is no artifact {id}."), true, None));
         };
         let base = input["version"].as_u64().and_then(|v| u32::try_from(v).ok()).unwrap_or(head);
-        Ok(match written(format, &title, &input["content"]) {
+        // The pictures `media:N` names are the document's own.
+        let before = match body.parts() {
+            Some(Parts::Word(w) | Parts::Pdf(w)) => Some(w),
+            _ => None,
+        };
+        let content = match self.with_pictures(&run.person, input["content"].clone(), before.as_ref()).await {
+            Ok(c) => c,
+            Err(why) => return Ok(refused(why)),
+        };
+        Ok(match written(format, &title, &content) {
             Ok(body) => said(self.artifact_edit(id, base, Write { person: &run.person, run: Some(run), title: None, body }).await?),
             Err(why) => refused(why),
         })
