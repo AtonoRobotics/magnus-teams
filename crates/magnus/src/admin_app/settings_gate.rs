@@ -55,6 +55,7 @@ pub const ADMIN_CHANGES: &[(&str, &str, &str)] = &[
     ("POST", "/v1/slack/workspaces", "slack_workspace_added"),
     ("DELETE", "/v1/slack/workspaces/*", "slack_workspace_removed"),
     ("PUT", "/v1/slack/workspaces/*/report", "slack_report_channel_set"),
+    ("POST", "/v1/connectors/*/share", "connector_published"),
     // The company's context, which enters everyone's runs (onboarding::company).
     ("PUT", "/v1/onboarding/company", "company_context_set"),
 ];
@@ -66,9 +67,18 @@ pub const KILL_SWITCH_ROUTE: &str = "/v1/kill-switch";
 /// or releases: far above `{"engaged": false}`.
 pub const KILL_BODY_MAX_BYTES: usize = 64 * 1024;
 
+fn decode_segment(s: &str) -> Option<String> {
+    percent_encoding::percent_decode_str(s).decode_utf8().ok().map(|c| c.into_owned())
+}
+
 fn matches(pattern: &str, path: &str) -> bool {
-    let (p, q): (Vec<&str>, Vec<&str>) = (pattern.split('/').collect(), path.trim_end_matches('/').split('/').collect());
-    p.len() == q.len() && p.iter().zip(&q).all(|(a, b)| *a == "*" && !b.is_empty() || a == b)
+    let p: Vec<&str> = pattern.split('/').collect();
+    let q: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    p.len() == q.len()
+        && p.iter().zip(q).all(|(a, b)| {
+            let Some(decoded) = decode_segment(b) else { return false };
+            (*a == "*" && !decoded.is_empty()) || decoded == *a
+        })
 }
 
 /// The audit action of an admin change at `method` `path`, when it is one.
@@ -76,8 +86,14 @@ fn matches(pattern: &str, path: &str) -> bool {
 /// a task's own layer is not. The layer is read as `put_policy` reads it.
 pub fn action_of(method: &str, path: &str) -> Option<&'static str> {
     use crate::policy::layers::Layer;
-    if let Some(layer) = path.strip_prefix("/v1/policies/").filter(|_| method == "PUT") {
-        return matches!(Layer::parse(layer.trim_matches('/')), Some(Layer::Org | Layer::Group(_))).then_some("policy_set");
+    if method == "PUT" {
+        let segs: Vec<&str> = path.splitn(4, '/').collect();
+        if segs.len() == 4 && segs[0].is_empty() && decode_segment(segs[1]).as_deref() == Some("v1") && decode_segment(segs[2]).as_deref() == Some("policies") {
+            let Ok(decoded) = percent_encoding::percent_decode_str(segs[3]).decode_utf8() else {
+                return Some("policy_set");
+            };
+            return matches!(Layer::parse(decoded.trim_matches('/')), Some(Layer::Org | Layer::Group(_))).then_some("policy_set");
+        }
     }
     ADMIN_CHANGES.iter().find(|(m, p, _)| *m == method && matches(p, path)).map(|(_, _, a)| *a)
 }
@@ -87,19 +103,17 @@ fn step_up_refused() -> Response {
 }
 
 /// Whether the request may make an admin change now: its session stepped up
-/// within the window, or it carries a key from the server's config file.
-/// Such a key works only on the server itself over its local address
-/// (`api::config_tokens_on_this_machine`), never from the internet the
-/// step-up guards against, and holding it already takes the config file.
+/// within the window, or it carries a key from the server's config file
+/// directly on this host (`api::is_direct_local_plain`).
 fn stepped_up(k: &Kernel, req: &Request) -> bool {
     let cred = crate::api::credential(req.headers());
-    cred.and_then(guard::stepped_up_until).is_some() || cred.is_some_and(|t| k.cfg.person_by_token(t).is_some())
+    cred.and_then(guard::stepped_up_until).is_some() || (cred.is_some_and(|t| k.cfg.person_by_token(t).is_some()) && crate::api::is_direct_local_plain(req))
 }
 
 /// The layer: see the module documentation.
 pub(crate) async fn gate(State(k): State<Arc<Kernel>>, req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
-    let kill = req.method() == Method::POST && path == KILL_SWITCH_ROUTE;
+    let kill = req.method() == Method::POST && matches(KILL_SWITCH_ROUTE, &path);
     let action = action_of(req.method().as_str(), &path);
     if action.is_none() && !kill {
         return next.run(req).await;
@@ -173,9 +187,19 @@ mod tests {
             ("PUT", "/v1/policies/org"),
             ("PUT", "/v1/policies//org/"),
             ("PUT", "/v1/policies/group/eng"),
+            ("PUT", "/v1/policies/%6Frg"),
+            ("PUT", "/v1/policies/group%2Feng"),
+            ("PUT", "/v1/%73ecrets/mail_token"),
+            ("POST", "/v1/connectors/my_app/share"),
+            ("POST", "/v1/connectors/my_app/%73hare"),
         ] {
             assert!(action_of(m, p).is_some(), "{m} {p} changes an admin's settings with no step-up");
         }
+        assert_eq!(action_of("PUT", "/v1/policies/%6Frg"), Some("policy_set"));
+        assert_eq!(action_of("PUT", "/v1/policies/group%2Feng"), Some("policy_set"));
+        assert_eq!(action_of("PUT", "/v1/%73ecrets/mail_token"), Some("secret_set"));
+        assert_eq!(action_of("POST", "/v1/connectors/my_app/share"), Some("connector_published"));
+        assert_eq!(action_of("POST", "/v1/connectors/my_app/%73hare"), Some("connector_published"));
         for (m, p) in [
             ("GET", "/v1/model"),
             ("GET", "/v1/adapters"),

@@ -384,6 +384,9 @@ async fn signed_out(k: &Kernel, actor: &str, person: &str, ended: Vec<String>) -
 async fn end_sessions(State(k): State<Arc<Kernel>>, axum::extract::Path(sub): axum::extract::Path<String>, Body(b): Body<Value>) -> Response {
     let Some(actor) = actor(&b) else { return (StatusCode::BAD_REQUEST, Json(json!({ "error": "name who ends them" }))).into_response() };
     let Some(person) = person_of(&k, &sub) else { return Json(json!({ "ended": 0 })).into_response() };
+    if let Err(r) = k.may_change_account(&actor, &person).await {
+        return people::refused(r);
+    }
     match k.accounts.end_all(&person).await {
         Ok(ended) => signed_out(&k, &actor, &person, ended).await,
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{e:#}") }))).into_response(),
@@ -393,7 +396,13 @@ async fn end_sessions(State(k): State<Arc<Kernel>>, axum::extract::Path(sub): ax
 /// End one of them.
 async fn end_session(State(k): State<Arc<Kernel>>, axum::extract::Path((sub, id)): axum::extract::Path<(String, String)>, Body(b): Body<Value>) -> Response {
     let Some(actor) = actor(&b) else { return (StatusCode::BAD_REQUEST, Json(json!({ "error": "name who ends it" }))).into_response() };
-    let gone = match person_of(&k, &sub) {
+    let person = person_of(&k, &sub);
+    if let Some(person) = person.as_deref() {
+        if let Err(r) = k.may_change_account(&actor, person).await {
+            return people::refused(r);
+        }
+    }
+    let gone = match person {
         Some(person) => k.accounts.end(&person, &id).await.map(|s| s.map(|s| (person, s))),
         None => Ok(None),
     };

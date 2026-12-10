@@ -23,8 +23,64 @@ const START_WAIT_SECS: Duration = Duration::from_secs(15);
 const START_POLL_MS: Duration = Duration::from_millis(30);
 /// How long a replaced adapter process lives on to finish what it has in flight.
 const RETIRE_AFTER_SECS: Duration = Duration::from_secs(600);
-/// The longest an adapter's stream may go without an event.
+/// How long an adapter's stream may go without an event.
 const STREAM_STALL_SECS: Duration = Duration::from_secs(600);
+/// Adapter executables allowed via `PUT /v1/adapters/{id}`.
+const ALLOWED_ADAPTER_BINS: &[&str] = &["magnus-adapter-anthropic", "magnus-adapter-openai"];
+/// Maximum length of an adapter id.
+const MAX_ADAPTER_ID_CHARS: usize = 64;
+
+/// Whether `id` is safe to interpolate into socket and log filenames.
+pub(crate) fn valid_adapter_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_ADAPTER_ID_CHARS && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// Resolve an HTTP `PUT /v1/adapters/{id}` command strictly to an allowlisted
+/// adapter binary living inside `install_dir` (no extra args or symlink escapes).
+pub(crate) fn resolve_adapter_command_in(install_dir: &std::path::Path, command: &[String]) -> std::result::Result<Vec<String>, String> {
+    if command.len() != 1 {
+        return Err("adapter command must contain only the executable name".into());
+    }
+    let raw = command[0].as_str();
+    if raw.is_empty() {
+        return Err("adapter command cannot be empty".into());
+    }
+    let Some(file_name) = std::path::Path::new(raw).file_name().and_then(|s| s.to_str()) else {
+        return Err("adapter command is not an executable name".into());
+    };
+    if !ALLOWED_ADAPTER_BINS.contains(&file_name) {
+        return Err(format!("adapter executable must be one of: {}", ALLOWED_ADAPTER_BINS.join(", ")));
+    }
+    let canon_dir = std::fs::canonicalize(install_dir).map_err(|_| "adapter install directory is unavailable".to_string())?;
+    let candidate = canon_dir.join(file_name);
+    let canon_candidate = std::fs::canonicalize(&candidate).map_err(|_| format!("adapter binary {file_name} is not installed"))?;
+    let meta = std::fs::metadata(&canon_candidate).map_err(|_| format!("adapter binary {file_name} cannot be inspected"))?;
+    if !meta.is_file() || canon_candidate.parent() != Some(canon_dir.as_path()) || canon_candidate.file_name().and_then(|s| s.to_str()) != Some(file_name) {
+        return Err(format!("adapter binary {file_name} must live in {}", canon_dir.display()));
+    }
+    if raw != file_name {
+        let canon_raw = std::fs::canonicalize(std::path::Path::new(raw)).map_err(|_| format!("adapter binary {raw} is not installed"))?;
+        if canon_raw != canon_candidate {
+            return Err(format!("adapter executable must match {}", canon_candidate.display()));
+        }
+    }
+    Ok(vec![canon_candidate.to_string_lossy().into_owned()])
+}
+
+/// Resolve an HTTP adapter command against the server executable's install directory.
+pub(crate) fn resolve_installed_adapter_command(command: &[String]) -> std::result::Result<Vec<String>, String> {
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|_| "cannot locate server executable".to_string())?;
+    let dir = exe.parent().ok_or_else(|| "cannot locate server install directory".to_string())?;
+    #[cfg(test)]
+    if dir.file_name().and_then(|s| s.to_str()) == Some("deps") {
+        if let Some(parent) = dir.parent() {
+            if let Ok(resolved) = resolve_adapter_command_in(parent, command) {
+                return Ok(resolved);
+            }
+        }
+    }
+    resolve_adapter_command_in(dir, command)
+}
 
 pub struct Running {
     pub cfg: config::Adapter,
@@ -91,6 +147,7 @@ impl Adapters {
     }
 
     pub async fn launch(&self, cfg: &config::Adapter) -> Result<Arc<Running>> {
+        anyhow::ensure!(valid_adapter_id(&cfg.id), "invalid adapter id {}", cfg.id);
         anyhow::ensure!(!cfg.command.is_empty(), "adapter {} has no command", cfg.id);
         let gen = self.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let socket = self.dir.join(format!("{}-{}-{gen}.sock", cfg.id, std::process::id()));
@@ -178,11 +235,20 @@ impl Adapters {
     }
 
     fn credential(&self, name: &Option<String>) -> Option<String> {
-        name.as_ref().and_then(|n| self.vault.get(n).ok().flatten()).map(|s| s.expose().to_string())
+        let n = name.as_deref()?;
+        if crate::secret_scope::personal_by_name(n) {
+            tracing::warn!("refusing personal secret {n} for adapter credential");
+            return None;
+        }
+        self.vault.get(n).ok().flatten().map(|s| s.expose().to_string())
     }
 
     fn store_refreshed(&self, name: &Option<String>, value: &str) {
         if let Some(n) = name {
+            if crate::secret_scope::personal_by_name(n) {
+                tracing::warn!("refusing to write refreshed credential to personal secret {n}");
+                return;
+            }
             if let Err(e) = self.vault.put(n, value) {
                 tracing::error!("could not store a refreshed credential for {n}: {e}");
             }
@@ -242,6 +308,7 @@ impl Adapters {
         let r = self.get(id).await?;
         let (settings, cred_name) = Self::split_settings(&r.cfg);
         let name = cred_name.ok_or_else(|| anyhow!("adapter {id} has no credential name in its settings"))?;
+        anyhow::ensure!(!crate::secret_scope::personal_by_name(&name), "{}", crate::secret_scope::REFUSED);
         let mut call = proto::Call::open(&r.socket, Request::AuthComplete { settings, flow, input }).await?;
         match call.next().await? {
             Some(Event::AuthDone { credential }) => {
@@ -453,3 +520,7 @@ mod tests {
         assert_eq!((e.class, e.usage), (ErrorClass::Malformed, Some(usage)), "the cost was dropped with the error");
     }
 }
+
+#[cfg(test)]
+#[path = "adapters_tests.rs"]
+mod extra_tests;

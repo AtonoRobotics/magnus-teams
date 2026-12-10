@@ -189,6 +189,17 @@ async fn mail_invitation(k: &Arc<Kernel>, p: &Person, ws: &str, email: &str, per
 /// the workspace, but cannot sign in to see it, so they get a fresh
 /// invitation by email, whose page only asks for their password.
 async fn no_password_yet(k: &Arc<Kernel>, p: &Person, ws: &str, person: &str, email: &str, already: bool) -> axum::response::Response {
+    // Only someone permitted to manage this account (an owner, or an admin for
+    // a non-admin) may refresh and see an activation link; admin/owner invites
+    // are resent only through Admin > People.
+    let may_manage = k.may_change_account(&format!("person:{}", p.id), person).await.is_ok();
+    let target_admin = match k.person(person) {
+        Some(t) => k.authority(&t).await.administers(),
+        None => false,
+    };
+    if !may_manage || target_admin {
+        return Json(json!({ "added": person, "already": already, "no_password": true, "emailed": false, "mail": k.cfg.mail.is_some() })).into_response();
+    }
     let token = match k.accounts.invite(person, Some(email)).await {
         Ok(t) => t,
         Err(e) => {

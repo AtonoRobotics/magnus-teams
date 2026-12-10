@@ -18,6 +18,7 @@ impl Held {
         DEPTH.with(|d| {
             if d.get() > 0 {
                 NESTED.with(|n| n.set(n.get() + 1));
+                panic!("nested Kernel::read on the same thread (AB-BA deadlock hazard with std::sync::RwLock)");
             }
             d.set(d.get() + 1);
         });

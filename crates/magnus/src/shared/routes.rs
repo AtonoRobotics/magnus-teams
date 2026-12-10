@@ -363,8 +363,11 @@ struct GrantConnector {
 }
 
 async fn grant_connector(State(k): K, Member { person: p, .. }: Member<at::Owner>, Path(ws): Path<String>, Json(b): Json<GrantConnector>) -> ApiResult {
-    if !k.connectors().iter().any(|c| c.name == b.app) {
+    let Some(connector) = k.connectors().into_iter().find(|c| c.name == b.app && c.owner.is_none()) else {
         return refuse(StatusCode::NOT_FOUND, "no such app");
+    };
+    if !crate::policy::may_use_app(&p, &connector) {
+        return refuse(StatusCode::FORBIDDEN, "you do not have access to this app");
     }
     send(&k, &p, Change::Connector { workspace: ws, app: b.app, roles: b.roles }).await?;
     Ok(Json(json!({ "ok": true })).into_response())

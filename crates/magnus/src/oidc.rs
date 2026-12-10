@@ -86,23 +86,28 @@ pub struct Provider {
     cfg: Cfg,
     /// Holds the status client's secret.
     vault: Arc<crate::vault::Vault>,
-    http: reqwest::Client,
+    egress: crate::egress_client::Egress,
     /// For Keycloak's admin API, trusting `status_admin_ca` too.
-    admin_http: reqwest::Client,
+    admin_ca: Option<reqwest::Certificate>,
+    allow_private: bool,
     discovery: tokio::sync::OnceCell<Discovery>,
     pending: Mutex<BTreeMap<String, Pending>>,
     code_flows: Mutex<BTreeMap<String, CodeFlow>>,
 }
 
-/// Only https, except on this machine (for tests and a local provider).
-fn checked(url: &str) -> Result<url::Url> {
+/// Only https, except on this machine when `allow_private` permits it.
+fn checked(url: &str, allow_private: bool) -> Result<url::Url> {
     let u = url::Url::parse(url).with_context(|| format!("{url} is not an address"))?;
-    let local =
-        matches!(u.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback()) || matches!(u.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback()) || u.host_str() == Some("localhost");
-    if u.scheme() != "https" && !(u.scheme() == "http" && local) {
-        bail!("{url} is not https");
+    if !u.username().is_empty() || u.password().is_some() {
+        bail!("{url} cannot carry a username or password");
     }
-    Ok(u)
+    let local = matches!(u.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+        || matches!(u.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback())
+        || u.host_str().is_some_and(|h| h.eq_ignore_ascii_case("localhost"));
+    if u.scheme() == "https" || (allow_private && u.scheme() == "http" && local) {
+        return Ok(u);
+    }
+    bail!("{url} is not https")
 }
 
 /// The claims of an ID token, without checking its signature (see above).
@@ -159,22 +164,34 @@ impl Account {
 }
 
 impl Provider {
-    pub fn new(cfg: Cfg, vault: Arc<crate::vault::Vault>) -> Result<Provider> {
-        checked(&cfg.issuer)?;
-        // No redirects: a 307 from the token endpoint would replay the POST,
-        // password or client secret included, to wherever it points, plain
-        // http among them. Every address used is checked by `checked`.
-        let http = reqwest::Client::builder().timeout(PROVIDER_TIMEOUT_SECS).redirect(reqwest::redirect::Policy::none()).build()?;
+    pub fn new(cfg: Cfg, vault: Arc<crate::vault::Vault>, allow_private: bool) -> Result<Provider> {
+        checked(&cfg.issuer, allow_private)?;
         if let Some(u) = &cfg.status_admin_url {
-            checked(u)?;
+            checked(u, allow_private)?;
         }
-        let mut admin = reqwest::Client::builder().timeout(PROVIDER_TIMEOUT_SECS).redirect(reqwest::redirect::Policy::none());
-        if let Some(ca) = &cfg.status_admin_ca {
-            let pem = std::fs::read(ca).with_context(|| format!("reading status_admin_ca {}", ca.display()))?;
-            admin = admin.add_root_certificate(reqwest::Certificate::from_pem(&pem).with_context(|| format!("{} is not a PEM certificate", ca.display()))?);
+        if let Some(name) = &cfg.status_credential {
+            if crate::secret_scope::personal_by_name(name) {
+                bail!("{}", crate::secret_scope::REFUSED);
+            }
         }
-        let admin_http = admin.build()?;
-        Ok(Provider { cfg, vault, http, admin_http, discovery: tokio::sync::OnceCell::new(), pending: Mutex::new(BTreeMap::new()), code_flows: Mutex::new(BTreeMap::new()) })
+        let admin_ca = match &cfg.status_admin_ca {
+            Some(ca) => {
+                let pem = std::fs::read(ca).with_context(|| format!("reading status_admin_ca {}", ca.display()))?;
+                Some(reqwest::Certificate::from_pem(&pem).with_context(|| format!("{} is not a PEM certificate", ca.display()))?)
+            }
+            None => None,
+        };
+        let egress = crate::egress_client::Egress::new(allow_private, PROVIDER_TIMEOUT_SECS, PROVIDER_TIMEOUT_SECS);
+        Ok(Provider {
+            cfg,
+            vault,
+            egress,
+            admin_ca,
+            allow_private,
+            discovery: tokio::sync::OnceCell::new(),
+            pending: Mutex::new(BTreeMap::new()),
+            code_flows: Mutex::new(BTreeMap::new()),
+        })
     }
 
     pub fn issuer(&self) -> &str {
@@ -186,17 +203,31 @@ impl Provider {
         self.cfg.label.clone().unwrap_or_else(|| url::Url::parse(&self.cfg.issuer).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| self.cfg.issuer.clone()))
     }
 
+    async fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<(reqwest::StatusCode, Value)> {
+        let u = checked(url, self.allow_private)?;
+        let r = self.egress.client_for(&u).await?.post(u).form(form).send().await?;
+        let status = r.status();
+        let b: Value = r.json().await.unwrap_or_default();
+        Ok((status, b))
+    }
+
+    async fn admin_get(&self, u: url::Url, token: &str) -> Result<reqwest::Response> {
+        checked(u.as_str(), self.allow_private)?;
+        Ok(self.egress.client_with_ca(&u, self.admin_ca.clone()).await?.get(u).bearer_auth(token).send().await?)
+    }
+
     async fn discovery(&self) -> Result<&Discovery> {
         self.discovery
             .get_or_try_init(|| async {
-                let url = format!("{}/.well-known/openid-configuration", self.cfg.issuer.trim_end_matches('/'));
-                let d: Discovery = self.http.get(&url).send().await?.error_for_status()?.json().await.with_context(|| format!("read {url}"))?;
+                let url = checked(&format!("{}/.well-known/openid-configuration", self.cfg.issuer.trim_end_matches('/')), self.allow_private)?;
+                let client = self.egress.client_for(&url).await?;
+                let d: Discovery = client.get(url.clone()).send().await?.error_for_status()?.json().await.with_context(|| format!("read {url}"))?;
                 if d.issuer != self.cfg.issuer {
                     bail!("{url} names issuer {}, not {}", d.issuer, self.cfg.issuer);
                 }
-                checked(&d.token_endpoint)?;
+                checked(&d.token_endpoint, self.allow_private)?;
                 for e in [&d.authorization_endpoint, &d.device_authorization_endpoint].into_iter().flatten() {
-                    checked(e)?;
+                    checked(e, self.allow_private)?;
                 }
                 Ok(d)
             })
@@ -281,20 +312,18 @@ impl Provider {
             tracing::warn!("oidc: a sign-in came back from {}, not {}", iss.unwrap_or_default(), d.issuer);
             return Ok(Polled::Failed(format!("The sign-in came back from somewhere other than {}. Start again.", self.label())));
         }
-        let r = self
-            .http
-            .post(&d.token_endpoint)
-            .form(&[
-                ("grant_type", "authorization_code"),
-                ("code", code),
-                ("redirect_uri", f.redirect_uri.as_str()),
-                ("client_id", self.cfg.client_id.as_str()),
-                ("code_verifier", f.verifier.as_str()),
-            ])
-            .send()
+        let (status, b) = self
+            .post_form(
+                &d.token_endpoint,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", code),
+                    ("redirect_uri", f.redirect_uri.as_str()),
+                    ("client_id", self.cfg.client_id.as_str()),
+                    ("code_verifier", f.verifier.as_str()),
+                ],
+            )
             .await?;
-        let status = r.status();
-        let b: Value = r.json().await.unwrap_or_default();
         if !status.is_success() {
             let why = b["error_description"].as_str().or(b["error"].as_str()).unwrap_or(status.as_str()).to_string();
             return Ok(Polled::Failed(format!("{} refused the sign-in: {why}", self.label())));
@@ -331,9 +360,7 @@ impl Provider {
         if let Some(c) = code {
             form.push(("otp", c));
         }
-        let r = self.http.post(&d.token_endpoint).form(&form).send().await?;
-        let status = r.status();
-        let b: Value = r.json().await.unwrap_or_default();
+        let (status, b) = self.post_form(&d.token_endpoint, &form).await?;
         if status.is_success() {
             // The password grant checks the password and an authenticator
             // code, nothing more: a person with a security key, or a step
@@ -406,10 +433,12 @@ impl Provider {
         let (admin, token) = self.status_admin(d).await?;
         let mut u = url::Url::parse(&format!("{admin}/users"))?;
         u.query_pairs_mut().append_pair("username", username).append_pair("exact", "true");
-        let users: Vec<Value> = self.admin_http.get(u).bearer_auth(&token).send().await?.error_for_status()?.json().await?;
+        let users: Vec<Value> = self.admin_get(u, &token).await?.error_for_status()?.json().await?;
         let Some(user) = users.first() else { return Ok(None) };
         let Some(id) = user["id"].as_str() else { return Ok(None) };
-        let creds: Vec<Value> = self.admin_http.get(format!("{admin}/users/{id}/credentials")).bearer_auth(&token).send().await?.error_for_status()?.json().await?;
+        let mut cu = url::Url::parse(&format!("{admin}/users"))?;
+        cu.path_segments_mut().map_err(|_| anyhow!("{admin} is not an address"))?.push(id).push("credentials");
+        let creds: Vec<Value> = self.admin_get(cu, &token).await?.error_for_status()?.json().await?;
         Ok(Some(Account::of(user, &creds)))
     }
 
@@ -423,7 +452,7 @@ impl Provider {
             let (admin, token) = self.status_admin(d).await?;
             let mut u = url::Url::parse(&format!("{admin}/users"))?;
             u.query_pairs_mut().append_pair("email", address).append_pair("exact", "true");
-            let users: Vec<Value> = self.admin_http.get(u).bearer_auth(&token).send().await?.error_for_status()?.json().await?;
+            let users: Vec<Value> = self.admin_get(u, &token).await?.error_for_status()?.json().await?;
             Ok(users.iter().any(|u| u["email"].as_str().is_some_and(|e| e.eq_ignore_ascii_case(address))))
         }
         .await;
@@ -442,13 +471,13 @@ impl Provider {
         let (admin, token) = self.status_admin(d).await?;
         let mut u = url::Url::parse(&format!("{admin}/users"))?;
         u.path_segments_mut().map_err(|_| anyhow!("{admin} is not an address"))?.push(id);
-        let r = self.admin_http.get(u.clone()).bearer_auth(&token).send().await?;
+        let r = self.admin_get(u.clone(), &token).await?;
         if r.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
         let user: Value = r.error_for_status()?.json().await?;
         u.path_segments_mut().map_err(|_| anyhow!("{admin} is not an address"))?.push("credentials");
-        let creds: Vec<Value> = self.admin_http.get(u).bearer_auth(&token).send().await?.error_for_status()?.json().await?;
+        let creds: Vec<Value> = self.admin_get(u, &token).await?.error_for_status()?.json().await?;
         Ok(Some(Account::of(&user, &creds)))
     }
 
@@ -457,14 +486,16 @@ impl Provider {
         let (Some(client), Some(credential)) = (&self.cfg.status_client, &self.cfg.status_credential) else {
             bail!("no status_client is set, so people who use a code can only sign in in the browser")
         };
+        if crate::secret_scope::personal_by_name(credential) {
+            bail!("{}", crate::secret_scope::REFUSED);
+        }
         let secret = self.vault.get(credential)?.ok_or_else(|| anyhow!("the vault holds no secret named {credential}"))?;
         let admin = match d.issuer.split_once("/realms/") {
             Some((base, realm)) => format!("{}/admin/realms/{realm}", self.cfg.status_admin_url.as_deref().map(|u| u.trim_end_matches('/')).unwrap_or(base)),
             None => bail!("{} is not a Keycloak realm, whose admin API says who uses a code", d.issuer),
         };
-        let r = self.http.post(&d.token_endpoint).form(&[("grant_type", "client_credentials"), ("client_id", client.as_str()), ("client_secret", secret.expose())]).send().await?;
-        let status = r.status();
-        let b: Value = r.json().await.unwrap_or_default();
+        checked(&admin, self.allow_private)?;
+        let (status, b) = self.post_form(&d.token_endpoint, &[("grant_type", "client_credentials"), ("client_id", client.as_str()), ("client_secret", secret.expose())]).await?;
         let token = match b["access_token"].as_str() {
             Some(t) if status.is_success() => t.to_string(),
             _ => bail!("the status client could not sign in: {}", b["error_description"].as_str().or(b["error"].as_str()).unwrap_or(status.as_str())),
@@ -479,14 +510,12 @@ impl Provider {
         let endpoint = d.device_authorization_endpoint.as_deref().ok_or_else(|| anyhow!("{} does not offer the device-code grant", self.label()))?;
         let verifier = crate::oauth::random();
         let challenge = crate::oauth::challenge(&verifier);
-        let r = self
-            .http
-            .post(endpoint)
-            .form(&[("client_id", self.cfg.client_id.as_str()), ("scope", self.cfg.scope.as_str()), ("code_challenge", challenge.as_str()), ("code_challenge_method", "S256")])
-            .send()
+        let (status, b) = self
+            .post_form(
+                endpoint,
+                &[("client_id", self.cfg.client_id.as_str()), ("scope", self.cfg.scope.as_str()), ("code_challenge", challenge.as_str()), ("code_challenge_method", "S256")],
+            )
             .await?;
-        let status = r.status();
-        let b: Value = r.json().await.unwrap_or_default();
         if !status.is_success() {
             bail!("{} refused to start a sign-in: {}", self.label(), b["error_description"].as_str().or(b["error"].as_str()).unwrap_or(status.as_str()));
         }
@@ -527,19 +556,17 @@ impl Provider {
             (f.device_code.clone(), f.verifier.clone(), f.app)
         };
         let d = self.discovery().await?;
-        let r = self
-            .http
-            .post(&d.token_endpoint)
-            .form(&[
-                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                ("device_code", device_code.as_str()),
-                ("client_id", self.cfg.client_id.as_str()),
-                ("code_verifier", verifier.as_str()),
-            ])
-            .send()
+        let (status, b) = self
+            .post_form(
+                &d.token_endpoint,
+                &[
+                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                    ("device_code", device_code.as_str()),
+                    ("client_id", self.cfg.client_id.as_str()),
+                    ("code_verifier", verifier.as_str()),
+                ],
+            )
             .await?;
-        let status = r.status();
-        let b: Value = r.json().await.unwrap_or_default();
         let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         if status.is_success() {
             p.remove(flow);
@@ -601,6 +628,10 @@ impl crate::identity::Identity for Provider {
         Provider::in_directory(self, address).await
     }
 }
+
+#[cfg(test)]
+#[path = "oidc_tests.rs"]
+mod egress_tests;
 
 #[cfg(test)]
 mod tests {
@@ -673,7 +704,7 @@ mod tests {
         tokio::spawn(async move { axum::serve(idp, app).await });
         let cfg: Cfg = toml::from_str(&format!("issuer = \"{iss}\"\nclient_id = \"magnus\"")).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let p = Provider::new(cfg, Arc::new(crate::vault::Vault::open(dir.path()).unwrap())).unwrap();
+        let p = Provider::new(cfg, Arc::new(crate::vault::Vault::open(dir.path()).unwrap()), true).unwrap();
         let _ = p.password("alice", "hunter2", None, false).await;
         assert_eq!(stolen.load(Ordering::SeqCst), 0, "the password was resent to where the token endpoint redirected");
     }
@@ -685,7 +716,7 @@ mod tests {
         let iss = "https://id.example/realms/m";
         let cfg: Cfg = toml::from_str(&format!("issuer = \"{iss}\"\nclient_id = \"magnus\"")).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let p = Provider::new(cfg, Arc::new(crate::vault::Vault::open(dir.path()).unwrap())).unwrap();
+        let p = Provider::new(cfg, Arc::new(crate::vault::Vault::open(dir.path()).unwrap()), false).unwrap();
         let d = Discovery { issuer: iss.into(), token_endpoint: format!("{iss}/token"), authorization_endpoint: None, device_authorization_endpoint: None };
         let b64 = |v: &Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string());
         let now = Utc::now();
@@ -723,14 +754,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let vault = Arc::new(crate::vault::Vault::open(dir.path()).unwrap());
         vault.put("status-secret", "s3cret").unwrap();
-        let p = Provider::new(cfg, vault).unwrap();
+        let p = Provider::new(cfg, vault, true).unwrap();
         assert!(p.in_directory("bob@corp.example").await.unwrap());
         assert!(p.in_directory("BOB@corp.example").await.unwrap(), "addresses compare case-blind");
         assert!(!p.in_directory("mallory@evil.example").await.unwrap());
         // No status client, no read: not there, never an error out.
         let cfg: Cfg = toml::from_str(&format!("issuer = \"{iss}\"\nclient_id = \"magnus\"\n")).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let p = Provider::new(cfg, Arc::new(crate::vault::Vault::open(dir.path()).unwrap())).unwrap();
+        let p = Provider::new(cfg, Arc::new(crate::vault::Vault::open(dir.path()).unwrap()), true).unwrap();
         assert!(!p.in_directory("bob@corp.example").await.unwrap());
     }
 
@@ -743,10 +774,14 @@ mod tests {
     }
 
     #[test]
-    fn only_https_except_on_this_machine() {
-        assert!(checked("https://id.example/realms/m").is_ok());
-        assert!(checked("http://127.0.0.1:8080/realms/m").is_ok());
-        assert!(checked("http://localhost:8080/realms/m").is_ok());
-        assert!(checked("http://id.example/realms/m").is_err());
+    fn only_https_except_when_private_networks_allowed() {
+        assert!(checked("https://id.example/realms/m", false).is_ok());
+        assert!(checked("http://127.0.0.1:8080/realms/m", false).is_err());
+        assert!(checked("http://localhost:8080/realms/m", false).is_err());
+        assert!(checked("http://id.example/realms/m", false).is_err());
+        assert!(checked("http://127.0.0.1:8080/realms/m", true).is_ok());
+        assert!(checked("http://localhost:8080/realms/m", true).is_ok());
+        assert!(checked("http://[::1]:8080/realms/m", true).is_ok());
+        assert!(checked("http://id.example/realms/m", true).is_err());
     }
 }

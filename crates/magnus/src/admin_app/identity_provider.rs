@@ -52,11 +52,23 @@ impl Slot {
     /// no longer builds (its secret gone from the vault, say) leaves the
     /// config's in place rather than stopping the server.
     pub fn at_boot(cfg: &Config, s: &crate::state::State, vault: Arc<crate::vault::Vault>) -> anyhow::Result<Slot> {
-        let configured = cfg.sign_in.oidc.clone().map(|o| Provider::new(o, vault.clone())).transpose()?;
+        let configured = match cfg.sign_in.oidc.clone() {
+            Some(o) if o.status_credential.as_deref().is_some_and(|n| crate::secret_scope::personal_in_state(s, n)) => {
+                tracing::error!("configured identity provider status_credential cannot name a personal secret; ignoring");
+                None
+            }
+            Some(o) => Some(Provider::new(o, vault.clone(), true)?),
+            None => None,
+        };
         let p = match &s.org.admin().identity_provider {
             None => configured,
             Some(None) => None,
-            Some(Some(v)) => match oidc_of(v).map_err(anyhow::Error::msg).and_then(|o| Provider::new(o, vault.clone())) {
+            Some(Some(v)) => match oidc_of(v).map_err(anyhow::Error::msg).and_then(|o| {
+                if o.status_credential.as_deref().is_some_and(|n| crate::secret_scope::personal_in_state(s, n)) {
+                    anyhow::bail!("{}", crate::secret_scope::REFUSED);
+                }
+                Provider::new(o, vault.clone(), cfg.web.allow_private_networks)
+            }) {
                 Ok(p) => Some(p),
                 Err(e) => {
                     tracing::error!("the identity provider the owner chose does not build, so the config's is used: {e:#}");
@@ -120,11 +132,14 @@ fn checked(k: &Kernel, b: &Value) -> Result<(Value, Provider), String> {
     let v = settings_of(b)?;
     let o = oidc_of(&v)?;
     if let Some(name) = &o.status_credential {
+        if crate::secret_scope::personal(k, name) {
+            return Err(crate::secret_scope::REFUSED.into());
+        }
         if !matches!(k.vault.get(name), Ok(Some(_))) {
             return Err(format!("The vault holds no secret named {name}."));
         }
     }
-    let p = Provider::new(o, k.vault.clone()).map_err(|e| format!("{e:#}"))?;
+    let p = Provider::new(o, k.vault.clone(), k.cfg.web.allow_private_networks).map_err(|e| format!("{e:#}"))?;
     Ok((v, p))
 }
 
@@ -237,6 +252,13 @@ async fn set(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>, Json(
                 Ok(v) => v,
                 Err(m) => return refuse(StatusCode::BAD_REQUEST, "invalid", &m),
             };
+            let o = match oidc_of(&settings) {
+                Ok(o) => o,
+                Err(m) => return refuse(StatusCode::BAD_REQUEST, "invalid", &m),
+            };
+            if o.status_credential.as_deref().is_some_and(|name| crate::secret_scope::personal(&k, name)) {
+                return refuse(StatusCode::BAD_REQUEST, "invalid", crate::secret_scope::REFUSED);
+            }
             let fresh = |t: &Test| t.settings == settings && t.passed.is_some_and(|at| Utc::now() - at < chrono::Duration::seconds(IDP_TEST_VALID_SECONDS));
             let passed = tests().lock().unwrap_or_else(|e| e.into_inner()).get(&a.person.id).filter(|t| fresh(t)).map(|t| t.provider.clone());
             let Some(provider) = passed else {

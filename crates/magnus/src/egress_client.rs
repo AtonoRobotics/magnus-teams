@@ -95,16 +95,29 @@ impl Egress {
     /// pinned (unless private networks are allowed), following no redirect.
     /// Only http and https are reached.
     pub(crate) async fn client_for(&self, url: &url::Url) -> Result<reqwest::Client> {
-        self.client_as(url, None).await
+        self.build_client(url, None, None).await
     }
 
     /// `client_for`, presenting a client certificate (mutual TLS) when `identity` is one.
     pub(crate) async fn client_as(&self, url: &url::Url, identity: Option<reqwest::Identity>) -> Result<reqwest::Client> {
+        self.build_client(url, identity, None).await
+    }
+
+    /// `client_for`, trusting an additional CA certificate when `root_cert` is one.
+    pub(crate) async fn client_with_ca(&self, url: &url::Url, root_cert: Option<reqwest::Certificate>) -> Result<reqwest::Client> {
+        self.build_client(url, None, root_cert).await
+    }
+
+    async fn build_client(&self, url: &url::Url, identity: Option<reqwest::Identity>, root_cert: Option<reqwest::Certificate>) -> Result<reqwest::Client> {
         anyhow::ensure!(matches!(url.scheme(), "http" | "https"), "only http and https addresses can be reached");
         let host = url.host_str().ok_or_else(|| anyhow!("the address has no host"))?;
         let builder = reqwest::Client::builder().connect_timeout(self.connect_wait).timeout(self.total_wait).redirect(reqwest::redirect::Policy::none());
         let builder = match identity {
             Some(id) => builder.identity(id),
+            None => builder,
+        };
+        let builder = match root_cert {
+            Some(cert) => builder.add_root_certificate(cert),
             None => builder,
         };
         let builder = if self.allow_private {

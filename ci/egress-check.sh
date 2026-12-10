@@ -16,7 +16,6 @@ cd "$root"
 # path: why it may build a client.
 allowed='
 crates/magnus/src/egress_client.rs: the one client for addresses someone else chose, and `configured` for the relay and the search service the config names
-crates/magnus/src/oidc.rs: the identity provider the server admin configured
 crates/magnus/src/devices.rs: the Cloudflare API the config names, for device certificates
 crates/magnus/src/knowledge.rs: the embeddings server the config names
 crates/magnus/src/payments/link.rs: Link, at the API and login addresses the config names

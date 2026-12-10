@@ -256,16 +256,26 @@ async fn require_device_cert(State(k): State<Arc<Kernel>>, req: Request, next: N
     Ok(next.run(req).await)
 }
 
+const FORWARDED_HEADERS: &[&str] =
+    &["cf-connecting-ip", "cf-ray", "cf-visitor", "forwarded", "true-client-ip", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"];
+
+pub(crate) fn is_forwarded(headers: &HeaderMap) -> bool {
+    FORWARDED_HEADERS.iter().any(|name| headers.contains_key(*name))
+}
+
+pub(crate) fn is_direct_local_plain(req: &Request) -> bool {
+    let plain = req.extensions().get::<Transport>() == Some(&Transport::Plain);
+    let local = req.extensions().get::<ConnectInfo<SocketAddr>>().is_some_and(|c| c.0.ip().to_canonical().is_loopback());
+    plain && local && !is_forwarded(req.headers())
+}
+
 /// The config's long-lived tokens (the owner's scripts, the evaluation
-/// runner) work only on the plain listener, from this machine: nowhere a
-/// stolen copy could be used from the network (owner's ruling 13).
+/// runner) work only on the plain listener, from this machine, and never
+/// when forwarded through a local proxy or tunnel: nowhere a stolen copy
+/// could be used from the network (owner's ruling 13).
 async fn config_tokens_on_this_machine(State(k): State<Arc<Kernel>>, req: Request, next: Next) -> ApiResult {
-    if credential(req.headers()).is_some_and(|t| k.cfg.person_by_token(t).is_some()) {
-        let plain = req.extensions().get::<Transport>() == Some(&Transport::Plain);
-        let local = req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().is_some_and(|c| c.0.ip().is_loopback());
-        if !(plain && local) {
-            return refuse(StatusCode::UNAUTHORIZED, "This key works only on the server itself, over its local address. Sign in to use Magnus from elsewhere.");
-        }
+    if credential(req.headers()).is_some_and(|t| k.cfg.person_by_token(t).is_some()) && !is_direct_local_plain(&req) {
+        return refuse(StatusCode::UNAUTHORIZED, "This key works only on the server itself, over its local address. Sign in to use Magnus from elsewhere.");
     }
     Ok(next.run(req).await)
 }

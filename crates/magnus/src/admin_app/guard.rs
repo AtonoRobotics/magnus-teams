@@ -70,8 +70,17 @@ pub fn needs_step_up(method: &Method, path: &str) -> bool {
     if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return false;
     }
-    let press = path.starts_with(KILL_SWITCH_PATH) && path.ends_with("/press");
-    !(press || path == "/v1/admin/step-up")
+    let Ok(decoded_full) = percent_encoding::percent_decode_str(path).decode_utf8() else {
+        return true;
+    };
+    let segs: Vec<&str> = decoded_full.trim_end_matches('/').split('/').collect();
+    if segs.iter().any(|s| *s == "." || *s == "..") {
+        return true;
+    }
+    let is_step_up = segs.as_slice() == ["", "v1", "admin", "step-up"];
+    let is_press = matches!(segs.as_slice(), ["", "v1", "admin", "kill-switch", "press"])
+        || matches!(segs.as_slice(), ["", "v1", "admin", "kill-switch", level, id, "press"] if !level.is_empty() && !id.is_empty());
+    !(is_step_up || is_press)
 }
 
 /// The guard on every admin route: signed in, an admin, and stepped up for a

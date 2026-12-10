@@ -474,3 +474,49 @@ async fn an_admin_sets_a_one_time_password_and_they_choose_their_own() {
     assert_eq!((st, v["error"].as_str()), (409, Some("disabled")), "{v}");
     s.done().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn non_admins_and_admin_targets_never_get_activation_links_from_workspace_invites() {
+    let (port, sent) = smtp().await;
+    let s = server_with(&mail(port), |_| Router::new()).await;
+    let (ws, mo) = workspace(&s).await;
+    let sam = s.token("sam").await;
+    let ana = s.token("ana").await;
+    crate::admin_app::guard::mark(&sam, chrono::Utc::now());
+
+    let (st, v) = s.post(&sam, "/v1/admin/people", json!({ "email": "dee@example.com", "name": "Dee", "role": "member" })).await;
+    assert_eq!(st, 201, "{v}");
+    let dee_tok = v["invite_token"].as_str().unwrap().to_string();
+    let (st, v) = s.post(&sam, "/v1/admin/people", json!({ "email": "adm@example.com", "name": "Adm", "role": "admin" })).await;
+    assert_eq!(st, 201, "{v}");
+    let adm_tok = v["invite_token"].as_str().unwrap().to_string();
+
+    let (st, v) = s.post(&ana, "/v1/workspaces", json!({ "name": "AdminSpace" })).await;
+    assert_eq!(st, 200, "{v}");
+    let ws_ana = v["id"].as_str().unwrap().to_string();
+
+    // Non-admin member inviting either pending account gets no activation link or token rotation.
+    for target in ["dee@example.com", "adm@example.com"] {
+        let (st, v) = s.post(&mo, &format!("/v1/workspaces/{ws}/invites"), json!({ "email": target })).await;
+        assert_eq!(st, 200, "{target}: {v}");
+        assert_eq!((v["no_password"].as_bool(), v["emailed"].as_bool()), (Some(true), Some(false)), "{target}: {v}");
+        assert!(v.get("link").is_none() && v.get("path").is_none(), "link leaked to member: {v}");
+    }
+
+    // Even admins and owners cannot mint activation links for an admin account through workspace invites.
+    for (actor, space) in [(&ana, &ws_ana), (&sam, &ws)] {
+        let (st, v) = s.post(actor, &format!("/v1/workspaces/{space}/invites"), json!({ "email": "adm@example.com" })).await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!((v["no_password"].as_bool(), v["emailed"].as_bool()), (Some(true), Some(false)), "{v}");
+        assert!(v.get("link").is_none() && v.get("path").is_none(), "admin activation link leaked via workspace invite: {v}");
+    }
+
+    assert!(sent.lock().unwrap().is_empty(), "refused invites sent activation email");
+
+    // Original invite tokens were never rotated by refused workspace invites.
+    let (st, _, session, _) = form(&s, "/invite", &[("token", &dee_tok), ("password", PW), ("confirm", PW)]).await;
+    assert_eq!((st, session), (303, true), "dee's original invite token stopped working");
+    let (st, _, session, _) = form(&s, "/invite", &[("token", &adm_tok), ("password", PW), ("confirm", PW)]).await;
+    assert_eq!((st, session), (303, true), "adm's original invite token stopped working");
+    s.done().await;
+}

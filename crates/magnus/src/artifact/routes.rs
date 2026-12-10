@@ -67,7 +67,8 @@ fn drawn(body: &Body) -> serde_json::Value {
 const NONE: &str = "no such artifact";
 
 async fn list(State(k): K, Caller(p): Caller) -> Response {
-    let artifacts = k.read(|s| s.artifacts_of(&p.id).into_iter().map(|a| listed(&k, &p.id, a)).collect::<Vec<_>>());
+    let mine: Vec<super::Artifact> = k.read(|s| s.artifacts_of(&p.id).into_iter().cloned().collect());
+    let artifacts: Vec<serde_json::Value> = mine.iter().map(|a| listed(&k, &p.id, a)).collect();
     Json(json!({ "artifacts": artifacts })).into_response()
 }
 

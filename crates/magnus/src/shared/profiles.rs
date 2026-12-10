@@ -22,7 +22,7 @@ pub fn router() -> Router<Arc<Kernel>> {
 /// (`AppVisibilitySet`) stays hidden, though nothing sets one now.
 async fn workspace_capabilities(State(k): K, Member { .. }: Member<at::Guest>, Path(ws): Path<String>) -> ApiResult {
     let members: Vec<String> = k.read(|s| s.shared.workspace(&ws).map(|w| w.members.keys().cloned().collect()).unwrap_or_default());
-    let connectors = k.connectors();
+    let connectors: Vec<_> = k.connectors().into_iter().filter(|c| c.owner.is_none()).collect();
     let out: Vec<Value> = members
         .into_iter()
         .map(|person| {

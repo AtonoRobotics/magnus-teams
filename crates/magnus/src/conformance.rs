@@ -135,12 +135,14 @@ pub async fn run(vault: &Vault, cfg: &config::Adapter, running_socket: &Path, ad
         checks.push(Check { name: name.into(), passed, simulated, detail });
     };
     let mut settings = serde_json::Map::from_iter(cfg.settings.clone());
-    let cred_name = settings.remove("credential").and_then(|v| v.as_str().map(String::from));
+    let cred_name = settings.remove("credential").and_then(|v| v.as_str().map(String::from)).filter(|n| !crate::secret_scope::personal_by_name(n));
     let settings = Value::Object(settings);
     let credential = || cred_name.as_ref().and_then(|n| vault.get(n).ok().flatten()).map(|s| s.expose().to_string());
     let store = |value: &str| {
         if let Some(n) = &cred_name {
-            let _ = vault.put(n, value);
+            if !crate::secret_scope::personal_by_name(n) {
+                let _ = vault.put(n, value);
+            }
         }
     };
     let oauth = settings["auth"]["kind"].as_str().is_some_and(|k| k.starts_with("oauth"));

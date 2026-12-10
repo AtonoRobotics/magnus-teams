@@ -248,7 +248,7 @@ fn too_many_tries() -> Response {
 /// and not passed on by a proxy or tunnel there, which connects from
 /// loopback for callers anywhere and says so in one of these headers.
 pub(crate) fn on_this_machine(peer: SocketAddr, h: &HeaderMap) -> bool {
-    peer.ip().to_canonical().is_loopback() && !["forwarded", "x-forwarded-for", "x-real-ip", "cf-connecting-ip"].iter().any(|n| h.contains_key(*n))
+    peer.ip().to_canonical().is_loopback() && !crate::api::is_forwarded(h)
 }
 
 /// Username and password, typed in the app. With an identity provider the

@@ -53,3 +53,54 @@ async fn a_non_owner_sets_no_recovery_address_of_someone_they_may_not_act_on() {
     s.k.change_account_email("person:mo", "mo", Some("mo@example.com")).await.unwrap();
     s.done().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admin_cannot_end_an_owners_sessions_or_change_an_owners_schedules() {
+    let s = server(|_| Router::new()).await;
+    let sam_tok = s.token("sam").await;
+    let mo_tok = s.token("mo").await;
+    let ana = stepped(&s, "ana").await;
+
+    let sam_sid = s.get(&ana, "/v1/admin/people/sam/sessions").await.1["sessions"][0]["id"].as_str().unwrap().to_string();
+    let mo_sid = s.get(&ana, "/v1/admin/people/mo/sessions").await.1["sessions"][0]["id"].as_str().unwrap().to_string();
+
+    let (st, v) = s.post(&sam_tok, "/v1/schedules", json!({ "text": "sam daily check", "daily_at": "09:00" })).await;
+    assert_eq!(st, 201, "{v}");
+    let sam_sched = v["id"].as_str().unwrap().to_string();
+    let (st, v) = s.post(&mo_tok, "/v1/schedules", json!({ "text": "mo daily check", "daily_at": "09:00" })).await;
+    assert_eq!(st, 201, "{v}");
+    let mo_sched = v["id"].as_str().unwrap().to_string();
+
+    // Admin ana cannot end owner sam's sessions or suspend sam's schedule.
+    let (st, v) = s.post(&ana, "/v1/admin/people/sam/sign-out", json!({})).await;
+    assert_eq!(st, 403, "{v}");
+    assert_eq!(s.get(&sam_tok, "/v1/me").await.0, 200);
+
+    let (st, v) = s.call(&ana, reqwest::Method::DELETE, &format!("/v1/admin/people/sam/sessions/{sam_sid}"), None).await;
+    assert_eq!(st, 403, "{v}");
+    assert_eq!(s.get(&sam_tok, "/v1/me").await.0, 200);
+
+    let (st, v) = s.post(&ana, &format!("/v1/admin/people/sam/schedules/{sam_sched}/suspend"), json!({})).await;
+    assert_eq!(st, 403, "{v}");
+    assert!(!s.k.read(|st| st.arrangements.schedules()[&sam_sched].paused_by_admin));
+
+    // Admin ana may still manage non-owner mo's schedules and sessions.
+    let (st, v) = s.post(&ana, &format!("/v1/admin/people/mo/schedules/{mo_sched}/suspend"), json!({})).await;
+    assert_eq!(st, 200, "{v}");
+    assert!(s.k.read(|st| st.arrangements.schedules()[&mo_sched].paused_by_admin));
+    let (st, v) = s.post(&ana, &format!("/v1/admin/people/mo/schedules/{mo_sched}/resume"), json!({})).await;
+    assert_eq!(st, 200, "{v}");
+    assert!(!s.k.read(|st| st.arrangements.schedules()[&mo_sched].paused_by_admin));
+
+    let (st, v) = s.call(&ana, reqwest::Method::DELETE, &format!("/v1/admin/people/mo/sessions/{mo_sid}"), None).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(s.get(&mo_tok, "/v1/me").await.0, 401);
+
+    let mo_tok2 = s.token("mo").await;
+    assert_eq!(s.get(&mo_tok2, "/v1/me").await.0, 200);
+    let (st, v) = s.post(&ana, "/v1/admin/people/mo/sign-out", json!({})).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(s.get(&mo_tok2, "/v1/me").await.0, 401);
+
+    s.done().await;
+}

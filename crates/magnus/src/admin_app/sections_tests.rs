@@ -202,3 +202,27 @@ async fn the_sections_reads_answer() {
     assert_eq!(s.audited("audit_exported").len(), 1, "an export left no record");
     s.done().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn audit_and_export_support_query_filters() {
+    let s = server(|_| Router::new()).await;
+    let ana = stepped(&s, "ana").await;
+
+    assert_eq!(patch(&s, &ana, "/v1/admin/people/mo", json!({ "role": "admin" })).await.0, 204);
+    assert_eq!(s.post(&ana, "/v1/admin/people", json!({ "email": "new@example.com", "name": "New", "role": "member" })).await.0, 201);
+
+    let (st, v) = s.get(&ana, "/v1/admin/audit?action=role_changed").await;
+    assert_eq!(st, 200, "{v}");
+    let entries = v["entries"].as_array().expect("audit entries missing");
+    assert!(!entries.is_empty(), "filtered audit returned no rows: {v}");
+    assert!(entries.iter().all(|e| e["action"] == "role_changed"), "unfiltered entries leaked: {v}");
+
+    let (st, v) = s.get(&ana, "/v1/admin/audit/export?action=role_changed").await;
+    assert_eq!(st, 200, "{v}");
+    let csv = v["csv"].as_str().expect("export csv missing");
+    let rows: Vec<&str> = csv.lines().skip(1).collect();
+    assert!(!rows.is_empty(), "filtered export returned no rows: {csv}");
+    assert!(rows.iter().all(|r| r.contains("role_changed")), "unexpected action in filtered csv: {csv}");
+    assert!(!rows.iter().any(|r| r.contains("user_invited")), "user_invited leaked into role_changed export: {csv}");
+    s.done().await;
+}

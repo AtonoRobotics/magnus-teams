@@ -92,7 +92,9 @@ pub(super) async fn back_up(State(k): K, Owner(p): Owner) -> ApiResult {
 /// in to or enter again, and whether each provider revoked it.
 pub(super) async fn kill_switch_state(State(k): K, _: Owner) -> ApiResult {
     let (engaged, revoked, sealed) = k.read(|s| (s.vault.kill_switch(), s.vault.revoked().clone(), s.vault.sealed().to_vec()));
-    Ok(Json(json!({ "engaged": engaged, "revoked": revoked, "sealed": if engaged { sealed } else { vec![] } })).into_response())
+    let revoked: std::collections::BTreeMap<String, _> = revoked.into_iter().filter(|(n, _)| !crate::secret_scope::personal(&k, n)).collect();
+    let sealed = if engaged { crate::secret_scope::server_names(&k, sealed) } else { vec![] };
+    Ok(Json(json!({ "engaged": engaged, "revoked": revoked, "sealed": sealed })).into_response())
 }
 
 impl Kernel {
@@ -197,7 +199,9 @@ impl Kernel {
                 json!({ "error": format!("The vault is sealed and the sign-ins are being revoked, but recording the kill switch failed: {e:#}. Engage it again once the server can write."), "sealed": true }),
             ));
         }
-        Ok(json!({ "engaged": true, "revoking": take, "sealed": kept }))
+        let shown_revoking = crate::secret_scope::server_names(&k, take);
+        let shown_sealed = crate::secret_scope::server_names(&k, kept);
+        Ok(json!({ "engaged": true, "revoking": shown_revoking, "sealed": shown_sealed }))
     }
 
     /// Revoke at their providers the sign-ins the kill switch took out of
@@ -292,9 +296,21 @@ pub(super) async fn adapters(State(k): K, _: Owner) -> ApiResult {
 /// the conformance suite against the live provider before it takes requests,
 /// unless the owner explicitly skips the gate.
 pub(super) async fn put_adapter(State(k): K, Owner(p): Owner, Path(id): Path<String>, Body(b): Body<req::PutAdapter>) -> ApiResult {
-    let cfg: Adapter = match serde_json::from_value(json!({ "id": id, "command": b.command, "settings": b.settings })) {
+    if !crate::adapters::valid_adapter_id(&id) {
+        return refuse(StatusCode::BAD_REQUEST, "invalid adapter id: use 1-64 lowercase letters, digits, '-' or '_'");
+    }
+    let mut cfg: Adapter = match serde_json::from_value(json!({ "id": id, "command": b.command, "settings": b.settings })) {
         Ok(c) => c,
         Err(e) => return refuse(StatusCode::BAD_REQUEST, format!("bad adapter: {e}")),
+    };
+    if let Some(name) = cfg.settings.get("credential").and_then(|v| v.as_str()) {
+        if crate::secret_scope::personal(&k, name) {
+            return refuse(StatusCode::FORBIDDEN, crate::secret_scope::REFUSED);
+        }
+    }
+    cfg.command = match crate::adapters::resolve_installed_adapter_command(&cfg.command) {
+        Ok(cmd) => cmd,
+        Err(msg) => return refuse(StatusCode::BAD_REQUEST, msg),
     };
     let candidate = match k.adapters.launch(&cfg).await {
         Ok(r) => r,

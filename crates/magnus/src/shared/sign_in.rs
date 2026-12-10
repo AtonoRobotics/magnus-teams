@@ -113,6 +113,9 @@ impl Kernel {
     /// one that granted `c` to their role and is signed in to it
     /// (2026-11-28-projects-without-hoops).
     fn room_app_workspace(&self, run: &Run, c: &Connector) -> Option<String> {
+        if c.owner.is_some() || !self.person(&run.person).is_some_and(|p| crate::policy::may_use_app(&p, c)) {
+            return None;
+        }
         let ws = self.read(|s| {
             let ws = s.lineage(&run.id).iter().find_map(|t| s.shared.whisper_of(t).map(|w| w.workspace.clone()))?;
             let w = s.shared.workspace(&ws)?;
@@ -122,22 +125,23 @@ impl Kernel {
         self.workspace_signed_in(&ws, c).then_some(ws)
     }
 
-    /// Every app on the server as the workspace's Apps section shows it: the
-    /// roles it is granted to (none when it is not the workspace's), whether
+    /// Every org app on the server as the workspace's Apps section shows it:
+    /// the roles it is granted to (none when it is not the workspace's), whether
     /// it signs in, and whether the workspace is signed in to it.
     pub(crate) fn workspace_app_list(&self, w: &super::Workspace) -> serde_json::Value {
         let apps: Vec<serde_json::Value> = self
             .connectors()
-            .iter()
+            .into_iter()
+            .filter(|c| c.owner.is_none())
             .map(|c| {
                 json!({
                     "name": c.name,
                     "title": c.title.clone().unwrap_or_else(|| crate::connectors::title(&c.name)),
                     "roles": w.connectors.get(&c.name).cloned().unwrap_or_default(),
-                    "signs_in": signs_in_per_person(c),
-                    "signed_in": signs_in_per_person(c) && self.workspace_signed_in(&w.id, c),
-                    "web_sign_in": self.web_sign_in(c),
-                    "web_return": self.web_return(c),
+                    "signs_in": signs_in_per_person(&c),
+                    "signed_in": signs_in_per_person(&c) && self.workspace_signed_in(&w.id, &c),
+                    "web_sign_in": self.web_sign_in(&c),
+                    "web_return": self.web_return(&c),
                 })
             })
             .collect();
@@ -158,11 +162,15 @@ pub(super) fn router() -> Router<Arc<Kernel>> {
         .route("/v1/workspaces/{ws}/connectors/{name}/connection", axum::routing::delete(disconnect))
 }
 
-/// The app, when it is one people sign in to and the workspace was granted it.
-fn granted(k: &Kernel, ws: &str, name: &str) -> Result<Connector, &'static str> {
-    let c = k.connector(name).filter(|c| c.auth.as_deref() == Some(OAUTH)).ok_or("no app by that name signs in")?;
+/// The app, when it is an org app people sign in to, the workspace was granted
+/// it, and `person` may access it.
+fn granted(k: &Kernel, ws: &str, name: &str, person: &crate::config::Person) -> Result<Connector, (StatusCode, &'static str)> {
+    let c = k.connector(name).filter(|c| c.owner.is_none() && c.auth.as_deref() == Some(OAUTH)).ok_or((StatusCode::NOT_FOUND, "no app by that name signs in"))?;
     if !k.read(|s| s.shared.workspace(ws).is_some_and(|w| w.connectors.contains_key(name))) {
-        return Err("this app is not granted to the workspace; grant it first");
+        return Err((StatusCode::NOT_FOUND, "this app is not granted to the workspace; grant it first"));
+    }
+    if !crate::policy::may_use_app(person, &c) {
+        return Err((StatusCode::FORBIDDEN, "you do not have access to this app"));
     }
     Ok(c)
 }
@@ -170,10 +178,10 @@ fn granted(k: &Kernel, ws: &str, name: &str) -> Result<Connector, &'static str> 
 /// The owner starts the shared project's sign-in. They sign in with the
 /// account the shared project shares, not their own: what it can reach, every member
 /// with a role it is open to can have the agent use.
-async fn sign_in(State(k): State<Arc<Kernel>>, _admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignIn>) -> ApiResult {
-    let c = match granted(&k, &ws, &name) {
+async fn sign_in(State(k): State<Arc<Kernel>>, admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignIn>) -> ApiResult {
+    let c = match granted(&k, &ws, &name, &admin.person) {
         Ok(c) => c,
-        Err(why) => return refuse(StatusCode::NOT_FOUND, why),
+        Err((status, why)) => return refuse(status, why),
     };
     if k.read(|s| s.vault.kill_switch()) {
         return refuse(StatusCode::CONFLICT, "the kill switch is engaged");
@@ -186,10 +194,10 @@ async fn sign_in(State(k): State<Arc<Kernel>>, _admin: Member<at::Owner>, Path((
 
 /// Finished only for the shared project it was started for, by its owner. No conversation opens about it: a workspace has no Magnus chat
 /// of its own to open one in.
-async fn sign_in_complete(State(k): State<Arc<Kernel>>, _admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignInComplete>) -> ApiResult {
+async fn sign_in_complete(State(k): State<Arc<Kernel>>, admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>, Body(b): Body<SignInComplete>) -> ApiResult {
     let (Some(state), Some(code)) = (&b.state, &b.code) else { return refuse(StatusCode::BAD_REQUEST, "state and code are required") };
-    if let Err(why) = granted(&k, &ws, &name) {
-        return refuse(StatusCode::NOT_FOUND, why);
+    if let Err((status, why)) = granted(&k, &ws, &name, &admin.person) {
+        return refuse(status, why);
     }
     Ok(match k.connector_sign_in_complete(&name, &owner_key(&ws), state, code, b.iss.as_deref()).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -201,7 +209,7 @@ async fn sign_in_complete(State(k): State<Arc<Kernel>>, _admin: Member<at::Owner
 /// app at once; members' own sign-ins are untouched. Turned off, an app keeps
 /// its sign-ins, so the workspace's can still be ended, as a person's can.
 async fn disconnect(State(k): State<Arc<Kernel>>, admin: Member<at::Owner>, Path((ws, name)): Path<(String, String)>) -> ApiResult {
-    if !k.all_connectors().iter().any(|(c, _)| c.name == name) {
+    if !k.all_connectors().iter().any(|(c, _)| c.name == name && c.owner.is_none()) {
         return refuse(StatusCode::NOT_FOUND, "no such app");
     }
     let owner = owner_key(&ws);

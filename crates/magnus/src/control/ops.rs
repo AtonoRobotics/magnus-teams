@@ -22,6 +22,7 @@ pub(super) async fn policy_sets(State(k): State<Arc<Kernel>>) -> Response {
     let tools: Vec<Value> = k
         .connectors()
         .into_iter()
+        .filter(|c| c.owner.is_none())
         .flat_map(|c| c.tools.iter().map(|(t, cl)| json!({ "name": format!("{}__{t}", c.name), "risk": cl.risk, "audience": c.audience })).collect::<Vec<_>>())
         .collect();
     Json(json!({ "sets": k.policy_sets(), "people": people, "tools": tools })).into_response()

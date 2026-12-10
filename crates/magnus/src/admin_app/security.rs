@@ -59,11 +59,7 @@ async fn set_policy(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>
 }
 
 async fn rows(k: &Arc<Kernel>, a: &Admin, q: Option<String>) -> Response {
-    let path = match q {
-        Some(q) if !q.is_empty() => format!("/v1/audit?{q}"),
-        _ => "/v1/audit".to_string(),
-    };
-    control(k, a, Method::GET, &path, None).await
+    super::mount::control_query(k, a, Method::GET, "/v1/audit", q.as_deref(), None).await
 }
 
 /// The audit, newest first, filtered by actor, action, target and time.

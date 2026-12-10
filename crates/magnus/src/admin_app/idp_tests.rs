@@ -46,7 +46,7 @@ async fn provider(who: Arc<Mutex<String>>) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owner_switches_the_identity_provider_only_after_signing_in_through_it() {
-    let s = server(|_| Router::new()).await;
+    let s = super::tests::server_with("[web]\nallow_private_networks = true\n", |_| Router::new()).await;
     let who = Arc::new(Mutex::new("ana".to_string()));
     let iss = provider(who.clone()).await;
     let settings = json!({ "issuer": iss, "client_id": "magnus", "label": "Test ID" });
@@ -103,5 +103,46 @@ async fn the_owner_switches_the_identity_provider_only_after_signing_in_through_
     assert_eq!(put(sam.clone(), json!({ "provider": null })).await.0, 200);
     assert_eq!(method().await, "password");
     assert!(s.k.may_use_password("mo"));
+    s.done().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn identity_provider_blocks_ssrf_and_personal_secrets_by_default() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let s = server(|_| Router::new()).await;
+    let sam = s.token("sam").await;
+    mark(&sam, Utc::now());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let seen = hits.clone();
+    tokio::spawn(async move {
+        while let Ok((_sock, _)) = listener.accept().await {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let (st, v) = s.post(&sam, "/v1/admin/identity-provider/test", json!({ "issuer": format!("http://127.0.0.1:{port}/realms/m"), "client_id": "magnus" })).await;
+    assert_eq!(st, 400, "{v}");
+    let (st, v) = s.post(&sam, "/v1/admin/identity-provider/test", json!({ "issuer": format!("https://127.0.0.1:{port}/realms/m"), "client_id": "magnus" })).await;
+    assert!(st == 400 || st == 502, "{v}");
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "default IDP test connected to loopback");
+
+    let mut own = crate::catalog::connector(&crate::catalog::manifests()[0]);
+    own.name = "mo_tool_1a2b3c4d".into();
+    own.owner = Some("mo".into());
+    own.auth = None;
+    own.registration = None;
+    own.credential = Some("connector_mo_tool_1a2b3c4d".into());
+    s.k.emit("person:mo", crate::events::Ev::ConnectorAdded { connector: own }).await.unwrap();
+    for secret in ["connector_gmail__mo", "computer-ca-mo", "connector_mo_tool_1a2b3c4d"] {
+        s.k.vault.put(secret, "mo-secret").unwrap();
+    }
+    for secret in ["connector_gmail__mo", "computer-ca-mo", "connector_mo_tool_1a2b3c4d", "connector_gmail__nobody"] {
+        let (st, v) =
+            s.post(&sam, "/v1/admin/identity-provider/test", json!({ "issuer": "https://id.example/realms/m", "client_id": "magnus", "status_credential": secret })).await;
+        assert_eq!((st, v["message"].as_str()), (400, Some(crate::secret_scope::REFUSED)), "leaked or accepted personal secret {secret}: {v}");
+    }
     s.done().await;
 }

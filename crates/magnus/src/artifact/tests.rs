@@ -433,3 +433,28 @@ async fn a_file_that_does_not_merge_is_not_merged() {
     assert_eq!(s.k.read(|st| st.artifact("sam", &id).map(|a| a.body.markup())), Some("<h1>Two</h1>".into()));
     s.done().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_shared_artifacts_does_not_nest_kernel_reads() {
+    let s = server().await;
+    let sam = s.token("sam").await;
+    let (st, v) = s.post(&sam, "/v1/workspaces", json!({ "name": "Shared" })).await;
+    assert_eq!(st, 200, "{v}");
+    let ws = v["id"].as_str().unwrap().to_string();
+    assert_eq!(s.post(&sam, &format!("/v1/workspaces/{ws}/members"), json!({ "person": "mo", "role": "member" })).await.0, 200);
+
+    let id = made(&s, "sam", DOC).await;
+    s.k.emit("person:sam", crate::events::Ev::Artifact(Change::Shared { id: id.clone(), workspace: ws, person: "sam".into(), at: Utc::now() })).await.unwrap();
+
+    let _ = crate::kernel::read_nesting::take_nested();
+    let (st, sam_list) = call(&s, "sam", Method::GET, "/v1/artifacts", None).await;
+    assert_eq!(st, 200, "{sam_list}");
+    let (st, mo_list) = call(&s, "mo", Method::GET, "/v1/artifacts", None).await;
+    assert_eq!(st, 200, "{mo_list}");
+    assert_eq!(crate::kernel::read_nesting::take_nested(), 0);
+
+    let found = mo_list["artifacts"].as_array().unwrap().iter().find(|a| a["id"] == id).expect("shared artifact missing from mo list");
+    assert_eq!(found["owner"].as_str(), Some("Sam"), "{found}");
+    assert_eq!(found["shared"].as_bool(), Some(true), "{found}");
+    s.done().await;
+}

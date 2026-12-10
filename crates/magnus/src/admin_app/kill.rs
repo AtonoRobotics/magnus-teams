@@ -29,6 +29,8 @@ async fn state(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>) -> 
     v["by_name"] = json!(v["by"].as_str().map(|by| name_of(&k, by)));
     // What it revoked and sealed, for Overview's report: what to connect again.
     let (revoked, sealed) = k.read(|s| (s.vault.revoked().clone(), if s.vault.kill_switch() { s.vault.sealed().to_vec() } else { vec![] }));
+    let revoked: std::collections::BTreeMap<String, _> = revoked.into_iter().filter(|(n, _)| !crate::secret_scope::personal(&k, n)).collect();
+    let sealed = crate::secret_scope::server_names(&k, sealed);
     v["revoked"] = json!(revoked);
     v["sealed"] = json!(sealed);
     Json(v).into_response()

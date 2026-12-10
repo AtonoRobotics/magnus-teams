@@ -217,14 +217,11 @@ async fn the_owner_adds_an_app_each_person_signs_in_with_their_own_account_and_t
     assert_eq!(alice.get("/v1/connectors").await.1["connectors"][0]["signed_in"], false);
     assert_eq!(carol.get("/v1/connectors").await.1["connectors"][0]["signed_in"], true);
 
-    // The kill switch revokes every person's sign-in at the app.
+    // The kill switch revokes every person's sign-in at the app without exposing personal secret names in owner status.
     assert!(alice.post("/v1/kill-switch", json!({ "engaged": true })).await.0.is_success());
-    let ks = eventually("carol's sign-in is revoked", PATIENCE, || async {
-        let (_, ks) = alice.get("/v1/kill-switch").await;
-        (ks["revoked"]["connector_calendar__carol"]["at_provider"] == true).then_some(ks)
-    })
-    .await;
-    assert!(cal.state.lock().unwrap().revoked.iter().any(|t| t.starts_with("rt-")), "{ks}");
+    eventually("carol's sign-in is revoked at the provider", PATIENCE, || async { cal.state.lock().unwrap().revoked.iter().any(|t| t.starts_with("rt-")).then_some(()) }).await;
+    let (_, ks) = alice.get("/v1/kill-switch").await;
+    assert!(ks["revoked"].get("connector_calendar__carol").is_none(), "personal secret name leaked in kill-switch status: {ks}");
     assert!(alice.post("/v1/kill-switch", json!({ "engaged": false })).await.0.is_success());
     let (_, list) = carol.get("/v1/connectors").await;
     assert_eq!(list["connectors"][0]["signed_in"], false, "a revoked sign-in still counts: {list}");
@@ -293,10 +290,11 @@ async fn a_kill_switch_cut_short_by_a_crash_is_finished_at_the_next_start() {
     assert_eq!(first["engaged"], true, "the server answered before the cut-short switch was engaged again: {first}");
     let ks = eventually("the cut-short switch is finished", PATIENCE, || async {
         let (_, ks) = alice.get("/v1/kill-switch").await;
-        (ks["engaged"] == true && ks["revoked"]["connector_calendar__alice"]["at_provider"] == true).then_some(ks)
+        let drained = !vault.join("revoking.json").exists() || std::fs::read_to_string(vault.join("revoking.json")).unwrap_or_default().trim() == "{}";
+        (ks["engaged"] == true && drained && cal.state.lock().unwrap().revoked.iter().any(|t| t.starts_with("rt-"))).then_some(ks)
     })
     .await;
-    assert!(cal.state.lock().unwrap().revoked.iter().any(|t| t.starts_with("rt-")), "{ks}");
+    assert!(ks["revoked"].get("connector_calendar__alice").is_none(), "personal secret name leaked in kill-switch status: {ks}");
     assert!(!vault.join("revoking.json").exists() || std::fs::read_to_string(vault.join("revoking.json")).unwrap().trim() == "{}", "a revoked sign-in is still waiting");
 }
 

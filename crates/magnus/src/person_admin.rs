@@ -70,6 +70,7 @@ impl Kernel {
     /// when its person answers it, and a pause for its person when they
     /// resume it.
     pub async fn admin_schedule(&self, actor: &str, by: &str, person: &str, id: &str, on: bool) -> Result<Value, Refusal> {
+        self.may_change_account(actor, person).await.map_err(|(code, _, m)| (code, m))?;
         let Some(sc) = self.read(|s| s.arrangements.schedules().get(id).filter(|x| x.person == person).cloned()) else {
             return Err((StatusCode::NOT_FOUND, "no such schedule".into()));
         };

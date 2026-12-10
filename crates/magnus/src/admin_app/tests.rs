@@ -200,9 +200,14 @@ fn only_pressing_a_kill_switch_skips_the_step_up() {
     use axum::http::Method;
     assert!(!needs_step_up(&Method::POST, "/v1/admin/kill-switch/press"));
     assert!(!needs_step_up(&Method::POST, "/v1/admin/kill-switch/person/ada/press"));
+    assert!(!needs_step_up(&Method::POST, "/v1/admin/step-up"));
     assert!(needs_step_up(&Method::POST, "/v1/admin/kill-switch/release"));
     assert!(needs_step_up(&Method::POST, "/v1/admin/kill-switch/person/ada/release"));
     assert!(needs_step_up(&Method::POST, "/v1/admin/people/press"), "a press outside the kill switches skipped the step-up");
+    assert!(needs_step_up(&Method::POST, "/v1/admin/kill-switch/../people/ada"), "path traversal skipped step-up");
+    assert!(needs_step_up(&Method::POST, "/v1/admin/kill-switch/..%2Fpeople/press"), "encoded path traversal skipped step-up");
+    assert!(needs_step_up(&Method::POST, "/v1/admin/kill-switch/a/b/c/press"), "extra segments skipped step-up");
+    assert!(needs_step_up(&Method::POST, "/v1/admin/kill-switch/%ff/press"), "invalid utf-8 skipped step-up");
     assert!(needs_step_up(&Method::DELETE, "/v1/admin/people/ada"));
     assert!(!needs_step_up(&Method::GET, "/v1/admin/people"));
 }
@@ -306,5 +311,93 @@ async fn pressing_is_free_and_releasing_steps_up() {
     assert!(!s.k.read(|st| st.vault.kill_switch()), "the switch stayed on");
     assert_eq!(s.audited("kill_switch_released").len(), 1);
     assert_eq!(s.get(&mo, "/v1/stops").await.1["stops"], json!([]));
+    s.done().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn static_config_tokens_refuse_forwarded_requests_and_step_up_bypass() {
+    let s = server_with("[[people]]\nid = \"bot\"\nname = \"Bot\"\nroles = [\"owner\"]\ntoken = \"static-bot-token\"\n", |_| Router::new()).await;
+
+    let r = s.http.get(format!("{}/v1/me", s.base)).bearer_auth("static-bot-token").send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+
+    let r = s.http.put(format!("{}/v1/secrets/bot_secret", s.base)).bearer_auth("static-bot-token").json(&json!({ "value": "top-secret" })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 204);
+
+    for (hdr, val) in [("cf-connecting-ip", "203.0.113.5"), ("x-forwarded-for", "203.0.113.5"), ("forwarded", "for=203.0.113.5")] {
+        let r = s.http.get(format!("{}/v1/me", s.base)).bearer_auth("static-bot-token").header(hdr, val).send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 401, "forwarded GET via {hdr} accepted static token");
+
+        let r =
+            s.http.put(format!("{}/v1/secrets/bot_secret", s.base)).bearer_auth("static-bot-token").header(hdr, val).json(&json!({ "value": "hijacked" })).send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 401, "forwarded admin change via {hdr} accepted static token");
+    }
+
+    // Verify is_direct_local_plain directly rejects forwarded requests even if reached directly.
+    let make_req = |extra: Option<(&'static str, &'static str)>| {
+        let mut b = axum::extract::Request::builder().method("PUT").uri("/v1/secrets/bot_secret");
+        if let Some((k, v)) = extra {
+            b = b.header(k, v);
+        }
+        let mut req = b.body(axum::body::Body::empty()).unwrap();
+        req.extensions_mut().insert(Transport::Plain);
+        req.extensions_mut().insert(axum::extract::ConnectInfo("127.0.0.1:4321".parse::<SocketAddr>().unwrap()));
+        req
+    };
+    assert!(crate::api::is_direct_local_plain(&make_req(None)));
+    assert!(!crate::api::is_direct_local_plain(&make_req(Some(("x-forwarded-for", "203.0.113.5")))));
+    assert!(!crate::api::is_direct_local_plain(&make_req(Some(("cf-connecting-ip", "203.0.113.5")))));
+    assert!(!crate::api::is_direct_local_plain(&make_req(Some(("forwarded", "for=203.0.113.5")))));
+
+    s.done().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sharing_a_generated_connector_requires_stepped_up_admin() {
+    let s = server(|_| Router::new()).await;
+    let def = crate::generated::Definition {
+        title: "Custom Ping".into(),
+        description: "Ping".into(),
+        base_url: "https://api.example.com".into(),
+        token: false,
+        auth: None,
+        tools: vec![crate::generated::DefinedTool {
+            name: "ping".into(),
+            description: "Ping".into(),
+            method: "GET".into(),
+            path: "/ping".into(),
+            input_schema: json!({ "type": "object" }),
+            risk: None,
+        }],
+        read_back: Default::default(),
+    };
+    let encoded = def.encoded().unwrap();
+
+    for (owner, cname) in [("mo", "own_mo"), ("ana", "own_ana")] {
+        let mut c = crate::catalog::connector(&crate::catalog::manifests()[0]);
+        c.name = cname.into();
+        c.owner = Some(owner.into());
+        c.url = encoded.clone();
+        c.auth = None;
+        c.registration = None;
+        c.credential = None;
+        s.k.emit(&format!("person:{owner}"), crate::events::Ev::ConnectorAdded { connector: c }).await.unwrap();
+    }
+
+    let mo = s.token("mo").await;
+    let ana = s.token("ana").await;
+    let ws_mo = s.post(&mo, "/v1/workspaces", json!({ "name": "MoSpace" })).await.1["id"].as_str().unwrap().to_string();
+    let ws_ana = s.post(&ana, "/v1/workspaces", json!({ "name": "AnaSpace" })).await.1["id"].as_str().unwrap().to_string();
+
+    let (st, v) = s.post(&mo, "/v1/connectors/own_mo/share", json!({ "workspace": ws_mo })).await;
+    assert_eq!(st, 403, "member published generated connector: {v}");
+
+    let (st, v) = s.post(&ana, "/v1/connectors/own_ana/share", json!({ "workspace": ws_ana })).await;
+    assert_eq!((st, v["error"].as_str()), (403, Some(STEP_UP_ERROR)), "unstepped admin skipped step-up: {v}");
+
+    mark(&ana, Utc::now());
+    let (st, v) = s.post(&ana, "/v1/connectors/own_ana/share", json!({ "workspace": ws_ana })).await;
+    assert_eq!(st, 200, "stepped-up admin failed to publish connector: {v}");
+    assert_eq!(s.audited("connector_published").len(), 1);
     s.done().await;
 }

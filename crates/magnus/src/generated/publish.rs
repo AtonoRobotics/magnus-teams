@@ -51,6 +51,9 @@ impl Kernel {
 /// Share the caller's personal generated connector into a shared project they
 /// own (`POST /v1/connectors/{name}/share` with `{ "workspace": "<id>" }`).
 pub(super) async fn share_to_project(State(k): State<Arc<Kernel>>, Caller(p): Caller, Path(name): Path<String>, Json(b): Json<Value>) -> Response {
+    if !k.authority(&p).await.administers() {
+        return err(StatusCode::FORBIDDEN, "only a server admin can publish a custom connector to a shared project");
+    }
     let Some(personal) = k.generated_of(&p.id, &name) else {
         return err(StatusCode::NOT_FOUND, "no such connector of yours");
     };
@@ -66,8 +69,8 @@ pub(super) async fn share_to_project(State(k): State<Arc<Kernel>>, Caller(p): Ca
         return err(StatusCode::FORBIDDEN, "only an owner of that shared project can add a connector to it");
     }
     let actor = format!("person:{}", p.id);
-    // Reuse an already-published org connector with the identical encoded definition if present.
-    let existing = k.all_connectors().into_iter().find(|(c, _)| c.owner.is_none() && c.url == personal.url).map(|(c, _)| c);
+    // Reuse an already-published org connector with the identical encoded definition if accessible.
+    let existing = k.all_connectors().into_iter().find(|(c, _)| c.owner.is_none() && c.url == personal.url && crate::policy::may_use_app(&p, c)).map(|(c, _)| c);
     let org = match existing {
         Some(c) => c,
         None => match k.publish_generated_to_org(&actor, &d, vec![]).await {
