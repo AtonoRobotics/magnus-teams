@@ -15,14 +15,7 @@ cd "$root"
 
 # path: why it may build a client.
 allowed='
-crates/magnus/src/egress_client.rs: the one client for addresses someone else chose, and `configured` for the relay and the search service the config names
-crates/magnus/src/devices.rs: the Cloudflare API the config names, for device certificates
-crates/magnus/src/knowledge.rs: the embeddings server the config names
-crates/magnus/src/payments/link.rs: Link, at the API and login addresses the config names
-crates/magnus/src/push_subs/mod.rs: Microsoft Graph and Google, at fixed addresses, for catalog apps only
-crates/magnus/src/ui/images.rs: the image provider the config names
-crates/magnus/src/channels/telegram/api.rs: the Telegram Bot API at the address the config names
-crates/magnus/src/channels/slack/api.rs: the Slack Web API at the address the config names
+crates/magnus/src/egress_client.rs: the one client for addresses someone else chose, and configured clients for fixed config addresses
 crates/adapter-anthropic/src/lib.rs: a model adapter, reaching the model provider the operator configured
 crates/adapter-openai/src/lib.rs: a model adapter, reaching the model provider the operator configured
 crates/local/src/lib.rs: the local program on a computer, reaching its own server
@@ -35,7 +28,7 @@ found=$(find crates desktop/src-tauri/src -name '*.rs' -not -path '*/target/*' -
   awk -v f="$f" '
     /^#\[cfg\(test\)\]/ { cfg = NR; next }
     cfg == NR - 1 && /^(pub(\([a-z]+\))? )?mod [A-Za-z_0-9]+ *\{/ { exit }
-    /Client::builder\(|Client::new\(|ClientBuilder::new\(|Client::default\(|reqwest::get\(|reqwest::blocking/ { print f ":" NR ": " $0 }
+    /Client::builder([^A-Za-z0-9_]|$)|Client::new([^A-Za-z0-9_]|$)|ClientBuilder::new([^A-Za-z0-9_]|$)|Client::default([^A-Za-z0-9_]|$)|reqwest::get([^A-Za-z0-9_]|$)|reqwest::blocking/ { print f ":" NR ": " $0 }
   ' "$f"
 done)
 

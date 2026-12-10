@@ -106,6 +106,33 @@ pub fn one_line(name: &str) -> String {
     words.join(" ").chars().take(super::MAX_AGENT_NAME_CHARS).collect::<String>().trim_end().to_string()
 }
 
+/// Headers an outside agent's API key scheme may never overwrite.
+const FORBIDDEN_API_KEY_HEADERS: &[&str] = &[
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "upgrade",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "cookie",
+    "set-cookie",
+    "authorization",
+    "proxy-authorization",
+    "a2a-version",
+    "content-type",
+    "accept",
+];
+
+/// Whether `name` is a syntactically valid HTTP header name that an outside
+/// agent's API key scheme may send without overriding transport, framing, or
+/// protocol headers.
+pub fn valid_api_key_header(name: &str) -> bool {
+    !name.is_empty() && reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_ok() && !FORBIDDEN_API_KEY_HEADERS.iter().any(|f| name.eq_ignore_ascii_case(f))
+}
+
 /// What a verified card says: its JSON-RPC endpoint for protocol 1.0, and
 /// the first security scheme it requires that Magnus can use.
 pub fn read(card: &Value, allow_http: bool, key_id: String) -> Result<Verified> {
@@ -119,13 +146,13 @@ pub fn read(card: &Value, allow_http: bool, key_id: String) -> Result<Verified> 
         .ok_or_else(|| anyhow!("the agent card declares no JSON-RPC endpoint for A2A 1.0"))?;
     let endpoint = checked_url(endpoint, allow_http)?.to_string();
     let skills = card["skills"].as_array().into_iter().flatten().filter_map(|s| s["name"].as_str().or(s["id"].as_str()).map(String::from)).collect();
-    Ok(Verified { name, description: card["description"].as_str().unwrap_or_default().to_string(), endpoint, scheme: scheme(card)?, skills, key_id })
+    Ok(Verified { name, description: card["description"].as_str().unwrap_or_default().to_string(), endpoint, scheme: scheme(card, allow_http)?, skills, key_id })
 }
 
 /// The scheme the card's security requirements choose: the first that
 /// Magnus can use, among API key in a header, HTTP bearer, OAuth 2 client
 /// credentials and mutual TLS. A card that requires none needs nothing.
-fn scheme(card: &Value) -> Result<Scheme> {
+fn scheme(card: &Value, allow_http: bool) -> Result<Scheme> {
     let schemes = card["securitySchemes"].as_object();
     let required: Vec<String> = card["securityRequirements"]
         .as_array()
@@ -143,6 +170,9 @@ fn scheme(card: &Value) -> Result<Scheme> {
         if let Some(k) = s.get("apiKeySecurityScheme") {
             if k["location"] == "header" {
                 if let Some(h) = k["name"].as_str().filter(|h| !h.is_empty()) {
+                    if !valid_api_key_header(h) {
+                        bail!("the agent card names a header Magnus will not send an API key in");
+                    }
                     return Ok(Scheme::ApiKey { header: h.to_string() });
                 }
             }
@@ -153,8 +183,9 @@ fn scheme(card: &Value) -> Result<Scheme> {
         } else if let Some(o) = s.get("oauth2SecurityScheme") {
             if let Some(cc) = o["flows"].get("clientCredentials") {
                 if let Some(token_url) = cc["tokenUrl"].as_str() {
+                    let token_url = checked_url(token_url, allow_http)?.to_string();
                     let scopes = cc["scopes"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
-                    return Ok(Scheme::OAuth2 { token_url: token_url.to_string(), scopes });
+                    return Ok(Scheme::OAuth2 { token_url, scopes });
                 }
             }
         } else if s.get("mtlsSecurityScheme").is_some() {
@@ -251,11 +282,29 @@ mod tests {
     #[test]
     fn the_cards_security_schemes_choose_the_authentication() {
         let with = |s: Value| json!({ "securitySchemes": { "s": s }, "securityRequirements": [{ "schemes": { "s": { "list": [] } } }] });
-        assert_eq!(scheme(&with(json!({ "httpAuthSecurityScheme": { "scheme": "Bearer" } }))).unwrap(), Scheme::Bearer);
-        assert_eq!(scheme(&with(json!({ "mtlsSecurityScheme": {} }))).unwrap(), Scheme::MutualTls);
+        assert_eq!(scheme(&with(json!({ "httpAuthSecurityScheme": { "scheme": "Bearer" } })), false).unwrap(), Scheme::Bearer);
+        assert_eq!(scheme(&with(json!({ "mtlsSecurityScheme": {} })), false).unwrap(), Scheme::MutualTls);
         let oauth = with(json!({ "oauth2SecurityScheme": { "flows": { "clientCredentials": { "tokenUrl": "https://a.example/token", "scopes": { "tasks": "" } } } } }));
-        assert_eq!(scheme(&oauth).unwrap(), Scheme::OAuth2 { token_url: "https://a.example/token".into(), scopes: vec!["tasks".into()] });
-        assert!(scheme(&with(json!({ "openIdConnectSecurityScheme": { "openIdConnectUrl": "https://a.example" } }))).is_err());
-        assert_eq!(scheme(&json!({})).unwrap(), Scheme::None);
+        assert_eq!(scheme(&oauth, false).unwrap(), Scheme::OAuth2 { token_url: "https://a.example/token".into(), scopes: vec!["tasks".into()] });
+        assert!(scheme(&with(json!({ "openIdConnectSecurityScheme": { "openIdConnectUrl": "https://a.example" } })), false).is_err());
+        assert_eq!(scheme(&json!({}), false).unwrap(), Scheme::None);
+    }
+
+    #[test]
+    fn forbidden_api_key_headers_and_unsafe_oauth_token_urls_are_refused() {
+        let with = |s: Value| json!({ "securitySchemes": { "s": s }, "securityRequirements": [{ "schemes": { "s": { "list": [] } } }] });
+        for h in ["Host", "Authorization", "Cookie", "Content-Length", "A2A-Version", "Content-Type", "X-Bad\r\n", "X Bad"] {
+            assert!(!valid_api_key_header(h), "header {h:?} was allowed");
+            let card = with(json!({ "apiKeySecurityScheme": { "location": "header", "name": h } }));
+            assert!(scheme(&card, false).is_err(), "card header {h:?} was accepted");
+        }
+        assert!(valid_api_key_header("X-Api-Key"));
+
+        for url in ["http://a.example/token", "file:///etc/passwd", "https://u:p@a.example/token", "https://a.example/token?x=1"] {
+            let oauth = with(json!({ "oauth2SecurityScheme": { "flows": { "clientCredentials": { "tokenUrl": url, "scopes": {} } } } }));
+            assert!(scheme(&oauth, false).is_err(), "tokenUrl {url:?} was accepted with allow_http=false");
+        }
+        let http_oauth = with(json!({ "oauth2SecurityScheme": { "flows": { "clientCredentials": { "tokenUrl": "http://127.0.0.1:9000/token", "scopes": {} } } } }));
+        assert!(scheme(&http_oauth, true).is_ok());
     }
 }

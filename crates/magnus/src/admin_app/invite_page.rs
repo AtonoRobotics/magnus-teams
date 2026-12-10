@@ -27,10 +27,28 @@ pub(crate) fn escape(s: &str) -> String {
 }
 
 pub(crate) fn shell(title: &str, body: &str) -> Response {
+    let title = escape(title);
     let html = format!(
         "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>body{{font-family:system-ui,sans-serif;max-width:28em;margin:4em auto;padding:0 1em;color:#1a1a1a;background:#fff}}input,button{{font:inherit}}input{{display:block;width:100%;box-sizing:border-box;margin:.4em 0 1em;padding:.5em}}button{{padding:.5em 1.2em}}.error{{color:#a00}}@media (prefers-color-scheme:dark){{body{{background:#161616;color:#eee}}}}</style></head><body>{body}</body></html>"
     );
-    (StatusCode::OK, [("content-type", "text/html; charset=utf-8")], html).into_response()
+    (
+        StatusCode::OK,
+        [
+            ("content-type", "text/html; charset=utf-8"),
+            ("cache-control", "no-store"),
+            ("referrer-policy", "no-referrer"),
+            ("x-frame-options", "DENY"),
+            ("content-security-policy", "frame-ancestors 'none'"),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+fn too_many(until: chrono::DateTime<chrono::Utc>) -> Response {
+    let mut r = shell("Invitation", &format!("<h1>Too many tries.</h1><p>Try again after {}.</p>", until.format("%H:%M UTC")));
+    *r.status_mut() = StatusCode::TOO_MANY_REQUESTS;
+    r
 }
 
 fn form(token: &str, error: Option<&str>) -> Response {
@@ -74,8 +92,12 @@ async fn accept(
     if let Err(r) = crate::api::over_tls(&k, t, peer) {
         return *r;
     }
+    let from = crate::devices::client_ip(peer, &h);
     if f.contains_key("link") {
-        return crate::account_links::create(&k, t, crate::devices::client_ip(peer, &h), &f).await;
+        return crate::account_links::create(&k, t, from, &f).await;
+    }
+    if let Some(until) = k.accounts.guesses_locked(from) {
+        return too_many(until);
     }
     let token = f.get("token").map(|s| s.trim().to_string()).unwrap_or_default();
     let password = f.get("password").cloned().unwrap_or_default();
@@ -90,7 +112,10 @@ async fn accept(
             k.computer_soon(crate::computer::Owner::Person(a.person.clone()));
             signed_in(&k, t, &a.person, a.workspaces.first().map(String::as_str)).await
         }
-        Ok(None) => shell("Invitation", "<h1>This invitation is spent or expired.</h1><p>Ask the person who invited you to send it again.</p>"),
+        Ok(None) => {
+            k.accounts.guessed_wrong(from).await;
+            shell("Invitation", "<h1>This invitation is spent or expired.</h1><p>Ask the person who invited you to send it again.</p>")
+        }
         Err(e) => {
             tracing::error!("accepting an invitation: {e:#}");
             shell("Invitation", "<h1>Something went wrong.</h1><p>Try again in a minute.</p>")
@@ -111,5 +136,43 @@ pub(crate) async fn signed_in(k: &Arc<Kernel>, t: Transport, person: &str, works
     let to = workspace.map(|w| format!("/#/shared/{w}")).unwrap_or_else(|| "/".into());
     let mut r = axum::response::Redirect::to(&to).into_response();
     r.headers_mut().insert("set-cookie", cookie);
+    r.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(axum::http::header::REFERRER_POLICY, axum::http::HeaderValue::from_static("no-referrer"));
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell;
+    use crate::admin_app::tests::server_with;
+    use axum::Router;
+
+    #[test]
+    fn invite_shell_sets_security_headers_and_escapes_title() {
+        let r = shell("<script>x</script>", "<p>hi</p>");
+        let h = r.headers();
+        assert_eq!(h.get("cache-control").and_then(|v| v.to_str().ok()), Some("no-store"));
+        assert_eq!(h.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("no-referrer"));
+        assert_eq!(h.get("x-frame-options").and_then(|v| v.to_str().ok()), Some("DENY"));
+        assert_eq!(h.get("content-security-policy").and_then(|v| v.to_str().ok()), Some("frame-ancestors 'none'"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn invite_accept_locks_out_repeated_bad_tokens() {
+        let s = server_with("", |_| Router::new()).await;
+        let http = reqwest::Client::new();
+        let from = "203.0.113.88";
+        let pw = "a-sufficiently-long-password-123";
+        let mut hit_429 = false;
+        for _ in 0..30 {
+            let r =
+                http.post(format!("{}/invite", s.base)).header("cf-connecting-ip", from).form(&[("token", "bad-token"), ("password", pw), ("confirm", pw)]).send().await.unwrap();
+            if r.status().as_u16() == 429 {
+                hit_429 = true;
+                break;
+            }
+        }
+        assert!(hit_429, "repeated bad POST /invite token attempts were never locked out");
+        s.done().await;
+    }
 }

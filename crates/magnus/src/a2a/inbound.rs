@@ -129,7 +129,9 @@ impl Kernel {
         let (id, _) = key.split_once('.')?;
         let agent = self.read(|s| s.outside_agents.agent(id).cloned())?;
         let kept = self.vault.get(&inbound_key_name(id)).ok()??;
-        (digest(kept.expose()).as_ref() == digest(key).as_ref()).then_some(agent)
+        let mac_key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, b"magnus-a2a-inbound-key");
+        let expected = ring::hmac::sign(&mac_key, kept.expose().as_bytes());
+        ring::hmac::verify(&mac_key, key.as_bytes(), expected.as_ref()).is_ok().then_some(agent)
     }
 
     /// One JSON-RPC request to the endpoint, with the key and protocol

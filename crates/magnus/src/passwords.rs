@@ -53,7 +53,10 @@ async fn totp_status(State(k): K, Caller(p): Caller) -> Response {
 }
 
 /// Start enrolling an authenticator app in Settings › Account.
-async fn totp_begin(State(k): K, Caller(p): Caller) -> Response {
+async fn totp_begin(State(k): K, Extension(t): Extension<Transport>, ConnectInfo(peer): ConnectInfo<SocketAddr>, Caller(p): Caller) -> Response {
+    if let Err(r) = over_tls(&k, t, peer) {
+        return *r;
+    }
     if !kept_here(&k, &p.id).await {
         let at = k.identity().map(|i| i.label()).unwrap_or_else(|| "your sign-in provider".into());
         return err(StatusCode::CONFLICT, format!("Two-factor authentication is managed by {at}."));
@@ -112,7 +115,21 @@ where
 
 /// Confirm the authenticator app with a 6-digit code from it, and the
 /// current password: the first one too.
-async fn totp_confirm(State(k): K, Caller(p): Caller, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+async fn totp_confirm(
+    State(k): K,
+    Extension(t): Extension<Transport>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Caller(p): Caller,
+    h: HeaderMap,
+    Json(b): Json<Value>,
+) -> Response {
+    if let Err(r) = over_tls(&k, t, peer) {
+        return *r;
+    }
+    if !kept_here(&k, &p.id).await {
+        let at = k.identity().map(|i| i.label()).unwrap_or_else(|| "your sign-in provider".into());
+        return err(StatusCode::CONFLICT, format!("Two-factor authentication is managed by {at}."));
+    }
     let code = b["code"].as_str().unwrap_or_default().trim();
     if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
         return err(StatusCode::BAD_REQUEST, "Enter the 6-digit code from your authenticator app.");
@@ -128,7 +145,21 @@ async fn totp_confirm(State(k): K, Caller(p): Caller, ConnectInfo(peer): Connect
 }
 
 /// Remove the signed-in person's authenticator app when the server policy does not require one.
-async fn totp_remove(State(k): K, Caller(p): Caller, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+async fn totp_remove(
+    State(k): K,
+    Extension(t): Extension<Transport>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Caller(p): Caller,
+    h: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if let Err(r) = over_tls(&k, t, peer) {
+        return *r;
+    }
+    if !kept_here(&k, &p.id).await {
+        let at = k.identity().map(|i| i.label()).unwrap_or_else(|| "your sign-in provider".into());
+        return err(StatusCode::CONFLICT, format!("Two-factor authentication is managed by {at}."));
+    }
     if k.accounts.policy().await.map(|pol| pol.code_required).unwrap_or(false) {
         return err(StatusCode::CONFLICT, "This server requires an authenticator code for everyone. Enrolling a new app replaces the current one.");
     }

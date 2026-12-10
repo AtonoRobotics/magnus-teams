@@ -127,11 +127,14 @@ fn plain(e: reqwest::Error) -> anyhow::Error {
     anyhow!("{}", e.without_url())
 }
 
+/// How long opening a connection to Telegram may take.
+const CONNECT_WAIT_SECS: Duration = Duration::from_secs(10);
+
 impl Bot {
     /// The bot at `api_url` (no trailing slash needed) with `token`.
     pub fn new(api_url: &str, token: &str) -> Result<Bot> {
         // The address the config names: Telegram's, or a test's (ci/egress-check.sh).
-        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().map_err(plain)?;
+        let http = crate::egress_client::configured_connect(CONNECT_WAIT_SECS)?;
         Ok(Bot { base: api_url.trim_end_matches('/').to_string(), token: token.to_string(), http })
     }
 

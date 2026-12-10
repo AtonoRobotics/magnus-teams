@@ -88,6 +88,12 @@ impl Kernel {
 
     /// One JSON-RPC call to `agent`'s declared endpoint: its `result`, or why not.
     pub(crate) async fn outside_rpc(&self, agent: &OutsideAgent, method: &str, params: Value, wait: Duration) -> Result<Value, RpcError> {
+        let url = super::card::checked_url(&agent.endpoint, self.cfg.web.allow_private_networks).map_err(|e| RpcError::NotSent(format!("its endpoint: {e:#}")))?;
+        if let Scheme::ApiKey { header } = &agent.scheme {
+            if !super::card::valid_api_key_header(header) {
+                return Err(RpcError::NotSent("its API key header is not allowed".into()));
+            }
+        }
         let secret = match agent.scheme {
             Scheme::None => None,
             _ => Some(
@@ -109,7 +115,6 @@ impl Kernel {
             }
             _ => None,
         };
-        let url = url::Url::parse(&agent.endpoint).map_err(|e| RpcError::NotSent(format!("its endpoint: {e}")))?;
         let client = self.outside_egress(wait).client_as(&url, identity).await.map_err(|e| RpcError::NotSent(format!("{e:#}")))?;
         let body = json!({ "jsonrpc": "2.0", "id": crate::kernel::new_id("rpc"), "method": method, "params": params });
         let mut req = client.post(url).header("A2A-Version", super::PROTOCOL_VERSION).header(reqwest::header::ACCEPT, "application/json").json(&body);

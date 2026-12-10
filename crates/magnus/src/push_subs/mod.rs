@@ -74,7 +74,7 @@ pub fn kinds_of(c: &Connector) -> Vec<(Option<&'static str>, Kind)> {
 }
 
 fn http() -> anyhow::Result<reqwest::Client> {
-    Ok(reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(CONNECT_TIMEOUT_SECS)).timeout(std::time::Duration::from_secs(CALL_TIMEOUT_SECS)).build()?)
+    crate::egress_client::configured(std::time::Duration::from_secs(CONNECT_TIMEOUT_SECS), std::time::Duration::from_secs(CALL_TIMEOUT_SECS))
 }
 
 impl Kernel {
@@ -173,36 +173,39 @@ impl Kernel {
         let address = self.push_path(person, app).map(|p| format!("{base}{p}"));
         let ev = match (st, bearer, address, have) {
             (Step::Remove, bearer, _, Some(sub)) => {
-                let why = match bearer {
-                    Some(b) => match provider::delete(&http_or_default(), ep, kind, b.expose(), &sub).await {
+                let why = match (bearer, http()) {
+                    (Some(b), Ok(h)) => match provider::delete(&h, ep, kind, b.expose(), &sub).await {
                         Ok(()) => "deleted at the provider".to_string(),
                         Err(e) => format!("the provider did not delete it ({e:#}); it ends there by {}", sub.expires),
                     },
-                    None => format!("no sign-in to delete it with; it ends at the provider by {}", sub.expires),
+                    (Some(_), Err(e)) => format!("the provider did not delete it ({e:#}); it ends there by {}", sub.expires),
+                    (None, _) => format!("no sign-in to delete it with; it ends at the provider by {}", sub.expires),
                 };
                 Change::Unsubscribed { person: person.into(), app: app.clone(), channel, why, at: now }
             }
             (Step::Remove, ..) | (Step::Keep, ..) => return,
             (_, None, _, _) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: "no current sign-in to subscribe with".into(), at: now },
             (_, _, Err(e), _) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: format!("no push address: {e:#}"), at: now },
-            (st, Some(b), Ok(address), have) => {
-                let h = http_or_default();
-                let made = match (st, have) {
-                    (Step::Renew, Some(sub)) => provider::renew(&h, ep, kind, b.expose(), &sub, &address, now).await.map(|s| (s, true)),
-                    (Step::Replace, Some(old)) => {
-                        if let Err(e) = provider::delete(&h, ep, kind, b.expose(), &old).await {
-                            tracing::warn!("{app} subscription for {person} not deleted before it was replaced: {e:#}");
+            (st, Some(b), Ok(address), have) => match http() {
+                Err(e) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: format!("{e:#}"), at: now },
+                Ok(h) => {
+                    let made = match (st, have) {
+                        (Step::Renew, Some(sub)) => provider::renew(&h, ep, kind, b.expose(), &sub, &address, now).await.map(|s| (s, true)),
+                        (Step::Replace, Some(old)) => {
+                            if let Err(e) = provider::delete(&h, ep, kind, b.expose(), &old).await {
+                                tracing::warn!("{app} subscription for {person} not deleted before it was replaced: {e:#}");
+                            }
+                            provider::create(&h, ep, kind, b.expose(), &address, base, now).await.map(|s| (s, false))
                         }
-                        provider::create(&h, ep, kind, b.expose(), &address, base, now).await.map(|s| (s, false))
+                        _ => provider::create(&h, ep, kind, b.expose(), &address, base, now).await.map(|s| (s, false)),
+                    };
+                    match made {
+                        Ok((sub, true)) => Change::Renewed { person: person.into(), app: app.clone(), channel, sub, at: now },
+                        Ok((sub, false)) => Change::Subscribed { person: person.into(), app: app.clone(), channel, sub, at: now },
+                        Err(e) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: format!("{e:#}"), at: now },
                     }
-                    _ => provider::create(&h, ep, kind, b.expose(), &address, base, now).await.map(|s| (s, false)),
-                };
-                match made {
-                    Ok((sub, true)) => Change::Renewed { person: person.into(), app: app.clone(), channel, sub, at: now },
-                    Ok((sub, false)) => Change::Subscribed { person: person.into(), app: app.clone(), channel, sub, at: now },
-                    Err(e) => Change::SubscribeFailed { person: person.into(), app: app.clone(), channel, why: format!("{e:#}"), at: now },
                 }
-            }
+            },
         };
         self.record_push_sub(app, ev).await;
     }
@@ -228,12 +231,6 @@ impl Kernel {
             }
         }
     }
-}
-
-/// The client for subscription calls; the default one if it cannot be
-/// built with its timeouts.
-fn http_or_default() -> reqwest::Client {
-    http().unwrap_or_default()
 }
 
 #[cfg(test)]

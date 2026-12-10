@@ -54,9 +54,15 @@ pub fn known(id: &str) -> bool {
     VOICES.iter().any(|v| v.id == id)
 }
 
-fn client() -> &'static reqwest::Client {
-    static C: OnceLock<reqwest::Client> = OnceLock::new();
-    C.get_or_init(reqwest::Client::new)
+/// How long opening a connection to the voice service may take.
+const VOICE_CONNECT_WAIT_SECS: Duration = Duration::from_secs(10);
+
+fn client() -> Result<&'static reqwest::Client> {
+    static C: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    match C.get_or_init(|| crate::egress_client::configured_connect(VOICE_CONNECT_WAIT_SECS).map_err(|e| format!("{e:#}"))) {
+        Ok(c) => Ok(c),
+        Err(e) => Err(anyhow!("{e}")),
+    }
 }
 
 fn at(cfg: &Voice, path: &str) -> Result<url::Url> {
@@ -112,7 +118,8 @@ pub async fn transcribe(voice: Option<&Voice>, audio: Vec<u8>) -> std::result::R
 async fn written(cfg: &Voice, audio: Vec<u8>) -> std::result::Result<String, HearError> {
     let busy_or_failed = |e: reqwest::Error, what: &'static str| if e.is_timeout() { HearError::Busy } else { HearError::Failed(anyhow::Error::new(e).context(what)) };
     let url = at(cfg, "transcribe").map_err(HearError::Failed)?;
-    let sent = client().post(url).header(reqwest::header::CONTENT_TYPE, "application/octet-stream").timeout(Duration::from_secs(cfg.timeout_s)).body(audio).send().await;
+    let http = client().map_err(HearError::Failed)?;
+    let sent = http.post(url).header(reqwest::header::CONTENT_TYPE, "application/octet-stream").timeout(Duration::from_secs(cfg.timeout_s)).body(audio).send().await;
     let r = sent.map_err(|e| busy_or_failed(e, "reach the voice service"))?;
     let status = r.status();
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -153,7 +160,8 @@ pub async fn speak(cfg: &Voice, text: &str, voice: &str, speed: f64) -> std::res
     }
     let Ok(slot) = SLOTS.try_acquire() else { return Err(SpeakError::Busy) };
     let url = at(cfg, "speak").map_err(SpeakError::Failed)?;
-    let sent = client().post(url).timeout(Duration::from_secs(cfg.timeout_s)).json(&serde_json::json!({ "text": text, "voice": voice, "speed": speed })).send().await;
+    let http = client().map_err(SpeakError::Failed)?;
+    let sent = http.post(url).timeout(Duration::from_secs(cfg.timeout_s)).json(&serde_json::json!({ "text": text, "voice": voice, "speed": speed })).send().await;
     let r = match sent {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return Err(SpeakError::TimedOut),
@@ -236,5 +244,37 @@ mod tests {
         for voice in &made {
             assert!(dir.join(format!("{voice}.wav")).is_file(), "{voice} has no recording in voice/voices");
         }
+    }
+
+    #[tokio::test]
+    async fn voice_does_not_follow_redirects() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let target_hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let hits = target_hits.clone();
+        let target = axum::Router::new().fallback(move || {
+            let hits = hits.clone();
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                (StatusCode::OK, axum::Json(serde_json::json!({ "text": "hijacked" })))
+            }
+        });
+        let tl = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let turl = format!("http://{}/sink", tl.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(tl, target).await });
+
+        let redir = axum::Router::new().route(
+            "/transcribe",
+            axum::routing::post(move || {
+                let to = turl.clone();
+                async move { (StatusCode::TEMPORARY_REDIRECT, [(axum::http::header::LOCATION, to)]) }
+            }),
+        );
+        let rl = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = url::Url::parse(&format!("http://{}/", rl.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move { axum::serve(rl, redir).await });
+
+        let res = written(&Voice { url, timeout_s: 5 }, vec![1, 2, 3]).await;
+        assert!(matches!(res, Err(HearError::Failed(_))), "redirect was accepted: {res:?}");
+        assert_eq!(target_hits.load(Ordering::SeqCst), 0, "voice followed a 307 redirect");
     }
 }

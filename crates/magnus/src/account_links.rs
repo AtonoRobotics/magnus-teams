@@ -174,6 +174,9 @@ pub async fn create(k: &Arc<Kernel>, t: Transport, from: std::net::IpAddr, f: &H
     }
     if let Err(e) = k.emit(&format!("person:{id}"), Ev::AccountLink(Change::Used { hash: hash(&code) })).await {
         tracing::error!("spending an invite link: {e:#}");
+        if let Err(rm) = k.accounts.remove_person(&id).await {
+            tracing::error!("taking back {id}'s account: {rm:#}");
+        }
         return wrong();
     }
     drop(spending);

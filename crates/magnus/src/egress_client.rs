@@ -155,10 +155,17 @@ impl Egress {
 }
 
 /// A client for an address the operator wrote in the config (the relay,
-/// the owner's search service), never one someone else chose. It follows
-/// no redirect either.
+/// the owner's search or voice service, notification/payment APIs), never one
+/// someone else chose. It enforces connect and total timeouts and follows no redirect.
 pub(crate) fn configured(connect_wait: Duration, total_wait: Duration) -> Result<reqwest::Client> {
     reqwest::Client::builder().connect_timeout(connect_wait).timeout(total_wait).redirect(reqwest::redirect::Policy::none()).build().context("an HTTP client")
+}
+
+/// A client for an address the operator wrote in the config when each
+/// request carries its own total timeout (long polling, voice). It enforces
+/// a connect timeout and follows no redirect.
+pub(crate) fn configured_connect(connect_wait: Duration) -> Result<reqwest::Client> {
+    reqwest::Client::builder().connect_timeout(connect_wait).redirect(reqwest::redirect::Policy::none()).build().context("an HTTP client")
 }
 
 #[cfg(test)]

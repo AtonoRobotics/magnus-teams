@@ -26,6 +26,7 @@ const DIRECTORY: &str = "ui-images";
 const PURPOSE: &str = "image";
 /// What a picture's record names an images endpoint, which is no adapter.
 const ENDPOINT: &str = "images";
+const IMAGE_CONNECT_WAIT_SECS: Duration = Duration::from_secs(10);
 const IMAGE_TIMEOUT_SECS: Duration = Duration::from_secs(180);
 const MAX_PROMPT_CHARS: usize = 4_000;
 /// Between a run's id and the image's, in a placeholder.
@@ -144,7 +145,8 @@ async fn make(maker: Maker, model: String, prompt: String, source: Option<String
                 Some(b64) => (format!("{url}/edits"), json!({ "model": model, "prompt": prompt, "images": [{ "image_url": format!("data:image/png;base64,{b64}") }] })),
                 None => (format!("{url}/generations"), json!({ "model": model, "prompt": prompt })),
             };
-            let reply: Value = reqwest::Client::new().post(url).bearer_auth(key).json(&body).send().await?.error_for_status()?.json().await?;
+            let client = crate::egress_client::configured(IMAGE_CONNECT_WAIT_SECS, IMAGE_TIMEOUT_SECS)?;
+            let reply: Value = client.post(url).bearer_auth(key).json(&body).send().await?.error_for_status()?.json().await?;
             reply["data"][0]["b64_json"].as_str().ok_or_else(|| anyhow!("the provider returned no image"))?.to_string()
         }
         Maker::Adapter(k, id) => {

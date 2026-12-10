@@ -13,8 +13,12 @@ use std::{net::SocketAddr, sync::Arc};
 
 /// Sign-in hands out a session, so over plain HTTP only from this machine:
 /// neither a password nor a session crosses the network unencrypted.
+pub(crate) fn over_tls_allowed(t: Transport, peer: SocketAddr) -> bool {
+    !(t == Transport::Plain && !peer.ip().to_canonical().is_loopback())
+}
+
 pub(crate) fn over_tls(k: &Kernel, t: Transport, peer: SocketAddr) -> Result<(), Box<Response>> {
-    if t == Transport::Plain && !peer.ip().is_loopback() {
+    if !over_tls_allowed(t, peer) {
         let hint = match &k.cfg.server.tls_listen {
             Some(l) => format!("sign in over https (port {})", l.rsplit(':').next().unwrap_or_default()),
             None => "sign in over https; the owner has not turned it on (server.tls_listen)".into(),
@@ -626,5 +630,15 @@ mod reset_shell_tests {
         assert_eq!(h.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("no-referrer"));
         assert_eq!(h.get("x-frame-options").and_then(|v| v.to_str().ok()), Some("DENY"));
         assert_eq!(h.get("content-security-policy").and_then(|v| v.to_str().ok()), Some("frame-ancestors 'none'"));
+    }
+
+    #[test]
+    fn over_tls_allows_canonical_loopback_on_plain_and_refuses_remote_plain() {
+        for addr in ["127.0.0.1:4444", "[::1]:4444", "[::ffff:127.0.0.1]:4444"] {
+            assert!(over_tls_allowed(Transport::Plain, addr.parse().unwrap()), "{addr} on plain was refused");
+        }
+        let remote: SocketAddr = "192.0.2.1:4444".parse().unwrap();
+        assert!(!over_tls_allowed(Transport::Plain, remote), "remote plain was allowed");
+        assert!(over_tls_allowed(Transport::Tls, remote), "remote TLS was refused");
     }
 }

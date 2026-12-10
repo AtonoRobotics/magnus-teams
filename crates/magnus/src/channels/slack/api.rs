@@ -13,6 +13,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 
+/// How long opening a connection to Slack may take.
+const CONNECT_WAIT_SECS: Duration = Duration::from_secs(10);
 /// How long any call to Slack may take.
 const CALL_TIMEOUT_SECS: Duration = Duration::from_secs(20);
 /// How long fetching one file may take.
@@ -75,8 +77,8 @@ pub struct Said {
 impl Web {
     /// The Web API at `api_url`.
     pub fn new(api_url: &str) -> Result<Web> {
-        // The address the config names: Slack's, or a test's (ci/egress-check.sh).
-        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(CALL_TIMEOUT_SECS).build().map_err(plain)?;
+        // The address the config names: Slack's, or a test's (`egress_client`).
+        let http = crate::egress_client::configured(CONNECT_WAIT_SECS, CALL_TIMEOUT_SECS)?;
         Ok(Web { base: api_url.trim_end_matches('/').to_string(), http })
     }
 
@@ -142,12 +144,17 @@ impl Web {
 
     /// Whether the bot token may be sent to `address`: Slack's own host, or
     /// one under it (files.slack.com for slack.com), over https or on this
-    /// machine as `api_url` is for a test.
+    /// machine as `api_url` is for a test, without userinfo or another port.
     pub fn is_slacks(&self, address: &str) -> bool {
         let (Ok(api), Ok(u)) = (url::Url::parse(&self.base), url::Url::parse(address)) else { return false };
+        if !u.username().is_empty() || u.password().is_some() {
+            return false;
+        }
         let (Some(home), Some(host)) = (api.host_str(), u.host_str()) else { return false };
-        let ours = host == home || host.ends_with(&format!(".{home}"));
-        ours && u.scheme() == api.scheme() && (u.scheme() == "https" || u.port() == api.port())
+        let home_lower = home.to_ascii_lowercase();
+        let host_lower = host.to_ascii_lowercase();
+        let ours = host_lower == home_lower || host_lower.ends_with(&format!(".{home_lower}"));
+        ours && u.scheme() == api.scheme() && u.port_or_known_default() == api.port_or_known_default()
     }
 
     /// A file's bytes from its private address, at most `max_bytes`. Slack

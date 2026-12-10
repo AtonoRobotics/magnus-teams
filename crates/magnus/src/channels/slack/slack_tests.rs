@@ -815,7 +815,12 @@ fn files_sent_in_a_dm_become_the_persons_files() {
 fn the_bot_token_goes_only_to_slacks_own_addresses() {
     let web = api::Web::new("https://slack.com/api").unwrap();
     assert!(web.is_slacks("https://files.slack.com/files-pri/T1-F1/download/a.pdf"));
+    assert!(web.is_slacks("https://FILES.SLACK.COM/files-pri/T1-F1/download/a.pdf"));
+    assert!(web.is_slacks("https://files.slack.com:443/files-pri/T1-F1/download/a.pdf"));
     assert!(!web.is_slacks("http://files.slack.com/a.pdf"), "not encrypted");
+    assert!(!web.is_slacks("https://user:pass@files.slack.com/a.pdf"), "userinfo allowed");
+    assert!(!web.is_slacks("https://user@files.slack.com/a.pdf"), "username allowed");
+    assert!(!web.is_slacks("https://files.slack.com:8443/a.pdf"), "non-default port allowed");
     assert!(!web.is_slacks("https://slack.com.example.net/a.pdf"));
     assert!(!web.is_slacks("https://notslack.com/a.pdf"));
     assert!(!web.is_slacks(""));

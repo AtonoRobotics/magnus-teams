@@ -140,6 +140,8 @@ fn source_of(tool: &str, input: &Value) -> String {
 const EMBEDDING_PURPOSE: &str = "embedding";
 /// What an embedding's record names the embedding server, which is no adapter.
 const EMBEDDINGS: &str = "embeddings";
+/// How long opening a connection to the embedding server may take.
+const EMBEDDING_CONNECT_WAIT_SECS: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl Kernel {
     /// A text's embedding from the configured server, as its model and a
@@ -156,11 +158,12 @@ impl Kernel {
             None => None,
         };
         let call = async {
-            let mut req = reqwest::Client::new().post(format!("{}/embeddings", e.url.trim_end_matches('/'))).json(&json!({ "model": e.model, "input": [text] }));
+            let fail = |message: String| Failure { message, usage: None };
+            let client = crate::egress_client::configured(EMBEDDING_CONNECT_WAIT_SECS, std::time::Duration::from_secs(e.timeout_s)).map_err(|err| fail(format!("{err:#}")))?;
+            let mut req = client.post(format!("{}/embeddings", e.url.trim_end_matches('/'))).json(&json!({ "model": e.model, "input": [text] }));
             if let Some(key) = &key {
                 req = req.bearer_auth(key);
             }
-            let fail = |message: String| Failure { message, usage: None };
             let v: Value = req.send().await.and_then(|r| r.error_for_status()).map_err(|e| fail(e.to_string()))?.json().await.map_err(|e| fail(e.to_string()))?;
             let nums: Vec<String> = v["data"][0]["embedding"].as_array().into_iter().flatten().map(|x| x.as_f64().unwrap_or(0.0).to_string()).collect();
             if nums.is_empty() {

@@ -262,6 +262,8 @@ fn page(status: StatusCode, said: &str) -> Response {
     let mut r = (status, Html(body)).into_response();
     r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r.headers_mut().insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
+    r.headers_mut().insert(header::X_FRAME_OPTIONS, header::HeaderValue::from_static("DENY"));
+    r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("frame-ancestors 'none'"));
     r
 }
 
@@ -302,4 +304,19 @@ async fn keep(k: &Kernel, by: &str, i: Install) -> Result<String> {
     let c = Change::Installed { channel: CHANNEL.into(), workspace: i.workspace.clone(), name: i.name.clone(), by: by.into(), at: Utc::now() };
     k.emit(&format!("person:{by}"), Ev::Channel(c)).await?;
     Ok(i.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_page_sets_no_store_no_referrer_and_clickjacking_headers() {
+        let r = page(StatusCode::OK, "ok");
+        let h = r.headers();
+        assert_eq!(h.get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()), Some("no-store"));
+        assert_eq!(h.get(header::REFERRER_POLICY).and_then(|v| v.to_str().ok()), Some("no-referrer"));
+        assert_eq!(h.get(header::X_FRAME_OPTIONS).and_then(|v| v.to_str().ok()), Some("DENY"));
+        assert_eq!(h.get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()), Some("frame-ancestors 'none'"));
+    }
 }

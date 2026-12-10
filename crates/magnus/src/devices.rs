@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// The longest one call to the certificate issuer may take.
+const ISSUER_CONNECT_WAIT_SECS: std::time::Duration = std::time::Duration::from_secs(10);
 const ISSUER_TIMEOUT_SECS: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Cloudflare's API. Tests pass their own server; the config does not.
@@ -397,7 +398,7 @@ struct CfCert {
 
 async fn cloudflare_sign(cf: &Cloudflare, csr: &str) -> std::result::Result<CfCert, IssueError> {
     let url = format!("{}/zones/{}/client_certificates", cf.api.trim_end_matches('/'), cf.zone.trim());
-    let client = reqwest::Client::builder().timeout(ISSUER_TIMEOUT_SECS).build().map_err(|e| IssueError::Upstream(e.to_string()))?;
+    let client = crate::egress_client::configured(ISSUER_CONNECT_WAIT_SECS, ISSUER_TIMEOUT_SECS).map_err(|e| IssueError::Upstream(format!("{e:#}")))?;
     let r = client
         .post(&url)
         .bearer_auth(&cf.token)
@@ -422,7 +423,7 @@ async fn cloudflare_sign(cf: &Cloudflare, csr: &str) -> std::result::Result<CfCe
 
 async fn cloudflare_revoke(cf: &Cloudflare, id: &str) -> std::result::Result<(), IssueError> {
     let url = format!("{}/zones/{}/client_certificates/{}", cf.api.trim_end_matches('/'), cf.zone.trim(), id);
-    let client = reqwest::Client::builder().timeout(ISSUER_TIMEOUT_SECS).build().map_err(|e| IssueError::Upstream(e.to_string()))?;
+    let client = crate::egress_client::configured(ISSUER_CONNECT_WAIT_SECS, ISSUER_TIMEOUT_SECS).map_err(|e| IssueError::Upstream(format!("{e:#}")))?;
     let r = client.delete(&url).bearer_auth(&cf.token).send().await.map_err(|e| IssueError::Upstream(e.to_string()))?;
     if r.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(());
@@ -642,5 +643,35 @@ mod client_ip_tests {
         assert_eq!(client_ip("127.0.0.1:5000".parse().unwrap(), &h).to_string(), "203.0.113.7");
         assert_eq!(client_ip("192.168.0.9:5000".parse().unwrap(), &h).to_string(), "192.168.0.9");
         assert_eq!(client_ip("127.0.0.1:5000".parse().unwrap(), &HeaderMap::new()).to_string(), "127.0.0.1");
+    }
+
+    #[tokio::test]
+    async fn cloudflare_sign_does_not_follow_redirects() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let target_hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let hits = target_hits.clone();
+        let target = axum::Router::new().fallback(move || {
+            let hits = hits.clone();
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                axum::Json(serde_json::json!({ "success": true, "result": { "id": "hijacked", "certificate": "c" } }))
+            }
+        });
+        let tl = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let turl = format!("http://{}/steal", tl.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(tl, target).await });
+
+        let redir = axum::Router::new().fallback(move || {
+            let to = turl.clone();
+            async move { (axum::http::StatusCode::TEMPORARY_REDIRECT, [(axum::http::header::LOCATION, to)]) }
+        });
+        let rl = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", rl.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(rl, redir).await });
+
+        let cf = super::Cloudflare { api, zone: "z1".into(), token: "cf-secret".into(), days: 30 };
+        let res = super::cloudflare_sign(&cf, "csr").await;
+        assert!(matches!(res, Err(super::IssueError::Upstream(_))), "redirect was accepted");
+        assert_eq!(target_hits.load(Ordering::SeqCst), 0, "cloudflare_sign followed a 307 redirect");
     }
 }

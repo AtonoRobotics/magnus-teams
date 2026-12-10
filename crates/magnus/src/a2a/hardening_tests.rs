@@ -199,3 +199,40 @@ fn an_id_cedar_cannot_name_is_invalid_params_not_a_failure() {
         s.done().await;
     });
 }
+
+#[test]
+fn outside_rpc_rechecks_endpoint_scheme_and_forbidden_api_key_headers() {
+    on_big_stacks(async {
+        let s = crate::admin_app::tests::server_with("", |_| axum::Router::new()).await;
+        let agent_http = super::ledger::OutsideAgent {
+            id: "oa_http".into(),
+            name: "HttpAgent".into(),
+            description: String::new(),
+            card_url: "https://agent.example/.well-known/agent-card.json".into(),
+            endpoint: "http://agent.example/a2a".into(),
+            scheme: super::ledger::Scheme::Bearer,
+            person: "mo".into(),
+            skills: vec![],
+            key_id: "k1".into(),
+        };
+        s.k.vault.put(&super::client::credential_name("oa_http"), "secret-tok").unwrap();
+        let err = s.k.outside_rpc(&agent_http, "GetTask", json!({ "id": "t1" }), super::CALL_WAIT_SECS).await.unwrap_err();
+        assert!(err.said().contains("not an https address"), "{err:?}");
+
+        let agent_bad_hdr = super::ledger::OutsideAgent {
+            id: "oa_hdr".into(),
+            name: "HdrAgent".into(),
+            description: String::new(),
+            card_url: "https://agent.example/.well-known/agent-card.json".into(),
+            endpoint: "https://agent.example/a2a".into(),
+            scheme: super::ledger::Scheme::ApiKey { header: "Host".into() },
+            person: "mo".into(),
+            skills: vec![],
+            key_id: "k1".into(),
+        };
+        s.k.vault.put(&super::client::credential_name("oa_hdr"), "secret-tok").unwrap();
+        let err = s.k.outside_rpc(&agent_bad_hdr, "GetTask", json!({ "id": "t1" }), super::CALL_WAIT_SECS).await.unwrap_err();
+        assert!(err.said().contains("API key header"), "{err:?}");
+        s.done().await;
+    });
+}
