@@ -67,7 +67,17 @@ async fn posted(State(k): State<Arc<Kernel>>, headers: HeaderMap, body: Bytes) -
     let store = c.store_domain.as_deref().zip(v["shop_domain"].as_str()).and_then(|(domain, shop)| crate::brokered::store_host(domain, shop));
     let Some(store) = store else { return StatusCode::BAD_REQUEST };
     match k.store_privacy(&c, &store, &topic, &v).await {
-        Ok(()) => StatusCode::OK,
+        Ok(()) => {
+            if topic == STORE_GONE {
+                let kernel = k.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = kernel.scrub_backups().await {
+                        tracing::error!("scrubbing redacted store secrets from backups: {e:#}");
+                    }
+                });
+            }
+            StatusCode::OK
+        }
         Err(e) => {
             tracing::warn!("{topic} for {store}: {e:#}");
             StatusCode::INTERNAL_SERVER_ERROR
@@ -82,15 +92,22 @@ impl Kernel {
     }
 
     /// Act on a store's privacy request and record it. A store gone ends
-    /// every sign-in to it. A customer's request finds nothing kept.
+    /// every sign-in to it locally and records those vault entries for
+    /// backup scrubbing. A customer's request finds nothing kept.
     pub(crate) async fn store_privacy(&self, c: &Connector, store: &str, topic: &str, v: &Value) -> Result<()> {
         let mut ended = 0;
+        let mut secret_names = vec![];
         if topic == STORE_GONE {
             for (app, account) in self.connecting.store.sign_ins(&self.vault, Some(&c.name), None)? {
-                if self.connection_store(&app, &account).as_deref() == Some(store) && self.disconnect(&app, &account, ACTOR).await?.is_some() {
-                    ended += 1;
+                if self.connection_store(&app, &account).as_deref() == Some(store) {
+                    let vault_name = account.name(&app);
+                    if self.disconnect_local(&app, &account, ACTOR, "removed at store (shop/redact)").await? {
+                        secret_names.push(vault_name);
+                        ended += 1;
+                    }
                 }
             }
+            self.note_erased_secrets(&secret_names);
         }
         let after = json!({ "topic": topic, "request": v["data_request"]["id"], "sign_ins_ended": ended, "customer_data_kept": false });
         let ev = Ev::AdminAction(AdminActionPayload {

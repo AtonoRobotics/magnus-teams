@@ -14,9 +14,9 @@ struct Stored {
     key_pem: String,
 }
 
-pub(in crate::computer) const SECRET_PREFIX: &str = "computer-ca-";
+pub(crate) const SECRET_PREFIX: &str = "computer-ca-";
 
-pub(in crate::computer) fn secret_name(computer: &str) -> String {
+pub(crate) fn secret_name(computer: &str) -> String {
     format!("{SECRET_PREFIX}{computer}")
 }
 

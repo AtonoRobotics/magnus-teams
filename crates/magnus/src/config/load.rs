@@ -37,7 +37,13 @@ impl Config {
         for p in &cfg.people {
             anyhow::ensure!(crate::accounts::valid_person_id(&p.id), "[[people]] {:?}: {}", p.id, crate::accounts::PERSON_ID_RULE);
         }
-        anyhow::ensure!(cfg.backup.keep_days >= 1, "[backup] keep_days must be at least 1: with 0 every backup is deleted as soon as it is made");
+        anyhow::ensure!(
+            (crate::admin_app::retention::RETENTION_DAYS_MIN..=crate::admin_app::retention::BACKUP_DAYS_MAX).contains(&cfg.backup.keep_days),
+            "[backup] keep_days must be between {} and {}",
+            crate::admin_app::retention::RETENTION_DAYS_MIN,
+            crate::admin_app::retention::BACKUP_DAYS_MAX,
+        );
+        anyhow::ensure!(cfg.trash.keep_days <= crate::admin_app::retention::TRASH_DAYS_MAX, "[trash] keep_days must be at most {}", crate::admin_app::retention::TRASH_DAYS_MAX,);
         if let Some(b) = &cfg.browser {
             for site in &b.allow {
                 anyhow::ensure!(

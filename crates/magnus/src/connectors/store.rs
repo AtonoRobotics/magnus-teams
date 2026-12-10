@@ -61,15 +61,25 @@ pub(crate) fn signed(raw_query: &str, secret: &str) -> bool {
     })
 }
 
+/// Longest age/skew allowed on a Shopify OAuth callback `timestamp`.
+const MAX_CALLBACK_SKEW_SECS: i64 = 600;
+
 /// What is wrong with a store's answer to a sign-in that went to `store`,
-/// if anything: it must be signed, and name that store.
+/// if anything: it must be signed, fresh, and name that store.
 pub(crate) fn answer_problem(raw_query: &str, store: &str, secret: Option<&str>) -> Option<&'static str> {
     let Some(secret) = secret else { return Some("this server has no secret to check the store's answer with") };
     if !signed(raw_query, secret) {
         return Some("the store's answer is not signed by it");
     }
-    let shop = url::form_urlencoded::parse(raw_query.as_bytes()).find(|(k, _)| k == "shop").map(|(_, v)| v.to_ascii_lowercase());
-    if shop.as_deref() != Some(store) {
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(raw_query.as_bytes()).into_owned().collect();
+    let field = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let Some(ts) = field("timestamp").and_then(|t| t.parse::<i64>().ok()) else {
+        return Some("the store's answer expired; start again");
+    };
+    if (chrono::Utc::now().timestamp() - ts).abs() > MAX_CALLBACK_SKEW_SECS {
+        return Some("the store's answer expired; start again");
+    }
+    if field("shop").map(|v| v.to_ascii_lowercase()).as_deref() != Some(store) {
         return Some("the answer came from another store than the one signed in to");
     }
     None
@@ -86,8 +96,8 @@ pub(crate) const KEPT_FOR_OTHERS: &str = "others here are still connected to";
 /// sign-in to that store, so while others here are still connected to it,
 /// the app stays, and the last one to disconnect removes it. Called once
 /// this sign-in is ending, when it is no longer counted.
-pub(crate) async fn uninstall(k: &Kernel, t: &Tokens, store: &str) -> (bool, String) {
-    let others = k.store_sign_ins(store);
+pub(crate) async fn uninstall(k: &Kernel, app: Option<&str>, t: &Tokens, store: &str) -> (bool, String) {
+    let others = k.store_sign_ins(app, store);
     if others > 0 {
         return (false, format!("{KEPT_FOR_OTHERS} {store}, so Magnus stays installed there until the last of them disconnects"));
     }
@@ -104,13 +114,12 @@ pub(crate) async fn uninstall(k: &Kernel, t: &Tokens, store: &str) -> (bool, Str
 }
 
 impl Kernel {
-    /// How many sign-ins here are to `store` now (one ending is not).
-    pub(crate) fn store_sign_ins(&self, store: &str) -> usize {
-        let names = self.vault.names().unwrap_or_default();
-        names
-            .iter()
-            .filter_map(|n| self.connecting.store.get(&self.vault, n).ok().flatten())
-            .filter(|raw| serde_json::from_str::<Tokens>(raw.expose()).is_ok_and(|t| t.store.as_deref() == Some(store)))
+    /// How many active (non-lapsed) sign-ins here are to `store` now (one ending is not).
+    pub(crate) fn store_sign_ins(&self, app: Option<&str>, store: &str) -> usize {
+        let Ok(list) = self.connecting.store.sign_ins(&self.vault, app, None) else { return 0 };
+        list.into_iter()
+            .filter_map(|(a, account)| self.connecting.store.get(&self.vault, &account.name(&a)).ok().flatten())
+            .filter(|raw| serde_json::from_str::<Tokens>(raw.expose()).is_ok_and(|t| !t.lapsed && t.store.as_deref() == Some(store)))
             .count()
     }
 
@@ -185,7 +194,7 @@ impl Kernel {
             hand_on: Some(redirect_uri.to_string()),
             store: Some(store),
             also: vec![],
-            signed: false,
+            signed_code: None,
             at: Instant::now(),
         };
         self.connecting.sign_ins.wait(state.clone(), pending);

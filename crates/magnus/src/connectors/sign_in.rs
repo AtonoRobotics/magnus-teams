@@ -47,7 +47,7 @@ pub(crate) struct Pending {
     pub(crate) store: Option<String>,
     /// Companion apps of the same provider and issuer granted in this one sign-in.
     pub(crate) also: Vec<String>,
-    pub(crate) signed: bool,
+    pub(crate) signed_code: Option<String>,
     pub(crate) at: Instant,
 }
 
@@ -227,10 +227,16 @@ impl SignIns {
         self.lock().get(state).filter(|p| p.at.elapsed() < PENDING_FOR).and_then(|p| p.store.clone().map(|s| (s, p.client.client_secret.clone())))
     }
 
-    /// The provider signed the answer to `state`: it may be finished.
-    pub(crate) fn mark_signed(&self, state: &str) {
+    /// The provider signed the answer to `state` with `code`: only that
+    /// code may finish it, set once from the verified callback.
+    pub(crate) fn mark_signed(&self, state: &str, code: &str) {
+        if code.is_empty() {
+            return;
+        }
         if let Some(p) = self.lock().get_mut(state) {
-            p.signed = true;
+            if p.signed_code.is_none() {
+                p.signed_code = Some(code.to_string());
+            }
         }
     }
 
@@ -600,7 +606,7 @@ impl Kernel {
                 hand_on,
                 store: None,
                 also: also.iter().map(|a| a.name.clone()).collect(),
-                signed: false,
+                signed_code: None,
                 at: Instant::now(),
             },
         );
@@ -621,7 +627,7 @@ impl Kernel {
         check_answer_issuer(iss, &p.issuer, p.iss_required)?;
         // A store's answer is finished only once its signature was checked
         // at this server's callback, where the provider sent it.
-        if p.store.is_some() && !p.signed {
+        if p.store.is_some() && p.signed_code.as_deref() != Some(code) {
             bail!("the store's answer did not come back signed by it; start again");
         }
         let c = &p.client;

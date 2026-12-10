@@ -188,7 +188,7 @@ impl State {
         attachments.retain(|t, _| !who.tasks.contains(t));
         openers.retain(|(x, _)| x != p);
         prefetches.retain(|_, (owner, _, _)| owner != p);
-        let live_mem: HashSet<&str> = library.memory().iter().map(|m| m.id.as_str()).collect();
+        let live_mem: HashSet<&str> = library.memory().iter().map(|m| m.id.as_str()).chain(trash.items().values().filter_map(|t| t.memory().map(|m| m.id.as_str()))).collect();
         memory_superseded.retain(|old, _| live_mem.contains(old.as_str()));
         memory_archived.retain(|id| live_mem.contains(id.as_str()));
     }

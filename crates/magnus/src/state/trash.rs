@@ -55,7 +55,7 @@ impl TitleFrom {
 pub(super) enum Held {
     Task(Box<Task>, Option<Box<Run>>, Vec<Item>),
     Thread { id: String, turns: Vec<(Task, Option<Run>)>, branch: Option<Branch> },
-    Entry { thread: String },
+    Entry { thread: String, run_id: String },
     File(Box<LibFile>),
     Project(Project),
     Memory(MemoryEntry),
@@ -94,7 +94,7 @@ impl Trashed {
     /// The thread a trashed message or answer was in.
     pub fn thread(&self) -> Option<&str> {
         match &self.held {
-            Held::Entry { thread } => Some(thread),
+            Held::Entry { thread, .. } => Some(thread),
             _ => None,
         }
     }
@@ -141,7 +141,7 @@ impl Trash {
     pub(super) fn remove(&mut self, item: &str) -> Option<String> {
         let t = self.items.remove(item)?;
         match t.held {
-            Held::Entry { thread } => Some(thread),
+            Held::Entry { thread, .. } => Some(thread),
             Held::Thread { id, .. } => {
                 self.removed_threads.insert(id, t.person);
                 None
@@ -193,7 +193,7 @@ impl State {
                 true => (String::new(), Some(TitleFrom::Text(t.seq))),
                 false => (self.runs.get(&t.run_id).and_then(|r| r.summary.clone()).unwrap_or_default(), None),
             };
-            return Some((title, from, Held::Entry { thread }));
+            return Some((title, from, Held::Entry { thread, run_id: t.run_id.clone() }));
         }
         if item.starts_with("task_") {
             let t = self.tasks.remove(item)?;
@@ -271,14 +271,11 @@ impl State {
                 matches.extend(cards.map(|c| ("card_declined", "card", c)));
                 Holding { runs: turns.iter().map(|(t, _)| t.run_id.clone()).collect(), except: OWN.to_vec(), matches, ..named(vec!["thread_branched"], "thread", id) }
             }
-            Held::Entry { .. } => match item.split_once(':')? {
+            Held::Entry { run_id, .. } => match item.split_once(':')? {
                 ("m", task) => named(vec!["task_created"], "task", task),
-                (_, task) => Holding {
-                    runs: vec![self.tasks.get(task)?.run_id.clone()],
-                    except: [&OWN[..], &["task_created"]].concat(),
-                    matches: theirs(task, &mut items_of(task).iter()),
-                    ..Default::default()
-                },
+                (_, task) => {
+                    Holding { runs: vec![run_id.clone()], except: [&OWN[..], &["task_created"]].concat(), matches: theirs(task, &mut items_of(task).iter()), ..Default::default() }
+                }
             },
             // An item and each result that read its text into a run (`read_copies`).
             Held::File(_) => Holding { seqs: self.reads_of(item), ..named(vec!["file_uploaded", "output"], "id", item) },

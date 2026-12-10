@@ -259,3 +259,42 @@ fn an_erasure_reaches_every_account_of_the_person_in_backups() {
     assert!(!erased.holds_secret("connector_microsoft__sam__work", before));
     assert!(!erased.holds_secret("connector_microsoft__workspace:vi", before));
 }
+
+#[test]
+fn erasure_drops_person_lockouts_revoking_and_excludes_machine_codes() {
+    assert!(NEVER_KEPT.contains(&"account_machine_codes"));
+    let mut erased = Erased::default();
+    erased.person("vi", Utc::now());
+    erased.secret("connector_vi_tool", Utc::now());
+    let before = Utc::now() - chrono::Duration::minutes(1);
+    let mut doc = json!({
+        "made_at": before,
+        "accounts": {
+            "tables": {
+                "account_lockouts": [
+                    { "counter": "net:vi", "n": 2 },
+                    { "counter": "local:vi", "n": 1 },
+                    { "counter": "console:vi", "n": 1 },
+                    { "counter": "backup:vi", "n": 1 },
+                    { "counter": "vi", "n": 1 },
+                    { "counter": "net:sam", "n": 1 },
+                    { "counter": "signup:127.0.0.1", "n": 3 }
+                ]
+            }
+        },
+        "vault": {
+            "secrets": serde_json::to_string(&json!({ "connector_mail__vi": "x", "connector_mail__sam": "y" })).unwrap(),
+            "revoking": serde_json::to_string(&json!({
+                "connector_mail__vi": "x",
+                "connector_vi_tool": "z",
+                "connector_mail__sam": "y"
+            })).unwrap()
+        }
+    });
+    assert!(drop_erased(&mut doc, &erased).unwrap());
+    let tables = account_tables(&doc["accounts"]).unwrap();
+    let kept_counters: Vec<&str> = tables["account_lockouts"].iter().filter_map(|r| r["counter"].as_str()).collect();
+    assert_eq!(kept_counters, vec!["net:sam", "signup:127.0.0.1"]);
+    let revoking: BTreeMap<String, Value> = serde_json::from_str(doc["vault"]["revoking"].as_str().unwrap()).unwrap();
+    assert_eq!(revoking.keys().cloned().collect::<Vec<_>>(), vec!["connector_mail__sam".to_string()]);
+}

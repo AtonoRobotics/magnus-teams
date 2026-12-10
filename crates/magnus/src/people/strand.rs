@@ -28,10 +28,11 @@ impl Kernel {
     pub async fn would_strand(&self, person: &str, after: After) -> Result<(), Refusal> {
         let (mut owners, mut owners_after, mut admins, mut admins_after) = (0, 0, 0, 0);
         for p in self.people().all() {
-            if self.accounts.status(&p.id).await != Status::Active {
+            if self.accounts.try_status(&p.id).await.map_err(crate::account_change::store_refusal)? != Status::Active {
                 continue;
             }
-            let now = self.authority(&p).await;
+            let dir_role = self.accounts.try_role(&p.id).await.map_err(crate::account_change::store_refusal)?;
+            let now = self.authority_with(&p, dir_role);
             let then = match after {
                 _ if p.id != person => Some(now),
                 After::Role(a) => Some(a),

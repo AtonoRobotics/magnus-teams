@@ -42,9 +42,11 @@ pub(crate) use agent_tools::{exec_schema, install_schema, EXEC_TOOL, INSTALL_TOO
 pub use change::Change;
 pub(crate) use deliver::MAX_DELIVER_BYTES;
 pub(crate) use driving::{request_schema, REQUEST_TOOL};
+pub(crate) use egress::ca_secret_name;
 pub use egress::migrate_sql;
 use egress::surrogate as egress_surrogate;
 pub(crate) use halt::Reach;
+pub(crate) use identity::identity_secret_names;
 pub use routes::router;
 pub use service::schedule;
 

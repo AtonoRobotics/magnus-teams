@@ -2,7 +2,7 @@
 //! address. People named only in the config have no row until one is
 //! written here, and without an address a recovery email never finds them.
 
-use super::{key, valid_person_id, Accounts};
+use super::{key, valid_person_id, Accounts, Role, Status};
 use anyhow::{Context, Result};
 
 impl Accounts {
@@ -12,10 +12,19 @@ impl Accounts {
     pub async fn add_person(&self, id: &str, name: &str, email: Option<&str>) -> Result<()> {
         let id = key(id);
         anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
+        let email = email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
-        let n = c.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO NOTHING", &[&id, &name, &email]).await?;
+        let tx = c.transaction().await?;
+        tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
+        if let Some(ref addr) = email {
+            if tx.query_opt("SELECT 1 FROM public.account_people WHERE lower(email) = $1 LIMIT 1", &[addr]).await?.is_some() {
+                anyhow::bail!("That email address is already used by another account.");
+            }
+        }
+        let n = tx.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO NOTHING", &[&id, &name, &email]).await?;
         anyhow::ensure!(n == 1, "{id} is already a person here");
+        tx.commit().await?;
         self.refresh_local(c).await?;
         Ok(())
     }
@@ -26,12 +35,58 @@ impl Accounts {
     pub async fn set_email(&self, id: &str, name: &str, email: Option<&str>) -> Result<()> {
         let id = key(id);
         anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
-        let email = email.map(|e| e.trim().to_lowercase());
+        let email = email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
-        c.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO UPDATE SET email = EXCLUDED.email", &[&id, &name, &email])
+        let tx = c.transaction().await?;
+        tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
+        if let Some(ref addr) = email {
+            if tx.query_opt("SELECT 1 FROM public.account_people WHERE lower(email) = $1 AND person <> $2 LIMIT 1", &[addr, &id]).await?.is_some() {
+                anyhow::bail!("That email address is already used by another account.");
+            }
+        }
+        tx.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO UPDATE SET email = EXCLUDED.email", &[&id, &name, &email])
             .await?;
+        tx.commit().await?;
         self.refresh_local(c).await
+    }
+
+    /// Remove local directory, credential, authenticator, invite, and reset rows for
+    /// a removed config-defined person while preserving their `disabled` status and role rows.
+    pub async fn clear_credentials_for_disabled(&self, id: &str) -> Result<()> {
+        let id = key(id);
+        let mut g = self.client().await?;
+        let c = g.as_mut().context("accounts connection")?;
+        let tx = c.transaction().await?;
+        tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
+        for table in ["account_people", "account_passwords", "account_totp", "account_totp_steps", "account_invites", "account_reset_tokens"] {
+            tx.execute(&format!("DELETE FROM public.{table} WHERE person = $1"), &[&id]).await?;
+        }
+        tx.commit().await?;
+        self.refresh_local(c).await?;
+        drop(g);
+        self.clear_person_lockouts(&id).await;
+        Ok(())
+    }
+
+    /// Read `person`'s status, failing on store/query errors rather than falling back to active.
+    pub async fn try_status(&self, person: &str) -> Result<Status> {
+        let person = key(person);
+        let mut g = self.client().await.context("reach the account store")?;
+        let c = g.as_mut().context("accounts connection")?;
+        let _ = self.fresh_local(c).await;
+        let row = c.query_opt("SELECT status FROM public.account_statuses WHERE person = $1", &[&person]).await.context("read account status")?;
+        Ok(row.map(|r| Status::parse(r.get::<_, String>(0).as_str())).unwrap_or(Status::Active))
+    }
+
+    /// Read `person`'s directory role, failing on store/query errors rather than falling back to member.
+    pub async fn try_role(&self, person: &str) -> Result<Role> {
+        let person = key(person);
+        let mut g = self.client().await.context("reach the account store")?;
+        let c = g.as_mut().context("accounts connection")?;
+        let _ = self.fresh_local(c).await;
+        let row = c.query_opt("SELECT role FROM public.account_roles WHERE person = $1", &[&person]).await.context("read account role")?;
+        Ok(row.map(|r| Role::parse(r.get::<_, String>(0).as_str())).unwrap_or(Role::Member))
     }
 
     /// Everyone whose account is recorded as turned off.

@@ -5,7 +5,12 @@
 use super::State;
 use crate::forget::Erased;
 use crate::log::Event;
-use std::collections::BTreeMap;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn id_hash(person: &str) -> String {
+    hex::encode(Sha256::digest(person.as_bytes()))
+}
 
 /// A person erased with content: the removal that took it, their provider
 /// subject then (the console's name for them), and whether a backup still
@@ -20,6 +25,7 @@ pub struct Erasure {
 #[derive(Default, Debug)]
 pub struct Erasures {
     by_person: BTreeMap<String, Erasure>,
+    erased_id_hashes: BTreeSet<String>,
 }
 
 impl crate::forget::Forget for Erasures {
@@ -34,9 +40,14 @@ impl Erasures {
         self.by_person.insert(person.to_string(), Erasure { removal, subject, pending: false });
     }
 
+    /// Record an erased person without retaining plaintext id or altering `by_person`.
+    pub(super) fn record_person(&mut self, person: &str) {
+        self.erased_id_hashes.insert(id_hash(person));
+    }
+
     /// Whether this id was a person erased here.
     pub fn contains(&self, person: &str) -> bool {
-        self.by_person.contains_key(person)
+        self.by_person.contains_key(person) || self.erased_id_hashes.contains(&id_hash(person))
     }
 
     /// How many erasures a backup still holds.

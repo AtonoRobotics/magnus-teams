@@ -78,12 +78,17 @@ async fn a_stores_privacy_requests_are_answered_and_its_redaction_ends_its_sign_
     assert!(!all.contains("john@example.com") && !all.contains("555-625-1199") && !all.contains("191167"), "the customer is not recorded: {all}");
 
     assert_eq!(webhook(&s, "shop/redact", &json!({ "shop_domain": "evil.com" }), Some(SECRET)).await, 400, "not a store");
+    let before_redact = Some(chrono::Utc::now() - chrono::Duration::seconds(1));
     assert_eq!(webhook(&s, "shop/redact", &redact("gone.myshopify.com"), Some(SECRET)).await, 200);
     assert_ne!(standing(&s, "mo").await, Standing::Connected);
     assert_ne!(standing(&s, "sam").await, Standing::Connected);
     assert_eq!(s.k.connection_store("shopify", &crate::connectors::AccountRef::primary("mo")), None);
     assert_eq!(standing(&s, "ana").await, Standing::Connected, "another store's sign-in stands");
     assert_eq!(s.audited(ACTION).last().unwrap()["after"]["sign_ins_ended"], 2);
+    let erased = crate::person_stores::note(&s.k.cfg, crate::person_stores::Erased::default());
+    assert!(erased.holds_secret("connector_shopify__mo", before_redact));
+    assert!(erased.holds_secret("connector_shopify__sam", before_redact));
+    assert!(!erased.holds_secret("connector_shopify__ana", before_redact));
     // Shopify may send it again: nothing is left to end.
     assert_eq!(webhook(&s, "shop/redact", &redact("gone.myshopify.com"), Some(SECRET)).await, 200);
     assert_eq!(s.audited(ACTION).last().unwrap()["after"]["sign_ins_ended"], 0);

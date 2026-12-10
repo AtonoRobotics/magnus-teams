@@ -201,6 +201,7 @@ pub struct Inbound {
 #[derive(Default, Clone, Debug)]
 pub struct Ledger {
     agents: BTreeMap<String, OutsideAgent>,
+    agent_owners: BTreeMap<String, String>,
     admissions: BTreeMap<String, Vec<(Target, String)>>,
     outbound: BTreeMap<String, Outbound>,
     inbound: BTreeMap<String, Inbound>,
@@ -212,6 +213,7 @@ impl Ledger {
         match c {
             Change::Connected { agent } => {
                 self.agents.insert(agent.id.clone(), agent.clone());
+                self.agent_owners.insert(agent.id.clone(), agent.person.clone());
             }
             Change::Disconnected { agent } => {
                 self.agents.remove(agent);
@@ -365,8 +367,10 @@ impl Ledger {
 /// and the requests to them or taken up by them leave with them.
 impl crate::forget::Forget for Ledger {
     fn forget(&mut self, who: &crate::forget::Erased) {
-        let theirs: BTreeSet<String> = self.agents.values().filter(|a| who.is(&a.person)).map(|a| a.id.clone()).collect();
+        let theirs: BTreeSet<String> =
+            self.agents.values().filter(|a| who.is(&a.person)).map(|a| a.id.clone()).chain(self.agent_owners.iter().filter(|(_, p)| who.is(p)).map(|(id, _)| id.clone())).collect();
         self.agents.retain(|id, _| !theirs.contains(id));
+        self.agent_owners.retain(|id, _| !theirs.contains(id));
         self.admissions.retain(|id, _| !theirs.contains(id));
         for list in self.admissions.values_mut() {
             list.retain(|(t, _)| !matches!(t, Target::Person(p) if who.is(p)));

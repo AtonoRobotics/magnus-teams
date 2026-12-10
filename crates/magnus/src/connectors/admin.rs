@@ -5,7 +5,7 @@
 use super::discovery::{asks_sign_in, discover, own_name};
 use super::requests::AddConnector;
 use super::routes::name_from;
-use super::standing::{revoke, KEPT_FOR_SUITE};
+use super::standing::{revoke_app, KEPT_FOR_SUITE};
 use super::{credential_name, is_sign_in_of, title, AccountRef, OAUTH};
 use crate::config::Connector;
 use crate::events::Ev;
@@ -237,7 +237,11 @@ impl Kernel {
                     // A grant another of the owner's apps still signs in
                     // with is kept at the provider, as `disconnect` keeps it.
                     let shared = AccountRef::of_name(&cred).is_some_and(|(app, a)| self.shares_grant(&app, &a, s.expose()));
-                    let (done, detail) = if shared { (false, format!("{KEPT_FOR_SUITE}: another connected app still uses this sign-in")) } else { revoke(self, s.expose()).await };
+                    let (done, detail) = if shared {
+                        (false, format!("{KEPT_FOR_SUITE}: another connected app still uses this sign-in"))
+                    } else {
+                        revoke_app(self, Some(&c.name), s.expose()).await
+                    };
                     tracing::info!("{}: revoked {cred} {done}: {detail}", c.name);
                     n += 1;
                 }

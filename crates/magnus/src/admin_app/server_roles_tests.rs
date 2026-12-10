@@ -121,3 +121,70 @@ async fn the_last_enabled_owner_cannot_be_demoted() {
     assert!(crate::people::rights(&s.k.person("sam").unwrap()).is_server_owner(), "sam is no longer an owner");
     s.done().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_config_person_clears_credentials_and_keeps_them_disabled() {
+    let s = server(|_| Router::new()).await;
+    s.k.accounts.set_email("ana", "Ana", Some("ana@example.com")).await.unwrap();
+    s.k.remove_account("admin:sam", "ana", SharedWork::Delete).await.unwrap();
+    assert_eq!(s.k.accounts.status("ana").await, Status::Disabled);
+    assert!(!s.k.accounts.has_password("ana").await);
+    // Email was scrubbed so it does not linger or block reuse.
+    assert!(s.k.accounts.set_email("mo", "Mo", Some("ana@example.com")).await.is_ok());
+    s.done().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn demoted_or_disabled_issuer_invite_link_is_rejected() {
+    let s = server(|_| Router::new()).await;
+    let lee = stepped(&s, "lee").await;
+    let (st, made) = s.post(&lee, "/v1/admin/people", json!({ "role": "member" })).await;
+    assert_eq!(st, 201, "{st}: {made}");
+    let pq = made["path"].as_str().expect("missing invite path").to_string();
+    let client = reqwest::Client::new();
+    let get_page = || async {
+        let resp = client.get(format!("{}{pq}", s.base)).send().await.unwrap();
+        let status = resp.status();
+        let body = resp.text().await.unwrap();
+        (status, body)
+    };
+
+    let (gst, gbody) = get_page().await;
+    assert!(gst.is_success() && gbody.contains("<form "), "live admin link should serve join form: {gst} {gbody}");
+
+    // Demoting the issuer invalidates their unspent link.
+    s.k.set_server_role("admin:sam", "lee", "member").await.unwrap();
+    let (_, dbody) = get_page().await;
+    assert!(!dbody.contains("<form "), "demoted issuer's invite link still served join form: {dbody}");
+
+    // Re-promoting restores, disabling rejects again.
+    s.k.set_server_role("admin:sam", "lee", "admin").await.unwrap();
+    let (rst, rbody) = get_page().await;
+    assert!(rst.is_success() && rbody.contains("<form "), "re-promoted issuer link should serve join form: {rst} {rbody}");
+    s.k.turn_off_account("admin:sam", "lee").await.unwrap();
+    let (_, offbody) = get_page().await;
+    assert!(!offbody.contains("<form "), "disabled issuer's invite link still served join form: {offbody}");
+    s.done().await;
+}
+
+#[test]
+fn retention_config_bounds_are_enforced() {
+    let dir = tempfile::tempdir().unwrap();
+    let write_cfg = |name: &str, extra: &str| {
+        let p = dir.path().join(name);
+        let state = dir.path().join(format!("st-{name}"));
+        std::fs::write(
+            &p,
+            format!(
+                "[server]\nstate_dir = {state:?}\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://u:p@127.0.0.1:5432/d\"\n[model]\nname = \"m\"\nadapter = \"a\"\nmax_tokens = 1\n{}\n{extra}",
+                crate::legal::TEST_CONFIG
+            ),
+        )
+        .unwrap();
+        crate::config::Config::load(&p)
+    };
+    assert!(write_cfg("zero-bak.toml", "[backup]\nkeep_days = 0\n").is_err());
+    assert!(write_cfg("huge-bak.toml", "[backup]\nkeep_days = 9999\n").is_err());
+    assert!(write_cfg("huge-trash.toml", "[trash]\nkeep_days = 9999\n").is_err());
+    assert!(write_cfg("zero-trash.toml", "[trash]\nkeep_days = 0\n[backup]\nkeep_days = 7\n").is_ok());
+}

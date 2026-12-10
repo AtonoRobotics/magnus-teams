@@ -231,16 +231,43 @@ impl Kernel {
         }
         // Their brokered connectors' microVMs.
         self.brokered.stop(None, crate::brokered::Whose::Owner(&crate::connectors::SignInOwner::Person(person.to_string()))).await;
+        // Collect every computer, identity-VM, outside-agent, and built-connector secret
+        // belonging to `person` before deletion so backups scrub all of them (#195).
+        let vault_names = self.vault.names().map_err(failed)?;
+        let owner = crate::computer::Owner::Person(person.to_string());
+        let mut erased_secrets: Vec<String> = self.read(|s| {
+            let mut list = vec![];
+            for c in s.computers.all().filter(|c| c.owner == owner) {
+                list.push(crate::computer::ca_secret_name(&c.id));
+                let surr_prefix = format!("surrogate/{}/", c.id);
+                list.extend(vault_names.iter().filter(|n| n.starts_with(&surr_prefix)).cloned());
+                if matches!(c.role, crate::computer::Role::Identity { .. }) {
+                    list.extend(crate::computer::identity_secret_names(&c.id));
+                }
+            }
+            for a in s.outside_agents.of(person) {
+                list.push(crate::a2a::credential_name(&a.id));
+                list.push(crate::a2a::inbound_key_name(&a.id));
+            }
+            list
+        });
+        let built: Vec<String> = self.read(|s| s.apps.connectors().values().filter(|c| c.owner.as_deref() == Some(person)).filter_map(|c| c.credential.clone()).collect());
+        erased_secrets.extend(built.iter().cloned());
+
         // Their computer and its volume, a config person's too (owner,
         // 2026-11-13). Nothing after this runs until it is gone.
         let computers = self.delete_computers_of(person).await.map_err(|e| {
             tracing::error!("erasing {person}: their computer could not be deleted: {e:?}");
             (StatusCode::BAD_GATEWAY, "their computer could not be deleted, so the erasure stopped there; try again".to_string())
         })?;
+        // Every backup made before now loses them and every one of these secrets (`person_stores`).
+        self.note_erased(person, &erased_secrets);
         // Every device signed in as them, and every device paired as them.
         self.revoke_devices_of(actor, person).await;
+        self.devices.forget_person(person);
         let ended = self.accounts.end_all(person).await.map_err(failed)?;
         let sessions = ended.len();
+        self.accounts.clear_person_lockouts(person).await;
         let evs: Vec<(&str, Ev)> = ended.into_iter().map(|session| (actor, Ev::SignedOut { person: person.to_string(), session })).collect();
         if !evs.is_empty() {
             self.emit_all(evs).await.map_err(failed)?;
@@ -253,15 +280,13 @@ impl Kernel {
         for name in mine {
             // Through the one store, so a refresh already under way can't write it back.
             if let Some(s) = self.connecting.store.end(&self.vault, &name).map_err(failed)? {
-                let (done, detail) = crate::connectors::revoke(self, s.expose()).await;
+                let app = crate::connectors::AccountRef::of_name(&name).map(|(a, _)| a);
+                let (done, detail) = crate::connectors::revoke_app(self, app.as_deref(), s.expose()).await;
                 tracing::info!("erasing {person}: revoked {name} {done}: {detail}");
                 sign_ins += 1;
             }
         }
         // Their card, their Link wallet and the tokens of apps they built.
-        let built: Vec<String> = self.read(|s| s.apps.connectors().values().filter(|c| c.owner.as_deref() == Some(person)).filter_map(|c| c.credential.clone()).collect());
-        // Every backup made before now loses them too (`person_stores`).
-        self.note_erased(person, &built);
         self.edits_teach.forget(person);
         self.connecting.store.end(&self.vault, &format!("payments/link/{person}")).map_err(failed)?;
         for name in std::iter::once(format!("payments/card/{person}")).chain(built) {

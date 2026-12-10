@@ -40,6 +40,9 @@ fn password_name(id: &str) -> String {
 fn username_name(id: &str) -> String {
     format!("identity/{id}/username")
 }
+pub(crate) fn identity_secret_names(id: &str) -> [String; 3] {
+    [seal_key_name(id), password_name(id), username_name(id)]
+}
 
 /// `Debug` is deliberately not derived: this holds the secret itself.
 #[derive(Deserialize)]
@@ -141,13 +144,17 @@ impl Kernel {
             .ok_or(Refused::NotFound("identity"))
     }
 
+    pub(super) fn purge_identity_secrets(&self, id: &str) {
+        for name in identity_secret_names(id) {
+            let _ = self.vault.purge(&name);
+        }
+    }
+
     pub async fn delete_identity(&self, who: &Person, id: &str) -> Result<Value, Refused> {
         self.own_identity(&who.id, id)?;
         let actor = format!("person:{}", who.id);
         self.delete_computers(vec![(actor.as_str(), Ev::Computer(Change::Killed { id: id.into(), mode: KillMode::Destroy, delete_volume: true }))]).await?;
-        let _ = self.vault.purge(&seal_key_name(id));
-        let _ = self.vault.purge(&password_name(id));
-        let _ = self.vault.purge(&username_name(id));
+        self.purge_identity_secrets(id);
         Ok(json!({ "deleted": id }))
     }
 

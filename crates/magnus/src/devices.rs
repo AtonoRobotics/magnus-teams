@@ -353,6 +353,21 @@ impl Devices {
         revoked
     }
 
+    /// Remove every paired device record and pairing rate-limit history for an erased person.
+    pub fn forget_person(&self, person: &str) -> usize {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let before = g.devices.len();
+        g.devices.retain(|_, d| d.person != person);
+        g.issued.remove(person);
+        let removed = before.saturating_sub(g.devices.len());
+        if removed > 0 {
+            if let Err(e) = self.save(&g.devices) {
+                tracing::error!("forgetting {person}'s devices from registry: {e:#}");
+            }
+        }
+        removed
+    }
+
     /// A device as if paired, for tests that need one without Cloudflare.
     #[cfg(test)]
     pub(crate) fn paired_for_test(&self, person: &str, fingerprint: &str) -> String {

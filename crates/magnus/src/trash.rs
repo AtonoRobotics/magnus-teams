@@ -237,7 +237,13 @@ impl crate::state::State {
         let ended = |run: &str| self.runs.get(run).is_none_or(|r| r.ended_at.is_some());
         let mine = match item.split_once(':') {
             Some(("m" | "a", task)) => {
+                if self.trash.get(item).is_some() {
+                    return Err(NotFound);
+                }
                 let t = self.tasks.get(task).filter(|t| t.person == person && t.is_chat_turn()).ok_or(NotFound)?;
+                if t.chat.as_ref().and_then(|c| self.thread_extras.hidden(&c.thread)).is_some_and(|h| h.contains(item)) {
+                    return Err(NotFound);
+                }
                 return if ended(&t.run_id) { Ok(()) } else { Err(Running) };
             }
             _ if item.starts_with("task_") => {
@@ -245,6 +251,9 @@ impl crate::state::State {
                 return if ended(&t.run_id) { Ok(()) } else { Err(Running) };
             }
             _ if crate::chat::is_thread_id(item) => {
+                if self.trash.gone(item) {
+                    return Err(NotFound);
+                }
                 let turns: Vec<&crate::state::Task> = self.tasks.values().filter(|t| t.person == person && t.chat.as_ref().is_some_and(|c| c.turn && c.thread == item)).collect();
                 // A schedule's own thread from an old log may hold only its runs.
                 let runs_only = turns.is_empty() && self.tasks.values().any(|t| t.person == person && t.chat.as_ref().is_some_and(|c| c.thread == item));
@@ -308,5 +317,37 @@ mod schedule_thread_tests {
         ev(&mut s, "person:carol", json!({ "kind": "trashed", "item": "schedule-sc1", "person": "carol" }));
         assert!(s.trash.gone("schedule-sc1"), "the deleted thread is still in the list");
         assert!(s.tasks.contains_key("run1"), "deleting the thread deleted the schedule's run from Tasks");
+    }
+
+    #[test]
+    fn trashed_entry_keeps_run_id_after_thread_trashed_and_cannot_be_re_trashed() {
+        let mut s = State::default();
+        let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 7, "max_actions": 9, "max_usd": 3.0 }, "verifier": false, "instructions": "", "harness": "", "modules": {} });
+        let chat = json!({ "thread": "schedule-sc1", "turn": true });
+        ev(&mut s, "person:carol", json!({ "kind": "task_created", "task": "run1", "run": "r_run1", "person": "carol", "text": "One.", "config": config, "chat": chat }));
+        ev(&mut s, "kernel", json!({ "kind": "completed", "run": "r_run1", "summary": "ok" }));
+        ev(&mut s, "person:carol", json!({ "kind": "task_created", "task": "run2", "run": "r_run2", "person": "carol", "text": "Two.", "config": config, "chat": chat }));
+        ev(&mut s, "kernel", json!({ "kind": "completed", "run": "r_run2", "summary": "ok" }));
+
+        // Trash answer entry first, then re-trashing it must fail; then trash thread and verify run_id stays held.
+        assert_eq!(s.may_trash("carol", false, "a:run1"), Ok(()));
+        ev(&mut s, "person:carol", json!({ "kind": "trashed", "item": "a:run1", "person": "carol" }));
+        assert!(s.may_trash("carol", false, "a:run1").is_err(), "already-trashed entry was trashed again");
+
+        assert_eq!(s.may_trash("carol", false, "schedule-sc1"), Ok(()));
+        ev(&mut s, "person:carol", json!({ "kind": "trashed", "item": "schedule-sc1", "person": "carol" }));
+        let holding = s.holding("a:run1", None).expect("trashed entry lost its holding after thread was trashed");
+        assert_eq!(holding.runs, vec!["r_run1".to_string()]);
+        ev(&mut s, "kernel", json!({ "kind": "removed", "item": "schedule-sc1", "seqs": [] }));
+        assert!(s.trash.gone("schedule-sc1"));
+        assert!(s.may_trash("carol", false, "schedule-sc1").is_err(), "gone thread was trashed again");
+
+        // Removing an entry hides it from its thread so it cannot be trashed again even if the thread exists.
+        let mut s2 = State::default();
+        ev(&mut s2, "person:carol", json!({ "kind": "task_created", "task": "run3", "run": "r_run3", "person": "carol", "text": "Three.", "config": config, "chat": chat }));
+        ev(&mut s2, "kernel", json!({ "kind": "completed", "run": "r_run3", "summary": "ok" }));
+        ev(&mut s2, "person:carol", json!({ "kind": "trashed", "item": "m:run3", "person": "carol" }));
+        ev(&mut s2, "kernel", json!({ "kind": "removed", "item": "m:run3", "seqs": [] }));
+        assert!(s2.may_trash("carol", false, "m:run3").is_err(), "hidden entry could be trashed again");
     }
 }

@@ -17,9 +17,16 @@ impl Accounts {
         Ok(rows.into_iter().map(|r| (r.get(0), Failures { n: u32::try_from(r.get::<_, i64>(1)).unwrap_or(u32::MAX), first: r.get(2), until: r.get(3) })).collect())
     }
 
+    /// Clear and persist every lockout counter belonging to `person`.
+    pub async fn clear_person_lockouts(&self, person: &str) {
+        self.clear_counters(person);
+        self.keep_counters().await;
+    }
+
     /// Write every counter changed since the last write. A write that fails
     /// is logged and tried again with the next.
     pub(super) async fn keep_counters(&self) {
+        let _sync = self.lockout_sync.lock().await;
         let changed = counters(&self.failures).take_changed();
         if changed.is_empty() {
             return;

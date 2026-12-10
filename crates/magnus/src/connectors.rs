@@ -37,6 +37,7 @@ use sign_in::SignIns;
 pub use sign_in_store::{AccountRef, AccountSlot, SignInOwner};
 pub(crate) use sign_in_store::{SignInStore, Superseded};
 pub use standing::revoke;
+pub(crate) use standing::revoke_app;
 
 pub const OAUTH: &str = "oauth";
 

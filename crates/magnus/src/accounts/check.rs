@@ -266,12 +266,8 @@ pub(super) struct Checker<'a, C: Credentials + ?Sized> {
 }
 
 impl<C: Credentials + ?Sized> Checker<'_, C> {
-    fn locked(&self, counter: &str) -> Option<DateTime<Utc>> {
-        counters(self.lockout).locked(&key(counter), Utc::now(), &self.policy)
-    }
-
-    fn failed(&self, counter: &str) {
-        counters(self.lockout).failed(&key(counter), Utc::now(), &self.policy);
+    fn begin_attempt(&self, counter: &str) -> std::result::Result<Option<DateTime<Utc>>, DateTime<Utc>> {
+        counters(self.lockout).begin_attempt(&key(counter), Utc::now(), &self.policy)
     }
 
     fn succeeded(&self, counter: &str) {
@@ -280,8 +276,8 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
 
     /// Take back one counted attempt: one counted before its answer came,
     /// whose answer said nothing about the password (the provider was down).
-    fn forgive(&self, counter: &str) {
-        counters(self.lockout).forgive(&key(counter));
+    fn forgive(&self, counter: &str, prev: Option<DateTime<Utc>>) {
+        counters(self.lockout).forgive(&key(counter), prev, &self.policy);
     }
 
     pub(super) async fn check_password(&self, keeper: &Keeper, a: &Attempt<'_>) -> Result<Checked> {
@@ -294,18 +290,17 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
         }
         let counter = counter_of(a.via, &person);
         let known = keeper.known;
-        if let Some(until) = self.locked(&counter) {
-            if known {
-                self.failed(&counter);
+        let prev = if known {
+            match self.begin_attempt(&counter) {
+                Ok(p) => p,
+                Err(until) => return Ok(Checked::Locked(until)),
             }
-            return Ok(Checked::Locked(self.locked(&counter).unwrap_or(until)));
-        }
-        if known {
-            self.failed(&counter);
-        }
+        } else {
+            None
+        };
         let take_back = || {
             if known {
-                self.forgive(&counter);
+                self.forgive(&counter, prev);
             }
         };
         Ok(match provider.password(&person, a.password, a.code, a.app).await {
@@ -361,48 +356,59 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
     /// provider cannot lock the owner out of it. The machine code is the
     /// second factor, so no authenticator code is asked.
     async fn check_backup(&self, keeper: &Keeper, person: &str, password: &str, machine: &str, via: Via) -> Result<Checked> {
-        if !(keeper.backup_allowed && via == Via::ThisMachine && self.creds.password(person).await.ok().flatten().is_some()) {
+        if !(keeper.backup_allowed && via == Via::ThisMachine) {
             return Ok(Checked::Wrong(None));
         }
+        let Some((phc, temporary)) = self.creds.password(person).await? else {
+            return Ok(Checked::Wrong(None));
+        };
         let counter = Accounts::backup_counter(person);
-        if let Some(until) = self.locked(&counter) {
-            self.failed(&counter);
-            return Ok(Checked::Locked(self.locked(&counter).unwrap_or(until)));
+        let prev = match self.begin_attempt(&counter) {
+            Ok(p) => p,
+            Err(until) => return Ok(Checked::Locked(until)),
+        };
+        match self.creds.take_machine_code(machine).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(Checked::Wrong(None)),
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
         }
-        if !self.creds.take_machine_code(machine).await? {
-            self.failed(&counter);
+        if temporary || !Accounts::password_ok(Some(&phc), password) {
             return Ok(Checked::Wrong(None));
         }
-        Ok(match self.sign_in_counted(person, password, &counter).await? {
-            Ok(()) => Checked::Yes(None),
-            Err(SignInError::Locked(until)) => Checked::Locked(until),
-            // A temporary password never takes the backup.
-            Err(SignInError::Rejected | SignInError::NeedsCode | SignInError::MustChoose) => Checked::Wrong(None),
-        })
+        self.succeeded(&counter);
+        Ok(Checked::Yes(None))
     }
 
     /// Check a password, counting wrong ones on `counter`.
     pub(super) async fn sign_in_counted(&self, person: &str, password: &str, counter: &str) -> Result<std::result::Result<(), SignInError>> {
         let person = key(person);
         let counter = key(counter);
-        if let Some(until) = self.locked(&counter) {
-            // Counted too: hammering a lock extends it, up to the rules'
-            // longest wait, while waiting it out never does.
-            self.failed(&counter);
-            return Ok(Err(SignInError::Locked(self.locked(&counter).unwrap_or(until))));
-        }
-        let row = self.creds.password(&person).await?;
+        let prev = match self.begin_attempt(&counter) {
+            Ok(p) => p,
+            Err(until) => return Ok(Err(SignInError::Locked(until))),
+        };
+        let row = match self.creds.password(&person).await {
+            Ok(row) => row,
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
+        };
         let Some((phc, temporary)) = row else {
             // The same work as a wrong password, so timing does not tell
-            // which names exist.
+            // which names exist, and uncounted.
             let _ = Accounts::password_ok(None, password);
+            self.forgive(&counter, prev);
             return Ok(Err(SignInError::Rejected));
         };
         if !Accounts::password_ok(Some(&phc), password) {
-            self.failed(&counter);
             return Ok(Err(SignInError::Rejected));
         }
         if temporary {
+            self.forgive(&counter, prev);
             return Ok(Err(SignInError::MustChoose));
         }
         self.succeeded(&counter);
@@ -421,61 +427,86 @@ impl<C: Credentials + ?Sized> Checker<'_, C> {
         let person = key(person);
         let counter = key(counter);
         let policy = self.policy;
-        if let Some(until) = self.locked(&counter) {
-            self.failed(&counter);
-            return Ok(Err(SignInError::Locked(self.locked(&counter).unwrap_or(until))));
-        }
-        let row = self.creds.password(&person).await?;
+        let prev = match self.begin_attempt(&counter) {
+            Ok(p) => p,
+            Err(until) => return Ok(Err(SignInError::Locked(until))),
+        };
+        let row = match self.creds.password(&person).await {
+            Ok(row) => row,
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
+        };
         let Some((phc, temporary)) = row else {
             let _ = Accounts::password_ok(None, password);
+            self.forgive(&counter, prev);
             return Ok(Err(SignInError::Rejected));
         };
         if !Accounts::password_ok(Some(&phc), password) {
-            self.failed(&counter);
             return Ok(Err(SignInError::Rejected));
         }
         // A temporary password only chooses: it never reaches the code,
         // whatever the rules require.
         if temporary {
+            self.forgive(&counter, prev);
             return Ok(Err(SignInError::MustChoose));
         }
         // After the password, so timing does not tell the status apart, and
         // before the code, so no NeedsCode betrays a right password for
         // someone turned off. Uncounted: the password was not wrong.
-        if self.creds.status(&person).await?.is_some_and(|s| s != Status::Active) {
-            return Ok(Err(SignInError::Rejected));
+        match self.creds.status(&person).await {
+            Ok(s) if s.is_some_and(|st| st != Status::Active) => {
+                self.forgive(&counter, prev);
+                return Ok(Err(SignInError::Rejected));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
         }
-        // The password was right, so the person is known: a wrong code
-        // counts on their counter, as a wrong password does.
-        let secret = self.creds.totp_secret(&person).await?;
+        let secret = match self.creds.totp_secret(&person).await {
+            Ok(s) => s,
+            Err(e) => {
+                self.forgive(&counter, prev);
+                return Err(e);
+            }
+        };
         let Some(secret) = secret else {
             // With a code required, a password alone signs no one in —
             // they enroll first, through the owner — answered as a wrong
             // password, and uncounted, as the password was not wrong.
             if policy.code_required {
+                self.forgive(&counter, prev);
                 return Ok(Err(SignInError::Rejected));
             }
             self.succeeded(&counter);
             return Ok(Ok(()));
         };
         match code.map(str::trim).filter(|c| !c.is_empty()) {
-            None => Ok(Err(SignInError::NeedsCode)),
+            None => {
+                self.forgive(&counter, prev);
+                Ok(Err(SignInError::NeedsCode))
+            }
             Some(one) => match crate::totp::verify_step(&secret, one, at) {
                 Some(matched) => {
                     // Recorded by compare-and-set, so concurrent uses of
                     // the code admit exactly one; a used or passed step
                     // rejects and counts, like a wrong code (#441).
-                    if !self.creds.advance_totp_step(&person, matched).await? {
-                        self.failed(&counter);
-                        return Ok(Err(SignInError::Rejected));
+                    match self.creds.advance_totp_step(&person, matched).await {
+                        Ok(true) => {
+                            self.succeeded(&counter);
+                            Ok(Ok(()))
+                        }
+                        Ok(false) => Ok(Err(SignInError::Rejected)),
+                        Err(e) => {
+                            self.forgive(&counter, prev);
+                            Err(e)
+                        }
                     }
-                    self.succeeded(&counter);
-                    Ok(Ok(()))
                 }
-                None => {
-                    self.failed(&counter);
-                    Ok(Err(SignInError::Rejected))
-                }
+                None => Ok(Err(SignInError::Rejected)),
             },
         }
     }

@@ -67,3 +67,33 @@ fn a_device_holds_for_its_own_persons_session_and_its_own_bound_one() {
     assert!(super::session_holds(&d, "sam", Some("dev_a")).is_err(), "someone else's session bound to this computer");
     assert!(super::session_holds(&d, "mo", Some("dev_b")).is_err());
 }
+
+#[test]
+fn forget_person_removes_only_that_persons_devices() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = super::file(dir.path());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut all = std::collections::BTreeMap::new();
+    for (id, person) in [("dev_mo", "mo"), ("dev_sam", "sam")] {
+        all.insert(
+            id.to_string(),
+            super::Device {
+                id: id.into(),
+                person: person.into(),
+                name: format!("{person}'s Mac"),
+                cloudflare_id: format!("cf-{person}"),
+                fingerprint: "b".repeat(64),
+                cloudflare_fingerprint: String::new(),
+                serial: String::new(),
+                created: chrono::Utc::now(),
+                revoked: None,
+            },
+        );
+    }
+    std::fs::write(&path, serde_json::to_vec(&all).unwrap()).unwrap();
+    let devs = super::Devices::open(dir.path()).unwrap();
+    assert_eq!(devs.forget_person("mo"), 1);
+    assert_eq!(devs.forget_person("mo"), 0);
+    let left: Vec<_> = devs.list(None).into_iter().map(|d| d.person).collect();
+    assert_eq!(left, vec!["sam".to_string()]);
+}

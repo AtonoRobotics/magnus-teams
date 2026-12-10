@@ -263,7 +263,7 @@ async fn mint(k: &Kernel, email: &str) -> anyhow::Result<Option<Minted>> {
         return Ok(r.send.then_some(Minted::Recovery { person: r.person, token: r.token }));
     }
     let Some(person) = crate::invitations::holder(k, email) else { return Ok(None) };
-    if k.accounts.status(&person).await != crate::accounts::Status::Invited {
+    if k.accounts.try_status(&person).await? != crate::accounts::Status::Invited {
         return Ok(None);
     }
     Ok(k.accounts.invite_again(&person, email).await?.map(|token| Minted::First { person, token }))

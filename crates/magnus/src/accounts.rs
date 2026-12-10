@@ -209,6 +209,8 @@ pub struct Accounts {
     /// Failed attempts per counter. In memory, as before: a restart
     /// forgives guesses in flight.
     failures: Mutex<lockout::Lockout>,
+    /// Serializes reading `taken_changed()` and persisting lockout counters to Postgres.
+    lockout_sync: tokio::sync::Mutex<()>,
     /// The directory (id to record) and when it was read. See the module docs.
     local: Mutex<(Instant, BTreeMap<String, LocalPerson>)>,
     /// The sign-in rules and when they were read. Async auth entries
@@ -280,6 +282,7 @@ impl Accounts {
             cfg,
             pool: crate::pg_pool::PgPool::with_initial(db_url, ACCOUNTS_POOL_SIZE, client),
             failures: Mutex::new(lockout),
+            lockout_sync: tokio::sync::Mutex::new(()),
             local: Mutex::new((Instant::now(), local)),
             policy: Mutex::new((Instant::now(), policy)),
             pending_totp: Mutex::new(BTreeMap::new()),
@@ -397,24 +400,15 @@ impl Accounts {
         c.query_opt("SELECT 1 FROM public.account_totp WHERE person = $1", &[&person]).await.map(|r| r.is_some()).unwrap_or(false)
     }
 
-    /// Whether the person may sign in: active unless recorded otherwise.
+    /// Whether the person may sign in: active unless recorded otherwise, failing closed if the store errors.
     pub async fn status(&self, person: &str) -> Status {
-        let person = key(person);
-        let mut g = match self.client().await {
-            Ok(g) => g,
-            Err(_) => return Status::Active,
-        };
-        let c = match g.as_mut() {
-            Some(c) => c,
-            None => return Status::Active,
-        };
-        let _ = self.fresh_local(c).await;
-        c.query_opt("SELECT status FROM public.account_statuses WHERE person = $1", &[&person])
-            .await
-            .ok()
-            .flatten()
-            .map(|r| Status::parse(r.get::<_, String>(0).as_str()))
-            .unwrap_or(Status::Active)
+        match self.try_status(person).await {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::error!("read account status for {person}: {e:#}");
+                Status::Disabled
+            }
+        }
     }
 
     /// Turn a person on or off. Disabling ends their live sessions at once
@@ -455,22 +449,13 @@ impl Accounts {
 
     /// What the person may administer: member unless recorded an admin.
     pub async fn role(&self, person: &str) -> Role {
-        let person = key(person);
-        let mut g = match self.client().await {
-            Ok(g) => g,
-            Err(_) => return Role::Member,
-        };
-        let c = match g.as_mut() {
-            Some(c) => c,
-            None => return Role::Member,
-        };
-        let _ = self.fresh_local(c).await;
-        c.query_opt("SELECT role FROM public.account_roles WHERE person = $1", &[&person])
-            .await
-            .ok()
-            .flatten()
-            .map(|r| Role::parse(r.get::<_, String>(0).as_str()))
-            .unwrap_or(Role::Member)
+        match self.try_role(person).await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::error!("read account role for {person}: {e:#}");
+                Role::Member
+            }
+        }
     }
 
     /// Whether the server itself keeps this person (as opposed to the
@@ -484,16 +469,17 @@ impl Accounts {
     /// sign-in routing decision, which must see a person the CLI added
     /// seconds ago, not the cache from before (#466).
     pub async fn is_local_fresh(&self, person: &str) -> bool {
+        let canonical = key(person);
         let mut g = match self.client().await {
             Ok(g) => g,
-            Err(_) => return self.is_local(person),
+            Err(_) => return self.is_local(&canonical),
         };
         let c = match g.as_mut() {
             Some(c) => c,
-            None => return self.is_local(person),
+            None => return self.is_local(&canonical),
         };
         let _ = self.fresh_local(c).await;
-        c.query_opt("SELECT 1 FROM public.account_people WHERE person = $1", &[&person]).await.map(|r| r.is_some()).unwrap_or_else(|_| self.is_local(person))
+        c.query_opt("SELECT 1 FROM public.account_people WHERE person = $1", &[&canonical]).await.map(|r| r.is_some()).unwrap_or_else(|_| self.is_local(&canonical))
     }
 
     /// The server's record for a local person, if there is one. From
@@ -594,8 +580,9 @@ impl Accounts {
         .await?;
         tx.execute("UPDATE public.account_statuses SET status = 'active' WHERE person = $1 AND status = 'invited'", &[&person]).await?;
         // A finished invitation spends its token: accepting afterwards
-        // must not reset the new password (#527).
+        // must not reset the new password (#527). Any recovery link dies too.
         tx.execute("DELETE FROM public.account_invites WHERE person = $1", &[&person]).await?;
+        tx.execute("DELETE FROM public.account_reset_tokens WHERE person = $1", &[&person]).await?;
         tx.commit().await?;
         self.refresh_local(c).await?;
         Ok(())
@@ -612,8 +599,16 @@ impl Accounts {
         let phc = phc::hash(password)?;
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
-        let n = c.execute("INSERT INTO public.account_passwords (person, phc, temporary) VALUES ($1, $2, true) ON CONFLICT (person) DO UPDATE SET phc = EXCLUDED.phc, temporary = true WHERE (SELECT status FROM public.account_statuses WHERE person = $1) IS NULL OR (SELECT status FROM public.account_statuses WHERE person = $1) IN ('invited', 'active')", &[&person, &phc]).await?;
-        anyhow::ensure!(n == 1, "{person} is turned off");
+        let tx = c.transaction().await?;
+        tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
+        anyhow::ensure!(Self::status_tx(&tx, &person).await? != Some(Status::Disabled), "{person} is turned off");
+        tx.execute(
+            "INSERT INTO public.account_passwords (person, phc, temporary) VALUES ($1, $2, true) ON CONFLICT (person) DO UPDATE SET phc = EXCLUDED.phc, temporary = true",
+            &[&person, &phc],
+        )
+        .await?;
+        tx.execute("DELETE FROM public.account_reset_tokens WHERE person = $1", &[&person]).await?;
+        tx.commit().await?;
         self.refresh_local(c).await?;
         Ok(())
     }
@@ -632,32 +627,55 @@ impl Accounts {
         let counter = key(&check::counter_of(via, &person));
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
-        let _ = self.fresh_policy(c).await;
-        if let Some(until) = self.locked(&counter) {
-            self.failed(&counter);
-            return Ok(Err(SignInError::Locked(self.locked(&counter).unwrap_or(until))));
-        }
-        let row: Option<(String, bool)> = c.query_opt("SELECT phc, temporary FROM public.account_passwords WHERE person = $1", &[&person]).await?.map(|r| (r.get(0), r.get(1)));
-        // Unknown names refuse uncounted, so guessing them cannot grow
-        // the table; a held password counts, temporary or not.
-        let Some((phc, temporary)) = row else { return Ok(Err(SignInError::Rejected)) };
-        if !temporary || !Self::password_ok(Some(&phc), temp) {
-            self.failed(&counter);
+        let policy = self.fresh_policy(c).await;
+        let prev = match lockout::counters(&self.failures).begin_attempt(&counter, Utc::now(), &policy) {
+            Ok(p) => p,
+            Err(until) => return Ok(Err(SignInError::Locked(until))),
+        };
+        let forgive = |s: &Accounts| lockout::counters(&s.failures).forgive(&counter, prev, &policy);
+        let row: Option<(String, bool)> = match c.query_opt("SELECT phc, temporary FROM public.account_passwords WHERE person = $1", &[&person]).await {
+            Ok(r) => r.map(|r| (r.get(0), r.get(1))),
+            Err(e) => {
+                forgive(self);
+                return Err(e.into());
+            }
+        };
+        let Some((phc, temporary)) = row else {
+            let _ = Self::password_ok(None, temp);
+            forgive(self);
+            return Ok(Err(SignInError::Rejected));
+        };
+        let temp_ok = Self::password_ok(Some(&phc), temp);
+        if !temporary || !temp_ok {
             return Ok(Err(SignInError::Rejected));
         }
-        phc::long_enough(password, self.cfg.min_password_length)?;
-        let phc = phc::hash(password)?;
+        if let Err(e) = phc::long_enough(password, self.cfg.min_password_length) {
+            forgive(self);
+            return Err(e);
+        }
+        let phc = match phc::hash(password) {
+            Ok(p) => p,
+            Err(e) => {
+                forgive(self);
+                return Err(e);
+            }
+        };
         let tx = c.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
+        if Self::status_tx(&tx, &person).await? == Some(Status::Disabled) {
+            tx.rollback().await?;
+            forgive(self);
+            return Ok(Err(SignInError::Rejected));
+        }
         // Still temporary: a racing choose won, and this temp is spent.
         let n = tx.execute("UPDATE public.account_passwords SET phc = $2, temporary = false WHERE person = $1 AND temporary", &[&person, &phc]).await?;
         if n != 1 {
             tx.rollback().await?;
-            self.failed(&counter);
             return Ok(Err(SignInError::Rejected));
         }
         tx.execute("UPDATE public.account_statuses SET status = 'active' WHERE person = $1 AND status = 'invited'", &[&person]).await?;
         tx.execute("DELETE FROM public.account_invites WHERE person = $1", &[&person]).await?;
+        tx.execute("DELETE FROM public.account_reset_tokens WHERE person = $1", &[&person]).await?;
         tx.commit().await?;
         self.succeeded(&counter);
         self.refresh_local(c).await?;
@@ -666,7 +684,7 @@ impl Accounts {
 
     /// Enroll a person's authenticator app: a fresh 160-bit secret is
     /// stored, and the `otpauth://` URI to enroll is returned.
-    /// Re-enrolling replaces the secret.
+    /// Re-enrolling replaces the secret and clears any previously recorded step.
     pub async fn enroll_totp(&self, person: &str) -> Result<String> {
         let person = key(person);
         let mut raw = [0u8; 20];
@@ -674,7 +692,11 @@ impl Accounts {
         let secret = crate::totp::base32_encode(&raw);
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
-        c.execute("INSERT INTO public.account_totp (person, secret) VALUES ($1, $2) ON CONFLICT (person) DO UPDATE SET secret = EXCLUDED.secret", &[&person, &secret]).await?;
+        let tx = c.transaction().await?;
+        tx.execute("INSERT INTO public.account_totp (person, secret) VALUES ($1, $2) ON CONFLICT (person) DO UPDATE SET secret = EXCLUDED.secret", &[&person, &secret]).await?;
+        tx.execute("DELETE FROM public.account_totp_steps WHERE person = $1", &[&person]).await?;
+        tx.commit().await?;
+        self.pending_totp.lock().unwrap_or_else(|e| e.into_inner()).remove(&person);
         self.refresh_local(c).await?;
         let label = percent_encoding::utf8_percent_encode(&person, percent_encoding::NON_ALPHANUMERIC);
         Ok(format!("otpauth://totp/Magnus:{label}?secret={}&issuer=Magnus&digits=6&period=30", secret.trim_end_matches('=')))
@@ -742,5 +764,7 @@ impl Accounts {
     }
 }
 
+#[cfg(test)]
+mod hardening_tests;
 #[cfg(test)]
 mod tests;

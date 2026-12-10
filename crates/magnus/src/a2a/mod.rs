@@ -44,6 +44,8 @@ mod routes;
 mod tests;
 
 pub use card::{CARD_PATH, ENDPOINT_PATH, KEYS_PATH, KEY_HEADER};
+pub(crate) use client::credential_name;
+pub(crate) use connect::inbound_key_name;
 pub use inbound::REQUEST_ITEM;
 pub use jws::sign_with_seed;
 pub use ledger::{Change, Inbound, Ledger, Outbound, OutsideAgent, Scheme, Target};

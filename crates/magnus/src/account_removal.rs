@@ -30,10 +30,10 @@ impl Kernel {
     /// account rule refuses or it would leave no enabled owner or admin.
     /// What the erasure did, and whether a local account was removed.
     pub async fn remove_account(&self, actor: &str, id: &str, shared: SharedWork) -> Result<Value, Refusal> {
+        let _one = self.account_changes.lock().await;
         if self.person(id).is_none() {
             return Err(not_found());
         }
-        let _one = self.account_changes.lock().await;
         self.would_strand(id, After::Gone).await?;
         self.may_change_account(actor, id).await?;
         if shared != SharedWork::Untouched {
@@ -41,7 +41,7 @@ impl Kernel {
         }
         // Turned off first, so a failed erasure leaves a listed, disabled
         // account whose removal retries cleanly (#529).
-        let local = self.accounts.is_local(id);
+        let local_only = self.cfg.person(id).is_none() && self.accounts.is_local(id);
         let ended = self.accounts.set_status_as(id, Status::Disabled, Guard::Kernel).await.map_err(store_refusal)?;
         if !ended.is_empty() {
             let evs: Vec<(&str, Ev)> = ended.iter().map(|session| (actor, Ev::SignedOut { person: id.to_string(), session: session.clone() })).collect();
@@ -49,13 +49,14 @@ impl Kernel {
         }
         let mut erased = self.erase_person(actor, id).await.map_err(|(code, m)| (code, "failed", m))?;
         erased["sessions_ended"] = json!(ended.len() as u64 + erased["sessions_ended"].as_u64().unwrap_or(0));
-        if local {
+        if local_only {
             self.remove_local_person(id).await.map_err(store_refusal)?;
         } else {
-            // Someone the config names stays listed, turned off.
+            // Someone the config names stays listed, turned off, without leaving local credentials behind.
+            self.accounts.clear_credentials_for_disabled(id).await.map_err(store_refusal)?;
             self.turn_off(id, &format!("{actor} removed {id}"), "Your account here was removed").await;
         }
-        Ok(json!({ "erased": erased, "account_removed": local }))
+        Ok(json!({ "erased": erased, "account_removed": local_only }))
     }
 
     /// Delete the workspaces `id` alone is in, then pass on or delete what

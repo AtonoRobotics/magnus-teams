@@ -223,10 +223,14 @@ impl Kernel {
         let _one = ONE_AT_A_TIME.lock().await;
         let ended = self.accounts.remove_person(person).await?;
         let owner = Owner::Person(person.to_string());
-        let theirs: Vec<Computer> = self.read(|s| s.computers.all().filter(|c| c.role == Role::Computer && c.owner == owner).cloned().collect());
+        let theirs: Vec<Computer> =
+            self.read(|s| s.computers.all().filter(|c| (c.role == Role::Computer || matches!(c.role, Role::Identity { .. })) && c.owner == owner).cloned().collect());
         for c in theirs {
-            if let Err(e) = self.delete_computer("kernel", &c).await {
-                tracing::warn!("{person} is removed; their computer {} goes at the next look: {e:?}", c.id);
+            let is_identity = matches!(c.role, Role::Identity { .. });
+            match self.delete_computer("kernel", &c).await {
+                Ok(()) if is_identity => self.purge_identity_secrets(&c.id),
+                Ok(()) => {}
+                Err(e) => tracing::warn!("{person} is removed; their computer {} goes at the next look: {e:?}", c.id),
             }
         }
         Ok(ended)
@@ -238,9 +242,13 @@ impl Kernel {
     pub(crate) async fn delete_computers_of(&self, person: &str) -> Result<usize, Refused> {
         let _one = ONE_AT_A_TIME.lock().await;
         let owner = Owner::Person(person.to_string());
-        let theirs: Vec<Computer> = self.read(|s| s.computers.all().filter(|c| c.role == Role::Computer && c.owner == owner).cloned().collect());
+        let theirs: Vec<Computer> =
+            self.read(|s| s.computers.all().filter(|c| (c.role == Role::Computer || matches!(c.role, Role::Identity { .. })) && c.owner == owner).cloned().collect());
         for c in &theirs {
             self.delete_computer("kernel", c).await?;
+            if matches!(c.role, Role::Identity { .. }) {
+                self.purge_identity_secrets(&c.id);
+            }
         }
         Ok(theirs.len())
     }

@@ -238,3 +238,12 @@ async fn multi_account_slots_isolate_calls_enforce_routine_allowed_accounts_and_
 
     s.done().await;
 }
+
+#[test]
+fn account_slot_rejects_reserved_primary_names() {
+    assert!(super::AccountSlot::parse("primary").is_none());
+    assert!(super::AccountSlot::parse("default").is_none());
+    assert!(super::AccountSlot::parse("PRIMARY").is_none());
+    assert!(super::AccountSlot::parse("Default").is_none());
+    assert!(super::AccountSlot::parse("work").is_some());
+}

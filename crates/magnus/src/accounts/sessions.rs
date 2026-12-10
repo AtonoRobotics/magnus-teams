@@ -45,7 +45,29 @@ impl Accounts {
             None => return std::collections::BTreeSet::new(),
         };
         let _ = self.fresh_local(c).await;
-        c.query("SELECT DISTINCT person FROM public.account_sessions WHERE expires > now()", &[]).await.map(|rows| rows.into_iter().map(|r| r.get(0)).collect()).unwrap_or_default()
+        let policy = self.ttl_policy(c).await;
+        c.query(
+            "SELECT s.person, s.expires, COALESCE(s.seen, s.created) AS seen, t.status, now() AS now FROM public.account_sessions s
+             LEFT JOIN public.account_statuses t ON t.person = s.person
+             WHERE s.expires > now()",
+            &[],
+        )
+        .await
+        .map(|rows| {
+            rows.into_iter()
+                .filter(|r| {
+                    let life = rules::SessionRow {
+                        expires: r.get("expires"),
+                        seen: r.get("seen"),
+                        status: r.get::<_, Option<String>>("status").map(|s| Status::parse(&s)),
+                        now: r.get("now"),
+                    };
+                    rules::session_live(&life, &policy)
+                })
+                .map(|r| r.get(0))
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     /// Open a session for a person whose identity is already established.
@@ -130,11 +152,30 @@ impl Accounts {
             None => return vec![],
         };
         let _ = self.fresh_local(c).await;
+        let policy = self.ttl_policy(c).await;
         let mine = token_hash(token);
-        c.query("SELECT hash, id, person, created, expires, client, device FROM public.account_sessions WHERE person = $1 AND expires > now() ORDER BY created DESC", &[&person])
-            .await
-            .map(|rows| rows.into_iter().map(|r| (session_of(&r), r.get::<_, String>("hash") == mine)).collect())
-            .unwrap_or_default()
+        c.query(
+            "SELECT s.hash, s.id, s.person, s.created, s.expires, s.client, s.device, COALESCE(s.seen, s.created) AS seen, t.status, now() AS now FROM public.account_sessions s
+             LEFT JOIN public.account_statuses t ON t.person = s.person
+             WHERE s.person = $1 AND s.expires > now() ORDER BY s.created DESC",
+            &[&person],
+        )
+        .await
+        .map(|rows| {
+            rows.into_iter()
+                .filter(|r| {
+                    let life = rules::SessionRow {
+                        expires: r.get("expires"),
+                        seen: r.get("seen"),
+                        status: r.get::<_, Option<String>>("status").map(|s| Status::parse(&s)),
+                        now: r.get("now"),
+                    };
+                    rules::session_live(&life, &policy)
+                })
+                .map(|r| (session_of(&r), r.get::<_, String>("hash") == mine))
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     /// End one of a person's sessions by its id: that device is signed out.
@@ -152,11 +193,11 @@ impl Accounts {
 
     /// Remember which paired computer a session belongs to. Pairing does
     /// this for the sign-in that asked for the certificate, which is on the
-    /// LAN and so was not bound on its own.
+    /// LAN and so was not bound on its own. Only binds once when unbound.
     pub async fn bind_session_device(&self, token: &str, device: &str) -> Result<()> {
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
-        c.execute("UPDATE public.account_sessions SET device = $1 WHERE hash = $2", &[&device, &token_hash(token)]).await?;
+        c.execute("UPDATE public.account_sessions SET device = $1 WHERE hash = $2 AND device IS NULL", &[&device, &token_hash(token)]).await?;
         self.refresh_local(c).await?;
         Ok(())
     }

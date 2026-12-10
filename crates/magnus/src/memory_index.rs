@@ -26,6 +26,8 @@ const MAX_UTF8_BYTES_PER_CHAR: usize = 4;
 // load would be remembered and never shown.
 const _: () = assert!(MAX_MEMORY_FACT_CHARS * MAX_UTF8_BYTES_PER_CHAR <= crate::memory_context::MAX_LOADED_MEMORY_BYTES);
 pub const DEDUP_TOKEN_OVERLAP_THRESHOLD: f32 = 0.85;
+/// Maximum trimmed character length allowed for a memory fact's `topic`.
+pub const MAX_MEMORY_TOPIC_CHARS: usize = 64;
 
 /// Jaccard overlap of the words of two texts, for near-duplicate facts.
 pub fn token_overlap_similarity(a: &str, b: &str) -> f32 {
@@ -70,6 +72,16 @@ pub fn length_refusal(fact: &str) -> Option<String> {
     (n > MAX_MEMORY_FACT_CHARS).then(|| format!("Not remembered: a fact is one short sentence about the person, at most {MAX_MEMORY_FACT_CHARS} characters, and this is {n}."))
 }
 
+/// Why `topic` may not be stored on a memory fact, if it exceeds `MAX_MEMORY_TOPIC_CHARS` or contains control characters.
+pub fn topic_refusal(topic: Option<&str>) -> Option<String> {
+    let topic = topic.map(str::trim).filter(|t| !t.is_empty())?;
+    if topic.chars().any(char::is_control) {
+        return Some("Not remembered: the memory topic contains invalid control characters.".into());
+    }
+    let n = topic.chars().count();
+    (n > MAX_MEMORY_TOPIC_CHARS).then(|| format!("Not remembered: the memory topic is at most {MAX_MEMORY_TOPIC_CHARS} characters, and this is {n}."))
+}
+
 /// Who tells Magnus a fact, which decides its taint and whom it is by.
 pub(crate) enum Teller<'a> {
     /// The person themselves: in Settings, through the API, in About you,
@@ -105,9 +117,10 @@ pub(crate) enum Filed {
 
 /// Whether `fact` says what `m` says, as `f` is filed.
 fn says_the_same(f: &Filing<'_>, m: &Remembered) -> bool {
+    let topic = f.topic.map(str::trim).filter(|t| !t.is_empty());
     if f.answers_topic {
         let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-        return m.topic.as_deref() == f.topic && line(f.fact) == line(&m.fact);
+        return m.topic.as_deref() == topic && line(f.fact) == line(&m.fact);
     }
     same_fact(f.fact.trim(), &m.fact)
 }
@@ -121,6 +134,9 @@ impl Kernel {
     /// their own words are loaded into later runs and searched as clean.
     pub(crate) async fn file_fact(&self, f: Filing<'_>) -> Result<Filed> {
         if let Some(why) = length_refusal(f.fact) {
+            return Ok(Filed::Refused(why));
+        }
+        if let Some(why) = topic_refusal(f.topic) {
             return Ok(Filed::Refused(why));
         }
         let (label, sources, run, by, actor) = match &f.teller {
@@ -143,7 +159,8 @@ impl Kernel {
             return Ok(Filed::Known(kept.entry.id.clone()));
         }
         let id = new_id("mem");
-        let payload = MemoryPayload { id: id.clone(), person: f.person.into(), run, fact: f.fact.trim().into(), topic: f.topic.map(String::from), label, sources, by };
+        let topic = f.topic.map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+        let payload = MemoryPayload { id: id.clone(), person: f.person.into(), run, fact: f.fact.trim().into(), topic, label, sources, by };
         self.emit(&actor, Ev::Memory(payload)).await?;
         for old in same {
             if !matches!(self.trash(f.person, false, &old.entry.id).await, Ok(Ok(()))) {
@@ -201,5 +218,15 @@ mod tests {
         let checkpoint = "RUN 1 CHECKPOINT phase=awaiting_continuity_check ".repeat(8);
         assert!(length_refusal(&checkpoint).is_some_and(|r| r.contains("short sentence")), "a run's checkpoint is not a memory");
         assert!(length_refusal("  ").is_some());
+    }
+
+    #[test]
+    fn memory_refuses_oversized_or_control_topics() {
+        assert_eq!(topic_refusal(None), None);
+        assert_eq!(topic_refusal(Some("preferences")), None);
+        assert_eq!(topic_refusal(Some(&"a".repeat(MAX_MEMORY_TOPIC_CHARS))), None);
+        assert!(topic_refusal(Some(&"a".repeat(MAX_MEMORY_TOPIC_CHARS + 1))).is_some());
+        assert!(topic_refusal(Some("bad\ntopic")).is_some());
+        assert!(topic_refusal(Some("bad\0topic")).is_some());
     }
 }

@@ -280,7 +280,7 @@ impl Kernel {
         let (done, detail) = if self.shares_grant(app, account, s.expose()) {
             (false, format!("{KEPT_FOR_SUITE}: another connected app still uses this sign-in"))
         } else {
-            revoke(self, s.expose()).await
+            revoke_app(self, Some(app), s.expose()).await
         };
         store.ended(&self.vault, &name, generation)?;
         self.live_tools.lock().await.remove(&name);
@@ -289,6 +289,27 @@ impl Kernel {
         tracing::info!("{key} disconnected {app}: revoked {done}: {detail}");
         self.emit(actor, Ev::AppDisconnected { app: app.to_string(), person: owner, at_provider: done, detail: detail.clone() }).await?;
         Ok(Some((done, detail)))
+    }
+
+    /// End one account's sign-in locally (without outbound refresh or uninstall calls),
+    /// used when the store itself told Magnus it removed the app (`shop/redact`).
+    pub(crate) async fn disconnect_local(&self, app: &str, account: &AccountRef, actor: &str, detail: &str) -> Result<bool> {
+        let name = account.name(app);
+        let store = &self.connecting.store;
+        if store.get(&self.vault, &name)?.is_none() {
+            return Ok(false);
+        }
+        let owner = account.owner.key();
+        if self.default_account(app, &owner).as_ref() == Some(account) {
+            self.unsubscribe_push(app, account).await;
+        }
+        let Some((generation, _)) = store.ending(&self.vault, &name)? else { return Ok(false) };
+        store.ended(&self.vault, &name, generation)?;
+        self.live_tools.lock().await.remove(&name);
+        self.brokered.stop(Some(app), crate::brokered::Whose::Account(account)).await;
+        tracing::info!("{} disconnected {app} locally ({detail})", account.key());
+        self.emit(actor, Ev::AppDisconnected { app: app.to_string(), person: owner, at_provider: true, detail: detail.to_string() }).await?;
+        Ok(true)
     }
 
     /// Whether another connected app or account of the same owner holds the same OAuth grant.
@@ -388,13 +409,17 @@ fn lapse(stored: &str) -> Result<String> {
 /// Revoke a signed-in app's tokens at its authorization server (RFC 7009):
 /// whether it was done there, and what happened.
 pub async fn revoke(k: &Kernel, stored: &str) -> (bool, String) {
+    revoke_app(k, None, stored).await
+}
+
+pub(crate) async fn revoke_app(k: &Kernel, app: Option<&str>, stored: &str) -> (bool, String) {
     let Ok(t) = serde_json::from_str::<Tokens>(stored) else { return (false, "the stored sign-in could not be read".into()) };
     if let Some(provider) = &t.client.relay {
         return relay::revoke(k, provider, &[(t.refresh_token.clone(), "refresh_token"), (Some(t.access_token.clone()), "access_token")]).await;
     }
     // A store's sign-in ends at the store: the app is removed from it.
     if let Some(store) = &t.store {
-        return super::store::uninstall(k, &t, store).await;
+        return super::store::uninstall(k, app, &t, store).await;
     }
     let Some(endpoint) = t.client.revocation_endpoint.clone() else {
         return (false, "the app publishes no revocation endpoint; its tokens stay valid until they expire".into());

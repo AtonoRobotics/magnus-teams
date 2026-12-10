@@ -270,7 +270,7 @@ impl Kernel {
 /// Mirror the backups directory to the configured off-host destination
 /// (#297): rsync, deletions included so a pruned backup leaves there too.
 /// Whether it held, and why not.
-async fn mirror(dir: &Path, dest: &str, timeout_secs: u32) -> (bool, String) {
+pub(crate) async fn mirror(dir: &Path, dest: &str, timeout_secs: u32) -> (bool, String) {
     if dest.trim().starts_with('-') {
         return (false, format!("invalid backup copy destination {dest:?}"));
     }

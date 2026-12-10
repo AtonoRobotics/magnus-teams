@@ -12,7 +12,7 @@ pub(super) mod watch;
 
 pub use audit::migrate_sql;
 pub(super) use ca::certificate_pem;
-pub(super) use ca::{secret_name as ca_secret_name, SECRET_PREFIX as CA_SECRET_PREFIX};
+pub(crate) use ca::{secret_name as ca_secret_name, SECRET_PREFIX as CA_SECRET_PREFIX};
 pub(super) use download::Carried;
 
 use super::client;

@@ -45,10 +45,12 @@ pub struct Ledger {
     links: BTreeMap<String, Link>,
 }
 
-/// Nothing: an invite link is the server's, and who made it is a record of
-/// what they did, as an approval they gave others stays (#191).
+/// Nothing for spent audit history, except unspent links made by the erased
+/// person are dropped so they can never be redeemed afterwards.
 impl crate::forget::Forget for Ledger {
-    fn forget(&mut self, _: &crate::forget::Erased) {}
+    fn forget(&mut self, who: &crate::forget::Erased) {
+        self.links.retain(|_, l| !who.is(&l.by));
+    }
 }
 
 impl Ledger {
@@ -81,6 +83,22 @@ pub fn link_path(code: &str) -> String {
 
 /// Accepting is one at a time, so a link is spent exactly once.
 static SPENDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn issuer_still_allowed(k: &Kernel, link: &Link) -> bool {
+    if !crate::admin_app::roles::ROLES.contains(&link.role.as_str()) {
+        return false;
+    }
+    if matches!(link.by.as_str(), "console" | "kernel") {
+        return true;
+    }
+    if k.person(&link.by).is_none() {
+        return false;
+    }
+    if !k.accounts.try_status(&link.by).await.is_ok_and(|s| s == crate::accounts::Status::Active) {
+        return false;
+    }
+    k.may_give_role(&format!("person:{}", link.by), "", &link.role).await.is_ok()
+}
 
 /// Make a link for `role`, as the admin answers it: the link when the server
 /// has a public address, and plainly that it has none when it does not.
@@ -129,7 +147,11 @@ pub async fn page(k: &Kernel, from: std::net::IpAddr, code: &str) -> Response {
     if let Some(until) = k.accounts.guesses_locked(from) {
         return too_many(until);
     }
-    if live(k, code).is_none() {
+    let Some(link) = live(k, code) else {
+        k.accounts.guessed_wrong(from).await;
+        return ended();
+    };
+    if !issuer_still_allowed(k, &link).await {
         k.accounts.guessed_wrong(from).await;
         return ended();
     }
@@ -142,18 +164,24 @@ pub async fn create(k: &Arc<Kernel>, t: Transport, from: std::net::IpAddr, f: &H
         return too_many(until);
     }
     let code = f.get("link").map(|s| s.trim().to_string()).unwrap_or_default();
-    let who = match crate::invitations::signup(k, f) {
-        Ok(who) => who,
-        Err(why) if live(k, &code).is_some() => return form(&code, Some(&why.answer(k).await)),
-        Err(_) => {
-            k.accounts.guessed_wrong(from).await;
-            return ended();
-        }
-    };
     let spending = SPENDING.lock().await;
+    let _ = k.accounts.refresh_people().await;
     let Some(link) = live(k, &code) else {
+        drop(spending);
         k.accounts.guessed_wrong(from).await;
         return ended();
+    };
+    if !issuer_still_allowed(k, &link).await {
+        drop(spending);
+        k.accounts.guessed_wrong(from).await;
+        return ended();
+    }
+    let who = match crate::invitations::signup(k, f) {
+        Ok(who) => who,
+        Err(why) => {
+            drop(spending);
+            return form(&code, Some(&why.answer(k).await));
+        }
     };
     let wrong = || form(&code, Some("Something went wrong. Try again in a minute."));
     let Some(id) = crate::invitations::free_id(k, &who.email) else { return form(&code, Some("No account name derives from that address.")) };
@@ -165,25 +193,36 @@ pub async fn create(k: &Arc<Kernel>, t: Transport, from: std::net::IpAddr, f: &H
             return wrong();
         }
     };
-    if let Err((_, _, m)) = k.new_account_role(&format!("person:{}", link.by), &id, &link.role).await {
-        tracing::error!("an account from an invite link, its role: {m}");
-        if let Err(e) = k.accounts.remove_person(&id).await {
+    if !matches!(k.accounts.accept(&token, &who.password).await, Ok(Some(_))) {
+        if let Err(e) = k.accounts.remove_person_as(&id, crate::accounts::Guard::Kernel).await {
             tracing::error!("taking back {id}'s account: {e:#}");
         }
         return wrong();
     }
-    if let Err(e) = k.emit(&format!("person:{id}"), Ev::AccountLink(Change::Used { hash: hash(&code) })).await {
+    let changes = k.account_changes.lock().await;
+    let still_ok = live(k, &code).is_some() && issuer_still_allowed(k, &link).await;
+    if !still_ok {
+        drop(changes);
+        if let Err(e) = k.accounts.remove_person_as(&id, crate::accounts::Guard::Kernel).await {
+            tracing::error!("taking back {id}'s account: {e:#}");
+        }
+        return ended();
+    }
+    let roles = crate::admin_app::roles::with_role(&[], &link.role);
+    let actor_used = format!("person:{id}");
+    let actor_role = format!("person:{}", link.by);
+    let evs = vec![(actor_used.as_str(), Ev::AccountLink(Change::Used { hash: hash(&code) })), (actor_role.as_str(), Ev::RolesSet { person: id.clone(), roles })];
+    if let Err(e) = k.emit_all(evs).await {
         tracing::error!("spending an invite link: {e:#}");
-        if let Err(rm) = k.accounts.remove_person(&id).await {
+        drop(changes);
+        if let Err(rm) = k.accounts.remove_person_as(&id, crate::accounts::Guard::Kernel).await {
             tracing::error!("taking back {id}'s account: {rm:#}");
         }
         return wrong();
     }
+    drop(changes);
     drop(spending);
-    match k.accounts.accept(&token, &who.password).await {
-        Ok(Some(_)) => signed_in(k, t, &id, None).await,
-        _ => wrong(),
-    }
+    signed_in(k, t, &id, None).await
 }
 
 #[cfg(test)]
@@ -200,5 +239,16 @@ mod tests {
         assert!(l.live("abc", now + chrono::Duration::days(2)).is_none(), "an expired link opened");
         l.apply(&Change::Used { hash: hash("abc") });
         assert!(l.live("abc", now).is_none(), "a spent link opened again");
+    }
+
+    #[test]
+    fn erased_issuer_links_are_forgotten() {
+        let now = Utc::now();
+        let mut l = Ledger::default();
+        l.apply(&Change::Made { hash: hash("sam-code"), role: "member".into(), by: "sam".into(), expires: now + chrono::Duration::days(1) });
+        l.apply(&Change::Made { hash: hash("ana-code"), role: "member".into(), by: "ana".into(), expires: now + chrono::Duration::days(1) });
+        crate::forget::Forget::forget(&mut l, &crate::forget::Erased { person: "sam".into(), ..Default::default() });
+        assert!(l.live("sam-code", now).is_none(), "erased issuer link remained live");
+        assert!(l.live("ana-code", now).is_some(), "unrelated issuer link was dropped");
     }
 }

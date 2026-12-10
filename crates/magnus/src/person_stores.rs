@@ -39,8 +39,8 @@ pub enum Store {
 pub const STORES: [Store; 4] = [Store::LogContent, Store::Accounts, Store::Vault, Store::Devices];
 
 /// Accounts tables never backed up or restored: a restore must not bring
-/// back a sign-in that ended after the backup.
-pub const NEVER_KEPT: &[&str] = &["account_sessions"];
+/// back a sign-in or one-time code that ended after the backup.
+pub const NEVER_KEPT: &[&str] = &["account_sessions", "account_machine_codes"];
 
 /// The record of erasures, in the state directory and beside the backups.
 const RECORD: &str = "removals.json";
@@ -178,6 +178,8 @@ fn read_record(dir: &Path) -> Result<Erased> {
 /// recorded through any restore of a backup older than it, whose log does
 /// not have it (#195). A record that cannot be read is left as it is.
 fn record(dirs: &[PathBuf], mut known: Erased) -> Erased {
+    static RECORD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = RECORD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut writable = vec![];
     for dir in dirs.iter().filter(|d| d.is_dir()) {
         match read_record(dir) {
@@ -249,15 +251,33 @@ fn drop_content(doc: &mut Value, erased: &Erased) -> bool {
     changed
 }
 
+fn lockout_person(counter: &str) -> Option<&str> {
+    if counter.starts_with("signup:") {
+        return None;
+    }
+    Some(
+        counter
+            .strip_prefix("net:")
+            .or_else(|| counter.strip_prefix("local:"))
+            .or_else(|| counter.strip_prefix("console:"))
+            .or_else(|| counter.strip_prefix("backup:"))
+            .unwrap_or(counter),
+    )
+}
+
 fn drop_accounts(doc: &mut Value, erased: &Erased, made: Option<DateTime<Utc>>) -> Result<bool> {
     if erased.people.is_empty() || doc.get("accounts").is_none() {
         return Ok(false);
     }
     let mut tables = account_tables(&doc["accounts"])?;
     let mut changed = false;
-    for rows in tables.values_mut() {
+    for (table, rows) in tables.iter_mut() {
         let before = rows.len();
-        rows.retain(|r| !r["person"].as_str().is_some_and(|p| erased.holds_person(p, made)));
+        if table == "account_lockouts" {
+            rows.retain(|r| !r["counter"].as_str().and_then(lockout_person).is_some_and(|p| erased.holds_person(p, made)));
+        } else {
+            rows.retain(|r| !r["person"].as_str().is_some_and(|p| erased.holds_person(p, made)));
+        }
         changed |= rows.len() != before;
     }
     if changed {
@@ -267,15 +287,18 @@ fn drop_accounts(doc: &mut Value, erased: &Erased, made: Option<DateTime<Utc>>) 
 }
 
 fn drop_secrets(doc: &mut Value, erased: &Erased, made: Option<DateTime<Utc>>) -> Result<bool> {
-    let Some(stored) = doc["vault"]["secrets"].as_str() else { return Ok(false) };
-    let mut all: BTreeMap<String, Value> = serde_json::from_str(stored).context("the backed-up vault")?;
-    let before = all.len();
-    all.retain(|name, _| !erased.holds_secret(name, made));
-    if all.len() == before {
-        return Ok(false);
+    let mut changed = false;
+    for field in ["secrets", "revoking"] {
+        let Some(stored) = doc["vault"][field].as_str() else { continue };
+        let mut all: BTreeMap<String, Value> = serde_json::from_str(stored).context("the backed-up vault")?;
+        let before = all.len();
+        all.retain(|name, _| !erased.holds_secret(name, made));
+        if all.len() != before {
+            doc["vault"][field] = Value::String(serde_json::to_string(&all)?);
+            changed = true;
+        }
     }
-    doc["vault"]["secrets"] = Value::String(serde_json::to_string(&all)?);
-    Ok(true)
+    Ok(changed)
 }
 
 fn drop_devices(doc: &mut Value, erased: &Erased, made: Option<DateTime<Utc>>) -> bool {
@@ -485,6 +508,20 @@ impl crate::kernel::Kernel {
         let now = Utc::now();
         let mut known = Erased::default();
         known.person(person, now);
+        for s in secrets {
+            known.secret(s, now);
+        }
+        note(&self.cfg, known);
+    }
+
+    /// Record specific erased vault entries (such as a store's tokens after `shop/redact`)
+    /// so every backup made before now drops them at the next scrub and restore.
+    pub fn note_erased_secrets(&self, secrets: &[String]) {
+        if secrets.is_empty() {
+            return;
+        }
+        let now = Utc::now();
+        let mut known = Erased::default();
         for s in secrets {
             known.secret(s, now);
         }

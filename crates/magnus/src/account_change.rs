@@ -17,6 +17,9 @@ pub(crate) fn store_refusal(e: anyhow::Error) -> Refusal {
     if m.contains("last admin") {
         return (StatusCode::CONFLICT, "last_admin", "This is the organisation's last admin: make someone else an admin first.".into());
     }
+    if m.contains("already used by another account") {
+        return (StatusCode::CONFLICT, "email_taken", m);
+    }
     (StatusCode::INTERNAL_SERVER_ERROR, "failed", m)
 }
 
@@ -42,6 +45,7 @@ impl Kernel {
 
     /// Set, or with None clear, the address `id`'s recovery emails go to.
     pub async fn change_account_email(&self, actor: &str, id: &str, email: Option<&str>) -> Result<(), Refusal> {
+        let _one = self.account_changes.lock().await;
         self.known(id)?;
         if email.is_some_and(|e| !crate::invitations::valid_email(&e.trim().to_lowercase())) {
             return Err((StatusCode::BAD_REQUEST, "invalid", "That is not an email address.".into()));
@@ -54,8 +58,8 @@ impl Kernel {
     /// Make `id` an admin or a member in the server's own directory: never
     /// the last enabled owner's or admin's role taken.
     pub async fn set_directory_role(&self, actor: &str, id: &str, role: Role) -> Result<(), Refusal> {
-        let Some(p) = self.person(id) else { return Err(not_found()) };
         let _one = self.account_changes.lock().await;
+        let Some(p) = self.person(id) else { return Err(not_found()) };
         self.may_give_role(actor, id, role.as_str()).await?;
         self.would_strand(id, After::Role(self.authority_with(&p, role))).await?;
         self.accounts.set_role_as(id, role, Guard::Kernel).await.map_err(store_refusal)
@@ -65,14 +69,15 @@ impl Kernel {
     /// never while the identity provider names them, and never the last
     /// enabled owner's or admin's role taken.
     pub async fn set_roles_of(&self, actor: &str, id: &str, roles: Vec<String>) -> Result<(), Refusal> {
-        let Some(mut p) = self.person(id) else { return Err(not_found()) };
         let _one = self.account_changes.lock().await;
+        let Some(mut p) = self.person(id) else { return Err(not_found()) };
         self.may_change_account(actor, id).await?;
         if self.read(|s| s.identity.provider_set_roles(id)) {
             return Err((StatusCode::CONFLICT, "provider", "The identity provider names this person's roles: change them there.".into()));
         }
         p.roles = roles.clone();
-        let then = self.authority_with(&p, self.accounts.role(id).await);
+        let dir_role = self.accounts.try_role(id).await.map_err(store_refusal)?;
+        let then = self.authority_with(&p, dir_role);
         self.would_strand(id, After::Role(then)).await?;
         self.emit(actor, Ev::RolesSet { person: id.to_string(), roles }).await.map(|_| ()).map_err(store_refusal)
     }
@@ -81,8 +86,8 @@ impl Kernel {
     /// Their sessions end on the record, and everything turning off does
     /// follows (`Kernel::turn_off`).
     pub async fn turn_off_account(&self, actor: &str, id: &str) -> Result<TurnedOff, Refusal> {
-        self.known(id)?;
         let one = self.account_changes.lock().await;
+        self.known(id)?;
         self.would_strand(id, After::Off).await?;
         self.may_change_account(actor, id).await?;
         let schedules = self.read(|s| s.arrangements.schedules().values().filter(|x| x.person == id && x.next_due().is_some()).count());
@@ -99,6 +104,7 @@ impl Kernel {
 
     /// Turn `id` back on, as `actor`.
     pub async fn turn_on_account(&self, actor: &str, id: &str) -> Result<(), Refusal> {
+        let _one = self.account_changes.lock().await;
         self.known(id)?;
         self.may_change_account(actor, id).await?;
         self.accounts.set_status(id, Status::Active).await.map(|_| ()).map_err(store_refusal)
@@ -108,7 +114,7 @@ impl Kernel {
     async fn invitation(&self, actor: &str, id: &str) -> Result<(), Refusal> {
         self.known(id)?;
         self.may_change_account(actor, id).await?;
-        if self.accounts.status(id).await != Status::Invited {
+        if self.accounts.try_status(id).await.map_err(store_refusal)? != Status::Invited {
             return Err(not_invited());
         }
         Ok(())
@@ -117,8 +123,9 @@ impl Kernel {
     /// Withdraw an invitation sent from here: the local account goes,
     /// never having held anything.
     pub async fn withdraw_invitation(&self, actor: &str, id: &str) -> Result<(), Refusal> {
+        let _one = self.account_changes.lock().await;
         self.invitation(actor, id).await?;
-        if !self.accounts.is_local(id) {
+        if self.cfg.person(id).is_some() || !self.accounts.is_local(id) {
             return Err((StatusCode::CONFLICT, "not_invited", "Only an invitation sent from here can be withdrawn.".into()));
         }
         self.remove_local_person(id).await.map(|_| ()).map_err(store_refusal)
@@ -126,6 +133,7 @@ impl Kernel {
 
     /// A fresh invitation token for `id`; the old one dies with it.
     pub async fn renew_invitation(&self, actor: &str, id: &str) -> Result<String, Refusal> {
+        let _one = self.account_changes.lock().await;
         self.invitation(actor, id).await?;
         self.accounts.invite(id, None).await.map_err(store_refusal)
     }
@@ -137,9 +145,10 @@ impl Kernel {
     /// never silent; an authenticator they enrolled still guards their next
     /// sign-in. Never someone turned off. Answers the sessions it ended.
     pub async fn set_one_time_password(&self, actor: &str, id: &str, password: &str) -> Result<Vec<String>, Refusal> {
+        let _one = self.account_changes.lock().await;
         self.known(id)?;
         self.may_change_account(actor, id).await?;
-        let status = self.accounts.status(id).await;
+        let status = self.accounts.try_status(id).await.map_err(store_refusal)?;
         if status == Status::Disabled {
             return Err((StatusCode::CONFLICT, "disabled", "Their account is turned off: turn it on first.".into()));
         }

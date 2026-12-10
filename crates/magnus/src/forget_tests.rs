@@ -201,3 +201,37 @@ fn erasing_a_person_leaves_nothing_of_theirs_in_any_part_of_the_state() {
     let all = format!("{s:?}");
     assert!(!all.contains(ZED), "the state still names {ZED}");
 }
+
+#[test]
+fn zero_content_person_erased_tracks_hashed_id_without_leaking_plaintext() {
+    let mut s = State::default();
+    s.apply(&ev(1, "admin:root", json!({ "kind": "person_erased", "person": ZED })));
+    assert!(s.erasures.contains(ZED));
+    assert!(!s.erasures.contains(AMY));
+    assert!(!format!("{s:?}").contains(ZED), "erased plaintext id leaked in state debug");
+}
+
+#[test]
+fn erasing_another_person_preserves_trashed_retired_memories() {
+    let mut s = State::default();
+    let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 1, "max_actions": 1, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
+    s.apply(&ev(1, "person:amy", json!({ "kind": "task_created", "task": "t-amy", "run": "r-amy", "person": AMY, "text": "Hi", "config": config })));
+    s.apply(&ev(
+        2,
+        "model",
+        json!({ "kind": "memory", "id": "m-sup", "person": AMY, "run": "r-amy", "fact": "amy tea", "label": { "untrusted": false, "private": true }, "sources": [] }),
+    ));
+    s.apply(&ev(
+        3,
+        "model",
+        json!({ "kind": "memory", "id": "m-arch", "person": AMY, "run": "r-amy", "fact": "amy coffee", "label": { "untrusted": false, "private": true }, "sources": [] }),
+    ));
+    s.apply(&ev(4, "model", json!({ "kind": "memory_superseded", "old_id": "m-sup", "new_id": "m-new", "person": AMY, "reason": "", "valid_until": AT })));
+    s.apply(&ev(5, "model", json!({ "kind": "memory_archived", "id": "m-arch", "person": AMY, "reason": "fresh_start" })));
+    s.apply(&ev(6, "person:amy", json!({ "kind": "trashed", "item": "m-sup", "person": AMY })));
+    s.apply(&ev(7, "person:amy", json!({ "kind": "trashed", "item": "m-arch", "person": AMY })));
+
+    s.apply(&ev(8, "admin:root", json!({ "kind": "person_erased", "person": ZED })));
+    assert!(s.memory_superseded.contains_key("m-sup"), "erasing ZED un-superseded AMY's trashed memory");
+    assert!(s.memory_archived.contains("m-arch"), "erasing ZED un-archived AMY's trashed memory");
+}

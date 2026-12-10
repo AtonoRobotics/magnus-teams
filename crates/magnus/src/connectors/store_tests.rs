@@ -90,7 +90,8 @@ pub(crate) async fn came_back_to(s: &Server, query: &str) -> (u16, Option<String
 pub(crate) async fn connected(s: &Server, person: &str, host: &str) {
     let c = s.k.connector("shopify").unwrap();
     let (_, state) = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary(person), DESKTOP, Some(host)).await.unwrap();
-    let answer = signed_answer(&[("code", "the-code"), ("shop", host), ("state", &state), ("timestamp", "1764400000")], SECRET);
+    let now = chrono::Utc::now().timestamp().to_string();
+    let answer = signed_answer(&[("code", "the-code"), ("shop", host), ("state", &state), ("timestamp", &now)], SECRET);
     came_back_to(s, &answer).await;
     s.k.connector_sign_in_complete("shopify", person, &state, "the-code", None).await.unwrap();
     assert_eq!(s.k.connection_store("shopify", &crate::connectors::AccountRef::primary(person)).as_deref(), Some(host));
@@ -111,7 +112,8 @@ fn a_store_stands_in_for_one_test_alone() {
 /// decoded; a wrong secret, a changed field or no signature is not one.
 #[test]
 fn only_an_answer_signed_with_the_apps_secret_is_signed() {
-    let fields = [("code", "abc"), ("host", "YWRtaW4uc2hvcGlmeS5jb20vc3RvcmUvYWNtZQ=="), ("shop", "acme.myshopify.com"), ("state", "s1"), ("timestamp", "1764400000")];
+    let now = chrono::Utc::now().timestamp().to_string();
+    let fields = [("code", "abc"), ("host", "YWRtaW4uc2hvcGlmeS5jb20vc3RvcmUvYWNtZQ=="), ("shop", "acme.myshopify.com"), ("state", "s1"), ("timestamp", &now)];
     let q = signed_answer(&fields, SECRET);
     assert!(signed(&q, SECRET), "{q}");
     assert!(!signed(&q, "another-secret"));
@@ -156,7 +158,8 @@ async fn a_store_is_connected_through_its_own_signed_sign_in() {
 
     // The store's own answer is handed on to the desktop, and finished there.
     let (_, state) = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, Some("acme.myshopify.com")).await.unwrap();
-    let answer = signed_answer(&[("code", "the-code"), ("shop", "acme.myshopify.com"), ("state", &state), ("timestamp", "1764400000")], SECRET);
+    let now = chrono::Utc::now().timestamp().to_string();
+    let answer = signed_answer(&[("code", "the-code"), ("shop", "acme.myshopify.com"), ("state", &state), ("timestamp", &now)], SECRET);
     let (status, to) = came_back_to(&s, &answer).await;
     let to = to.unwrap();
     assert!(status == 302 && to.starts_with(&format!("{DESKTOP}?")), "{status} {to}");
@@ -249,5 +252,50 @@ async fn the_last_disconnect_from_a_store_removes_magnus_from_it() {
     assert!(v["detail"].as_str().unwrap().contains("remove it there"), "{v}");
     assert_eq!(v["remove_at"].as_str(), Some("https://admin.shopify.com/settings/apps"), "{v}");
     assert_eq!(f.removed.lock().unwrap().len(), 1);
+    s.done().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stale_store_callback_timestamp_is_rejected() {
+    let _f = store("stale.myshopify.com").await;
+    let s = server().await;
+    let c = s.k.connector("shopify").unwrap();
+    let (_, state) = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, Some("stale.myshopify.com")).await.unwrap();
+    let old = (chrono::Utc::now().timestamp() - 3600).to_string();
+    let answer = signed_answer(&[("code", "the-code"), ("shop", "stale.myshopify.com"), ("state", &state), ("timestamp", &old)], SECRET);
+    let (status, to) = came_back_to(&s, &answer).await;
+    assert_eq!(status, 302);
+    let q = query(&to.unwrap());
+    assert_eq!(q.get("error").map(String::as_str), Some("access_denied"));
+    assert!(!q.contains_key("code"), "stale Shopify callback kept authorization code");
+    assert!(s.k.connector_sign_in_complete("shopify", "mo", &state, "the-code", None).await.is_err());
+    s.done().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn substituted_code_cannot_finish_a_signed_store_callback() {
+    let _f = store("swap.myshopify.com").await;
+    let s = server().await;
+    let c = s.k.connector("shopify").unwrap();
+    let (_, state) = s.k.store_sign_in(&c, &crate::connectors::AccountRef::primary("mo"), DESKTOP, Some("swap.myshopify.com")).await.unwrap();
+    let now = chrono::Utc::now().timestamp().to_string();
+    let answer = signed_answer(&[("code", "real-code"), ("shop", "swap.myshopify.com"), ("state", &state), ("timestamp", &now)], SECRET);
+    let (status, _) = came_back_to(&s, &answer).await;
+    assert_eq!(status, 302);
+    assert!(s.k.connector_sign_in_complete("shopify", "mo", &state, "other-code", None).await.is_err());
+    s.done().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lapsed_store_token_still_uninstalls_on_disconnect() {
+    let f = store("lapsed.myshopify.com").await;
+    let s = server().await;
+    connected(&s, "mo", "lapsed.myshopify.com").await;
+    let mut tok: Value = serde_json::from_str(s.k.vault.get("connector_shopify__mo").unwrap().unwrap().expose()).unwrap();
+    tok["lapsed"] = json!(true);
+    s.k.connecting.store.replace(&s.k.vault, "connector_shopify__mo", &tok.to_string()).unwrap();
+    let (status, v) = gone(&s, "mo").await;
+    assert_eq!((status, v["at_provider"].as_bool()), (200, Some(true)), "{v}");
+    assert_eq!(*f.removed.lock().unwrap(), ["shpat_store-access"]);
     s.done().await;
 }

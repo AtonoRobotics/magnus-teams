@@ -69,7 +69,7 @@ impl Kernel {
         let then = crate::people::Authority::named(role).unwrap_or(crate::people::Authority::Guest);
         self.would_strand(id, crate::people::After::Role(then)).await?;
         let admin = matches!(role, "owner" | "admin");
-        let now = self.accounts.role(id).await;
+        let now = self.accounts.try_role(id).await.map_err(crate::account_change::store_refusal)?;
         if admin != (now == Directory::Admin) {
             let directory = if admin { Directory::Admin } else { Directory::Member };
             self.accounts.set_role_as(id, directory, crate::accounts::Guard::Kernel).await.map_err(crate::account_change::store_refusal)?;

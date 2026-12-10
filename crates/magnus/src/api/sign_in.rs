@@ -70,7 +70,14 @@ pub(crate) async fn issue(k: &Arc<Kernel>, t: Transport, person: &str, app: bool
 /// for them: nothing of the sign-in is recorded, so their work stays held
 /// (decision `2026-11-23-one-person-is-turned-off.md`).
 async fn turned_off(k: &Kernel, person: &str) -> Option<Response> {
-    (k.accounts.status(person).await == crate::accounts::Status::Disabled).then(|| err(StatusCode::FORBIDDEN, "Your account here is turned off. Ask an admin to turn it back on."))
+    match k.accounts.try_status(person).await {
+        Ok(crate::accounts::Status::Disabled) => Some(err(StatusCode::FORBIDDEN, "Your account here is turned off. Ask an admin to turn it back on.")),
+        Ok(_) => None,
+        Err(e) => {
+            tracing::error!("read account status for {person}: {e:#}");
+            Some(err(StatusCode::SERVICE_UNAVAILABLE, "Account store temporarily unavailable; try again."))
+        }
+    }
 }
 
 /// How people sign in here: through the identity provider when one is

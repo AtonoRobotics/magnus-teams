@@ -1,7 +1,7 @@
 //! Single-use account tokens in the store: invitations, password-recovery
 //! links and one-time machine codes.
 
-use super::{key, phc, rules, token_hash, valid_person_id, Accounts, ResetRequest, Role, INVITE_DAYS, RESET_HOURS, RESET_RESEND_SECONDS};
+use super::{key, phc, rules, token_hash, valid_person_id, Accounts, ResetRequest, Role, Status, INVITE_DAYS, RESET_HOURS, RESET_RESEND_SECONDS};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use rand::RngCore;
@@ -60,15 +60,35 @@ impl Accounts {
     /// `RESET_RESEND_SECONDS`: someone typing their address cannot flood
     /// them, or keep killing the link they were just sent.
     pub async fn invite_again(&self, person: &str, email: &str) -> Result<Option<String>> {
-        let made: Option<DateTime<Utc>> = {
-            let mut g = self.client().await?;
-            let c = g.as_mut().context("accounts connection")?;
-            c.query_opt("SELECT expires FROM public.account_invites WHERE person = $1", &[&key(person)]).await?.map(|r| r.get::<_, DateTime<Utc>>(0) - Duration::days(INVITE_DAYS))
-        };
-        if made.is_some_and(|m| (Utc::now() - m).num_seconds() < RESET_RESEND_SECONDS) {
+        let person = key(person);
+        let mut g = self.client().await?;
+        let c = g.as_mut().context("accounts connection")?;
+        let tx = c.transaction().await?;
+        tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
+        let now = Utc::now();
+        tx.execute("DELETE FROM public.account_invites WHERE expires <= $1", &[&now]).await?;
+        if Self::status_tx(&tx, &person).await? != Some(Status::Invited) {
+            tx.commit().await?;
             return Ok(None);
         }
-        self.invite(person, Some(email)).await.map(Some)
+        let made: Option<DateTime<Utc>> =
+            tx.query_opt("SELECT expires FROM public.account_invites WHERE person = $1", &[&person]).await?.map(|r| r.get::<_, DateTime<Utc>>(0) - Duration::days(INVITE_DAYS));
+        if made.is_some_and(|m| (now - m).num_seconds() < RESET_RESEND_SECONDS) {
+            tx.commit().await?;
+            return Ok(None);
+        }
+        let mut raw = [0u8; 16];
+        rand::rngs::OsRng.fill_bytes(&mut raw);
+        let token = hex::encode(raw);
+        tx.execute("DELETE FROM public.account_invites WHERE person = $1", &[&person]).await?;
+        tx.execute(
+            "INSERT INTO public.account_invites (hash, person, email, expires) VALUES ($1, $2, $3, $4)",
+            &[&token_hash(&token), &person, &email, &(now + Duration::days(INVITE_DAYS))],
+        )
+        .await?;
+        tx.commit().await?;
+        self.refresh_local(c).await?;
+        Ok(Some(token))
     }
 
     /// Invite someone new in one transaction: the person, their invited
@@ -79,10 +99,16 @@ impl Accounts {
     pub async fn invite_person(&self, id: &str, name: &str, email: Option<&str>, role: Role) -> Result<String> {
         let id = key(id);
         anyhow::ensure!(valid_person_id(&id), "{}", super::PERSON_ID_RULE);
+        let email = email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
         let mut g = self.client().await?;
         let c = g.as_mut().context("accounts connection")?;
         let tx = c.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
+        if let Some(ref addr) = email {
+            if tx.query_opt("SELECT 1 FROM public.account_people WHERE lower(email) = $1 LIMIT 1", &[addr]).await?.is_some() {
+                anyhow::bail!("That email address is already used by another account.");
+            }
+        }
         let n = tx.execute("INSERT INTO public.account_people (person, name, email) VALUES ($1, $2, $3) ON CONFLICT (person) DO NOTHING", &[&id, &name, &email]).await?;
         anyhow::ensure!(n == 1, "{id} is already a person here");
         tx.execute("INSERT INTO public.account_statuses (person, status) VALUES ($1, 'invited') ON CONFLICT (person) DO NOTHING", &[&id]).await?;
@@ -171,13 +197,17 @@ impl Accounts {
         let tx = c.transaction().await?;
         tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('magnus-accounts'))").await?;
         tx.execute("DELETE FROM public.account_reset_tokens WHERE expires <= $1", &[&at]).await?;
-        // The first holder of the address, deterministically: people keep
-        // their own addresses, and two sharing one is a misconfiguration.
-        let person: Option<String> = tx.query_opt("SELECT person FROM public.account_people WHERE lower(email) = $1 ORDER BY person LIMIT 1", &[&email]).await?.map(|r| r.get(0));
-        let Some(person) = person else {
+        let rows = tx.query("SELECT person FROM public.account_people WHERE lower(email) = $1 ORDER BY person LIMIT 2", &[&email]).await?;
+        if rows.len() > 1 {
+            tracing::warn!("multiple accounts share recovery email {email}; refusing ambiguous reset");
+            tx.commit().await?;
+            return Ok(None);
+        }
+        let Some(row) = rows.into_iter().next() else {
             tx.commit().await?;
             return Ok(None);
         };
+        let person: String = row.get(0);
         let status = Self::status_tx(&tx, &person).await?;
         let requested: Option<DateTime<Utc>> = tx.query_opt("SELECT requested FROM public.account_reset_tokens WHERE person = $1", &[&person]).await?.map(|r| r.get(0));
         match rules::reset_request(Some(&rules::ResetHolder { status, requested }), at) {

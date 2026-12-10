@@ -236,3 +236,26 @@ fn outside_rpc_rechecks_endpoint_scheme_and_forbidden_api_key_headers() {
         s.done().await;
     });
 }
+
+#[test]
+fn erasing_owner_forgets_project_inbound_task_of_disconnected_outside_agent() {
+    on_big_stacks(async {
+        let s = server().await;
+        let f = fake::agent("", WORKING, WORKING).await;
+        let (agent, key) = fake::connect(&s, "mo", &f).await;
+        let mo = s.token("mo").await;
+        let (st, w) = s.post(&mo, "/v1/workspaces", json!({ "name": "Suppliers" })).await;
+        assert_eq!(st, 200, "{w}");
+        let ws = w["id"].as_str().unwrap().to_string();
+        assert_eq!(s.post(&mo, &format!("/v1/outside-agents/{agent}/admit"), json!({ "to": { "project": ws } })).await.0, 200);
+        let (st, got) = ask(&s, &key, "SendMessage", request("m-1", "Price list.", json!({ "project": ws }))).await;
+        assert_eq!(st, 200, "{got}");
+        let task = got["result"]["task"]["id"].as_str().unwrap().to_string();
+        let (dst, _) = s.call(&mo, reqwest::Method::DELETE, &format!("/v1/outside-agents/{agent}"), None).await;
+        assert!(matches!(dst, 200 | 204), "disconnect returned {dst}");
+        assert!(s.k.read(|st| st.outside_agents.inbound(&task).is_some()));
+        s.k.emit("admin:sam", Ev::PersonErased { person: "mo".into() }).await.unwrap();
+        assert!(s.k.read(|st| st.outside_agents.inbound(&task).is_none()), "erased owner's disconnected agent inbound task survived");
+        s.done().await;
+    });
+}

@@ -45,21 +45,43 @@ pub(super) fn routes() -> Router<Arc<Kernel>> {
 
 impl Kernel {
     /// How long a deleted item waits in the trash: the admin's setting, else
-    /// the config's.
+    /// the config's, capped at `TRASH_DAYS_MAX`.
     pub fn trash_keep_days(&self) -> u32 {
-        self.read(|s| s.org.admin().retention.map(|r| r.0)).unwrap_or(self.cfg.trash.keep_days)
+        self.read(|s| s.org.admin().retention.map(|r| r.0)).unwrap_or(self.cfg.trash.keep_days).min(TRASH_DAYS_MAX)
     }
 
-    /// How long each backup is kept: the admin's setting, else the config's.
+    /// How long each backup is kept: the admin's setting, else the config's,
+    /// clamped within `RETENTION_DAYS_MIN..=BACKUP_DAYS_MAX`.
     pub fn backup_keep_days(&self) -> u32 {
-        self.read(|s| s.org.admin().retention.map(|r| r.1)).unwrap_or(self.cfg.backup.keep_days)
+        self.read(|s| s.org.admin().retention.map(|r| r.1)).unwrap_or(self.cfg.backup.keep_days).clamp(RETENTION_DAYS_MIN, BACKUP_DAYS_MAX)
     }
 
     /// Remove what the windows no longer keep: the trash past its window,
-    /// and backups past theirs.
+    /// and backups past theirs (locked and mirrored off-host).
     pub async fn sweep_retention(&self) -> anyhow::Result<()> {
-        self.purge_trash().await?;
-        crate::backup::prune(&self.cfg.backup_dir(), self.backup_keep_days())?;
+        let mut errs = vec![];
+        if let Err(e) = self.purge_trash().await {
+            errs.push(format!("purge trash: {e:#}"));
+        }
+        let dir = self.cfg.backup_dir();
+        let keep = self.backup_keep_days();
+        let _one = crate::backup::backing_up().lock().await;
+        let prune_res = tokio::task::spawn_blocking(move || crate::backup::prune(&dir, keep)).await;
+        match prune_res {
+            Ok(Ok(removed)) => {
+                if !removed.is_empty() {
+                    if let Some(dest) = self.cfg.backup.copy_to.clone().filter(|d| !d.trim().is_empty()) {
+                        let (ok, detail) = crate::backup::mirror(&self.cfg.backup_dir(), &dest, self.cfg.backup.copy_timeout_secs).await;
+                        if !ok {
+                            errs.push(format!("mirror pruned backups to {dest}: {detail}"));
+                        }
+                    }
+                }
+            }
+            Ok(Err(e)) => errs.push(format!("prune backups: {e:#}")),
+            Err(e) => errs.push(format!("prune task: {e:#}")),
+        }
+        anyhow::ensure!(errs.is_empty(), "{}", errs.join("; "));
         Ok(())
     }
 }

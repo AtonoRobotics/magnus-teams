@@ -240,7 +240,10 @@ impl State {
             | Ev::HomeOpened { .. }
             | Ev::PersonTurnedOff { .. } => self.identity.fold(&e.ev, e.at),
             // Every per-person part forgets them (`forget.rs`).
-            Ev::PersonErased { person } => self.forget_person(person),
+            Ev::PersonErased { person } => {
+                self.erasures.record_person(person);
+                self.forget_person(person);
+            }
             Ev::PreferencesSet { person, .. } => {
                 self.identity.fold(&e.ev, e.at);
                 // Daily times follow the person's zone (owner, 2026-11-14).

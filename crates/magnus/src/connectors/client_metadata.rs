@@ -112,7 +112,20 @@ async fn came_back(State(k): State<Arc<Kernel>>, RawQuery(raw): RawQuery) -> Res
     let mut answer = super::sign_in::Answer { state, code: field("code"), iss: field("iss"), error: field("error"), error_description: field("error_description") };
     if let Some((store, secret)) = k.connecting.sign_ins.store_of(state) {
         match super::store::answer_problem(&raw, &store, secret.as_deref()) {
-            None => k.connecting.sign_ins.mark_signed(state),
+            None => {
+                if let Some(code) = answer.code.filter(|c| !c.is_empty()) {
+                    k.connecting.sign_ins.mark_signed(state, code);
+                } else {
+                    tracing::warn!("a sign-in to {store} came back without a code");
+                    answer = super::sign_in::Answer {
+                        state,
+                        code: None,
+                        iss: None,
+                        error: Some("access_denied"),
+                        error_description: Some("the store's answer carried no authorization code"),
+                    };
+                }
+            }
             Some(why) => {
                 tracing::warn!("a sign-in to {store} came back refused: {why}");
                 answer = super::sign_in::Answer { state, code: None, iss: None, error: Some("access_denied"), error_description: Some(why) };

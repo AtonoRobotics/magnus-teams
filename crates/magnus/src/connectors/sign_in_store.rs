@@ -46,7 +46,7 @@ impl AccountSlot {
 
     pub fn parse(raw: &str) -> Option<AccountSlot> {
         let s = raw.trim().to_ascii_lowercase();
-        if s.is_empty() || s.len() > MAX_ACCOUNT_SLOT_CHARS || s.contains("__") || s.contains(':') {
+        if s.is_empty() || matches!(s.as_str(), "default" | "primary") || s.len() > MAX_ACCOUNT_SLOT_CHARS || s.contains("__") || s.contains(':') {
             return None;
         }
         let mut chars = s.chars();
