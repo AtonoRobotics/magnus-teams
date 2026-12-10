@@ -41,8 +41,12 @@ const E = (tag, attrs = {}, ...kids) => {
   const n = {
     nodeType: 1, tagName: tag.toUpperCase(), childNodes, children: childNodes.filter(c => c.nodeType === 1),
     getAttribute: a => attrs[a] ?? null,
+    classList: { contains: c => (attrs.class ?? "").split(/\s+/).includes(c) },
+    // Its inline style as the page parses it: each property by its camelCase name.
+    style: Object.fromEntries((attrs.style ?? "").split(";").filter(d => d.includes(":")).map(d => { const [k, ...v] = d.split(":"); return [k.trim().replace(/-(\w)/g, (_, c) => c.toUpperCase()), v.join(":").trim()]; })),
     dataset: Object.fromEntries(Object.entries(attrs).filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5), v])),
     get textContent() { return childNodes.map(c => c.textContent).join(""); },
+    querySelector(sel) { return n.querySelectorAll(sel)[0] ?? null; },
     querySelectorAll(sel) { const out = []; const walk = x => x.children.forEach(c => { if (c.tagName.toLowerCase() === sel) out.push(c); walk(c); }); walk(n); return out; },
   };
   return n;
