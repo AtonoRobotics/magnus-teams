@@ -10,13 +10,14 @@ mod chart;
 mod docx;
 pub mod markup;
 pub mod media;
+mod package;
 mod parts;
 pub mod pptx;
+mod pptx_foreign;
 mod pptx_read;
 pub mod sheet;
 pub mod slide_layout;
 pub mod slides;
-pub mod view;
 pub mod word;
 mod xlsx;
 

@@ -152,7 +152,7 @@ const Server = (() => {
       /** @param {{q?: string, project?: Id}} [filter] */
       list: (filter = {}) => get(`/v1/files${query(filter)}`),
       info: (/** @type {Id} */ id) => get(`/v1/files/${enc(id)}/info`),
-      /** A Word, Excel or PowerPoint file drawn as HTML, to open it in the side panel. @param {Id} id @returns {Promise<{html: string}>} */
+      /** A Word, Excel, PowerPoint or PDF file's parts, which the side panel draws. @param {Id} id @returns {Promise<any>} */
       view: (/** @type {Id} */ id) => get(`/v1/files/${enc(id)}/view`),
       /** @param {{name: string, media_type: string, data_b64: string, thread?: Id, project?: Id}} body */
       upload: body => post("/v1/files", body),

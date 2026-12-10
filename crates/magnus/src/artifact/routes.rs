@@ -33,6 +33,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/artifacts/{id}", get(one).put(write).delete(remove).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)))
         .route("/v1/artifacts/{id}/versions/{n}", get(version))
         .route("/v1/artifacts/{id}/file", get(file))
+        .route("/v1/artifacts/{id}/as/{ext}", get(made_as))
         .merge(super::exports::router())
         .merge(super::redo::router())
 }
@@ -54,6 +55,17 @@ async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Respons
     let name = super::tool::file_name(&title, body.format().ext());
     let disposition = format!("attachment; filename=\"{name}\"");
     ([(header::CONTENT_TYPE, body.format().media_type().to_string()), (header::CONTENT_DISPOSITION, disposition)], body.bytes().to_vec()).into_response()
+}
+
+/// The artifact as another file Magnus makes from it: a presentation as a
+/// PDF, a page per slide, or a picture of its slides; a document as a PDF.
+async fn made_as(State(k): K, Caller(p): Caller, Path((id, ext)): Path<(String, String)>) -> Response {
+    let Some((title, body)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.body.clone()))) else { return err(StatusCode::NOT_FOUND, NONE) };
+    match k.artifact_as(&p.id, &title, &body, &ext).await {
+        Ok(Some((bytes, media_type))) => crate::library::attachment(&super::tool::file_name(&title, &ext), media_type, bytes),
+        Ok(None) => err(StatusCode::UNSUPPORTED_MEDIA_TYPE, format!("a {} is not made into a .{ext} file", body.format().name())),
+        Err(e) => err(StatusCode::BAD_GATEWAY, format!("Magnus could not draw it: {e:#}")),
+    }
 }
 
 /// A version as the app draws it: a written file's parts (`{"word": …}`,

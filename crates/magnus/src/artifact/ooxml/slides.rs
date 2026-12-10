@@ -15,7 +15,14 @@ use std::ops::RangeInclusive;
 /// The layouts a slide can have, each placing what the slide holds.
 pub const LAYOUTS: [&str; 11] = ["title", "section", "bullets", "two_column", "picture", "cover", "quote", "table", "chart", "stats", "blank"];
 /// The shapes a slide can hold anywhere on it.
-pub const SHAPES: [&str; 6] = ["text", "rect", "rounded", "ellipse", "arrow", "picture"];
+pub const SHAPES: [&str; 8] = ["text", "rect", "rounded", "ellipse", "arrow", "picture", "table", "chart"];
+/// Where a shape's words sit, top to bottom.
+pub const ANCHORS: [&str; 3] = ["top", "middle", "bottom"];
+/// A widescreen slide, the size Magnus makes, in inches.
+pub const WIDE_WIDTH_IN: f32 = 13.333;
+pub const WIDE_HEIGHT_IN: f32 = 7.5;
+/// The sizes a slide can be, in inches: PowerPoint's own limits.
+const SLIDE_SIDE_RANGE_IN: RangeInclusive<f32> = 1.0..=56.0;
 /// The sizes words on a slide can be set in, in points.
 const SLIDE_SIZE_RANGE_PT: RangeInclusive<f32> = 6.0..=200.0;
 /// The most big numbers a stats slide shows side by side.
@@ -25,6 +32,10 @@ pub const MAX_LEVEL: u8 = 4;
 /// The most rows and columns a slide's table has, heading row included.
 pub const MAX_TABLE_ROWS: usize = 16;
 pub const MAX_TABLE_COLUMNS: usize = 8;
+/// The most rows and columns a table placed anywhere has: a deck from
+/// elsewhere may hold a bigger one than a laid-out table slide.
+pub const MAX_SHAPE_TABLE_ROWS: usize = 64;
+pub const MAX_SHAPE_TABLE_COLUMNS: usize = 16;
 
 fn no(b: &bool) -> bool {
     !*b
@@ -42,7 +53,25 @@ fn empty(s: &str) -> bool {
 pub struct Deck {
     #[serde(default, skip_serializing_if = "Theme::is_plain")]
     pub theme: Theme,
+    /// Its slides' size, when it is not widescreen: a 4:3 deck is 10 by 7.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<SlideSize>,
     pub slides: Vec<Slide>,
+}
+
+/// A slide's width and height in inches.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SlideSize {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Deck {
+    /// Its slides' width and height in inches.
+    pub fn inches(&self) -> (f32, f32) {
+        self.size.map_or((WIDE_WIDTH_IN, WIDE_HEIGHT_IN), |s| (s.width, s.height))
+    }
 }
 
 /// A presentation's look: its colours, #RRGGBB, and typefaces. What is left
@@ -183,6 +212,16 @@ pub struct Shape {
     /// A picture's data URL.
     #[serde(default, skip_serializing_if = "empty")]
     pub src: String,
+    /// A table's rows of cell words, its heading row first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<Vec<String>>,
+    /// A chart's numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<Chart>,
+    /// Where its words sit: one of `ANCHORS`; left out, at the top of a text
+    /// box and in the middle of any other shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
 }
 
 /// One slide.
@@ -299,6 +338,14 @@ fn chart_problem(c: &Chart) -> Option<String> {
     (c.series.is_empty() || c.series.iter().all(|s| s.values.is_empty())).then(|| "a chart has a series with values".to_string())
 }
 
+fn table_problem(rows: &[Vec<String>], what: &str) -> Option<String> {
+    if rows.is_empty() {
+        return Some(format!("{what} has rows"));
+    }
+    (rows.len() > MAX_SHAPE_TABLE_ROWS || rows.iter().any(|r| r.len() > MAX_SHAPE_TABLE_COLUMNS))
+        .then(|| format!("{what} has at most {MAX_SHAPE_TABLE_ROWS} rows and {MAX_SHAPE_TABLE_COLUMNS} columns"))
+}
+
 fn shape_problem(s: &Shape) -> Option<String> {
     if !SHAPES.contains(&s.kind.as_str()) {
         return Some(format!("a shape's kind is one of {}, not {:?}", SHAPES.join(", "), s.kind));
@@ -307,8 +354,14 @@ fn shape_problem(s: &Shape) -> Option<String> {
     if !(inside(s.x) && inside(s.y) && s.w > 0.0 && s.h > 0.0 && s.x + s.w <= 100.5 && s.y + s.h <= 100.5) {
         return Some("a shape's x, y, w and h are percent of the slide and it stays on it".into());
     }
-    if s.kind == "picture" {
-        return media::of_url(&s.src).err();
+    match s.kind.as_str() {
+        "picture" => return media::of_url(&s.src).err(),
+        "table" => return table_problem(&s.rows, "a table shape"),
+        "chart" => return s.chart.as_ref().map_or_else(|| Some("a chart shape has a chart".into()), chart_problem),
+        _ => {}
+    }
+    if let Some(a) = s.anchor.as_deref().filter(|a| !ANCHORS.contains(a)) {
+        return Some(format!("a shape's anchor is one of {}, not {a:?}", ANCHORS.join(", ")));
     }
     colour(&s.fill, "fill").or_else(|| colour(&s.line, "line")).or_else(|| s.body.iter().find_map(para_problem))
 }
@@ -317,7 +370,9 @@ impl Deck {
     /// What is wrong with the presentation, said so it can be put right.
     pub fn problem(&self) -> Option<String> {
         let t = &self.theme;
-        colour(&t.background, "theme background")
+        let side = |v: f32| SLIDE_SIDE_RANGE_IN.contains(&v);
+        let size = self.size.filter(|s| !side(s.width) || !side(s.height)).map(|_| "a slide's width and height are 1 to 56 inches".to_string());
+        size.or_else(|| colour(&t.background, "theme background"))
             .or_else(|| colour(&t.text, "theme text"))
             .or_else(|| colour(&t.accent, "theme accent"))
             .or_else(|| self.slides.iter().enumerate().find_map(|(i, s)| s.problem().map(|p| format!("slide {}: {p}", i + 1))))
@@ -325,7 +380,7 @@ impl Deck {
 
     /// Each slide with its layout.
     pub fn laid_out(self) -> Deck {
-        Deck { theme: self.theme, slides: self.slides.into_iter().map(Slide::laid_out).collect() }
+        Deck { theme: self.theme, size: self.size, slides: self.slides.into_iter().map(Slide::laid_out).collect() }
     }
 }
 
@@ -383,7 +438,8 @@ pub fn markup_of(d: &Deck) -> String {
 
 /// A presentation as units that merge one by one: its theme, then a slide each.
 pub fn units(d: &Deck) -> Vec<String> {
-    let theme = serde_json::json!({ "theme": d.theme }).to_string();
+    // The theme unit carries the slide size, both the whole deck's.
+    let theme = serde_json::json!({ "theme": d.theme, "size": d.size }).to_string();
     std::iter::once(theme).chain(d.slides.iter().filter_map(|s| serde_json::to_string(s).ok())).collect()
 }
 
@@ -393,7 +449,10 @@ pub fn of_units<'a>(units: impl Iterator<Item = &'a str>) -> Option<Deck> {
     for u in units {
         let v: serde_json::Value = serde_json::from_str(u).ok()?;
         match v.get("theme") {
-            Some(t) => deck.theme = serde_json::from_value(t.clone()).ok()?,
+            Some(t) => {
+                deck.theme = serde_json::from_value(t.clone()).ok()?;
+                deck.size = serde_json::from_value(v.get("size").cloned().unwrap_or_default()).ok()?;
+            }
             None => deck.slides.push(serde_json::from_value(v).ok()?),
         }
     }

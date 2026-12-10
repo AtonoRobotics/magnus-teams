@@ -5,7 +5,7 @@
 //! so a document stays a Word file throughout
 //! (decisions/2026-12-06-a-document-is-its-file.md).
 use super::media;
-use super::view::{attr, bits, unescape, Bit, Zip};
+use super::package::{attr, bits, unescape, Bit, Zip};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

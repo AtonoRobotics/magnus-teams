@@ -10,10 +10,11 @@
 /** @typedef {{ text: string, bold?: boolean, italic?: boolean, underline?: boolean, strike?: boolean, code?: boolean, link?: string, color?: string, highlight?: string, size?: number, font?: string }} SlideRun */
 /** @typedef {{ runs: SlideRun[], bullet?: boolean, level?: number, align?: string }} SlidePara */
 /** @typedef {{ kind: string, title?: string, labels: string[], series: { name: string, values: number[] }[] }} SlideChart */
-/** @typedef {{ kind: string, x: number, y: number, w: number, h: number, fill?: string, line?: string, body?: SlidePara[], src?: string }} SlideShape */
+/** @typedef {{ kind: string, x: number, y: number, w: number, h: number, fill?: string, line?: string, body?: SlidePara[], src?: string, rows?: string[][], chart?: SlideChart, anchor?: string }} SlideShape */
 /** @typedef {{ layout: string, title?: string, subtitle?: string, body?: SlidePara[], right?: SlidePara[], picture?: string, table?: string[][], chart?: SlideChart, stats?: { value: string, label: string }[], shapes?: SlideShape[], background?: string, notes?: string }} Slide */
 /** @typedef {{ background?: string, text?: string, accent?: string, heading_font?: string, body_font?: string }} SlideTheme */
-/** @typedef {{ theme?: SlideTheme, slides: Slide[] }} Deck */
+/** @typedef {{ width: number, height: number }} SlideSize */
+/** @typedef {{ theme?: SlideTheme, size?: SlideSize, slides: Slide[] }} Deck */
 /** @typedef {{ size: number, bold: boolean, italic: boolean, color: string, font: string, align: string, anchor: string }} Look */
 
 const SlideDoc = (() => {
@@ -28,6 +29,9 @@ const SlideDoc = (() => {
   const SERIES = ["#2563EB", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#64748B"];
   /** A level's indent and a bullet's hang, in points. */
   const LEVEL_PT = 27, HANG_PT = 22.5;
+  /** A widescreen slide's width in points, the size Magnus makes. */
+  const WIDE_PT = 960, POINTS_PER_INCH = 72, WIDE_IN = 13.333, HIGH_IN = 7.5;
+  const ANCHORS = { top: "flex-start", middle: "center", bottom: "flex-end" };
 
   const hex = (/** @type {unknown} */ c) => W().hex(c);
   const rgb = (/** @type {string} */ h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -130,12 +134,15 @@ const SlideDoc = (() => {
     const grips = '<span class="move" contenteditable="false" title="Drag to move"></span><span class="grip" contenteditable="false" title="Drag to resize"></span>';
     const place = at([sh.x, sh.y, sh.w, sh.h]);
     if (sh.kind === "picture") return `<div class="shape" data-kind="picture" contenteditable="false" style="${place}">${SAFE(sh.src) ? `<img src="${esc(sh.src)}" alt="">` : ""}${grips}</div>`;
+    if (sh.kind === "table") return `<div class="shape" data-kind="table" style="${place};padding:0">${table(sh.rows?.length ? sh.rows : [[""]], s, th)}${grips}</div>`;
+    if (sh.kind === "chart") return `<div class="shape" data-kind="chart" contenteditable="false" data-chart="${esc(JSON.stringify(sh.chart || {}))}" style="${place};padding:0">${sh.chart ? chart(sh.chart, ink(s, th)) : ""}${grips}</div>`;
     const fill = hex(sh.fill), line = hex(sh.line), boxed = sh.kind !== "text";
     const color = fill ? (dark(fill) ? "#FFFFFF" : th.text) : ink(s, th);
     const round = sh.kind === "ellipse" ? "50%" : sh.kind === "rounded" ? pt(Math.min(sh.w * 9.6, sh.h * 5.4) * 0.1667) : "0";
-    const l = { size: 18, bold: false, italic: false, color, font: th.body, align: boxed ? "center" : "left", anchor: boxed ? "center" : "start" };
+    const anchor = sh.anchor && ANCHORS[/** @type {keyof typeof ANCHORS} */ (sh.anchor)] ? ({ top: "start", middle: "center", bottom: "end" })[/** @type {"top"|"middle"|"bottom"} */ (sh.anchor)] : boxed ? "center" : "start";
+    const l = { size: 18, bold: false, italic: false, color, font: th.body, align: boxed ? "center" : "left", anchor };
     const style = `${place};${looks(l)};background:${fill || "transparent"};border:${line ? `${pt(1.5)} solid ${line}` : "none"};border-radius:${round}`;
-    return `<div class="shape" data-kind="${esc(sh.kind)}"${fill ? ` data-fill="${fill}"` : ""}${line ? ` data-line="${line}"` : ""} style="${style}">${paras(sh.body, "Text", false)}${grips}</div>`;
+    return `<div class="shape" data-kind="${esc(sh.kind)}"${fill ? ` data-fill="${fill}"` : ""}${line ? ` data-line="${line}"` : ""}${sh.anchor && ANCHORS[/** @type {keyof typeof ANCHORS} */ (sh.anchor)] ? ` data-anchor="${sh.anchor}"` : ""} style="${style}">${paras(sh.body, "Text", false)}${grips}</div>`;
   }
 
   /** One slide's places and shapes. @param {Slide} s @param {Th} th */
@@ -180,8 +187,8 @@ const SlideDoc = (() => {
   const STYLE = `
     html { background: #e5e7eb; }
     body { margin: 0; padding: 16px; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; outline: none; }
-    section.slide { container-type: inline-size; position: relative; box-sizing: border-box; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; margin: 0 auto 6px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
-    section.slide > * { --pt: calc(100cqw / 960); }
+    section.slide { container-type: inline-size; position: relative; box-sizing: border-box; width: 100%; max-width: 960px; aspect-ratio: var(--slide-ratio, 16 / 9); margin: 0 auto 6px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+    section.slide > * { --pt: calc(100cqw / var(--slide-pt, ${WIDE_PT})); }
     .ph, .shape, .deco { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; }
     .ph p, .shape p { margin: ${pt(6)} 0 0; line-height: 1.15; position: relative; overflow-wrap: anywhere; }
     .ph p:first-child, .shape p:first-of-type { margin-top: 0; }
@@ -199,6 +206,8 @@ const SlideDoc = (() => {
     .ph th { font-weight: 700; }
     .deco { pointer-events: none; user-select: none; line-height: 1; }
     .shape { padding: ${pt(7.2)}; }
+    .shape[data-kind="table"] table { height: 100%; }
+    .shape[data-kind="chart"] svg { display: block; }
     .shape[data-kind="arrow"] { clip-path: polygon(0 25%, 60% 25%, 60% 0, 100% 50%, 60% 100%, 60% 75%, 0 75%); }
     .shape:hover, .shape:focus-within, .shape.on { outline: 1px dashed #3b82f6; outline-offset: 1px; }
     .move, .grip { position: absolute; width: 12px; height: 12px; background: #3b82f6; border: 2px solid #fff; border-radius: 3px; display: none; box-sizing: border-box; z-index: 2; touch-action: none; }
@@ -209,10 +218,29 @@ const SlideDoc = (() => {
     aside.notes { position: relative; box-sizing: border-box; max-width: 960px; margin: 0 auto 20px; padding: 6px 10px; font-size: 13px; color: #374151; background: #f9fafb; border-radius: 4px; }
     aside.notes p { margin: 0; }
     aside.notes p[data-hint]:only-of-type:has(> br:only-child)::after { left: 10px; }
-    @media print { @page { size: landscape; margin: 0; } html, body { background: #fff; padding: 0; } section.slide { box-shadow: none; margin: 0; max-width: none; break-after: page; } .n, aside.notes, .move, .grip, .pic .hint { display: none; } p[data-hint]::after { content: none; } .shape { outline: none; } }`;
+    html:has(body.still) { background: #fff; }
+    body.still { padding: 0; }
+    body.still section.slide { box-shadow: none; margin: 0 0 12px; max-width: none; }
+    body.still.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; background: #e5e7eb; }
+    body.still.grid section.slide { margin: 0; }
+    body.still .n, body.still aside.notes, body.still .move, body.still .grip, body.still .pic .hint { display: none; }
+    body.still p[data-hint]:only-of-type:has(> br:only-child)::after { content: none; }
+    body.still .shape { outline: none; }
+    @media print { html, body { background: #fff; padding: 0; } section.slide { box-shadow: none; margin: 0; max-width: none; break-after: page; } .n, aside.notes, .move, .grip, .pic .hint { display: none; } p[data-hint]:only-of-type:has(> br:only-child)::after { content: none; } .shape { outline: none; } }`;
 
-  /** The whole page for a frame. @param {Deck} d @param {string} [title] */
-  const page = (d, title = "") => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}</style></head><body data-theme="${esc(JSON.stringify(d.theme || {}))}">${html(d)}</body></html>`;
+  /** A slide size other than widescreen, as the page's measures. @param {SlideSize} [size] */
+  const sized = size => size && size.width > 0 && size.height > 0
+    ? ` data-size="${esc(JSON.stringify(size))}" style="--slide-pt:${size.width * POINTS_PER_INCH};--slide-ratio:${size.width} / ${size.height}"` : "";
+  /**
+   * The whole page for a frame. `still` draws the slides only, as a picture
+   * or a print shows them (no notes, numbers or hints); `grid` puts them two
+   * to a row, to see many at once.
+   * @param {Deck} d @param {string} [title] @param {{ still?: boolean, grid?: boolean }} [how]
+   */
+  const page = (d, title = "", how = {}) => {
+    const cls = [how.still && "still", how.grid && "grid"].filter(Boolean).join(" ");
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}@page { size: ${d.size?.width || WIDE_IN}in ${d.size?.height || HIGH_IN}in; margin: 0; }</style></head><body${cls ? ` class="${cls}"` : ""} data-theme="${esc(JSON.stringify(d.theme || {}))}"${sized(d.size)}>${html(d)}</body></html>`;
+  };
 
   const tag = (/** @type {Element} */ el) => el.tagName.toLowerCase();
   const kids = (/** @type {Element|undefined} */ el, /** @type {string} */ name) => el ? [...el.children].filter(c => tag(c) === name) : [];
@@ -271,7 +299,10 @@ const SlideDoc = (() => {
         /** @type {SlideShape} */
         const sh = { kind, x, y, w, h };
         if (kind === "picture") sh.src = el.querySelector("img")?.getAttribute("src") || "";
+        else if (kind === "table") sh.rows = [...el.querySelectorAll("tr")].map(tr => [...tr.children].map(c => text(c).trim()));
+        else if (kind === "chart") { try { sh.chart = JSON.parse(el.getAttribute("data-chart") || ""); } catch { /* a chart that cannot be read is left out */ } }
         else {
+          if (el.getAttribute("data-anchor")) sh.anchor = el.getAttribute("data-anchor") || "";
           if (el.getAttribute("data-fill")) sh.fill = el.getAttribute("data-fill") || "";
           if (el.getAttribute("data-line")) sh.line = el.getAttribute("data-line") || "";
           const b = parasOf(el);
@@ -294,7 +325,10 @@ const SlideDoc = (() => {
   /** The edited page back as the presentation. @param {HTMLElement} body @returns {Deck} */
   const read = body => {
     const theme = themeIn(body), slides = kids(body, "section").map(slideOf);
-    return Object.keys(theme).length ? { theme, slides } : { slides };
+    /** @type {Deck} */
+    const d = Object.keys(theme).length ? { theme, slides } : { slides };
+    try { const size = JSON.parse(body.getAttribute("data-size") || "null"); if (size) d.size = size; } catch { /* widescreen */ }
+    return d;
   };
 
   /** Its words, slide by slide. @param {Deck} d */
@@ -303,7 +337,7 @@ const SlideDoc = (() => {
     ...[...(s.body || []), ...(s.right || [])].map(p => `${p.bullet ? "• " : ""}${p.runs.map(r => r.text).join("")}`),
     ...(s.table || []).map(r => r.join("\t")),
     ...(s.stats || []).map(st => `${st.value} ${st.label}`),
-    ...(s.shapes || []).flatMap(sh => (sh.body || []).map(p => p.runs.map(r => r.text).join(""))),
+    ...(s.shapes || []).flatMap(sh => [...(sh.body || []).map(p => p.runs.map(r => r.text).join("")), ...(sh.rows || []).map(r => r.join("\t"))]),
   ].filter(Boolean).join("\n")).join("\n\n");
 
   return { page, html, read, plain, slideOf, themeIn, themeOf, LAYOUTS, SAFE, mix, dark, hex };

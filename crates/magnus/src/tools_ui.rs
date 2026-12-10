@@ -21,6 +21,7 @@ pub const RECORDS: &[&str] = &[
     crate::artifact::READ,
     crate::artifact::LIST,
     crate::artifact::EXPORT,
+    crate::artifact::VIEW,
 ];
 
 /// A task's contract, retired at rev 147: its stored calls still read as a record.

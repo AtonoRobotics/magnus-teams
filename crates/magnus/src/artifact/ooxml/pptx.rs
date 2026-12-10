@@ -40,14 +40,20 @@ fn emu(percent: f32, of: u64) -> u64 {
     (f64::from(percent) / 100.0 * of as f64).round().max(0.0) as u64
 }
 
-fn xfrm(tag: &str, f: Frame) -> String {
-    format!(
-        r#"<{tag}><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></{tag}>"#,
-        emu(f.x, SLIDE_WIDTH_EMU),
-        emu(f.y, SLIDE_HEIGHT_EMU),
-        emu(f.w, SLIDE_WIDTH_EMU).max(1),
-        emu(f.h, SLIDE_HEIGHT_EMU).max(1)
-    )
+/// EMUs in an inch.
+pub const EMU_PER_INCH: f32 = 914_400.0;
+
+fn xfrm(tag: &str, f: Frame, (wide, high): (u64, u64)) -> String {
+    format!(r#"<{tag}><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></{tag}>"#, emu(f.x, wide), emu(f.y, high), emu(f.w, wide).max(1), emu(f.h, high).max(1))
+}
+
+/// A shape's description attribute, when it has one.
+fn described(descr: &str) -> String {
+    if descr.is_empty() {
+        String::new()
+    } else {
+        format!(r#" descr="{}""#, xml(descr))
+    }
 }
 
 fn solid(c: &str) -> String {
@@ -89,6 +95,8 @@ struct Writing<'a> {
     out: &'a mut Out,
     id: u32,
     accent: String,
+    /// The slide's width and height in EMU.
+    size: (u64, u64),
 }
 
 impl Writing<'_> {
@@ -162,12 +170,12 @@ impl Writing<'_> {
             .collect();
         let body: String = paras.iter().map(|p| self.para(p)).collect();
         let body = if body.is_empty() { r#"<a:p><a:endParaRPr lang="en-US" dirty="0"/></a:p>"#.to_string() } else { body };
-        let descr = if descr.is_empty() { String::new() } else { format!(r#" descr="{}""#, xml(descr)) };
+        let descr = described(descr);
         let tx = if geom == "rect" && fill == "<a:noFill/>" { r#" txBox="1""# } else { "" };
         format!(
             r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{}"{descr}/><p:cNvSpPr{tx}/><p:nvPr/></p:nvSpPr><p:spPr>{}<a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>{fill}{line}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="{inset}" tIns="{inset}" rIns="{inset}" bIns="{inset}" anchor="{}" rtlCol="0"><a:normAutofit/></a:bodyPr><a:lstStyle>{level}</a:lstStyle>{body}</p:txBody></p:sp>"#,
             xml(name),
-            xfrm("a:xfrm", f),
+            xfrm("a:xfrm", f, self.size),
             l.anchor
         )
     }
@@ -176,7 +184,7 @@ impl Writing<'_> {
     fn picture(&mut self, name: &str, descr: &str, f: Frame, src: &str) -> String {
         let Ok((kind, bytes)) = media::of_url(src) else { return String::new() };
         let crop = media::pixels(&bytes).map_or(String::new(), |(w, h)| {
-            let (pic, place) = (f64::from(w) / f64::from(h), (f64::from(f.w) * SLIDE_WIDTH_EMU as f64) / (f64::from(f.h) * SLIDE_HEIGHT_EMU as f64).max(1.0));
+            let (pic, place) = (f64::from(w) / f64::from(h), (f64::from(f.w) * self.size.0 as f64) / (f64::from(f.h) * self.size.1 as f64).max(1.0));
             let cut = |keep: f64| ((1.0 - keep) / 2.0 * 100_000.0).round() as u32;
             if pic > place {
                 let c = cut(place / pic);
@@ -193,19 +201,19 @@ impl Writing<'_> {
         self.out.media.push((format!("ppt/media/{file}"), bytes));
         let rid = self.rels.add("image", format!("../media/{file}"), false);
         let id = self.next();
-        let descr = if descr.is_empty() { String::new() } else { format!(r#" descr="{}""#, xml(descr)) };
+        let descr = described(descr);
         format!(
             r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="{}"{descr}/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#,
             xml(name),
-            xfrm("a:xfrm", f)
+            xfrm("a:xfrm", f, self.size)
         )
     }
 
     /// A native table: its heading row in the accent, its rows banded.
-    fn table(&mut self, f: Frame, rows: &[Vec<String>], s: &Slide, t: &Theme) -> String {
+    fn table(&mut self, name: &str, descr: &str, f: Frame, rows: &[Vec<String>], s: &Slide, t: &Theme) -> String {
         let id = self.next();
         let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        let (width, height) = (emu(f.w, SLIDE_WIDTH_EMU), emu(f.h, SLIDE_HEIGHT_EMU));
+        let (width, height) = (emu(f.w, self.size.0), emu(f.h, self.size.1));
         let row_h = height / rows.len().max(1) as u64;
         let size = match rows.len() {
             0..=6 => 1600,
@@ -244,21 +252,25 @@ impl Writing<'_> {
             })
             .collect();
         format!(
-            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Table"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>{}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>{grid}</a:tblGrid>{body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
-            xfrm("p:xfrm", f)
+            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="{}"{}/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>{}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>{grid}</a:tblGrid>{body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+            xml(name),
+            described(descr),
+            xfrm("p:xfrm", f, self.size)
         )
     }
 
     /// A native chart, its numbers in its own part.
-    fn chart(&mut self, f: Frame, c: &super::slides::Chart) -> String {
+    fn chart(&mut self, name: &str, descr: &str, f: Frame, c: &super::slides::Chart) -> String {
         let drawn =
             Drawn { bar: c.kind != "line", title: c.title.clone(), labels: c.labels.clone(), series: c.series.iter().map(|s| (s.name.clone(), s.values.clone())).collect() };
         self.out.charts.push(drawn.xml());
         let rid = self.rels.add("chart", format!("../charts/chart{}.xml", self.out.charts.len()), false);
         let id = self.next();
         format!(
-            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>{}<a:graphic><a:graphicData uri="{C}"><c:chart xmlns:c="{C}" r:id="{rid}"/></a:graphicData></a:graphic></p:graphicFrame>"#,
-            xfrm("p:xfrm", f)
+            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="{}"{}/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>{}<a:graphic><a:graphicData uri="{C}"><c:chart xmlns:c="{C}" r:id="{rid}"/></a:graphicData></a:graphic></p:graphicFrame>"#,
+            xml(name),
+            described(descr),
+            xfrm("p:xfrm", f, self.size)
         )
     }
 
@@ -266,8 +278,11 @@ impl Writing<'_> {
     fn shape(&mut self, n: usize, sh: &Shape, s: &Slide, t: &Theme) -> String {
         let f = Frame { x: sh.x, y: sh.y, w: sh.w, h: sh.h };
         let name = format!("Shape {}", n + 1);
-        if sh.kind == "picture" {
-            return self.picture(&name, &sh.kind, f, &sh.src);
+        match sh.kind.as_str() {
+            "picture" => return self.picture(&name, &sh.kind, f, &sh.src),
+            "table" => return self.table(&name, &sh.kind, f, &sh.rows, s, t),
+            "chart" => return sh.chart.as_ref().map_or(String::new(), |c| self.chart(&name, &sh.kind, f, c)),
+            _ => {}
         }
         let geom = match sh.kind.as_str() {
             "rounded" => "roundRect",
@@ -277,7 +292,14 @@ impl Writing<'_> {
         };
         let fill = sh.fill.as_deref().and_then(media::hex).map_or("<a:noFill/>".to_string(), |c| solid(&c));
         let line = sh.line.as_deref().and_then(media::hex).map_or("<a:ln><a:noFill/></a:ln>".to_string(), |c| format!(r#"<a:ln w="{LINE_EMU}">{}</a:ln>"#, solid(&c)));
-        let l = shape_look(&sh.kind, sh.fill.as_deref(), s, t);
+        let mut l = shape_look(&sh.kind, sh.fill.as_deref(), s, t);
+        if let Some(a) = sh.anchor.as_deref() {
+            l.anchor = match a {
+                "middle" => "ctr",
+                "bottom" => "b",
+                _ => "t",
+            };
+        }
         self.text_box(&name, &sh.kind, f, geom, &fill, &line, SHAPE_INSET_EMU, &sh.body, &l)
     }
 }
@@ -318,8 +340,8 @@ fn slide_xml(s: &Slide, t: &Theme, w: &mut Writing) -> String {
             Role::Body => w.text_box("Body", "", f, "rect", none, no_line, 0, &s.body, &l),
             Role::Right => w.text_box("Right", "", f, "rect", none, no_line, 0, &s.right, &l),
             Role::Picture => w.picture("Picture", "", f, &s.picture),
-            Role::Table if !s.table.is_empty() => w.table(f, &s.table, s, t),
-            Role::Chart => s.chart.as_ref().map_or(String::new(), |c| w.chart(f, c)),
+            Role::Table if !s.table.is_empty() => w.table("Table", "", f, &s.table, s, t),
+            Role::Chart => s.chart.as_ref().map_or(String::new(), |c| w.chart("Chart", "", f, c)),
             Role::Stat(i) => {
                 let st = s.stats.get(i).cloned().unwrap_or_default();
                 let muted = look(Role::Subtitle, s, t).color;
@@ -390,12 +412,14 @@ fn theme(t: &Theme) -> String {
 /// The presentation's .pptx file.
 pub fn write(deck: &Deck) -> Vec<u8> {
     let t = &deck.theme;
+    let (wide, high) = deck.inches();
+    let size = ((wide * EMU_PER_INCH).round() as u64, (high * EMU_PER_INCH).round() as u64);
     let mut out = Out::default();
     let mut files: Vec<(String, Vec<u8>)> = vec![];
     let mut notes = 0;
     for (i, s) in deck.slides.iter().enumerate() {
         let n = i + 1;
-        let mut w = Writing { rels: Rels(vec![("slideLayout", "../slideLayouts/slideLayout1.xml".into(), false)]), out: &mut out, id: 1, accent: accent(s, t) };
+        let mut w = Writing { rels: Rels(vec![("slideLayout", "../slideLayouts/slideLayout1.xml".into(), false)]), out: &mut out, id: 1, accent: accent(s, t), size };
         let body = slide_xml(s, t, &mut w);
         let mut rels = w.rels;
         if !s.notes.is_empty() {
@@ -427,7 +451,8 @@ pub fn write(deck: &Deck) -> Vec<u8> {
     );
     let ids: String = (1..=n).map(|i| format!(r#"<p:sldId id="{}" r:id="rId{}"/>"#, 255 + i, i + 2)).collect();
     let presentation = format!(
-        r#"{HEAD}<p:presentation {NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst><p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx="{SLIDE_WIDTH_EMU}" cy="{SLIDE_HEIGHT_EMU}"/><p:notesSz cx="{SLIDE_HEIGHT_EMU}" cy="{SLIDE_WIDTH_EMU}"/></p:presentation>"#
+        r#"{HEAD}<p:presentation {NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst><p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx="{}" cy="{}"/><p:notesSz cx="{SLIDE_HEIGHT_EMU}" cy="{SLIDE_WIDTH_EMU}"/></p:presentation>"#,
+        size.0, size.1
     );
     let mut presentation_rels = Rels(vec![("slideMaster", "slideMasters/slideMaster1.xml".into(), false), ("notesMaster", "notesMasters/notesMaster1.xml".into(), false)]);
     for i in 1..=n {

@@ -4,7 +4,7 @@
 //! app draws, edits and sends it back as this, and Magnus reads and writes
 //! it as markup: each sheet a `## name` heading over a table
 //! (decisions/2026-12-06-every-artifact-is-its-file.md).
-use super::view::{attr, bits, column, numbered, texts_in, unescape, Bit, Zip};
+use super::package::{attr, bits, column, numbered, texts_in, unescape, Bit, Zip};
 use serde::{Deserialize, Serialize};
 
 /// The most rows a sheet is read with.

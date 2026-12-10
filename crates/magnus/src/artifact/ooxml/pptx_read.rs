@@ -1,24 +1,25 @@
 //! A .pptx read back into its slides (`slides::Deck`). A file Magnus wrote
 //! (`pptx::write`) names each slide's layout and each place's role, so it
 //! reads back as it was written: its theme, rich text, pictures, table,
-//! chart, numbers, shapes, background and notes. A file from PowerPoint reads
-//! as its first box's words for the title and the other boxes' paragraphs
-//! for the text, with its first picture.
+//! chart, numbers, shapes, background and notes. A file made elsewhere reads
+//! as it looks, shape by shape (`pptx_foreign`).
 use super::media;
-use super::pptx::{CODE_FONT, SLIDE_HEIGHT_EMU, SLIDE_WIDTH_EMU};
-use super::slides::{Chart, Deck, Para, Series, Shape, Slide, Stat, Theme, LAYOUTS, PLAIN_ACCENT, PLAIN_BACKGROUND, PLAIN_FONT, PLAIN_TEXT};
-use super::view::{numbered, unescape, Zip};
+use super::package::{numbered, unescape, Zip};
+use super::pptx::{CODE_FONT, EMU_PER_INCH};
+use super::slides::{
+    Chart, Deck, Para, Series, Shape, Slide, SlideSize, Stat, Theme, LAYOUTS, PLAIN_ACCENT, PLAIN_BACKGROUND, PLAIN_FONT, PLAIN_TEXT, WIDE_HEIGHT_IN, WIDE_WIDTH_IN,
+};
 use super::word::{Align, Run};
 use std::collections::BTreeMap;
 
 /// One tag or the text between tags; a tag that closes itself is an Open and a Close.
-enum Ev<'a> {
+pub(super) enum Ev<'a> {
     Open(&'a str, &'a str),
     Close(&'a str),
     Text(&'a str),
 }
 
-fn events(xml: &str) -> Vec<Ev<'_>> {
+pub(super) fn events(xml: &str) -> Vec<Ev<'_>> {
     let mut out = vec![];
     let mut rest = xml;
     while !rest.is_empty() {
@@ -77,7 +78,7 @@ fn rels(zip: &Zip, part: &str) -> BTreeMap<String, (String, bool)> {
 }
 
 /// A target relative to a part, as a path in the file.
-fn resolved(part: &str, target: &str) -> String {
+pub(super) fn resolved(part: &str, target: &str) -> String {
     let mut dir: Vec<&str> = part.rsplit_once('/').map_or(vec![], |(d, _)| d.split('/').collect());
     for seg in target.split('/') {
         match seg {
@@ -104,6 +105,7 @@ struct Item {
     embed: String,
     rows: Vec<Vec<String>>,
     chart: String,
+    anchor: Option<String>,
 }
 
 impl Item {
@@ -174,6 +176,11 @@ fn things(xml: &str, links: &BTreeMap<String, (String, bool)>) -> (String, Optio
                                     it.fill = c;
                                 }
                             }
+                        }
+                    }
+                    "a:bodyPr" => {
+                        if let Some(it) = items.last_mut() {
+                            it.anchor = attr(a, "anchor").map(String::from);
                         }
                     }
                     "a:p" if !inside(&stack, "a:lstStyle") => para = Some(Para::default()),
@@ -277,7 +284,7 @@ fn things(xml: &str, links: &BTreeMap<String, (String, bool)>) -> (String, Optio
 }
 
 /// A chart part back as the chart it draws.
-fn chart_of(xml: &str) -> Option<Chart> {
+pub(super) fn chart_of(xml: &str) -> Option<Chart> {
     let (mut c, mut stack, mut series) = (Chart::default(), Vec::<&str>::new(), Vec::<Series>::new());
     c.kind = if xml.contains("<c:lineChart>") { "line" } else { "bar" }.into();
     let mut labels = vec![];
@@ -320,24 +327,13 @@ fn chart_of(xml: &str) -> Option<Chart> {
     (!c.series.is_empty()).then_some(c)
 }
 
-/// A paragraph that starts with a typed bullet as a bulleted point.
-fn bulleted(mut p: Para) -> Para {
-    if let Some(first) = p.runs.first_mut() {
-        if let Some(rest) = first.text.strip_prefix('\u{2022}') {
-            first.text = rest.trim_start().to_string();
-            p.bullet = true;
-        }
-    }
-    p
-}
-
 /// A place's size in percent of the slide, to a hundredth.
-fn percent(v: u64, of: u64) -> f32 {
-    ((v as f64 / of as f64 * 100.0) * 100.0).round() as f32 / 100.0
+fn percent(v: u64, of: f32) -> f32 {
+    ((v as f64 / f64::from(of) * 100.0) * 100.0).round() as f32 / 100.0
 }
 
 /// One slide's part back as the slide.
-fn slide_of(zip: &Zip, part: &str, theme: &Theme) -> Option<Slide> {
+fn slide_of(zip: &Zip, part: &str, theme: &Theme, (wide, high): (f32, f32)) -> Option<Slide> {
     let xml = zip.text(part)?;
     let links = rels(zip, part);
     let picture = |embed: &str| links.get(embed).and_then(|(to, _)| zip.bytes(&resolved(part, to))).and_then(|b| media::data_url(&b)).unwrap_or_default();
@@ -347,16 +343,6 @@ fn slide_of(zip: &Zip, part: &str, theme: &Theme) -> Option<Slide> {
     if let Some(n) = notes {
         let (_, _, boxes) = things(&n, &BTreeMap::new());
         s.notes = boxes.into_iter().filter(|b| b.name == "Notes").map(|b| b.text()).collect::<Vec<_>>().join("\n");
-    }
-    // Magnus's earlier files named their boxes "Text N"; those and files
-    // from elsewhere read by their boxes' order.
-    if !LAYOUTS.contains(&layout.as_str()) || items.iter().any(|it| it.name.starts_with("Text ")) {
-        // The first box's words its title, the rest its text.
-        let mut words = items.iter().filter(|it| !it.paras.is_empty());
-        s.title = words.next().map(Item::text).unwrap_or_default();
-        s.body = words.flat_map(|it| it.paras.clone()).filter(|p| !p.plain().trim().is_empty()).map(bulleted).collect();
-        s.picture = items.iter().find(|it| !it.embed.is_empty()).map(|it| picture(&it.embed)).unwrap_or_default();
-        return Some(s.laid_out());
     }
     s.layout = layout;
     for it in items {
@@ -376,17 +362,18 @@ fn slide_of(zip: &Zip, part: &str, theme: &Theme) -> Option<Slide> {
                 let (x, y, w, h) = it.frame.unwrap_or_default();
                 let kind = if it.descr.is_empty() { "rect".to_string() } else { it.descr.clone() };
                 let src = if it.embed.is_empty() { String::new() } else { picture(&it.embed) };
-                s.shapes.push(Shape {
-                    kind,
-                    x: percent(x, SLIDE_WIDTH_EMU),
-                    y: percent(y, SLIDE_HEIGHT_EMU),
-                    w: percent(w, SLIDE_WIDTH_EMU),
-                    h: percent(h, SLIDE_HEIGHT_EMU),
-                    fill: it.fill.clone(),
-                    line: it.line.clone(),
-                    src,
-                    body: it.body(),
+                // Its anchor, when it is not the one its kind has anyway.
+                let usual = if kind == "text" { "t" } else { "ctr" };
+                let anchor = it.anchor.as_deref().filter(|a| *a != usual).map(|a| match a {
+                    "ctr" => "middle".to_string(),
+                    "b" => "bottom".to_string(),
+                    _ => "top".to_string(),
                 });
+                let chart = (kind == "chart").then(|| links.get(&it.chart).and_then(|(to, _)| zip.text(&resolved(part, to))).and_then(|x| chart_of(&x))).flatten();
+                let rows = if kind == "table" { it.rows.clone() } else { vec![] };
+                let (fill, line) = (it.fill.clone(), it.line.clone());
+                let body = if kind == "table" || kind == "chart" || kind == "picture" { vec![] } else { it.body() };
+                s.shapes.push(Shape { kind, x: percent(x, wide), y: percent(y, high), w: percent(w, wide), h: percent(h, high), fill, line, src, body, rows, chart, anchor });
             }
             _ => {}
         }
@@ -435,9 +422,32 @@ fn theme_of(xml: &str) -> Theme {
 pub fn read(bytes: &[u8]) -> Option<Deck> {
     let zip = Zip::open(bytes)?;
     zip.text("ppt/presentation.xml")?;
-    let theme = zip.text("ppt/theme/theme1.xml").map(|x| theme_of(&x)).unwrap_or_default();
-    let slides = numbered(&zip, "ppt/slides/", "slide").into_iter().filter_map(|part| slide_of(&zip, part, &theme)).collect();
-    Some(Deck { theme, slides })
+    let theme_xml = zip.text("ppt/theme/theme1.xml").unwrap_or_default();
+    let theme = theme_of(&theme_xml);
+    let size = super::pptx_foreign::slide_size(&zip);
+    let inches = (size.0 / EMU_PER_INCH, size.1 / EMU_PER_INCH);
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    let size_in = (!(near(inches.0, WIDE_WIDTH_IN) && near(inches.1, WIDE_HEIGHT_IN))).then(|| SlideSize { width: round(inches.0), height: round(inches.1) });
+    // A file Magnus wrote names its theme and each slide's layout; any other
+    // is read as it looks.
+    let ours = theme_xml.contains(r#"name="Magnus">"#);
+    let slides = numbered(&zip, "ppt/slides/", "slide")
+        .into_iter()
+        .filter_map(|part| {
+            let mine = ours && zip.text(part).is_some_and(|x| LAYOUTS.iter().any(|l| x.contains(&format!(r#"<p:cSld name="{l}">"#))));
+            if mine {
+                slide_of(&zip, part, &theme, size)
+            } else {
+                super::pptx_foreign::slide(&zip, part)
+            }
+        })
+        .collect();
+    Some(Deck { theme, size: size_in, slides })
+}
+
+/// Inches to a thousandth.
+fn round(v: f32) -> f32 {
+    (v * 1000.0).round() / 1000.0
 }
 
 #[cfg(test)]

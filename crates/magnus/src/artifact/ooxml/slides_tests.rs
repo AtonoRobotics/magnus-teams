@@ -23,6 +23,7 @@ pub(crate) fn polished() -> Deck {
             heading_font: Some("Georgia".into()),
             body_font: Some("Inter".into()),
         },
+        size: None,
         slides: vec![
             Slide { title: "Spring retreat".into(), subtitle: "Three days by the lake".into(), notes: "Welcome everyone.\nKeep it short.".into(), ..s("title") },
             Slide { title: "Plan".into(), subtitle: "Part one".into(), ..s("section") },
@@ -93,6 +94,39 @@ pub(crate) fn polished() -> Deck {
                     Shape { kind: "arrow".into(), x: 52.5, y: 27.5, w: 8.0, h: 10.0, fill: Some("#C2410C".into()), ..Shape::default() },
                     Shape { kind: "text".into(), x: 62.5, y: 20.0, w: 30.0, h: 25.0, body: vec![Para { runs: vec![run("Day two")], ..Para::default() }], ..Shape::default() },
                     Shape { kind: "picture".into(), x: 10.0, y: 55.0, w: 30.0, h: 30.0, src: photo, ..Shape::default() },
+                    Shape {
+                        kind: "table".into(),
+                        x: 45.0,
+                        y: 55.0,
+                        w: 25.0,
+                        h: 20.0,
+                        rows: vec![vec!["Day".into(), "Who".into()], vec!["Fri".into(), "All".into()]],
+                        ..Shape::default()
+                    },
+                    Shape {
+                        kind: "chart".into(),
+                        x: 72.0,
+                        y: 55.0,
+                        w: 25.0,
+                        h: 35.0,
+                        chart: Some(Chart {
+                            kind: "line".into(),
+                            labels: vec!["a".into(), "b".into()],
+                            series: vec![Series { name: "n".into(), values: vec![1.0, 2.0] }],
+                            ..Chart::default()
+                        }),
+                        ..Shape::default()
+                    },
+                    Shape {
+                        kind: "text".into(),
+                        x: 45.0,
+                        y: 80.0,
+                        w: 25.0,
+                        h: 10.0,
+                        anchor: Some("bottom".into()),
+                        body: vec![Para { runs: vec![run("Low")], ..Para::default() }],
+                        ..Shape::default()
+                    },
                 ],
                 ..s("blank")
             },
@@ -125,16 +159,22 @@ fn a_polished_presentation_reads_back_from_its_file() {
     assert_eq!(of_units(units(&d).iter().map(String::as_str)), Some(d));
 }
 
-/// A slide from PowerPoint, or one Magnus wrote before slides had roles,
-/// reads as its first box for the title and the rest as its text.
+/// A slide from elsewhere with no layout reads as its boxes, each where it
+/// is, its typed bullet kept as words.
 #[test]
-fn a_slide_from_elsewhere_reads_as_its_title_and_text() {
-    let slide = r#"<p:sld><p:cSld name="bullets"><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Text 2"/></p:nvSpPr><p:txBody><a:p><a:r><a:t>Plan</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Text 3"/></p:nvSpPr><p:txBody><a:p><a:r><a:t>&#8226; Book trucks</a:t></a:r></a:p><a:p><a:r><a:t>Call the depot</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#;
-    let file = crate::artifact::ooxml::zip(&[("ppt/presentation.xml".to_string(), "<p:presentation/>"), ("ppt/slides/slide1.xml".to_string(), slide)]);
+fn a_slide_from_elsewhere_reads_as_its_boxes() {
+    let box_at = |id: u32, y: u64, text: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Text {id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="609600" y="{y}"/><a:ext cx="6096000" cy="685800"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"#
+        )
+    };
+    let slide = format!(r#"<p:sld><p:cSld name="bullets"><p:spTree>{}{}</p:spTree></p:cSld></p:sld>"#, box_at(2, 342900, "Plan"), box_at(3, 1371600, "&#8226; Book trucks"));
+    let file = crate::artifact::ooxml::zip(&[("ppt/presentation.xml".to_string(), "<p:presentation/>".to_string()), ("ppt/slides/slide1.xml".to_string(), slide)]);
     let d = read(&file).expect("a presentation");
     let s = &d.slides[0];
-    assert_eq!((s.layout.as_str(), s.title.as_str()), ("bullets", "Plan"));
-    assert_eq!(s.body, vec![point("Book trucks"), Para { runs: vec![run("Call the depot")], ..Para::default() }]);
+    assert_eq!(s.layout, "blank");
+    let got: Vec<(f32, f32, String)> = s.shapes.iter().map(|sh| (sh.x, sh.y, sh.body[0].runs[0].text.clone())).collect();
+    assert_eq!(got, vec![(5.0, 5.0, "Plan".to_string()), (5.0, 20.0, "\u{2022} Book trucks".to_string())]);
     assert_eq!(read(b"not a zip"), None);
 }
 

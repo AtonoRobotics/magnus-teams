@@ -9,6 +9,7 @@
 //! with what landed since by paragraph (`shared::coedit::merge`), and one
 //! that conflicts lands nowhere and says where.
 
+mod drawn;
 pub(crate) mod exports;
 pub(crate) mod ooxml;
 mod page;
@@ -23,7 +24,7 @@ mod tool;
 
 pub use routes::router;
 pub use store::{Write, Wrote};
-pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, READ, UPDATE};
+pub use tool::{specs, ACTIONS, CREATE, EXPORT, LIST, READ, UPDATE, VIEW};
 
 use crate::tools::Label;
 use base64::Engine;

@@ -119,10 +119,11 @@ const Artifacts = (() => {
    */
   const actions = (a, extra, v) => {
     const tools = editable(a, v) && !hasBlocks(v);
-    const menu = [...(hasWords(v) ? [["copy", "Copy text"]] : []), ["ask", "Ask Magnus about it"], ...(v.file && a.format === "pdf" ? [] : [["print", "Print or save as PDF"]]), ["download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(a.owner ? [] : [["delete", "Delete"]])]
+    const menu = [...(hasWords(v) ? [["copy", "Copy text"]] : []), ["ask", "Ask Magnus about it"], ...(v.file && a.format === "pdf" ? [] : [["print", "Print"]]), ["download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(v.slides || v.word ? [["pdf", "Download PDF"]] : []), ...(a.owner ? [] : [["delete", "Delete"]])]
       .map(([k, l]) => `<button type="button" class="art-item" data-art="${k}">${l}</button>`).join("");
     return `<div class="art-bar">${tools ? ArtifactFormat.html(barOf(a)) : ""}<span class="art-gap"></span>`
       + `${hasBlocks(v) ? `<button type="button" class="small" data-art="source">Edit text</button>` : ""}`
+      + `${v.slides ? `<button type="button" class="small" data-art="present" data-tooltip="Present full screen">▶ Present</button>` : ""}`
       + `<button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="discard" hidden>Discard</button><button type="button" class="small" data-art="restore" hidden>Restore</button>`
       + `<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown data-tooltip="Version ${a.version} of ${a.version}">v${a.version}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span>`
       + `<details class="art-more"><summary aria-label="More" data-tooltip="More">⋯</summary><div class="art-menu"><p class="small muted">${metaOf(a)}</p>${menu}${extra}</div></details></div>`;
@@ -337,6 +338,11 @@ const Artifacts = (() => {
     act("print", () => print(shownVersion(), a.title, a.format));
     // The file itself, as it is kept: the .docx, .xlsx, .pptx, .pdf or other file it is.
     act("download", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/file`, `${slug}.${a.format || "docx"}`)}`); } catch (e) { toast(e.message); } });
+    // A PDF Magnus draws itself: a presentation a page per slide, each the
+    // slide's own size; a document as its pages.
+    act("pdf", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/as/pdf`, `${slug}.pdf`)}`); } catch (e) { toast(e.message); } });
+    // The deck as it is in the editor, unsaved edits included.
+    act("present", () => { const doc = frame.contentDocument; if (doc) SlideShow.present(`<!doctype html>${doc.documentElement.outerHTML}`, a.title); });
     act("delete", async () => {
       if (!await ask(a.shared ? `Delete “${a.title}” and all its versions, for everyone it is shared with?` : `Delete “${a.title}” and all its versions?`, "Delete", true)) return;
       try { await Server.artifacts.remove(id); toast("Deleted."); after.gone(); } catch (e) { toast(e.message); }
@@ -376,7 +382,10 @@ const Artifacts = (() => {
     };
   }
 
-  return { showList, show, view, cards };
+  /** A Word, Excel, PowerPoint or PDF file's parts, as the page that draws them. @param {any} parts @param {string} title */
+  const page = (parts, title) => pageOf(parts, title, false);
+
+  return { showList, show, view, cards, page };
 })();
 
 route(/^#\/artifacts$/, main => Artifacts.showList(main));

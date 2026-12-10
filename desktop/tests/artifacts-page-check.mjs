@@ -108,7 +108,7 @@ assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 assert.match(Artifacts.cards([{ id: "a1", title: "Plan", version: 2 }]), /data-open="artifact:a1"/, "a chat's card opens the document beside the chat");
 const v = await Artifacts.view("a1");
 assert.match(v.head, /Plan/);
-for (const label of ["Ask Magnus about it", "Print or save as PDF", "Download the Word document", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
+for (const label of ["Ask Magnus about it", "Print", "Download the Word document", "Download PDF", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
 assert.ok(!v.body.includes(">Markdown<"), "a Word document has no Markdown of itself to download");
 assert.match(v.body, /<iframe class="composed" sandbox="allow-same-origin"/, "the page is drawn in a frame whose scripts are off");
 const side = el();

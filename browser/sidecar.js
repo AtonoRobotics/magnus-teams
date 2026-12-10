@@ -40,6 +40,8 @@ const runs = new Map(); // run -> { context, page }
 // when the browser closed is closed too, not kept.
 let epoch = 0;
 const MAX_TEXT = 40000;
+// The widths a page may be drawn at, and the window's height, in pixels.
+const RENDER_MIN_WIDTH = 320, RENDER_MAX_WIDTH = 2560, RENDER_HEIGHT = 860;
 // A click on a busy build box used the whole 10s and failed
 // (browser_navigates_clicks_types_and_screenshots, runs 41930362272,
 // 41902288030, 41929170386) while the same test passed when that box ran
@@ -204,17 +206,23 @@ async function handle(req) {
     return { ok: true };
   }
   // HTML the agent wrote or an artifact's page, drawn with no network of any
-  // kind: photographed so the agent can check it, or printed as a PDF.
+  // kind: photographed so the agent can check it, or printed as a PDF. A
+  // page that sets its own paper (a presentation, a page per slide) is
+  // printed on it, edge to edge; `full_page` photographs all of a page, and
+  // `width` draws it that wide.
   if (op === 'render_html') {
     const q = await (await page(run)).context().newPage();
     try {
+      const width = Math.round(Number(req.width));
+      if (width >= RENDER_MIN_WIDTH && width <= RENDER_MAX_WIDTH) await q.setViewportSize({ width, height: RENDER_HEIGHT });
       await q.route('**/*', r => /^(data|about):/.test(r.request().url()) ? r.continue() : r.abort());
       await q.setContent(String(req.html), { waitUntil: 'load', timeout: ACTION_MS });
       if (req.pdf) {
-        const b = await q.pdf({ format: 'A4', printBackground: true, margin: PDF_MARGIN });
+        const paper = req.own_paper ? { preferCSSPageSize: true, margin: { top: '0', right: '0', bottom: '0', left: '0' } } : { format: 'A4', margin: PDF_MARGIN };
+        const b = await q.pdf({ printBackground: true, ...paper });
         return { pdf_b64: b.toString('base64') };
       }
-      const b = await q.screenshot({ type: 'png' });
+      const b = await q.screenshot({ type: 'png', fullPage: !!req.full_page });
       return { image_b64: b.toString('base64') };
     } finally { await q.close().catch(() => {}); }
   }

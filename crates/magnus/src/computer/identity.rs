@@ -235,7 +235,21 @@ impl Kernel {
     /// A document drawn offline in a browser with no login, and photographed
     /// (`image_b64`) or printed as a PDF (`pdf_b64`).
     pub(crate) async fn render_page(&self, run: &str, person: &str, html: &str, pdf: bool) -> Result<Value> {
-        let request = json!({ "op": "render_html", "html": html, "pdf": pdf });
+        self.render_page_as(run, person, html, pdf, Value::Null).await
+    }
+
+    /// As `render_page`, with how to draw it: `own_paper` (print on the
+    /// page's own paper size, edge to edge), `full_page` (photograph all of
+    /// it) and `width` (draw it that many pixels wide).
+    pub(crate) async fn render_page_as(&self, run: &str, person: &str, html: &str, pdf: bool, how: Value) -> Result<Value> {
+        let mut request = json!({ "op": "render_html", "html": html, "pdf": pdf });
+        if let (Some(r), Some(h)) = (request.as_object_mut(), how.as_object()) {
+            for k in ["own_paper", "full_page", "width"] {
+                if let Some(v) = h.get(k) {
+                    r.insert(k.to_string(), v.clone());
+                }
+            }
+        }
         if self.cfg.computer.is_some() {
             let c = self.throwaway_for(run, person).await?;
             self.running_browser(&c).await?;

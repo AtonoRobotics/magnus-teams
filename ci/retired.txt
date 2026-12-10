@@ -30,3 +30,4 @@ shared_place_tests | \bin_project_channel\b|\basked_in_shared_place\b | ^progres
 fact_refusal | \bfact_refusal\b | ^progress/ | filing a fact: memory_index::file_fact and length_refusal (2026-12-04-file-a-fact)
 slotted_owner_keys | effective_slot_owner|action_app_owner|split_slot|(?<!\w)slot_owner\(|parse_slot|SignInOwner::of_name|owner_slots | - | AccountRef, the one account a sign-in is kept for (2026-12-04-one-account-for-every-sign-in)
 channel_copies | \bchat_say_with_reasoning\b|turn::(say|hand|conversation)\b|\bfiles::take\b|\bVOICE_MAX_BYTES\b | ^progress/ | one channel outbox and intake: channels::outbox, channels::intake, chat::Message (2026-12-04-one-channel-outbox-and-intake)
+office_view | ooxml(::|/)view|\{ office: | - | Office files drawn from their parts by the artifact renderers (2026-12-10-presentations-render-in-magnus)

@@ -285,17 +285,20 @@ async function fileView(id) {
     body,
     after: async el => {
       const files = {};
+      /** The frame as tall as what it draws. @param {HTMLIFrameElement} frame */
+      const fit = frame => { frame.onload = () => { try { frame.style.height = frame.contentDocument.documentElement.scrollHeight + 4 + "px"; } catch { /* sized by CSS */ } }; };
       try {
         if (isPdf(f.name, f.media_type)) { $("#fview", el).replaceWith(pdfView(f.name, await Magnus.dataUrl(path, PDF_TYPE))); return; }
-        if (isOfficeFile(f.name)) files[f.name] = { office: (await Server.files.view(id)).html };
-        else if (GLIMPSE_IMAGE.test(f.media_type)) files[f.name] = { image: await Magnus.dataUrl(path, f.media_type) };
+        // An Office file is drawn from its parts by the renderer artifacts use.
+        if (isOfficeFile(f.name)) { const frame = $("#fview", el); frame.srcdoc = Artifacts.page(await Server.files.view(id), f.name); fit(frame); return; }
+        if (GLIMPSE_IMAGE.test(f.media_type)) files[f.name] = { image: await Magnus.dataUrl(path, f.media_type) };
         else if (Compose.TEXT.test(f.media_type)) files[f.name] = { text: decodeText(await Magnus.dataUrl(path, f.media_type)), media_type: f.media_type };
       } catch (e) { toast(e.message); }
       const frame = $("#fview", el);
       if (isHtmlFile(f.name, files[f.name])) { frame.replaceWith(livePage(f.name, files[f.name].text)); return; }
       frame.removeAttribute("data-sized");
   frame.srcdoc = Compose.documentFor([{ type: "file", file: f.name }], files, fontCss(), f.preview, ...look());
-      frame.onload = () => { try { frame.style.height = frame.contentDocument.documentElement.scrollHeight + 4 + "px"; } catch { /* sized by CSS */ } };
+      fit(frame);
     },
   };
 }

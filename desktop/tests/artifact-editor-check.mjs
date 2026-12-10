@@ -77,7 +77,7 @@ const STUBS = `
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>${ui("base.css")}${ui("chat.css")}</style></head>
 <style>:root { --bg: #1c1c1e; --surface: #2c2c2e; --fg: #f2f2f7; --muted: #a1a1aa; --line: #3a3a3c; --accent: #0a84ff; }</style>
 <body style="margin:0;background:var(--bg);color:var(--fg)"><div id="root" style="width:600px;padding:8px"></div>
-<script>${STUBS}</script>${["word-doc.js", "sheet-doc.js", "slide-doc.js", "slide-edit.js", "artifact-format.js", "artifacts.js"].map(f => `<script>${ui(f)}</script>`).join("")}
+<script>${STUBS}</script>${["word-doc.js", "sheet-doc.js", "slide-doc.js", "slide-edit.js", "slide-show.js", "artifact-format.js", "artifacts.js"].map(f => `<script>${ui(f)}</script>`).join("")}
 <script>window.open1 = async id => { const r = document.getElementById("root"); r.innerHTML = ""; const v = await Artifacts.view(id); r.innerHTML = v.body; v.after(r); };</script></body></html>`;
 
 const browser = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -273,6 +273,23 @@ assert.ok(Math.abs(saved[1].shapes[0].x - 15) < 1.5, `the box was dragged 20% le
 assert.deepEqual(saved[1].shapes[0].body, [{ runs: [{ text: "Note" }] }]);
 assert.equal(saved[2].title, "Why now");
 assert.deepEqual(saved.slice(3), await page.evaluate(() => DECK.slides.slice(2)), "the rest is untouched");
+
+// Present shows the deck full screen, a slide at a time, as it is in the
+// editor; keys go on and back, Escape ends it.
+await page.locator('[data-art="present"]').click();
+await page.waitForFunction(() => document.querySelector(".slideshow iframe")?.contentDocument?.querySelector("section.slide.on"));
+const on = () => page.evaluate(() => [...document.querySelector(".slideshow iframe").contentDocument.querySelectorAll("section.slide")].findIndex(s => s.classList.contains("on")));
+assert.equal(await on(), 0, "it starts at the first slide");
+await page.keyboard.press("ArrowRight");
+assert.equal(await on(), 1);
+await page.keyboard.press("End");
+assert.equal(await on(), saved.length - 1, "End goes to the last");
+await page.keyboard.press("ArrowLeft");
+assert.equal(await page.locator(".slideshow-count").textContent(), `${saved.length - 1} / ${saved.length}`);
+assert.equal(await page.evaluate(() => document.querySelector(".slideshow iframe").contentDocument.querySelectorAll("[contenteditable]").length), 0, "nothing in it can be edited");
+await shoot("slideshow.png");
+await page.keyboard.press("Escape");
+assert.equal(await page.locator(".slideshow").count(), 0, "Escape ends it");
 
 // On a touchscreen (the owner's Windows laptop) a tap on the bar formats
 // the words selected in the page too.
