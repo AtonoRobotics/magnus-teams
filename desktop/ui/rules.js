@@ -13,7 +13,7 @@ const RULE_EFFECTS = [["ask", "Ask me first"], ["block", "Block it"], ["allow", 
 /** @param {?RuleMatch} m */
 function ruleMatchText(m) {
   if (!m) return "Words only: Auto Review reads them, and nothing is matched by them alone.";
-  const what = m.tool ? m.tool.replace(/^[^_]+__/, "").replace(/_/g, " ") : "anything";
+  const what = m.tool === "*:reversible" ? "reversible writes" : (m.tool ? m.tool.replace(/^[^_]+__/, "").replace(/_/g, " ") : "anything");
   const where = m.destinations.length ? ` to ${m.destinations.join(", ")}` : "";
   return `${what} in ${m.connector}${where}${m.once ? ", once" : ""}`;
 }
@@ -47,9 +47,9 @@ function ruleForm(r) {
     <div class="row">${RULE_EFFECTS.map(([v, label]) => `<label class="row"><input type="radio" name="effect" value="${v}"${v === effect ? " checked" : ""}> ${esc(label)}</label>`).join("")}</div>
     <details class="rule-advanced" open><summary class="small muted">Specific app, action, or destination</summary>
       <div class="row" style="margin-top:8px"><label>App <input name="connector" list="rule-apps-list" value="${esc(m?.connector || "")}" placeholder="Pick an app (e.g. gmail, slack)"></label>
-      <label>Action <input name="tool" list="rule-actions-list" value="${esc(m?.tool || "")}" placeholder="Pick an action or leave blank for any"></label></div>
-      <label style="margin-top:8px">To or where, comma separated <input name="destinations" value="${esc((m?.destinations || []).join(", "))}" placeholder="e.g. bob@acme.com, @acme.com, #updates"></label>
-      <p class="small muted">Supports exact emails, domain wildcards (<span class="mono">@acme.com</span>), and channels (<span class="mono">#general</span>). Allowing needs an app, action, and destination; spending money always asks.</p>
+      <label>Action <input name="tool" list="rule-actions-list" value="${esc(m?.tool || "")}" placeholder="Action or *:reversible for reversible writes"></label></div>
+      <label style="margin-top:8px">To or where, comma separated <input name="destinations" value="${esc((m?.destinations || []).join(", "))}" placeholder="e.g. bob@acme.com, @acme.com, *.acme.com, org/*, #updates"></label>
+      <p class="small muted">Supports exact addresses, corporate domains (<span class="mono">@acme.com</span>), subdomains (<span class="mono">*.acme.com</span>), prefixes (<span class="mono">org/*</span>), channels (<span class="mono">#general</span>), and <span class="mono">*:reversible</span>. Allowing needs an app, action, and destination; spending money always asks.</p>
     </details>
     ${datalist}${actionList}
     <div class="row"><button class="primary" type="submit">${r ? "Save" : "Add rule"}</button>${r ? `<button type="button" data-rule="cancel">Cancel</button>` : ""}</div>

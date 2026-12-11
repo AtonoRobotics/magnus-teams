@@ -357,16 +357,23 @@ pub fn card(s: &State, viewer: &Person, i: &Item) -> Value {
     let say = item_sentence(d, &dests);
     let one = one_action_only(d);
     let task_wide = !one && reason.is_some_and(Reason::task_wide);
+    let allow_always_ok = !one && always_offered(d["rule"].as_str()) && viewer.id == i.person && d["app"].as_str().is_some_and(|a| !a.is_empty());
     let mut offers = vec!["allow"];
-    if !one && always_offered(d["rule"].as_str()) && viewer.id == i.person && d["app"].as_str().is_some_and(|a| !a.is_empty()) {
+    if allow_always_ok {
         offers.push("allow_always");
     }
     offers.push("dont_allow");
+    let always_patterns = if allow_always_ok {
+        crate::rule_patterns::propose_for_ask(d["app"].as_str().unwrap_or_default(), d["tool"].as_str().unwrap_or_default(), d["risk"].as_str().unwrap_or_default(), &dests, true)
+    } else {
+        Vec::new()
+    };
     let thread = i.task.as_ref().and_then(|t| s.tasks.get(t)).and_then(|t| t.chat.as_ref()).map(|c| c.thread.clone());
     json!({
         "sentence": say,
         "destinations": dests,
         "offers": offers,
+        "always_patterns": always_patterns,
         "allow_scope": if task_wide { "task" } else { "once" },
         "conversation": thread,
     })

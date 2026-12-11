@@ -194,28 +194,23 @@ pub fn compile(person: &str, connector: &str, tool: &str, destinations: &[String
         return Err("a rule that allows names a connector and a tool".to_string());
     }
     let reversible_group = effect == Effect::Allow && tool == REVERSIBLE_TOOLS_WILDCARD;
-    let named = !destinations.is_empty();
-    let destinations: Vec<String> = destinations.iter().map(|d| normalized(d)).filter(|d| !d.is_empty()).collect();
-    if effect == Effect::Allow && named && destinations.is_empty() {
-        return Err("a rule that allows names its destinations as addresses or hosts".to_string());
+    let mut patterns = Vec::with_capacity(destinations.len());
+    for d in destinations {
+        patterns.push(crate::rule_patterns::DestinationPattern::parse(d, effect)?);
     }
+    let destinations: Vec<String> = patterns.iter().map(crate::rule_patterns::DestinationPattern::canonical).collect();
     let scope = if tool.is_empty() || reversible_group { format!("resource in App::{}", quoted(connector)?) } else { format!("resource == Tool::{}", quoted(tool)?) };
     let mut when = vec![format!("resource in App::{}", quoted(connector)?)];
     if reversible_group {
         when.push(format!("resource.risk == {}", quoted("reversible_write")?));
     }
-    if !destinations.is_empty() {
+    if !patterns.is_empty() {
         let mut clauses = Vec::new();
         let mut exact = Vec::new();
-        for d in &destinations {
-            if let Some(domain) = d.strip_prefix('@').filter(|dom| !dom.is_empty() && !dom.contains('*') && !dom.contains('@') && dom.contains('.')) {
-                clauses.push(format!("context.destination like {}", quoted(&format!("*@{domain}"))?));
-            } else if let Some(suffix) = d.strip_prefix("*.").filter(|dom| !dom.is_empty() && !dom.contains('*') && !dom.contains('/') && dom.contains('.')) {
-                clauses.push(format!("context.destination like {}", quoted(&format!("*.{suffix}"))?));
-            } else if let Some(prefix) = d.strip_suffix("/*").filter(|p| !p.is_empty() && !p.contains('*') && !p.contains('@') && !p.contains('/')) {
-                clauses.push(format!("context.destination like {}", quoted(&format!("{prefix}/*"))?));
-            } else {
-                exact.push(d.as_str());
+        for pat in &patterns {
+            match pat {
+                crate::rule_patterns::DestinationPattern::Exact(e) => exact.push(e.as_str()),
+                other => clauses.push(other.to_cedar_clause()?),
             }
         }
         if !exact.is_empty() {
@@ -227,7 +222,9 @@ pub fn compile(person: &str, connector: &str, tool: &str, destinations: &[String
     let cedar = format!("permit(principal == Person::{}, action == Action::\"execute\", {scope}) when {{ {} }};", quoted(person)?, when.join(" && "));
     policy::validate(&cedar).map_err(|e| e.to_string())?;
     let once = once && effect == Effect::Allow;
-    Ok(Compiled { connector: connector.to_string(), tool: tool.to_string(), destinations, once, cedar, effect })
+    let compiled = Compiled { connector: connector.to_string(), tool: tool.to_string(), destinations, once, cedar, effect };
+    crate::rule_patterns::verify_compiled(person, &compiled, &patterns)?;
+    Ok(compiled)
 }
 
 /// Whether an allow rule covers an action reaching `destinations`. One that
@@ -238,7 +235,10 @@ pub(crate) fn allow_covers(c: &Compiled, person: &crate::config::Person, facts: 
     if destinations.is_empty() {
         return c.destinations.is_empty() && policy::rule_covers(&c.cedar, person, facts, "").unwrap_or(false);
     }
-    !c.destinations.is_empty() && destinations.iter().all(|d| policy::rule_covers(&c.cedar, person, facts, d).unwrap_or(false))
+    !c.destinations.is_empty()
+        && destinations
+            .iter()
+            .all(|d| policy::rule_covers(&c.cedar, person, facts, d).unwrap_or(false) && crate::rule_patterns::compiled_destinations_match(&c.destinations, c.effect, d))
 }
 
 /// Whether an allow rule answers an ask as its person's approval. Case 3
@@ -383,52 +383,80 @@ async fn list(State(k): State<Arc<Kernel>>, h: HeaderMap) -> Response {
     }
 }
 
-/// Suggest graduating repeated identical non-financial approvals into a standing allow rule.
-async fn suggestions(State(k): State<Arc<Kernel>>, Caller(p): Caller) -> Response {
-    let items: Vec<Value> = k.read(|s| {
-        let existing: Vec<Rule> = s.rules.of(&p.id).into_iter().filter(|r| r.live() && r.effect() == Effect::Allow).collect();
-        let mut counts: BTreeMap<(String, String, String), (usize, bool)> = BTreeMap::new();
-        for ap in s.inbox.approvals().iter().filter(|a| a.person == p.id) {
-            if matches!(ap.risk.as_deref(), Some("financial" | "payment")) {
+/// Compute graduation suggestions for a person from their approval history.
+pub(crate) fn suggestions_for(s: &crate::state::State, person_id: &str) -> Vec<Value> {
+    use std::collections::BTreeSet;
+    let existing: Vec<Rule> = s.rules.of(person_id).into_iter().filter(|r| r.live() && r.effect() == Effect::Allow).collect();
+    let is_covered = |connector: &str, tool: &str, reversible: bool, dest: &str| {
+        existing.iter().any(|r| {
+            r.compiled.as_ref().is_some_and(|c| {
+                c.connector == connector
+                    && (c.tool == tool || (reversible && c.tool == REVERSIBLE_TOOLS_WILDCARD))
+                    && crate::rule_patterns::compiled_destinations_match(&c.destinations, c.effect, dest)
+            })
+        })
+    };
+    type SuggestionKey = (String, String, String);
+    type PatternStats = (usize, bool, BTreeSet<String>);
+    let mut counts: BTreeMap<SuggestionKey, (usize, bool)> = BTreeMap::new();
+    let mut pattern_counts: BTreeMap<SuggestionKey, PatternStats> = BTreeMap::new();
+    for ap in s.inbox.approvals().iter().filter(|a| a.person == person_id) {
+        if matches!(ap.risk.as_deref(), Some("financial" | "payment")) {
+            continue;
+        }
+        let reversible = ap.risk.as_deref() == Some("reversible_write");
+        let Some((connector, _)) = ap.tool.split_once("__") else { continue };
+        for d in ap.destinations.as_deref().unwrap_or(&[]) {
+            let norm = normalized(d);
+            if norm.is_empty() {
                 continue;
             }
-            let reversible = ap.risk.as_deref() == Some("reversible_write");
-            let Some((connector, _)) = ap.tool.split_once("__") else { continue };
-            for d in ap.destinations.as_deref().unwrap_or(&[]) {
-                let norm = normalized(d);
-                if norm.is_empty() {
-                    continue;
-                }
-                let covered = existing.iter().any(|r| {
+            if !is_covered(connector, &ap.tool, reversible, &norm) {
+                let entry = counts.entry((connector.to_string(), ap.tool.clone(), norm.clone())).or_insert((0, true));
+                entry.0 += 1;
+                entry.1 = entry.1 && reversible;
+            }
+            if let Some(pat) = crate::rule_patterns::shared_narrow_pattern(std::slice::from_ref(&norm)) {
+                let pat_str = pat.canonical();
+                if !existing.iter().any(|r| {
                     r.compiled.as_ref().is_some_and(|c| {
-                        c.connector == connector
-                            && (c.tool == ap.tool || (reversible && c.tool == REVERSIBLE_TOOLS_WILDCARD))
-                            && c.destinations.iter().any(|rd| rd == &norm || (rd.starts_with('@') && norm.ends_with(rd)))
+                        c.connector == connector && (c.tool == ap.tool || (reversible && c.tool == REVERSIBLE_TOOLS_WILDCARD)) && c.destinations.contains(&pat_str)
                     })
-                });
-                if !covered {
-                    let entry = counts.entry((connector.to_string(), ap.tool.clone(), norm)).or_insert((0, true));
-                    entry.0 += 1;
-                    entry.1 = entry.1 && reversible;
+                }) {
+                    let pe = pattern_counts.entry((connector.to_string(), ap.tool.clone(), pat_str)).or_insert_with(|| (0, true, BTreeSet::new()));
+                    pe.0 += 1;
+                    pe.1 = pe.1 && reversible;
+                    pe.2.insert(norm);
                 }
             }
         }
-        let mut out: Vec<((String, String, String), usize)> = counts
-            .into_iter()
-            .filter_map(|(k, (n, rev))| {
-                let min = if rev { TRUST_GRADUATION_MIN_REVERSIBLE_APPROVALS } else { TRUST_GRADUATION_MIN_APPROVALS };
-                (n >= min).then_some((k, n))
-            })
-            .collect();
-        out.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-        out.into_iter()
-            .take(8)
-            .map(|((connector, tool, destination), count)| {
-                let words = format!("Allow {tool} to {destination} (approved {count} times)");
-                json!({ "connector": connector, "tool": tool, "destination": destination, "count": count, "words": words })
-            })
-            .collect()
-    });
+    }
+    let mut out: Vec<((String, String, String), usize)> = counts
+        .into_iter()
+        .filter_map(|(k, (n, rev))| {
+            let min = if rev { TRUST_GRADUATION_MIN_REVERSIBLE_APPROVALS } else { TRUST_GRADUATION_MIN_APPROVALS };
+            (n >= min).then_some((k, n))
+        })
+        .collect();
+    for (k, (n, rev, distinct)) in pattern_counts {
+        let min = if rev { TRUST_GRADUATION_MIN_REVERSIBLE_APPROVALS } else { TRUST_GRADUATION_MIN_APPROVALS };
+        if distinct.len() >= 2 && n >= min {
+            out.push((k, n));
+        }
+    }
+    out.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    out.into_iter()
+        .take(8)
+        .map(|((connector, tool, destination), count)| {
+            let words = format!("Allow {tool} to {destination} (approved {count} times)");
+            json!({ "connector": connector, "tool": tool, "destination": destination, "count": count, "words": words })
+        })
+        .collect()
+}
+
+/// Suggest graduating repeated identical non-financial approvals into a standing allow rule.
+async fn suggestions(State(k): State<Arc<Kernel>>, Caller(p): Caller) -> Response {
+    let items = k.read(|s| suggestions_for(s, &p.id));
     Json(json!({ "suggestions": items })).into_response()
 }
 
@@ -596,5 +624,60 @@ mod tests {
         assert!(!allow_covers(&c, &alice, &rev, &["otherorg/repo".to_string()]));
         assert!(!allow_covers(&c, &alice, &irrev, &["atonorobotics/magnus-teams".to_string()]));
         assert!(!allow_covers(&c, &alice, &fin, &["atonorobotics/magnus-teams".to_string()]));
+    }
+
+    #[test]
+    fn public_domains_blocked_on_allow_and_smuggling_rejected_by_cedar_and_matcher() {
+        assert!(compile("alice", "gmail", "gmail__send", &["@gmail.com".into()], false, Effect::Allow).is_err());
+        assert!(compile("alice", "web", "web_fetch", &["*.amazonaws.com".into()], false, Effect::Allow).is_err());
+        assert!(compile("alice", "gmail", "", &["@gmail.com".into()], false, Effect::Ask).is_ok());
+        assert!(compile("alice", "web", "", &["*.amazonaws.com".into()], false, Effect::Block).is_ok());
+
+        let alice = person("alice");
+        let c_mail = compile("alice", "gmail", "gmail__send", &["@acme.example".into()], false, Effect::Allow).unwrap();
+        let f_mail = facts("gmail__send", "gmail");
+        assert!(!policy::rule_covers(&c_mail.cedar, &alice, &f_mail, "a@evil.com@acme.example").unwrap());
+        assert!(!allow_covers(&c_mail, &alice, &f_mail, &["a@evil.com@acme.example".into()]));
+
+        let c_host = compile("alice", "web", "web_fetch", &["*.acme.example".into()], false, Effect::Allow).unwrap();
+        let f_web = ToolFacts { name: "web_fetch", app: "web", risk: Risk::Read, audience: Audience::Public };
+        assert!(!policy::rule_covers(&c_host.cedar, &alice, &f_web, "user@api.acme.example").unwrap());
+        assert!(!allow_covers(&c_host, &alice, &f_web, &["user@api.acme.example".into()]));
+
+        let c_git = compile("alice", "github", "github__update_issue", &["atonorobotics/*".into()], false, Effect::Allow).unwrap();
+        let f_git = ToolFacts { name: "github__update_issue", app: "github", risk: Risk::ReversibleWrite, audience: Audience::Internal };
+        for bad_path in ["atonorobotics/../other", "atonorobotics/a/b"] {
+            assert!(!policy::rule_covers(&c_git.cedar, &alice, &f_git, bad_path).unwrap(), "Cedar allowed {bad_path}");
+            assert!(!allow_covers(&c_git, &alice, &f_git, &[bad_path.into()]), "allow_covers allowed {bad_path}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn suggestions_graduate_distinct_corporate_recipients_and_skip_public_mail() {
+        let s = crate::admin_app::tests::server_with("", |_| axum::Router::new()).await;
+        for (idx, dest) in ["a@acme.example", "b@acme.example", "c@acme.example", "a@gmail.com", "b@gmail.com", "c@gmail.com"].into_iter().enumerate() {
+            s.k.emit(
+                "person:mo",
+                Ev::Approval(crate::events::ApprovalPayload {
+                    id: format!("ap_{idx}"),
+                    item: format!("it_{idx}"),
+                    person: "mo".into(),
+                    task: "t1".into(),
+                    tool: "gmail__send".into(),
+                    input_hash: None,
+                    scope: "once".into(),
+                    until: None,
+                    reason: None,
+                    risk: Some("irreversible".into()),
+                    destinations: Some(vec![dest.into()]),
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        let suggs = s.k.read(|st| suggestions_for(st, "mo"));
+        assert!(suggs.iter().any(|x| x["destination"] == "@acme.example"), "expected @acme.example graduation suggestion: {suggs:?}");
+        assert!(!suggs.iter().any(|x| x["destination"] == "@gmail.com"), "public domain @gmail.com must never be suggested: {suggs:?}");
+        s.done().await;
     }
 }

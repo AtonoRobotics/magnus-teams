@@ -248,15 +248,33 @@ impl Kernel {
                     (item.details["input_hash"].as_str().map(String::from), crate::asks::item_destinations(&item.details), Vec::new())
                 };
                 if scope == "always" {
+                    if body.get("edited_input").is_some_and(|v| !v.is_null()) {
+                        return Ok(Answer::Invalid("edited actions can only be allowed once".into()));
+                    }
                     if !crate::asks::always_offered(rule.as_deref()) || p.id != item.person || app.is_empty() {
                         return Ok(Answer::Invalid("Allow always is not offered for this".into()));
                     }
-                    let compiled = match crate::asks::always_rule(&item.person, &app, &tool, &dests) {
-                        Ok(c) => c,
-                        Err(e) => return Ok(Answer::Invalid(e)),
+                    let risk_str = item.details["risk"].as_str().unwrap_or_default();
+                    let (compiled, words) = match body["pattern_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                        Some(pid) => {
+                            let Some(prop) = crate::rule_patterns::propose_for_ask(&app, &tool, risk_str, &dests, true).into_iter().find(|pr| pr.id == pid) else {
+                                return Ok(Answer::Invalid(format!("unknown or disallowed rule pattern {pid}")));
+                            };
+                            let compiled = match crate::rules::compile(&item.person, &app, &prop.tool, &prop.destinations, false, crate::rules::Effect::Allow) {
+                                Ok(c) => c,
+                                Err(e) => return Ok(Answer::Invalid(e)),
+                            };
+                            (compiled, prop.summary)
+                        }
+                        None => {
+                            let compiled = match crate::asks::always_rule(&item.person, &app, &tool, &dests) {
+                                Ok(c) => c,
+                                Err(e) => return Ok(Answer::Invalid(e)),
+                            };
+                            (compiled, format!("Always allow: {}", item.summary))
+                        }
                     };
                     let rule_id = new_id("rule");
-                    let words = format!("Always allow: {}", item.summary);
                     evs.push((&actor, Ev::Rule(crate::rules::Change::Proposed { id: rule_id.clone(), person: item.person.clone(), compiled: Some(compiled), words: Some(words) })));
                     evs.push((&actor, Ev::Rule(crate::rules::Change::Accepted { id: rule_id })));
                 }

@@ -144,6 +144,9 @@ pub mod relationship;
 pub mod review_news;
 pub mod routines;
 pub mod rule_effects;
+pub mod rule_patterns;
+#[cfg(test)]
+mod rule_patterns_tests;
 pub mod rules;
 pub mod run;
 pub mod run_end;

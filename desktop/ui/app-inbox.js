@@ -184,9 +184,10 @@ async function respond(btn, root) {
     } else if (scope === "always") {
       const risk = btn.dataset.risk || btn.closest?.(".ask[data-tier]")?.dataset.tier || "";
       if (risk === "irreversible" || risk === "financial") {
-        const ok = await ask(`Allow future ${risk} actions like this automatically without asking? You can review or remove this anytime in Rules.`, "Allow always", true);
+        const ok = await ask(`Allow ${btn.dataset.patternLabel ? `"${btn.dataset.patternLabel}"` : `future ${risk} actions like this`} automatically without asking? You can review or remove this anytime in Rules.`, "Allow always", true);
         if (!ok) return;
       }
+      if (btn.dataset.patternId) body.pattern_id = btn.dataset.patternId;
     }
   }
   if (decision === "answer" && !body.text) { toast("Write an answer first."); return; }

@@ -617,6 +617,10 @@ dialog.settings-modal::backdrop {
 .tp-detail > summary { cursor: pointer; color: var(--muted); }
 .tp-detail pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
 .tp-notes { margin: 0; padding-left: 18px; }
+.ask-patterns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.ask-patterns-label { margin-right: 4px; }
+.ask-pattern-btn { min-height: 28px; padding: 4px 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--raised); color: var(--fg2); font-size: 12px; font-weight: 500; cursor: pointer; }
+.ask-pattern-btn:hover { color: var(--fg); border-color: var(--accent-text); }
 @media (max-width: 1040px) {
   .tp-grid { grid-template-columns: 1fr; }
 }

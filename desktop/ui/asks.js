@@ -117,6 +117,17 @@ function askEditFields(i, d) {
   return `<details class="ask-edit" data-ask-edit="${esc(i.id)}"><summary class="small">Edit before allowing</summary><div class="stack" style="margin-top:6px"><p class="small muted">Edits apply to this single action only.</p>${controls}</div></details>`;
 }
 
+function askPatterns(i, canRespond) {
+  const patterns = canRespond && Array.isArray(i?.ask?.always_patterns) ? i.ask.always_patterns : [];
+  const extra = patterns.filter(p => p && p.id && p.id !== "exact" && p.label);
+  if (!extra.length) return "";
+  const highRisk = i.tier === "financial" || i.tier === "irreversible";
+  const btns = extra
+    .map(p => `<button type="button" class="ask-pattern-btn" data-item="${esc(i.id)}" data-decision="approve:always" data-offer="allow_always_pattern" data-pattern-id="${esc(p.id)}" data-pattern-label="${esc(p.label)}"${highRisk ? ` data-risk="${esc(i.tier)}"` : ""}>${esc(p.label)}</button>`)
+    .join("");
+  return `<div class="ask-patterns" data-ask-patterns="${esc(i.id)}" role="group" aria-label="Always allow pattern"><span class="ask-patterns-label small muted">Or save a narrow rule:</span>${btns}</div>`;
+}
+
 // The card. `canRespond` is whether this person may answer it.
 function askCard(i, canRespond) {
   const a = i.ask || {};
@@ -141,7 +152,8 @@ function askCard(i, canRespond) {
     <details class="ask-content" data-ask-content><summary>See exactly what it would do</summary>${askContent(d)}</details>
     ${editBlock}
     ${declineNote}
-    ${buttons}</div>`;
+    ${buttons}
+    ${askPatterns(i, canRespond)}</div>`;
 }
 
 // A decided ask, in the person's words.
