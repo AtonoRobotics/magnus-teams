@@ -26,6 +26,7 @@ use serde_json::Value;
 
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod url_guard;
 
 use std::path::Path;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};

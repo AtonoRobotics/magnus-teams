@@ -84,7 +84,7 @@ fn the_invariants_run_one_at_a_time_with_a_chromium() {
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let calls = std::fs::read_to_string(log.path().join("cargo")).unwrap();
-    let test = calls.lines().find(|l| l.starts_with("test -p magnus-invariants")).unwrap_or_else(|| panic!("{calls}"));
+    let test = calls.lines().find(|l| l.starts_with("test --locked -p magnus-invariants") || l.starts_with("test -p magnus-invariants")).unwrap_or_else(|| panic!("{calls}"));
     assert!(test.contains("--test-threads=1"), "the invariants run in parallel and run out of computers: {test}");
     assert!(test.ends_with(&format!("|{}", chrome.display())), "the invariants get no Chromium: {test}");
 }

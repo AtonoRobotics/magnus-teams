@@ -180,7 +180,7 @@ impl Kernel {
     pub(crate) async fn next_fallback(&self, person: &str, active: (&str, &str), idx: &mut usize) -> Option<(String, String)> {
         let allowed = self.allowed_models(person).await;
         let off = self.read(|s| s.org.providers_off().clone());
-        fallback_after(&self.cfg.model.fallbacks, &allowed, &off, active, idx)
+        self.router.fallback_after(&self.cfg.model.fallbacks, &allowed, &off, active, idx)
     }
 
     /// Make one paid model call: allowed, within what is left, made, and
@@ -199,11 +199,17 @@ impl Kernel {
         let bill = Bill { payer, purpose, adapter, model, servers_model, timeout };
         let call = async move {
             let out = self.adapters.complete_with_reasoning(adapter, model, system, messages, tools, max_tokens, reasoning, None, |_| {}).await;
-            out.map(|out| {
-                let usage = out.usage.clone();
-                (out, usage)
-            })
-            .map_err(|e| Failure { message: e.message.clone(), usage: e.usage.clone() })
+            match out {
+                Ok(out) => {
+                    self.router.record_success(adapter, model);
+                    let usage = out.usage.clone();
+                    Ok((out, usage))
+                }
+                Err(e) => {
+                    self.router.record_failure(adapter, model, e.class);
+                    Err(Failure { message: e.message.clone(), usage: e.usage.clone() })
+                }
+            }
         };
         let (out, seq) = self.pay(bill, quote, call, |out, _| record(out)).await?;
         Ok(Paid { out, seq })

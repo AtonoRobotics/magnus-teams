@@ -102,8 +102,12 @@ async fn handle(http: reqwest::Client, req: Request, mut sink: Sink) -> anyhow::
             if key.is_empty() {
                 return sink.error(ErrorClass::AuthExpired, "no API key given").await;
             }
+            let base_url = match base(&settings) {
+                Ok(u) => u,
+                Err((c, m)) => return sink.error(c, m).await,
+            };
             // Prove the key works before it is stored.
-            let r = http.get(format!("{}/v1/models", base(&settings))).header("x-api-key", &key).header("anthropic-version", version(&settings)).send().await;
+            let r = http.get(format!("{base_url}/v1/models")).header("x-api-key", &key).header("anthropic-version", version(&settings)).send().await;
             match r {
                 Ok(r) if r.status().is_success() => sink.send(&Event::AuthDone { credential: key }).await,
                 Ok(r) => {
@@ -118,8 +122,9 @@ async fn handle(http: reqwest::Client, req: Request, mut sink: Sink) -> anyhow::
     }
 }
 
-fn base(settings: &Value) -> String {
-    settings["base_url"].as_str().unwrap_or(DEFAULT_BASE).trim_end_matches('/').to_string()
+fn base(settings: &Value) -> Result<String, (ErrorClass, String)> {
+    proto::url_guard::validate_adapter_settings(settings, false, true, true).map_err(|e| (ErrorClass::InvalidRequest, e))?;
+    Ok(settings["base_url"].as_str().unwrap_or(DEFAULT_BASE).trim_end_matches('/').to_string())
 }
 
 fn version(settings: &Value) -> String {
@@ -127,10 +132,14 @@ fn version(settings: &Value) -> String {
 }
 
 async fn catalog(http: &reqwest::Client, settings: &Value, credential: Option<String>, sink: &mut Sink) -> anyhow::Result<()> {
+    let base_url = match base(settings) {
+        Ok(u) => u,
+        Err((c, m)) => return sink.error(c, m).await,
+    };
     let Some(key) = credential else {
         return sink.error(ErrorClass::AuthExpired, "no API key in the vault").await;
     };
-    let r = http.get(format!("{}/v1/models?limit=100", base(settings))).header("x-api-key", key).header("anthropic-version", version(settings)).send().await;
+    let r = http.get(format!("{base_url}/v1/models?limit=100")).header("x-api-key", key).header("anthropic-version", version(settings)).send().await;
     let r = match r {
         Ok(r) => r,
         Err(e) => return sink.error(ErrorClass::Unavailable, format!("could not reach Anthropic: {e}")).await,
@@ -302,13 +311,17 @@ fn request_body(model: &str, settings: &Value, system: &str, messages: &[proto::
 }
 
 async fn complete(http: &reqwest::Client, p: proto::CompleteParams, sink: &mut Sink) -> anyhow::Result<()> {
+    let base_url = match base(&p.settings) {
+        Ok(u) => u,
+        Err((c, m)) => return sink.error(c, m).await,
+    };
     let Some(key) = p.credential.clone() else {
         return sink.error(ErrorClass::AuthExpired, "no API key in the vault").await;
     };
     let body = request_body(&p.model, &p.settings, &p.system, &p.messages, &p.tools, p.max_tokens);
 
     let resp = http
-        .post(format!("{}/v1/messages", base(&p.settings)))
+        .post(format!("{base_url}/v1/messages"))
         .header("x-api-key", key)
         .header("anthropic-version", version(&p.settings))
         .header("content-type", "application/json")

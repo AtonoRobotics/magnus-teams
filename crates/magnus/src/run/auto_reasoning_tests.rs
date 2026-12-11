@@ -260,3 +260,15 @@ fn a_level_is_read_from_the_tool_or_its_text() {
     assert_eq!(level_of(&[Block::Text { text: "{\"level\":\"medium\"}".into() }]).as_deref(), Some("medium"));
     assert_eq!(level_of(&[Block::Text { text: "high".into() }]), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trivial_greetings_short_circuit_to_low_without_calling_model() {
+    let (s, f) = boot(Choice::Calls(json!({ "level": "high" }))).await;
+    s.store().await.batch_execute(&crate::log::content_walls_sql("postgres")).await.unwrap();
+    let config = json!({ "adapter": "fake", "model": "m", "max_retries": 0, "max_tokens": 100, "budget": { "max_model_calls": 3, "max_actions": 9, "max_usd": 50.0 }, "verifier": false, "instructions": "", "harness": "" });
+    emit(&s, "person:mo", json!({ "kind": "task_created", "task": "t-hi", "run": "r-hi", "person": "mo", "text": "Thanks!", "config": config })).await;
+    let r = current(&s, "r-hi");
+    assert_eq!(s.k.reasoning_for(&r).await.unwrap().as_deref(), Some("low"));
+    assert!(f.asked(Asked::Choice).is_empty(), "greeting should not invoke choice LLM");
+    s.done().await;
+}

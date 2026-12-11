@@ -302,6 +302,9 @@ async fn handle(http: reqwest::Client, mut req: Request, mut sink: Sink) -> anyh
         Request::Image(p) => Some(&mut p.settings),
     };
     if let Some(s) = settings {
+        if let Err(m) = proto::url_guard::validate_adapter_settings(s, false, true, true) {
+            return sink.error(ErrorClass::InvalidRequest, m).await;
+        }
         if let Err(m) = with_client_version(&http, s).await {
             return sink.error(ErrorClass::Unavailable, m).await;
         }

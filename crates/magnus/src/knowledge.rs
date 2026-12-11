@@ -367,11 +367,8 @@ impl Kernel {
             state: None,
         };
         // A paid call: only within the run's allowance for an extra (#286).
-        let worker = self.cfg.model.worker_model();
-        let (adapter, model) = match &worker {
-            Some((a, m)) => (a.as_str(), m.as_str()),
-            None => run.model(),
-        };
+        let target = self.route_for(crate::run::router::TaskClass::KnowledgeExtract, run.model());
+        let model_tag = format!("{}/{}", target.adapter, target.model);
         let text = |blocks: &[magnus_adapter_proto::Block]| -> String {
             let parts = blocks.iter().filter_map(|b| if let magnus_adapter_proto::Block::Text { text } = b { Some(text.as_str()) } else { None });
             parts.collect::<Vec<_>>().join("").trim().to_string()
@@ -379,13 +376,13 @@ impl Kernel {
         let call = crate::spend::paid::Call {
             payer: crate::spend::paid::Payer::Run(run, crate::spend::allowance::Spender::Extra),
             purpose: "knowledge_extraction",
-            adapter,
-            model,
+            adapter: &target.adapter,
+            model: &target.model,
             system: &system,
             messages: vec![msg],
             tools: vec![],
             max_tokens: run.config.max_tokens,
-            servers_model: worker.is_some(),
+            servers_model: target.servers_model,
             timeout: None,
         };
         let record = |out: &crate::adapters::TurnOut| {
@@ -393,7 +390,7 @@ impl Kernel {
                 "kernel:knowledge",
                 Ev::KnowledgeExtraction(crate::events::KnowledgeExtractionPayload {
                     run: run.id.clone(),
-                    model: format!("{adapter}/{model}"),
+                    model: model_tag.clone(),
                     reply: text(&out.blocks),
                     usage: out.usage.clone(),
                 }),

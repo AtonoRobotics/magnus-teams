@@ -26,7 +26,7 @@ const RETIRE_AFTER_SECS: Duration = Duration::from_secs(600);
 /// How long an adapter's stream may go without an event.
 const STREAM_STALL_SECS: Duration = Duration::from_secs(600);
 /// Adapter executables allowed via `PUT /v1/adapters/{id}`.
-const ALLOWED_ADAPTER_BINS: &[&str] = &["magnus-adapter-anthropic", "magnus-adapter-openai"];
+const ALLOWED_ADAPTER_BINS: &[&str] = &["magnus-adapter-anthropic", "magnus-adapter-openai", "magnus-adapter-gemini"];
 /// Maximum length of an adapter id.
 const MAX_ADAPTER_ID_CHARS: usize = 64;
 

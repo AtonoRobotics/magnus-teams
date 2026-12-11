@@ -220,6 +220,14 @@ pub fn input_hash(tool: &str, input: &Value) -> String {
     hex::encode(&sha2::Sha256::digest(format!("{tool}\n{}", canonical(input)).as_bytes())[..16])
 }
 
+/// Deterministic resource lease key (`"<app>:<record_id>"`) shared by boundary
+/// serialization and conflict-aware parallel tool scheduling.
+pub(crate) fn resource_key(a: &Action, f: &Facts) -> Option<String> {
+    let named = f.connector.iter().flat_map(|c| c.destinations.values().map(|d| d.id.as_str()));
+    let id = ["id", "record_id"].into_iter().chain(named).find_map(|k| a.input.get(k).and_then(|v| v.as_str().filter(|s| !s.is_empty()).map(String::from)));
+    id.map(|id| format!("{}:{id}", f.app))
+}
+
 /// Where an action goes, read at the gate from what it acts on (approvals
 /// spec, Destination fields): each recipients field's addresses and each
 /// content field, by field name. Its card shows them, and an approval holds
@@ -510,14 +518,7 @@ impl Kernel {
     }
 
     async fn lease(&self, a: &Action, f: &Facts) -> Result<Gate> {
-        // The record it changes: its `id` or `record_id`, or the id field
-        // the app's manifest names for what its sends act on (Gmail's
-        // `draft_id`). A draft being sent is then changed by no other run
-        // from the gate, which reads it, to the send (#177).
-        let named = f.connector.iter().flat_map(|c| c.destinations.values().map(|d| d.id.as_str()));
-        let id = ["id", "record_id"].into_iter().chain(named).find_map(|k| a.input.get(k).and_then(|v| v.as_str().map(String::from)));
-        let Some(id) = id else { return Ok(Gate::Pass) };
-        let resource = format!("{}:{id}", f.app);
+        let Some(resource) = resource_key(a, f) else { return Ok(Gate::Pass) };
         let holder = {
             let mut leases = self.leases.lock().unwrap_or_else(|e| e.into_inner());
             match leases.get(&resource) {

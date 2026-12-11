@@ -191,7 +191,8 @@ impl Kernel {
         );
         let research_cap = crate::config::Budget { max_model_calls: RESEARCH_MAX_MODEL_CALLS, max_actions: RESEARCH_MAX_ACTIONS, max_usd: f64::INFINITY };
         let budget = self.read(|s| crate::sub_agents::child_budget_for(s, &parent, Some(RESEARCH_BUDGET_SHARE))).within(&research_cap);
-        let worker_model = self.cfg.model.worker_model().unwrap_or_else(|| (parent.config.adapter.clone(), parent.config.model.clone()));
+        let routed = self.route_for(crate::run::router::TaskClass::SubAgent, (&parent.config.adapter, &parent.config.model));
+        let worker_model = (routed.adapter, routed.model);
         // Clean OpenWeb compartment: never inherits parent.private or parent history.
         let given = Given { budget: Some(budget), model: Some(worker_model), title: Some(research_title(query)), ..Default::default() };
         let mut ready = self.admit(Start::new(&parent.person, prompt, Origin::Sub { parent: a.run.clone() }).given(given)).await?;

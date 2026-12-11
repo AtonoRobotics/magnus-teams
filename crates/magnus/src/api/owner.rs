@@ -312,6 +312,14 @@ pub(super) async fn put_adapter(State(k): K, Owner(p): Owner, Path(id): Path<Str
         Ok(cmd) => cmd,
         Err(msg) => return refuse(StatusCode::BAD_REQUEST, msg),
     };
+    if let Err(msg) = magnus_adapter_proto::url_guard::validate_adapter_settings(
+        &serde_json::Value::Object(cfg.settings.clone()),
+        k.cfg.web.allow_private_networks,
+        k.cfg.web.allow_private_networks,
+        false,
+    ) {
+        return refuse(StatusCode::BAD_REQUEST, msg);
+    }
     let candidate = match k.adapters.launch(&cfg).await {
         Ok(r) => r,
         Err(e) => return refuse(StatusCode::BAD_GATEWAY, format!("{e:#}")),

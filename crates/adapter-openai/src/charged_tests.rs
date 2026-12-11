@@ -167,3 +167,29 @@ fn auth_validation_and_poll_bounds_hold() {
     assert!(!valid_client_version("../1.2.3"));
     assert!(!valid_client_version(&"1.2.".repeat(30)));
 }
+
+#[tokio::test]
+async fn rejects_ssrf_provider_and_version_urls() {
+    for settings in [
+        json!({ "api": "chat", "base_url": "http://169.254.169.254/latest", "auth": { "kind": "api_key" } }),
+        json!({ "api": "chat", "base_url": "http://10.0.0.1:8000/v1", "auth": { "kind": "api_key" } }),
+        json!({ "api": "chat", "base_url": "https://api.openai.com/v1", "client_version_url": "http://169.254.169.254/v", "client_version_refresh_s": 60 }),
+    ] {
+        let events = one_turn(
+            move |req, sink| handle(build_http_client().unwrap(), req, sink),
+            CompleteParams {
+                model: "gpt-test".into(),
+                settings,
+                credential: Some("k".into()),
+                system: String::new(),
+                messages: vec![],
+                tools: vec![],
+                max_tokens: 10,
+                conversation: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(events.last(), Some(Event::Error { class: ErrorClass::InvalidRequest, .. })), "{events:?}");
+    }
+}

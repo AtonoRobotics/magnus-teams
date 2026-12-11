@@ -1644,6 +1644,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "magnus-adapter-gemini"
+version = "0.2.5"
+dependencies = [
+ "anyhow",
+ "magnus-adapter-proto",
+ "reqwest",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "magnus-adapter-openai"
 version = "0.2.5"
 dependencies = [
@@ -1666,6 +1677,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]

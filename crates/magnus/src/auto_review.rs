@@ -21,6 +21,8 @@ pub const ASKED: &str = "auto_review";
 const CREDENTIAL_REVIEW_MAX_TOKENS: u32 = 1024;
 const REVIEW_TIMEOUT_SECS: Duration = Duration::from_secs(30);
 const MAX_DOCUMENT_BYTES: usize = 256 * 1024;
+const MAX_REVIEW_FIELD_BYTES: usize = 16 * 1024;
+const MAX_REVIEW_DEPTH: usize = 12;
 const CACHE_FOR_SECS: Duration = Duration::from_secs(30 * 60);
 const MAX_CACHED: usize = 4096;
 /// Whose words Auto Review is told the person asked: their own, and a
@@ -79,6 +81,36 @@ fn review_tool() -> ToolSpec {
         description: "Your decision.".into(),
         input_schema: json!({ "type": "object", "required": ["decision", "reason"], "properties": { "decision": { "enum": ["allow", "deny", "ask"] }, "reason": { "type": "string" } } }),
     }
+}
+
+/// Deterministically summarize huge string fields (preserving head + tail)
+/// before building the Auto Review prompt so bloated blobs do not exhaust
+/// `MAX_DOCUMENT_BYTES` or stall the reviewer.
+pub(crate) fn compact_value(v: &Value, max_str_bytes: usize, max_depth: usize) -> Value {
+    fn walk(v: &Value, max_str_bytes: usize, depth: usize, max_depth: usize) -> Value {
+        if depth >= max_depth {
+            return Value::String("[nested payload omitted for Auto Review]".into());
+        }
+        match v {
+            Value::String(s) if s.len() > max_str_bytes => {
+                let keep_each = (max_str_bytes / 2).max(1);
+                let mut head = keep_each;
+                while head > 0 && !s.is_char_boundary(head) {
+                    head -= 1;
+                }
+                let mut tail = s.len().saturating_sub(keep_each);
+                while tail < s.len() && !s.is_char_boundary(tail) {
+                    tail += 1;
+                }
+                let omitted = tail.saturating_sub(head);
+                Value::String(format!("{}\n[{} bytes compacted for Auto Review]\n{}", &s[..head], omitted, &s[tail..]))
+            }
+            Value::Array(items) => Value::Array(items.iter().map(|x| walk(x, max_str_bytes, depth + 1, max_depth)).collect()),
+            Value::Object(map) => Value::Object(map.iter().map(|(k, val)| (k.clone(), walk(val, max_str_bytes, depth + 1, max_depth))).collect()),
+            other => other.clone(),
+        }
+    }
+    walk(v, max_str_bytes, 0, max_depth)
 }
 
 /// What Auto Review reads (spec rev 140: "the request, the action's target,
@@ -214,15 +246,16 @@ impl Kernel {
         }
         let doc = json!({ "action": { "tool": "credential_use", "destination": destination, "content": null }, "what_the_person_asked": asked, "their_rules": rules, "standing": standing })
             .to_string();
-        let (adapter, model) = self.cfg.model.worker_model().unwrap_or_else(|| self.default_model());
+        let def = self.default_model();
+        let target = self.route_for(crate::run::router::TaskClass::AutoReview, (&def.0, &def.1));
         let messages = vec![Message { role: Role::User, content: vec![Block::Text { text: doc }], state: None }];
         // Through the one paid call, charged to the computer's person: one
         // it cannot make keeps the credential home, as no answer does.
         let call = crate::spend::paid::Call {
             payer: crate::spend::paid::Payer::Owner(crate::spend::allowance::Owner::Person(person.to_string())),
             purpose: "credential_review",
-            adapter: &adapter,
-            model: &model,
+            adapter: &target.adapter,
+            model: &target.model,
             system: SYSTEM,
             messages,
             tools: vec![review_tool()],
@@ -282,7 +315,8 @@ impl Kernel {
         let Some(finding) = found else {
             return Ok(Verdict::Ask("the outgoing classifier could not be reached".to_string()));
         };
-        let doc = document(a, sent(a, shown), f.risk.as_str(), &destination, &asked, &rules, standing, finding.as_deref());
+        let compact_sent = compact_value(sent(a, shown), MAX_REVIEW_FIELD_BYTES, MAX_REVIEW_DEPTH);
+        let doc = document(a, &compact_sent, f.risk.as_str(), &destination, &asked, &rules, standing, finding.as_deref());
         if doc.len() > MAX_DOCUMENT_BYTES {
             return Ok(Verdict::Ask("the action is too large for Auto Review to read".to_string()));
         }
@@ -449,5 +483,17 @@ mod tests {
         assert_eq!(m.len(), 2);
         assert!(!m.contains_key("k1"), "oldest entry should be evicted when full");
         assert!(m.contains_key("k2") && m.contains_key("k3"));
+    }
+
+    #[test]
+    fn compact_value_summarizes_giant_fields_while_preserving_small_values() {
+        let small = json!({ "to": "alice@example.com", "body": "hello" });
+        assert_eq!(compact_value(&small, MAX_REVIEW_FIELD_BYTES, MAX_REVIEW_DEPTH), small);
+
+        let huge = format!("START-{}---END", "A".repeat(300_000));
+        let wrapped = json!({ "attachment": huge });
+        let compacted = compact_value(&wrapped, MAX_REVIEW_FIELD_BYTES, MAX_REVIEW_DEPTH);
+        let s = compacted["attachment"].as_str().unwrap();
+        assert!(s.len() < MAX_DOCUMENT_BYTES && s.starts_with("START-") && s.ends_with("---END") && s.contains("bytes compacted for Auto Review"));
     }
 }

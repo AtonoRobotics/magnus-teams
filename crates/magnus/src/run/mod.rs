@@ -18,6 +18,8 @@ mod records;
 mod unresolved_calls_tests;
 pub(crate) use records::validate_plan;
 pub(crate) mod reviewer;
+pub(crate) mod router;
+pub(crate) mod scheduler;
 mod transcript;
 use transcript::transcript;
 

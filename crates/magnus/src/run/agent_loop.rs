@@ -237,74 +237,72 @@ impl Kernel {
             pending.into_iter().filter_map(|(i, c)| c.into_tool().map(|(id, name, input)| (i, id, name, input))).collect();
         if !pending.is_empty() {
             let step = run.replies.last().map(|r| r.step).unwrap_or(0);
-            let parallel: Vec<_> = pending.iter().take_while(|(_, _, name, _)| matches!(name.as_str(), "start_sub_agent" | "research_web")).cloned().collect();
-            // The batch is counted before any of it starts: as many go
-            // ahead as the run may start sub-agents and take actions, and
-            // the rest are refused up front (`sub_agents::batch`). With no
-            // action left at all, the first goes alone and the boundary
-            // stops the run as for any action.
-            let batch = (parallel.len() > 1).then(|| self.admit_delegations(run_id, parallel.len())).filter(|b| b.go > 0 || b.refused.is_some());
-            if let Some(batch) = batch {
-                let (mut futs, mut refused) = (vec![], vec![]);
-                for (i, (index, call_id, name, input)) in parallel.into_iter().enumerate() {
-                    let step_id = format!("s{step}.{index}");
-                    let action = Action { run: run_id.into(), call_id, step_id, tool: name, input, issuer: Issuer::Model };
-                    if i >= batch.go {
-                        refused.push(action);
-                        continue;
-                    }
-                    let k = self.clone();
-                    let r = run.clone();
-                    futs.push(async move {
-                        match k.watched(&r, &action).await? {
-                            Some(v) => Ok(v),
-                            None => k.execute(action).await,
+            match self.plan_pending(run_id, &pending) {
+                (super::scheduler::BatchKind::Delegations, count) => {
+                    let parallel: Vec<_> = pending.iter().take(count).cloned().collect();
+                    let batch = (parallel.len() > 1).then(|| self.admit_delegations(run_id, parallel.len())).filter(|b| b.go > 0 || b.refused.is_some());
+                    if let Some(batch) = batch {
+                        let (mut futs, mut refused) = (vec![], vec![]);
+                        for (i, (index, call_id, name, input)) in parallel.into_iter().enumerate() {
+                            let step_id = format!("s{step}.{index}");
+                            let action = Action { run: run_id.into(), call_id, step_id, tool: name, input, issuer: Issuer::Model };
+                            if i >= batch.go {
+                                refused.push(action);
+                                continue;
+                            }
+                            let k = self.clone();
+                            let r = run.clone();
+                            futs.push(async move {
+                                match k.watched(&r, &action).await? {
+                                    Some(v) => Ok(v),
+                                    None => k.execute(action).await,
+                                }
+                            });
                         }
-                    });
-                }
-                if let Some((stage, why)) = &batch.refused {
-                    for a in &refused {
-                        self.deny(a, stage, why, false, None).await?;
-                    }
-                }
-                let results = futures::future::join_all(futs).await;
-                drop(batch);
-                let mut suspended = false;
-                for res in results {
-                    if matches!(res?, Verdict::Suspended) {
-                        suspended = true;
-                    }
-                }
-                return Ok(if suspended { Flow::Stop } else { Flow::Continue });
-            }
-            let parallel_reads: Vec<_> = pending
-                .iter()
-                .take_while(|(_, _, name, _)| {
-                    !crate::tools::RECORDS.contains(&name.as_str()) && crate::boundary::facts(self, name).is_some_and(|f| f.risk == crate::tools::Risk::Read)
-                })
-                .cloned()
-                .collect();
-            if parallel_reads.len() > 1 {
-                let futs = parallel_reads.into_iter().map(|(index, call_id, name, input)| {
-                    let step_id = format!("s{step}.{index}");
-                    let action = Action { run: run_id.into(), call_id, step_id, tool: name, input, issuer: Issuer::Model };
-                    let k = self.clone();
-                    let r = run.clone();
-                    async move {
-                        match k.watched(&r, &action).await? {
-                            Some(v) => Ok(v),
-                            None => k.execute(action).await,
+                        if let Some((stage, why)) = &batch.refused {
+                            for a in &refused {
+                                self.deny(a, stage, why, false, None).await?;
+                            }
                         }
-                    }
-                });
-                let results = futures::future::join_all(futs).await;
-                let mut suspended = false;
-                for res in results {
-                    if matches!(res?, Verdict::Suspended) {
-                        suspended = true;
+                        let results = futures::future::join_all(futs).await;
+                        drop(batch);
+                        let mut suspended = false;
+                        for res in results {
+                            if matches!(res?, Verdict::Suspended) {
+                                suspended = true;
+                            }
+                        }
+                        return Ok(if suspended { Flow::Stop } else { Flow::Continue });
                     }
                 }
-                return Ok(if suspended { Flow::Stop } else { Flow::Continue });
+                (super::scheduler::BatchKind::ParallelSafe, count) if count > 1 => {
+                    let reserved = self.admit_parallel_actions(run_id, count);
+                    if reserved.go > 1 {
+                        let futs = pending.into_iter().take(reserved.go).map(|(index, call_id, name, input)| {
+                            let step_id = format!("s{step}.{index}");
+                            let input = self.take_approved_edit(run_id, &call_id).unwrap_or(input);
+                            let action = Action { run: run_id.into(), call_id, step_id, tool: name, input, issuer: Issuer::Model };
+                            let k = self.clone();
+                            let r = run.clone();
+                            async move {
+                                match k.watched(&r, &action).await? {
+                                    Some(v) => Ok(v),
+                                    None => k.execute(action).await,
+                                }
+                            }
+                        });
+                        let results = futures::future::join_all(futs).await;
+                        drop(reserved);
+                        let mut suspended = false;
+                        for res in results {
+                            if matches!(res?, Verdict::Suspended) {
+                                suspended = true;
+                            }
+                        }
+                        return Ok(if suspended { Flow::Stop } else { Flow::Continue });
+                    }
+                }
+                _ => {}
             }
             if let Some((index, call_id, name, input)) = pending.into_iter().next() {
                 let step_id = format!("s{step}.{index}");
@@ -346,9 +344,9 @@ impl Kernel {
         };
         let step = run.replies.len() as u32;
         let conversation = self.conversation_of(&run);
-        let (primary_adapter, primary_model) = run.model();
-        let mut active_adapter = primary_adapter.to_string();
-        let mut active_model = primary_model.to_string();
+        let initial = self.route_for(super::router::TaskClass::InteractiveTurn, run.model());
+        let mut active_adapter = initial.adapter;
+        let mut active_model = initial.model;
         let mut fallback_idx = 0usize;
         // The prompt's tokens, asked of the adapter once: what it would
         // send, not the kernel's bytes (#323). The quote below prices the
@@ -420,6 +418,7 @@ impl Kernel {
             live.end(&rid);
             match out {
                 Ok(t) => {
+                    self.router.record_success(&active_adapter, &active_model);
                     let has_call = t.blocks.iter().any(|b| matches!(b, magnus_adapter_proto::Block::ToolCall { .. }));
                     let answer: String = t
                         .blocks
@@ -483,6 +482,7 @@ impl Kernel {
                     return Ok(Flow::Continue);
                 }
                 Err(e) => {
+                    self.router.record_failure(&active_adapter, &active_model, e.class);
                     self.emit(
                         "kernel",
                         Ev::ModelError(crate::events::ModelErrorPayload { run: run_id.into(), step, attempt, class: e.class, message: e.message.clone(), usage: e.usage.clone() }),

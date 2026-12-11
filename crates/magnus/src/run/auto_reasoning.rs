@@ -41,7 +41,38 @@ pub(crate) const LEVELS: [&str; 3] = ["low", "medium", "high"];
 /// The choice call's output allowance, its own reasoning included.
 const CHOICE_MAX_TOKENS: u32 = 1024;
 /// How long the provider has to answer the choice call.
-const CHOICE_TIMEOUT_SECS: Duration = Duration::from_secs(15);
+const CHOICE_TIMEOUT_SECS: Duration = Duration::from_secs(6);
+/// Maximum length of a trivial greeting/ack message routed straight to `low`.
+const OBVIOUS_LOW_MAX_CHARS: usize = 32;
+/// Trivial single-turn greetings/acks that never need an LLM call to pick `low`.
+const OBVIOUS_LOW_PHRASES: &[&str] = &[
+    "hi",
+    "hello",
+    "hey",
+    "yo",
+    "morning",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "thanks",
+    "thank you",
+    "thx",
+    "ty",
+    "ok",
+    "okay",
+    "k",
+    "sure",
+    "yes",
+    "no",
+    "yep",
+    "nope",
+    "got it",
+    "sounds good",
+    "cool",
+    "great",
+    "nice",
+    "perfect",
+];
 /// The request's latest parts the choice call is shown.
 const REQUEST_MAX_PARTS: usize = 6;
 /// The parts of a chat turn's earlier thread it is shown, the latest.
@@ -61,6 +92,24 @@ const SHOWN: &[Source] = &[Source::Person, Source::Other, Source::Schedule, Sour
 /// Magnus's own work nor a sub-agent (which carries its parent's level).
 fn chooses_for(kind: &RunKind) -> bool {
     matches!(kind, RunKind::ChatTurn | RunKind::Task | RunKind::Scheduled)
+}
+
+/// Pure deterministic short-circuit for unmistakable single-turn greetings and
+/// short acknowledgments so they skip the extra LLM round-trip cleanly.
+pub(crate) fn fast_obvious_level(words: &RunWords) -> Option<&'static str> {
+    if !words.earlier_by(SHOWN, 1).is_empty() {
+        return None;
+    }
+    let parts: Vec<&Said> = words.request_by(SHOWN).collect();
+    if parts.len() != 1 || parts[0].source != Source::Person {
+        return None;
+    }
+    let trimmed = parts[0].text.trim();
+    if trimmed.is_empty() || trimmed.len() > OBVIOUS_LOW_MAX_CHARS || trimmed.contains('?') {
+        return None;
+    }
+    let norm = trimmed.trim_end_matches(['.', '!', ',']).split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+    OBVIOUS_LOW_PHRASES.contains(&norm.as_str()).then_some("low")
 }
 
 fn choice_tool() -> ToolSpec {
@@ -119,37 +168,38 @@ impl Kernel {
         if words.request_by(ASKED_BY).next().is_none() {
             return Ok(None);
         }
-        let (level, why) = match self.choose_reasoning(run, &words).await {
-            Ok(level) => (Some(level), None),
-            Err(why) => {
-                tracing::warn!("auto reasoning for {}: {why}; the provider's default stands", run.id);
-                (None, Some(why))
+        let (level, why) = if let Some(obvious) = fast_obvious_level(&words) {
+            (Some(obvious.to_string()), None)
+        } else {
+            match self.choose_reasoning(run, &words).await {
+                Ok(level) => (Some(level), None),
+                Err(why) => {
+                    tracing::warn!("auto reasoning for {}: {why}; the provider's default stands", run.id);
+                    (None, Some(why))
+                }
             }
         };
         self.emit("kernel", Ev::ReasoningChosen(ReasoningChosenPayload { run: run.id.clone(), level: level.clone(), why })).await?;
         Ok(level)
     }
 
-    /// One choice call on the fast worker model when configured (otherwise the
+    /// One choice call on the routed nano/fast tier when configured (otherwise the
     /// run's own model), charged to the run: the level it names, or why there
     /// is none.
     async fn choose_reasoning(&self, run: &Run, words: &RunWords) -> std::result::Result<String, String> {
-        let worker = self.cfg.model.worker_model();
-        let (adapter, model) = match &worker {
-            Some((a, m)) => (a.as_str(), m.as_str()),
-            None => run.model(),
-        };
+        let target = self.route_for(crate::run::router::TaskClass::AutoReasoning, run.model());
+        let model_tag = format!("{}/{}", target.adapter, target.model);
         let messages = vec![Message { role: Role::User, content: vec![Block::Text { text: request_doc(words) }], state: None }];
         let call = Call {
             payer: Payer::Run(run, Spender::Extra),
             purpose: CHOICE_PURPOSE,
-            adapter,
-            model,
+            adapter: &target.adapter,
+            model: &target.model,
             system: SYSTEM,
             messages,
             tools: vec![choice_tool()],
             max_tokens: CHOICE_MAX_TOKENS,
-            servers_model: worker.is_some(),
+            servers_model: target.servers_model,
             timeout: Some(CHOICE_TIMEOUT_SECS),
         };
         let record = |out: &TurnOut| {
@@ -158,7 +208,7 @@ impl Kernel {
                 Ev::ReviewerReply(ReviewerReplyPayload {
                     run: run.id.clone(),
                     purpose: CHOICE_PURPOSE.into(),
-                    model: format!("{adapter}/{model}"),
+                    model: model_tag.clone(),
                     blocks: out.blocks.clone(),
                     usage: out.usage.clone(),
                 }),

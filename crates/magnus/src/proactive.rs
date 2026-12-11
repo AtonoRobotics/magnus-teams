@@ -381,7 +381,7 @@ impl crate::kernel::Kernel {
                 continue;
             }
             let n = fresh.len();
-            let triage = crate::ambient_watch::triage_watched_diff(app, remote, n, data);
+            let triage = self.triage_watched_diff_async(person, app, remote, n, data).await;
             if !triage.actionable || triage.urgency == crate::ambient_watch::Urgency::Ignore {
                 let _ = self
                     .emit(

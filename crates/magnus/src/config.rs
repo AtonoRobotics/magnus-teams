@@ -2,10 +2,11 @@
 
 mod connector;
 mod load;
-
+mod model;
 mod sections;
 
 pub use connector::{Connector, ToolClass, Watch};
+pub use model::{Model, ModelRef, ModelTier};
 pub use sections::*;
 
 use serde::Deserialize;
@@ -150,40 +151,6 @@ pub struct ServerSection {
 pub struct Database {
     /// The kernel's own role: INSERT and SELECT on the log, nothing else.
     pub url: String,
-}
-
-#[derive(Deserialize, Clone, Debug)]
-pub struct Model {
-    pub adapter: String,
-    pub name: String,
-    #[serde(default = "default_retries")]
-    pub max_retries: u32,
-    #[serde(default = "default_max_tokens")]
-    pub max_tokens: u32,
-    /// Optional fallback models (`"adapter/model"`) tried in order when the
-    /// primary provider is unavailable or over its usage limit after retries.
-    #[serde(default)]
-    pub fallbacks: Vec<String>,
-    /// Optional fast worker model (`"adapter/model"`) used for lightweight
-    /// sub-agents like `research_web` so they run faster and cheaper.
-    #[serde(default)]
-    pub worker: Option<String>,
-}
-
-impl Model {
-    pub fn worker_model(&self) -> Option<(String, String)> {
-        let raw = self.worker.as_deref()?.trim();
-        let (a, m) = raw.split_once('/')?;
-        (!a.is_empty() && !m.is_empty()).then(|| (a.to_string(), m.to_string()))
-    }
-}
-
-fn default_retries() -> u32 {
-    3
-}
-
-fn default_max_tokens() -> u32 {
-    16000
 }
 
 #[derive(Deserialize, Clone, Debug)]

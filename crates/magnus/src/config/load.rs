@@ -27,12 +27,23 @@ impl Config {
         cfg.telegram.as_ref().map(|t| t.check()).transpose()?;
         cfg.slack_bot.as_ref().map(|s| s.check()).transpose()?;
         for f in &cfg.model.fallbacks {
-            let Some((a, _m)) = f.split_once('/').map(|(a, m)| (a.trim(), m.trim())).filter(|(a, m)| !a.is_empty() && !m.is_empty()) else {
-                anyhow::bail!("[model] fallbacks: {f:?} must be \"adapter/model\"");
-            };
+            let parsed = super::ModelRef::parse(f).map_err(|e| anyhow::anyhow!("[model] fallbacks: {e}"))?;
             if !cfg.adapters.is_empty() {
-                anyhow::ensure!(cfg.adapters.iter().any(|ad| ad.id == a), "[model] fallbacks: unknown adapter {a:?} in {f:?}");
+                anyhow::ensure!(cfg.adapters.iter().any(|ad| ad.id == parsed.adapter), "[model] fallbacks: unknown adapter {:?} in {f:?}", parsed.adapter);
             }
+        }
+        for (tier, val) in cfg.model.configured_tier_refs() {
+            if let Some(raw) = val {
+                let parsed = super::ModelRef::parse(raw).map_err(|e| anyhow::anyhow!("[model] {tier}: {e}"))?;
+                if !cfg.adapters.is_empty() {
+                    anyhow::ensure!(cfg.adapters.iter().any(|ad| ad.id == parsed.adapter), "[model] {tier}: unknown adapter {:?} in {raw:?}", parsed.adapter);
+                }
+            }
+        }
+        for a in &cfg.adapters {
+            anyhow::ensure!(crate::adapters::valid_adapter_id(&a.id), "[[adapters]] {:?}: invalid adapter id", a.id);
+            magnus_adapter_proto::url_guard::validate_adapter_settings(&serde_json::Value::Object(a.settings.clone()), cfg.web.allow_private_networks, true, true)
+                .map_err(|e| anyhow::anyhow!("[[adapters]] {}: {e}", a.id))?;
         }
         for p in &cfg.people {
             anyhow::ensure!(crate::accounts::valid_person_id(&p.id), "[[people]] {:?}: {}", p.id, crate::accounts::PERSON_ID_RULE);
@@ -399,5 +410,41 @@ mod tests {
             let e = tool(risk, reach).unwrap_err();
             assert!(format!("{e:#}").contains("does not fit"), "{risk} {reach}: {e:#}");
         }
+    }
+
+    #[test]
+    fn model_tiers_and_adapter_urls_are_validated_at_load() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("magnus.toml");
+        let write_and_load = |extra: &str| {
+            let text = format!("[server]\nstate_dir = \"/s\"\nlisten = \"127.0.0.1:0\"\n[database]\nurl = \"postgres://x\"\n{LEGAL}{extra}");
+            std::fs::write(&p, text).unwrap();
+            Config::load(&p)
+        };
+
+        let ok = write_and_load(
+            "[model]\nadapter = \"anthropic\"\nname = \"claude\"\nfast = \"gemini/gemini-2.5-flash\"\nnano = \"gemini/gemini-2.5-flash-lite\"\n[[adapters]]\nid = \"anthropic\"\ncommand = [\"magnus-adapter-anthropic\"]\n[[adapters]]\nid = \"gemini\"\ncommand = [\"magnus-adapter-gemini\"]\nsettings = { base_url = \"https://generativelanguage.googleapis.com/v1beta\" }\n",
+        );
+        assert!(ok.is_ok(), "{:?}", ok.err());
+
+        let unknown_tier = write_and_load(
+            "[model]\nadapter = \"anthropic\"\nname = \"claude\"\nnano = \"missing/flash\"\n[[adapters]]\nid = \"anthropic\"\ncommand = [\"magnus-adapter-anthropic\"]\n",
+        );
+        assert!(unknown_tier.is_err());
+
+        let ssrf = write_and_load(
+            "[model]\nadapter = \"anthropic\"\nname = \"claude\"\n[[adapters]]\nid = \"anthropic\"\ncommand = [\"magnus-adapter-anthropic\"]\nsettings = { base_url = \"http://169.254.169.254/latest/meta-data\" }\n",
+        );
+        assert!(ssrf.is_err());
+
+        let lan_denied = write_and_load(
+            "[model]\nadapter = \"openai\"\nname = \"qwen\"\n[[adapters]]\nid = \"openai\"\ncommand = [\"magnus-adapter-openai\"]\nsettings = { base_url = \"http://10.0.1.50:8000/v1\" }\n",
+        );
+        assert!(lan_denied.is_err());
+
+        let lan_allowed = write_and_load(
+            "[model]\nadapter = \"openai\"\nname = \"qwen\"\n[[adapters]]\nid = \"openai\"\ncommand = [\"magnus-adapter-openai\"]\nsettings = { base_url = \"http://10.0.1.50:8000/v1\", allow_private_network = true }\n",
+        );
+        assert!(lan_allowed.is_ok(), "{:?}", lan_allowed.err());
     }
 }

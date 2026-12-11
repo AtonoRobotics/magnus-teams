@@ -213,3 +213,25 @@ async fn http_client_refuses_redirects_and_sse_preserves_split_utf8_crlf() {
     });
     assert_eq!(got_text, Some("🎉"));
 }
+
+#[tokio::test]
+async fn ssrf_urls_are_rejected_without_network_egress() {
+    for bad in ["http://169.254.169.254/latest", "http://10.0.0.1/v1"] {
+        let events = one_turn(
+            move |req, sink| handle(build_http_client().unwrap(), req, sink),
+            CompleteParams {
+                model: "claude-sonnet-test".into(),
+                settings: json!({ "base_url": bad }),
+                credential: Some("secret-key".into()),
+                system: String::new(),
+                messages: vec![],
+                tools: vec![],
+                max_tokens: 10,
+                conversation: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(events.last(), Some(Event::Error { class: ErrorClass::InvalidRequest, .. })), "expected InvalidRequest rejection for {bad}, got {events:?}");
+    }
+}

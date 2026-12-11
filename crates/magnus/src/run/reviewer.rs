@@ -82,19 +82,33 @@ impl Kernel {
         tools: Vec<ToolSpec>,
         timeout: Option<std::time::Duration>,
     ) -> Result<Option<Vec<Block>>> {
+        self.reviewer_call_for(run, crate::run::router::TaskClass::AutoReview, purpose, system, messages, tools, timeout).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn reviewer_call_for(
+        &self,
+        run: &Run,
+        class: crate::run::router::TaskClass,
+        purpose: &str,
+        system: &str,
+        messages: Vec<Message>,
+        tools: Vec<ToolSpec>,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<Option<Vec<Block>>> {
         const REVIEWER_MAX_TOKENS: u32 = 2048;
-        let independent = self.cfg.safety.independent_reviewer();
-        let (adapter, model) = independent.unwrap_or(run.model());
+        let target = self.route_for(class, run.model());
+        let model_tag = format!("{}/{}", target.adapter, target.model);
         let call = crate::spend::paid::Call {
             payer: crate::spend::paid::Payer::Run(run, crate::spend::allowance::Spender::Extra),
             purpose,
-            adapter,
-            model,
+            adapter: &target.adapter,
+            model: &target.model,
             system,
             messages,
             tools,
             max_tokens: run.config.max_tokens.min(REVIEWER_MAX_TOKENS),
-            servers_model: independent.is_some(),
+            servers_model: target.servers_model,
             timeout,
         };
         let record = |out: &crate::adapters::TurnOut| {
@@ -103,7 +117,7 @@ impl Kernel {
                 Ev::ReviewerReply(crate::events::ReviewerReplyPayload {
                     run: run.id.clone(),
                     purpose: purpose.into(),
-                    model: format!("{adapter}/{model}"),
+                    model: model_tag.clone(),
                     blocks: out.blocks.clone(),
                     usage: out.usage.clone(),
                 }),

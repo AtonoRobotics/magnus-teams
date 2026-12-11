@@ -87,27 +87,24 @@ impl Kernel {
         let msg = Message { role: Role::User, content: vec![Block::Text { text: format!("{text}\n\nAlready remembered:\n{known}") }], state: None };
         let tools: Vec<_> = crate::tools::builtin_specs(false, false, false, false).into_iter().filter(|t| t.name == "memory_write" || t.name == "memory_forget").collect();
         const MEMORY_PASS_MAX_TOKENS: u32 = 1024;
-        let worker = self.cfg.model.worker_model();
-        let (adapter, model) = match &worker {
-            Some((a, m)) => (a.as_str(), m.as_str()),
-            None => run.model(),
-        };
+        let target = self.route_for(crate::run::router::TaskClass::MemoryPass, run.model());
+        let model_tag = format!("{}/{}", target.adapter, target.model);
         let call = crate::spend::paid::Call {
             payer: crate::spend::paid::Payer::Run(&run, crate::spend::allowance::Spender::Extra),
             purpose: "memory_pass",
-            adapter,
-            model,
+            adapter: &target.adapter,
+            model: &target.model,
             system: MEMORY,
             messages: vec![msg],
             tools,
             max_tokens: run.config.max_tokens.min(MEMORY_PASS_MAX_TOKENS),
-            servers_model: worker.is_some(),
+            servers_model: target.servers_model,
             timeout: None,
         };
         let record = |out: &crate::adapters::TurnOut| {
             Some((
                 "kernel:memory_pass",
-                Ev::MemoryPass(crate::events::MemoryPassPayload { run: run.id.clone(), model: format!("{adapter}/{model}"), blocks: out.blocks.clone(), usage: out.usage.clone() }),
+                Ev::MemoryPass(crate::events::MemoryPassPayload { run: run.id.clone(), model: model_tag.clone(), blocks: out.blocks.clone(), usage: out.usage.clone() }),
             ))
         };
         // Past what is left, or on a model it may not use, there is no pass;

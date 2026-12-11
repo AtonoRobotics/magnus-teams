@@ -17,6 +17,7 @@ cd "$root"
 allowed='
 crates/magnus/src/egress_client.rs: the one client for addresses someone else chose, and configured clients for fixed config addresses
 crates/adapter-anthropic/src/lib.rs: a model adapter, reaching the model provider the operator configured
+crates/adapter-gemini/src/lib.rs: a model adapter, reaching the model provider the operator configured
 crates/adapter-openai/src/lib.rs: a model adapter, reaching the model provider the operator configured
 crates/local/src/lib.rs: the local program on a computer, reaching its own server
 desktop/src-tauri/src/bridge.rs: the desktop app, reaching its own server

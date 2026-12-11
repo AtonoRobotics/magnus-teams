@@ -265,11 +265,8 @@ impl Kernel {
         use magnus_adapter_proto::{Block, Message, Role};
         let shown = e.view().filter(|v| v.is_array()).map(|v| format!("\n\nShown below the answer: {v}")).unwrap_or_default();
         let msg = Message { role: Role::User, content: vec![Block::Text { text: format!("{}{shown}", e.text()) }], state: None };
-        let worker = self.cfg.model.worker_model();
-        let (adapter, model) = match &worker {
-            Some((a, m)) => (a.as_str(), m.as_str()),
-            None => run.model(),
-        };
+        let target = self.route_for(crate::run::router::TaskClass::SpokenScript, run.model());
+        let model_tag = format!("{}/{}", target.adapter, target.model);
         let system = format!("{LISTENING}\n{}", crate::run::CHARACTER);
         let script = |blocks: &[Block]| -> String {
             let s = blocks.iter().filter_map(|b| if let Block::Text { text } = b { Some(text.as_str()) } else { None }).collect::<Vec<_>>().join("\n");
@@ -278,13 +275,13 @@ impl Kernel {
         let call = crate::spend::paid::Call {
             payer: crate::spend::paid::Payer::Run(run, crate::spend::allowance::Spender::Extra),
             purpose: "spoken_script",
-            adapter,
-            model,
+            adapter: &target.adapter,
+            model: &target.model,
             system: &system,
             messages: vec![msg],
             tools: vec![],
             max_tokens: run.config.max_tokens,
-            servers_model: worker.is_some(),
+            servers_model: target.servers_model,
             timeout: None,
         };
         let spoken = |out: &crate::adapters::TurnOut| {
@@ -293,7 +290,7 @@ impl Kernel {
                 "kernel:spoken",
                 Ev::SpokenWritten(crate::events::SpokenWrittenPayload {
                     run: run.id.clone(),
-                    model: format!("{adapter}/{model}"),
+                    model: model_tag.clone(),
                     script: script(&out.blocks),
                     usage: out.usage.clone(),
                     character,
