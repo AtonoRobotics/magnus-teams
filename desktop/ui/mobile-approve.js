@@ -47,6 +47,55 @@ const MobileApprove = (() => {
     return items.filter(a => a && a.status === "open" && a.can_respond !== false);
   }
 
+  function pushSupported() {
+    return typeof window !== "undefined"
+      && typeof navigator !== "undefined"
+      && "serviceWorker" in navigator
+      && "PushManager" in window
+      && "Notification" in window;
+  }
+
+  /** @param {string} b64 */
+  function urlBase64ToUint8Array(b64) {
+    const padded = `${b64}${"=".repeat((4 - (b64.length % 4)) % 4)}`.replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(padded);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  async function enablePush() {
+    if (!pushSupported()) throw new Error("Web Push is not supported in this browser.");
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("Browser notification permission was not granted.");
+    const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    await navigator.serviceWorker.ready;
+    const keyRes = await Server.push.vapidKey();
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyRes.public_key),
+    });
+    const json = sub.toJSON();
+    await Server.push.subscribe({
+      endpoint: json.endpoint,
+      keys: { p256dh: json.keys?.p256dh || "", auth: json.keys?.auth || "" },
+      label: typeof navigator.platform === "string" && navigator.platform ? navigator.platform : "Browser PWA",
+    });
+    return true;
+  }
+
+  async function disablePush() {
+    if (!pushSupported()) return false;
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) await sub.unsubscribe().catch(() => {});
+    const list = await Server.push.list().catch(() => ({ subscriptions: [] }));
+    for (const row of list.subscriptions || []) {
+      await Server.push.unsubscribe(row.id).catch(() => {});
+    }
+    return true;
+  }
+
   /** Render the mobile-first approval triage screen.
    * @param {HTMLElement} main @param {string} [qs] */
   async function show(main, qs) {
@@ -104,6 +153,9 @@ const MobileApprove = (() => {
         const killBtn = isAdmin
           ? `<button type="button" class="danger small" data-mobile-admin-kill>Emergency Stop</button>`
           : "";
+        const pushBtn = pushSupported()
+          ? `<button type="button" class="small" data-mobile-push-toggle>Push alerts</button>`
+          : "";
 
         const html = `<section class="mobile-approve-shell stack" data-mobile-approve aria-label="Mobile approval triage">
           <header class="mobile-approve-head row">
@@ -114,6 +166,7 @@ const MobileApprove = (() => {
             <div class="row" style="flex-wrap:wrap;gap:6px">
               ${killBtn}
               ${batchBtn}
+              ${pushBtn}
               <button type="button" class="small" data-mobile-refresh>Refresh</button>
               <a class="button small" href="#/briefing">Briefing</a>
             </div>
@@ -132,6 +185,15 @@ const MobileApprove = (() => {
     main.onclick = async e => {
       const t = /** @type {HTMLElement} */ (e.target);
       if (t.closest?.("[data-mobile-refresh]")) { await draw(); return; }
+      if (t.closest?.("[data-mobile-push-toggle]")) {
+        try {
+          await enablePush();
+          if (typeof toast === "function") toast("Push alerts enabled on this device.");
+        } catch (err) {
+          if (typeof toast === "function") toast(err?.message || "Could not enable push alerts.");
+        }
+        return;
+      }
       if (t.closest?.("[data-mobile-admin-kill]")) {
         if (typeof Server !== "undefined" && Server.admin?.press) {
           try {
@@ -182,5 +244,5 @@ const MobileApprove = (() => {
     await draw();
   }
 
-  return { parseAskId, approveUrl, NO_PUBLIC, isReversibleAsk, openApprovals, show };
+  return { parseAskId, approveUrl, NO_PUBLIC, isReversibleAsk, openApprovals, pushSupported, urlBase64ToUint8Array, enablePush, disablePush, show };
 })();

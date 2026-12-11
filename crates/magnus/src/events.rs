@@ -72,6 +72,8 @@ pub enum Ev {
     Push(crate::push::Change),
     /// Channel accounts, their conversations and what went out on them (`channels`).
     Channel(crate::channels::Change),
+    /// Browser Web Push subscriptions and zero-PII notification deliveries (`web_push`).
+    WebPush(crate::web_push::Change),
     Tools(crate::tool_gate::Change),
     Evidence(crate::evidence::Change),  // read-back or result sources (spec rev 147)
     OpenWork(crate::open_work::Change), // work not finished when its run ended (open_work.rs)

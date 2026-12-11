@@ -122,6 +122,9 @@ async function notificationsSection(el) {
               <option value="none"${mbChan === "none" ? " selected" : ""}>In-app only</option>
               <option value="slack"${mbChan === "slack" ? " selected" : ""}>Slack</option>
               <option value="telegram"${mbChan === "telegram" ? " selected" : ""}>Telegram</option>
+              <option value="email_cc"${mbChan === "email_cc" ? " selected" : ""}>Email</option>
+              <option value="msteams"${mbChan === "msteams" ? " selected" : ""}>Microsoft Teams</option>
+              <option value="whatsapp"${mbChan === "whatsapp" ? " selected" : ""}>WhatsApp</option>
             </select>
           </label>
         </div>
@@ -133,6 +136,7 @@ async function notificationsSection(el) {
         <div class="row" style="margin-top:8px;flex-wrap:wrap">
           <a class="button small" href="#/approve">Open Mobile Approvals</a>
           <button type="button" class="small" data-copy-mobile-approve>Copy mobile link</button>
+          ${typeof MobileApprove !== "undefined" && MobileApprove.pushSupported?.() ? `<button type="button" class="small" data-enable-mobile-push>Enable push alerts</button>` : ""}
         </div>
       </div>
       <div data-channels-card></div>`);
@@ -145,6 +149,13 @@ async function notificationsSection(el) {
       if (!url) return toast(MobileApprove.NO_PUBLIC);
       try { await navigator.clipboard?.writeText?.(url); toast("Mobile approval link copied."); }
       catch { toast(url); }
+    } else if (e.target.closest("[data-enable-mobile-push]")) {
+      try {
+        await MobileApprove.enablePush();
+        toast("Zero-PII push alerts enabled on this device.");
+      } catch (err) {
+        toast(err?.message || "Could not enable push alerts.");
+      }
     }
   };
   el.onchange = async e => {

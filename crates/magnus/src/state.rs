@@ -62,6 +62,8 @@ pub struct State {
     pub push: crate::push::Ledger,
     /// Channel accounts bound to people, and what went out on each channel.
     pub channels: crate::channels::Ledger,
+    /// Browser Web Push subscriptions and zero-PII notification deliveries.
+    pub web_push: crate::web_push::Ledger,
     pub halts: crate::halts::Ledger,
     /// The trash, and the conversations removed from it for good.
     pub trash: trash::Trash,
@@ -178,6 +180,7 @@ impl State {
             Ev::Legal(c) => self.legal.apply(c),
             Ev::Push(c) => self.push.apply(c),
             Ev::Channel(c) => self.channels.apply(c),
+            Ev::WebPush(c) => self.web_push.apply(c),
             Ev::Halt(c) => self.halts.apply(c, &e.actor, e.at),
             Ev::AdminSetting(c) => self.org.fold_admin(c),
             Ev::Handback { run, step, image_b64 } => self.add_frame(run, *step, image_b64),

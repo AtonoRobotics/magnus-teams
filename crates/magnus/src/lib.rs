@@ -206,5 +206,6 @@ pub mod wake_budget;
 pub mod watch_reads;
 pub mod watchdog;
 pub mod web;
+pub mod web_push;
 pub(crate) mod web_reads;
 pub mod workflow;

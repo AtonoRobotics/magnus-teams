@@ -115,7 +115,7 @@ pub fn due(s: &State, proactive: &crate::config::Proactive, channel: &str, b: &B
 /// The ask as a channel puts it.
 pub fn ask_of(k: &Kernel, i: &Item) -> Ask {
     let summary: String = i.summary.chars().take(ASK_SUMMARY_MAX_CHARS).collect();
-    let decide = i.kind == "approval";
+    let decide = i.kind == "approval" || i.kind == "workflow_gate";
     let text = if decide {
         let consequence = crate::inbox::consequence(i).map(|c| format!("\n\n{c}")).unwrap_or_default();
         format!("Magnus asks you to allow this:\n{summary}{consequence}")

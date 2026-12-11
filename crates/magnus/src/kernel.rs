@@ -85,6 +85,12 @@ pub struct Kernel {
     pub(crate) channel_links: crate::channels::Links,
     /// Slack events taken lately and installs on their way.
     pub(crate) slack: crate::channels::slack::Pending,
+    /// Inbound Email-CC replay deduplication cache.
+    pub(crate) email_cc: crate::channels::email_cc::Pending,
+    /// Microsoft Teams JWKS, token cache, and replay deduplication state.
+    pub(crate) msteams: crate::channels::msteams::Pending,
+    /// WhatsApp Cloud API replay deduplication state.
+    pub(crate) whatsapp: crate::channels::whatsapp::Pending,
     /// Per-IP sign-in, token, and password rate-limit windows.
     pub(crate) sign_in_limits: crate::api::sign_in::SignInLimits,
     /// Active SSE stream slots per-person and total.
@@ -161,6 +167,9 @@ impl Kernel {
             edits_teach: Default::default(),
             channel_links: Default::default(),
             slack: Default::default(),
+            email_cc: Default::default(),
+            msteams: Default::default(),
+            whatsapp: Default::default(),
             sign_in_limits: Default::default(),
             sse_slots: Default::default(),
             push_subs_gate: Default::default(),

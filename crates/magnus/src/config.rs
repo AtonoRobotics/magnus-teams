@@ -57,6 +57,15 @@ pub struct Config {
     /// `[slack_bot]`: Magnus's own Slack app, which people DM and @mention. None: off.
     #[serde(default)]
     pub slack_bot: Option<crate::channels::slack::Settings>,
+    /// `[email_cc]`: inbound Email-CC channel with SPF/DKIM/DMARC verification. None: off.
+    #[serde(default)]
+    pub email_cc: Option<crate::channels::email_cc::Settings>,
+    /// `[msteams]`: Microsoft Teams Bot Framework channel. None: off.
+    #[serde(default)]
+    pub msteams: Option<crate::channels::msteams::Settings>,
+    /// `[whatsapp]`: WhatsApp Cloud API channel. None: off.
+    #[serde(default)]
+    pub whatsapp: Option<crate::channels::whatsapp::Settings>,
     #[serde(default)]
     pub outcomes: crate::outcomes::Settings,
     /// The file this was read from: a new release is checked against it.

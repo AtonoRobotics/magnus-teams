@@ -250,6 +250,17 @@ impl Outbound for Slack {
     }
 }
 
+#[async_trait::async_trait]
+impl super::driver::ChannelDriver for Slack {
+    fn descriptor(&self) -> super::driver::ChannelDescriptor {
+        super::driver::ChannelDescriptor {
+            id: CHANNEL,
+            title: "Slack",
+            capabilities: super::driver::ChannelCapabilities { interactive_approvals: true, threads: true, attachments: true, voice_notes: true, direct_link: true },
+        }
+    }
+}
+
 /// Slack's routes: where it posts, Admin's install, and linking from the app.
 pub fn router() -> axum::Router<Arc<Kernel>> {
     events::router().merge(install::router()).merge(linking::router()).merge(report::router())

@@ -1,5 +1,5 @@
 //! Daily Morning Brief delivery to a person's chosen linked channel
-//! (`"morning_brief_channel": "none" | "slack" | "telegram"`).
+//! (`"morning_brief_channel": "none" | "slack" | "telegram" | "email_cc" | "msteams" | "whatsapp"`).
 //!
 //! Runs inside `channels::deliver::sweep` at `working_hours.start` in the
 //! person's timezone, outside quiet hours, at most once per local calendar day
@@ -18,7 +18,7 @@ pub const MORNING_BRIEF_WINDOW_MINUTES: u32 = 60;
 /// Lookback window for recently completed tasks included in the brief.
 const RECENT_COMPLETED_HOURS: i64 = 24;
 /// Allowed values for `preferences.morning_brief_channel`.
-pub const CHOICES: [&str; 3] = ["none", "slack", "telegram"];
+pub const CHOICES: [&str; 6] = ["none", "slack", "telegram", "email_cc", "msteams", "whatsapp"];
 
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })

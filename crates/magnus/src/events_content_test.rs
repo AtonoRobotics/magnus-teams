@@ -7,8 +7,9 @@ fn the_content_list_names_real_kinds_and_fields() {
     let payloads = concat!(include_str!("events/payloads.rs"), include_str!("events/onboarding.rs"), include_str!("events/security.rs"));
     let end = src.find("pub const CONTENT").or_else(|| src.find("#[path = \"events_content.rs\"]")).unwrap();
     let src = &src[src.find("pub enum Ev {").unwrap()..end];
-    for (kind, fields) in
-        super::CONTENT.iter().filter(|(k, _)| !["team", "team_mission", "rule", "spend", "evidence", "staged", "outside_agent", "open_work", "artifact", "workflow"].contains(k))
+    for (kind, fields) in super::CONTENT
+        .iter()
+        .filter(|(k, _)| !["team", "team_mission", "rule", "spend", "evidence", "staged", "outside_agent", "open_work", "artifact", "workflow", "web_push"].contains(k))
     {
         let variant: String = kind.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect();
         let (body, field_prefix) = if let Some(start) = src.find(&format!("\n    {variant} {{")) {
@@ -149,4 +150,20 @@ fn workflow_content_fields_have_defaults() {
     ] {
         assert!(serde_json::from_value::<crate::workflow::Change>(stripped.clone()).is_ok(), "{stripped} failed after stripping");
     }
+}
+
+/// Every `web_push` content field (`endpoint`, `p256dh`, `auth`, `label`)
+/// has a serde default so events still replay once stripped into `public.content`.
+#[test]
+fn web_push_content_fields_have_defaults() {
+    let src = include_str!("web_push/mod.rs");
+    let src = &src[src.find("pub enum Change {").unwrap()..src.find("\n/// Active Web Push subscription").unwrap()];
+    for field in super::content_fields("web_push") {
+        let decl = format!("\n        {field}: ");
+        assert!(src.contains(&decl), "no web_push event has {field}");
+        let opt_decl = format!("#[serde(default, skip_serializing_if = \"Option::is_none\")]{decl}");
+        assert!(src.contains(&format!("#[serde(default)]{decl}")) || src.contains(&opt_decl), "web_push.{field} has no serde(default)");
+    }
+    let stripped = serde_json::json!({ "change": "subscribed", "person": "p1", "id": "wps_1", "at": "2026-12-11T00:00:00Z" });
+    assert!(serde_json::from_value::<crate::web_push::Change>(stripped).is_ok(), "stripped web_push::Change::Subscribed failed to deserialize");
 }

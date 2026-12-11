@@ -157,6 +157,17 @@ impl Outbound for Telegram {
     }
 }
 
+#[async_trait::async_trait]
+impl super::driver::ChannelDriver for Telegram {
+    fn descriptor(&self) -> super::driver::ChannelDescriptor {
+        super::driver::ChannelDescriptor {
+            id: CHANNEL,
+            title: "Telegram",
+            capabilities: super::driver::ChannelCapabilities { interactive_approvals: true, threads: false, attachments: true, voice_notes: true, direct_link: true },
+        }
+    }
+}
+
 /// The poller and the sender, while `[telegram]` is on. Each asks the
 /// vault for the token again until there is one, so the owner can add it
 /// without a restart.

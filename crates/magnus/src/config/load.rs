@@ -39,6 +39,9 @@ impl Config {
         cfg.relay.as_ref().map(|r| r.check()).transpose()?;
         cfg.telegram.as_ref().map(|t| t.check()).transpose()?;
         cfg.slack_bot.as_ref().map(|s| s.check()).transpose()?;
+        cfg.email_cc.as_ref().map(|e| e.check()).transpose()?;
+        cfg.msteams.as_ref().map(|m| m.check()).transpose()?;
+        cfg.whatsapp.as_ref().map(|w| w.check()).transpose()?;
         for f in &cfg.model.fallbacks {
             let parsed = super::ModelRef::parse(f).map_err(|e| anyhow::anyhow!("[model] fallbacks: {e}"))?;
             if !cfg.adapters.is_empty() {

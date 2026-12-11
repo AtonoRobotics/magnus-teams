@@ -193,6 +193,14 @@ pub fn admit(on: bool, peer: SocketAddr, headers: &axum::http::HeaderMap, method
     if crate::channels::slack::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p) {
         return Ok(());
     }
+    // Self-authenticating inbound webhooks for Email-CC (HMAC), Microsoft Teams
+    // (Bot Framework JWT), and WhatsApp Cloud API (verify token / HMAC).
+    if crate::channels::email_cc::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p)
+        || crate::channels::msteams::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p)
+        || crate::channels::whatsapp::PUBLIC_PATHS.iter().any(|(m, p)| method.as_str() == *m && path == *p)
+    {
+        return Ok(());
+    }
     // A provider fetches the client ID metadata document, and the person's
     // browser comes back from an app's sign-in, which only hands a waiting
     // sign-in its answer (`connectors::client_metadata`).

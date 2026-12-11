@@ -221,7 +221,19 @@ const Server = (() => {
       link: (/** @type {string} */ id) => post(`/v1/channels/${enc(id)}/link`),
       /** A one-time link Magnus sent in Slack, claimed by the person signed in. */
       claim: (/** @type {string} */ code) => post("/v1/channels/slack/claim", { code }),
+      /** A one-time link Magnus sent in a channel, claimed for `id`. */
+      claimFor: (/** @type {string} */ id, /** @type {string} */ code) => post(`/v1/channels/${enc(id)}/claim`, { code }),
       unlink: (/** @type {string} */ id) => del(`/v1/channels/${enc(id)}`),
+    },
+
+    /** Zero-PII Web Push subscription registration and test pings. */
+    push: {
+      vapidKey: () => get("/v1/push/vapid-key"),
+      list: () => get("/v1/push/subscriptions"),
+      /** @param {{endpoint: string, keys: {p256dh: string, auth: string}, label?: string}} sub */
+      subscribe: sub => post("/v1/push/subscriptions", sub),
+      unsubscribe: (/** @type {Id} */ id) => del(`/v1/push/subscriptions/${enc(id)}`),
+      test: () => post("/v1/push/test", {}),
     },
 
     /** Magnus's own Slack app, from Admin: its state, Add to Slack, taking

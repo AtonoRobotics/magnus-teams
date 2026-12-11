@@ -1,7 +1,7 @@
 //! The people's web app: the desktop app's own frontend, served as is.
 use crate::api::err;
 use axum::extract::Path;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 const UI: &[(&str, &str, &[u8])] = &[
     ("index.html", "text/html; charset=utf-8", include_bytes!("../../../../desktop/ui/index.html")),
     ("manifest.webmanifest", "application/manifest+json; charset=utf-8", include_bytes!("../../../../desktop/ui/manifest.webmanifest")),
+    ("sw.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/sw.js")),
     ("mobile-approve.js", "text/javascript; charset=utf-8", include_bytes!("../../../../desktop/ui/mobile-approve.js")),
     ("base.css", "text/css; charset=utf-8", include_bytes!("../../../../desktop/ui/base.css")),
     ("layout.css", "text/css; charset=utf-8", include_bytes!("../../../../desktop/ui/layout.css")),
@@ -275,14 +276,21 @@ pub async fn ui_file(headers: HeaderMap, Path(file): Path<String>) -> Response {
             static_file(media, NO_STORE_CACHE, false, true, BUNDLES.index_html.clone())
         }
         Some((name, media, body)) => {
-            let cache = if *name == "manifest.webmanifest" { NO_STORE_CACHE } else { IMMUTABLE_CACHE };
+            let cache = if *name == "manifest.webmanifest" || *name == "sw.js" { NO_STORE_CACHE } else { IMMUTABLE_CACHE };
             let compressible = name.ends_with(".js") || name.ends_with(".css");
-            if compressible && accepts_gzip(&headers) {
+            let mut resp = if compressible && accepts_gzip(&headers) {
                 if let Some(gz) = UI_GZIP.get(name) {
-                    return static_file(media, cache, true, true, gz.clone());
+                    static_file(media, cache, true, true, gz.clone())
+                } else {
+                    static_file(media, cache, false, true, *body)
                 }
+            } else {
+                static_file(media, cache, false, compressible, *body)
+            };
+            if *name == "sw.js" {
+                resp.headers_mut().insert("service-worker-allowed", HeaderValue::from_static("/"));
             }
-            static_file(media, cache, false, compressible, *body)
+            resp
         }
         None => err(StatusCode::NOT_FOUND, "not found"),
     }
@@ -323,6 +331,10 @@ mod tests {
         let idx_html = String::from_utf8(to_bytes(idx.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
         assert!(idx_html.contains("app.bundle.css?v="), "index.html should reference bundled CSS");
         assert!(idx_html.contains("app.bundle.js?v="), "index.html should reference bundled JS");
+
+        let sw = ui_file(HeaderMap::new(), Path("sw.js".into())).await;
+        assert_eq!(sw.headers().get("cache-control").unwrap(), NO_STORE_CACHE);
+        assert_eq!(sw.headers().get("service-worker-allowed").unwrap(), "/");
 
         let js_raw = ui_file(HeaderMap::new(), Path("app.js".into())).await;
         assert_eq!(js_raw.headers().get("cache-control").unwrap(), IMMUTABLE_CACHE);

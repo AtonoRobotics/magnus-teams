@@ -16,6 +16,9 @@
 const CHANNEL_TEXT = {
   telegram: { title: "Telegram", about: "Write to Magnus, send voice notes and files, and answer approvals from Telegram.", privacy: "Telegram bot chats are not end-to-end encrypted.", connect: "Connect" },
   slack: { title: "Slack", about: "DM Magnus and send it files, @mention it in a thread, send it any message, and answer approvals in Slack.", privacy: "Your messages with Magnus are kept by Slack, in your company's workspace.", connect: "Link" },
+  email_cc: { title: "Email", about: "Email or CC Magnus from your verified work address to run tasks and get approvals.", privacy: "Replies are emailed strictly to your authenticated address, never replied-all to external CCs.", connect: "Link" },
+  msteams: { title: "Microsoft Teams", about: "DM Magnus or @mention it in Microsoft Teams and act on Adaptive Card approvals.", privacy: "Your messages stay inside your organization's Microsoft Teams tenant.", connect: "Link" },
+  whatsapp: { title: "WhatsApp", about: "Message Magnus and approve or reject tasks directly from WhatsApp.", privacy: "Messages travel through Meta's WhatsApp Cloud API.", connect: "Connect" },
 };
 
 /** What a Slack row says before Magnus is in the workspace. */
@@ -27,17 +30,18 @@ const Channels = {
    * @returns {Promise<ChannelRow[]>} */
   async list() {
     const r = await Server.reach.list();
-    return (r.channels || []).filter(c => c.available || (c.id === "slack" && c.configured));
+    return (r.channels || []).filter(c => c.available || c.linked || (c.id === "slack" && c.configured));
   },
   /** Link the channel: Telegram opens its one-time link; Slack links at
    * once by the person's email, else opens Magnus's DM in Slack, where
-   * writing brings a link. Whether it is linked now.
+   * writing brings a link. WhatsApp displays a one-time LINK code.
    * @param {string} id @returns {Promise<boolean>} */
   async connect(id) {
-    /** @type {{url?: string, linked?: boolean}} */
+    /** @type {{url?: string, linked?: boolean, instruction?: string}} */
     const r = await Server.reach.link(id);
     if (r.linked) return true;
     if (r.url) await Magnus.openExternal(r.url);
+    if (r.instruction) toast(r.instruction);
     return false;
   },
   /** @param {string} id */
@@ -165,6 +169,24 @@ route(/^#\/link\/slack\?code=([^&]+)$/, async (main, code) => {
   try {
     await Server.reach.claim(decodeURIComponent(code));
     toast("Slack is linked to your Magnus account.");
+  } catch (err) { toast(err.body?.error || err.message); }
+  location.replace("#/settings");
+});
+
+route(/^#\/link\/msteams\?code=([^&]+)$/, async (main, code) => {
+  paint(main, `<p class="muted">Linking your Microsoft Teams account…</p>`);
+  try {
+    await Server.reach.claimFor("msteams", decodeURIComponent(code));
+    toast("Microsoft Teams is linked to your Magnus account.");
+  } catch (err) { toast(err.body?.error || err.message); }
+  location.replace("#/settings");
+});
+
+route(/^#\/link\/whatsapp\?code=([^&]+)$/, async (main, code) => {
+  paint(main, `<p class="muted">Linking your WhatsApp account…</p>`);
+  try {
+    await Server.reach.claimFor("whatsapp", decodeURIComponent(code));
+    toast("WhatsApp is linked to your Magnus account.");
   } catch (err) { toast(err.body?.error || err.message); }
   location.replace("#/settings");
 });

@@ -20,12 +20,16 @@
 //! goes through the `outbox`; what arrives goes through the `intake`.
 
 pub mod deliver;
+pub mod driver;
+pub mod email_cc;
 pub mod intake;
+pub mod msteams;
 pub mod outbox;
 pub mod routes;
 pub mod slack;
 pub mod telegram;
 pub mod turn;
+pub mod whatsapp;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -360,11 +364,7 @@ pub fn thread_title(s: &crate::state::State, thread: &str) -> Option<&'static st
 
 /// A channel's name as people read it.
 pub fn title(channel: &str) -> &'static str {
-    match channel {
-        telegram::CHANNEL => "Telegram",
-        slack::CHANNEL => "Slack",
-        _ => "Channel",
-    }
+    driver::title(channel)
 }
 
 /// Who a one-time link is for: a person who made it in the app, to be
@@ -466,9 +466,16 @@ pub trait Outbound: Send + Sync {
 /// Start every configured channel.
 pub fn schedule(k: std::sync::Arc<crate::kernel::Kernel>) {
     telegram::schedule(k.clone());
-    slack::schedule(k);
+    slack::schedule(k.clone());
+    email_cc::schedule(k.clone());
+    msteams::schedule(k.clone());
+    whatsapp::schedule(k);
 }
 
 #[cfg(test)]
 #[path = "channels_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "stage7_tests.rs"]
+mod stage7_tests;
