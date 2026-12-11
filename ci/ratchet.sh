@@ -20,17 +20,19 @@ cd "$(dirname "$0")/.."
 clippy() {
   baseline=$1
   shift
-  out=$(mktemp)
+  out=$TMPDIR_RATCHET/clippy.json
+  err=$TMPDIR_RATCHET/clippy.err
   # Fails closed: a clippy that did not run, did not finish its build, or
   # wrote no readable message stream is a failure, never zero warnings.
   status=0
-  cargo clippy "$@" --all-targets --message-format=json > "$out" 2>/dev/null || status=$?
+  cargo clippy --locked "$@" --all-targets --message-format=json > "$out" 2> "$err" || status=$?
   if ! jq -e -s 'any(.[]; .reason == "build-finished" and .success == true)' "$out" > /dev/null 2>&1; then
     jq -r 'select(.reason == "compiler-message" and .message.level == "error") | .message.rendered' "$out" 2>/dev/null | head -40 || true
+    tail -n 40 "$err" >&2 || true
     echo "clippy did not finish a successful build (exit $status), or its output is not cargo's JSON" >&2
     exit 1
   fi
-  [ "$status" -eq 0 ] || { echo "clippy exited $status" >&2; exit 1; }
+  [ "$status" -eq 0 ] || { tail -n 40 "$err" >&2 || true; echo "clippy exited $status" >&2; exit 1; }
   errors=$(jq -r 'select(.reason == "compiler-message" and .message.level == "error") | .message.rendered' "$out" | wc -l)
   if [ "$errors" -gt 0 ]; then
     jq -r 'select(.reason == "compiler-message" and .message.level == "error") | .message.rendered' "$out" | head -40
@@ -58,8 +60,10 @@ clippy() {
 # owner's) and these lists are not counted. A term's exempt paths are the
 # event readers its retired kinds keep (event kinds are never deleted).
 retired() {
-  files=$(mktemp)
-  out=$(mktemp)
+  files=$TMPDIR_RATCHET/retired.files
+  out=$TMPDIR_RATCHET/retired.out
+  list=$TMPDIR_RATCHET/retired.list
+  : > "$out"
   { git ls-files; git ls-files --others --exclude-standard; } | sort -u \
     | grep -Ev '^(decisions/|docs/|DECISIONS\.md$|PROGRESS\.md$|ci/retired|tests/invariants/)' \
     | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done > "$files"
@@ -68,13 +72,13 @@ retired() {
   us=$(printf '\037')
   grep -Ev '^[[:space:]]*(#|$)' ci/retired.txt | awk -F ' [|] ' -v us="$us" '{ print $1 us $2 us $3 }' \
     | while IFS=$us read -r name pattern exempt; do
-    list=$files
+    scan=$files
     if [ "$exempt" != "-" ]; then
-      list=$(mktemp)
       grep -Ev "$exempt" "$files" > "$list" || true
+      scan=$list
     fi
-    lines=$(tr '\n' '\0' < "$list" | xargs -0 grep -IPHc -- "$pattern" 2>/dev/null | awk -F: '{ n += $NF } END { print n + 0 }')
-    paths=$(grep -Pc -- "$pattern" "$list" || true)
+    lines=$(tr '\n' '\0' < "$scan" | xargs -0r grep -IPHc -- "$pattern" 2>/dev/null | awk -F: '{ n += $NF } END { print n + 0 }')
+    paths=$(grep -Pc -- "$pattern" "$scan" || true)
     printf '%s %s\n' "$name" $((lines + paths)) >> "$out"
   done
   awk 'FILENAME == ARGV[1] { base[$1] = $2; next }
@@ -90,7 +94,7 @@ retired() {
 tokens() {
   baseline="ci/token-budget-baseline"
   [ -f "$baseline" ] || { echo "missing $baseline" >&2; exit 1; }
-  python3 - "$baseline" <<'PY'
+  python3 -I - "$baseline" <<'PY'
 import json, pathlib, sys
 
 baseline_path = pathlib.Path(sys.argv[1])
@@ -136,12 +140,18 @@ sys.exit(1 if bad else 0)
 PY
 }
 
+TMPDIR_RATCHET=$(mktemp -d)
+trap 'rm -rf "$TMPDIR_RATCHET"' EXIT HUP INT TERM
+
 case "${1:-}" in
 size)
   limit=800
-  now=$(mktemp)
+  now=$TMPDIR_RATCHET/size.now
   # Tracked files and new ones not yet added (but not ignored ones).
-  { git ls-files '*.rs'; git ls-files --others --exclude-standard '*.rs'; } | sort -u | grep -Ev '(^|/)tests/|_tests?\.rs$' | xargs wc -l | awk -v lim="$limit" '$2 != "total" && $1 > lim { print $2, $1 }' | sort > "$now"
+  { git ls-files '*.rs'; git ls-files --others --exclude-standard '*.rs'; } | sort -u \
+    | grep -Ev '(^|/)tests/|_tests?\.rs$' \
+    | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done \
+    | xargs -0r wc -l | awk -v lim="$limit" '$2 != "total" && $1 > lim { print $2, $1 }' | sort > "$now"
   # A file in ci/oversize.txt may not grow above its baseline; shrinking is allowed.
   # The baseline is told apart by name, not by NR == FNR, which an empty
   # ci/oversize.txt makes true for every file over the limit too.

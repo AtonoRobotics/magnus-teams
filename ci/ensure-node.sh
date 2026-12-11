@@ -22,21 +22,28 @@ dir=$cache/$name
 archive=$cache/$name.tar.xz
 valid() { printf '%s  %s\n' "$digest" "$1" | sha256sum --check --status; }
 mkdir -p "$cache"
+exec 9> "$cache/.lock"
+flock 9
+download=
+unpack_tmp=
+cleanup() { rm -rf "${download:-}" "${unpack_tmp:-}"; }
+trap cleanup EXIT HUP INT TERM
 if ! valid "$archive" 2>/dev/null; then
   download=$(mktemp "$archive.XXXXXX")
-  trap 'rm -f "$download"' EXIT HUP INT TERM
-  curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 \
+  curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 \
     --connect-timeout 15 --max-time 300 \
     "https://nodejs.org/dist/v$version/$name.tar.xz" --output "$download"
   valid "$download" || { echo "Node $version checksum mismatch" >&2; exit 1; }
   mv "$download" "$archive"
+  download=
   rm -rf "$dir"
 fi
 # Unpacked from the verified archive; unpacked again if it is not whole.
 if [ "$("$dir/bin/node" --version 2>/dev/null)" != "v$version" ]; then
-  rm -rf "$dir" "$dir.tmp"
-  mkdir -p "$dir.tmp"
-  tar -xJf "$archive" -C "$dir.tmp" --strip-components=1
-  mv "$dir.tmp" "$dir"
+  rm -rf "$dir"
+  unpack_tmp=$(mktemp -d "$cache/.node.XXXXXX")
+  tar -xJf "$archive" -C "$unpack_tmp" --strip-components=1
+  mv "$unpack_tmp" "$dir"
+  unpack_tmp=
 fi
 printf '%s\n' "$dir/bin"

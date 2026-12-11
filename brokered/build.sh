@@ -20,7 +20,7 @@ CC_x86_64_unknown_linux_musl="${CC_x86_64_unknown_linux_musl:-gcc}" \
 CFLAGS_x86_64_unknown_linux_musl="-ffile-prefix-map=$root=/magnus -ffile-prefix-map=$cargo_home=/cargo -ffile-prefix-map=$target=/target" \
 RUSTFLAGS="$map -C strip=symbols" \
   cargo build --release --locked -p "$pkg" --target x86_64-unknown-linux-musl --manifest-path "$root/Cargo.toml" >&2
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 mkdir -p "$tmp/root"
 cp "$target/x86_64-unknown-linux-musl/release/$pkg" "$tmp/root/init"
 chmod 0755 "$tmp/root/init"

@@ -22,12 +22,24 @@ lan=${STRIX_BETA_LAN:-samuel@192.168.0.51}
 wired_alias=strix-beta
 lan_alias=${STRIX_BETA_LAN_HOST_KEY_ALIAS:-${lan#*@}}
 
+check_val() {
+  case $2 in
+    '') ;;
+    -* | *[!A-Za-z0-9.@_:-]*) echo "$1: invalid ssh target or alias" >&2; exit 2 ;;
+  esac
+}
+check_val STRIX_BETA_WIRED "$wired"
+check_val STRIX_BETA_LAN "$lan"
+check_val STRIX_BETA_LAN_HOST_KEY_ALIAS "$lan_alias"
+check_val STRIX_BETA "${STRIX_BETA:-}"
+check_val STRIX_BETA_HOST_KEY_ALIAS "${STRIX_BETA_HOST_KEY_ALIAS:-}"
+
 if [ -n "${STRIX_BETA:-}" ]; then
   echo "$STRIX_BETA ${STRIX_BETA_HOST_KEY_ALIAS:-${STRIX_BETA#*@}}"
   exit 0
 fi
-if ssh -o BatchMode=yes -o ConnectTimeout=$WIRED_PROBE_TIMEOUT_SECONDS \
-     -o HostKeyAlias=$wired_alias "$wired" true </dev/null >/dev/null 2>&1; then
+if ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=$WIRED_PROBE_TIMEOUT_SECONDS \
+     -o HostKeyAlias="$wired_alias" -- "$wired" true </dev/null >/dev/null 2>&1; then
   echo "$wired ${STRIX_BETA_HOST_KEY_ALIAS:-$wired_alias}"
 else
   echo "$lan ${STRIX_BETA_HOST_KEY_ALIAS:-$lan_alias}"

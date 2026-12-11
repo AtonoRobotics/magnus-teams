@@ -14,12 +14,19 @@ set -eu
 config=$1
 must=$2
 key=${MAGNUS_RELEASE_KEY:-$HOME/.magnus-teams-release/update.key}
-if [ -f "$key" ] && [ -f "$config" ]; then
+if [ -r "$key" ] && [ -f "$config" ]; then
+  if [ "$must" = 1 ]; then
+    mode=$(stat -c '%a' "$key" 2>/dev/null || echo "")
+    case $mode in
+      *00) ;;
+      *) echo "release key permissions are too open ($mode): run chmod 0600 $key" >&2; exit 1 ;;
+    esac
+  fi
   echo 1
   exit 0
 fi
 if [ "$must" = 1 ]; then
-  [ -f "$key" ] || echo "this run publishes, and this runner has no release key ($key)" >&2
+  [ -r "$key" ] || echo "this run publishes, and this runner has no readable release key ($key)" >&2
   [ -f "$config" ] || echo "this run publishes, and this runner has no server ($config)" >&2
   exit 1
 fi

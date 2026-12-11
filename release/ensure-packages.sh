@@ -12,10 +12,13 @@ pkgs=""
 for pair in "$@"; do
   cmd=${pair%%=*}
   pkg=${pair#*=}
+  case $pkg in
+    '' | [.-]* | *[!a-z0-9.+-]*) echo "invalid package name: $pkg" >&2; exit 2 ;;
+  esac
   command -v "$cmd" >/dev/null 2>&1 || pkgs="$pkgs $pkg"
 done
 [ -n "$pkgs" ] || exit 0
 sudo -n apt-get update -qq
 # One word per package.
 # shellcheck disable=SC2086
-sudo -n apt-get install -y $pkgs
+sudo -n apt-get install -y -- $pkgs

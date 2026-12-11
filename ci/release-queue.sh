@@ -19,8 +19,15 @@ set -eu
 POLL_INTERVAL_SECONDS=${RELEASE_QUEUE_POLL_INTERVAL_SECONDS:-30}
 # Under the hosted runner's six-hour job limit (release.yml's queue job).
 WAIT_LIMIT_SECONDS=19800
+MAX_API_RETRIES=5
 
-repo=$1 run=$2 event=$3 fast_conclusion=${5:-}
+repo=${1:?repository} run=${2:?run id} event=${3:?event} fast_conclusion=${5:-}
+case $repo in
+  *[!A-Za-z0-9._/-]* | /* | */ | *..* | '') echo "::error::invalid repository name" >&2; exit 2 ;;
+  */*) ;;
+  *) echo "::error::invalid repository name" >&2; exit 2 ;;
+esac
+case $run in '' | *[!0-9]*) echo "::error::RUN_ID must be digits only" >&2; exit 2 ;; esac
 out=${GITHUB_OUTPUT:-/dev/stdout}
 summary=${GITHUB_STEP_SUMMARY:-/dev/stderr}
 decide() { echo "release=$1" >> "$out"; echo "$2" | tee -a "$summary" >&2; exit 0; }
@@ -31,12 +38,30 @@ fi
 
 # 2. Wait for every earlier release run. Run ids grow with creation time.
 waited=0
+failures=0
 while :; do
-  ahead=$(gh api --paginate "repos/$repo/actions/workflows/release.yml/runs?per_page=100&created=>=$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)" \
-    --jq ".workflow_runs[] | select(.id < $run and .status != \"completed\") | .id" | sort -n | tr '\n' ' ')
+  if raw=$(gh api --paginate "repos/$repo/actions/workflows/release.yml/runs?per_page=100" \
+    --jq ".workflow_runs[] | select(.id < $run and .status != \"completed\") | .id"); then
+    failures=0
+  else
+    failures=$((failures + 1))
+    if [ "$failures" -ge "$MAX_API_RETRIES" ] || [ "$waited" -ge "$WAIT_LIMIT_SECONDS" ]; then
+      echo "::error::gh api failed querying earlier release runs ($failures consecutive failures)" >&2
+      exit 1
+    fi
+    echo "gh api error querying release runs (attempt $failures/$MAX_API_RETRIES); retrying" >&2
+    sleep "$POLL_INTERVAL_SECONDS"
+    waited=$((waited + POLL_INTERVAL_SECONDS))
+    continue
+  fi
+  if [ -n "$raw" ]; then
+    ahead=$(printf '%s\n' "$raw" | sort -n | tr '\n' ' ')
+  else
+    ahead=
+  fi
   [ -n "$ahead" ] || break
   if [ "$waited" -ge "$WAIT_LIMIT_SECONDS" ]; then
-    echo "::error::release runs $ahead were still not complete after $WAIT_LIMIT_SECONDS s"
+    echo "::error::release runs $ahead were still not complete after $WAIT_LIMIT_SECONDS s" >&2
     exit 1
   fi
   echo "waiting for earlier release runs: $ahead" >&2

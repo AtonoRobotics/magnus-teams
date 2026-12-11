@@ -11,7 +11,7 @@ mkdir -p "$cache"
 if ! valid "$runtime" 2>/dev/null; then
   download=$(mktemp "$runtime.XXXXXX")
   trap 'rm -f "$download"' EXIT HUP INT TERM
-  curl --fail --location --retry 3 --retry-all-errors --retry-delay 2 \
+  curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors --retry-delay 2 \
     --connect-timeout 15 --max-time 120 \
     --header 'Accept: application/octet-stream' \
     https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374641 \

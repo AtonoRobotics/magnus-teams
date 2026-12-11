@@ -44,8 +44,17 @@
 # that commit instead.
 set -eu
 
-what=$1 version=$2 updates=$3 notes=$4
+what=${1:?usage: publish.sh server|desktop VERSION UPDATES_DIR NOTES_FILE ...}
+version=${2:?} updates=${3:?} notes=${4:?}
 shift 4
+case $version in
+  '' | */* | *..* | *[!0-9A-Za-z.+-]*) echo "invalid version: $version" >&2; exit 2 ;;
+esac
+python3 -I - "$version" <<'PY' || { echo "invalid semver version: $version" >&2; exit 2; }
+import re, sys
+if not re.match(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$", sys.argv[1]):
+    sys.exit(1)
+PY
 key=${MAGNUS_RELEASE_KEY:-$HOME/.magnus-teams-release/update.key}
 commit=${MAGNUS_COMMIT:-$(git rev-parse HEAD)}
 pr=${MAGNUS_PR:-}
@@ -85,7 +94,7 @@ built_from() {
 # latest.json from its fields, by python so the notes are quoted correctly.
 manifest() {
   python3 -I - "$@" <<'EOF'
-import json, sys, datetime
+import json, os, sys, datetime
 out, kind, version, notes, commit, base, pr = sys.argv[1:8]
 m = {"version": version, "notes": open(notes).read().strip(), "pub_date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "commit": commit, "base": base}
 if pr:
@@ -95,7 +104,10 @@ if kind == "server":
     m["file"], m["signature"] = rest[0], rest[1]
 else:
     m["platforms"] = {rest[i]: {"file": rest[i + 1], "signature": rest[i + 2]} for i in range(0, len(rest), 3)}
-open(out + ".tmp", "w").write(json.dumps(m, indent=2))
+with open(out, "w") as f:
+    f.write(json.dumps(m, indent=2))
+    f.flush()
+    os.fsync(f.fileno())
 EOF
 }
 
@@ -120,6 +132,10 @@ desktop)
   ;;
 *) echo "publish server or desktop" >&2; exit 2 ;;
 esac
+mkdir -p "$dir"
+exec 9> "$dir/.lock"
+flock 9
+
 if older "$dir"; then
   echo "not publishing $what $version: $dir/latest.json names a newer version" >&2
   exit 0
@@ -129,8 +145,10 @@ was_pr=$(built_from "$dir" pr || true)
 given_up= landed=
 if [ -n "$was_pr" ]; then
   [ "$was_pr" = "$pr" ] && given_up=yes
-  for n in $(echo "${MAGNUS_GIVEN_UP:-}" | tr ',' ' '); do [ "$n" = "$was_pr" ] && given_up=yes; done
-  for l in $(echo "${MAGNUS_LANDED:-}" | tr ',' ' '); do [ "${l%%=*}" = "$was_pr" ] && landed=${l#*=}; done
+  old_ifs=$IFS; IFS=,; set -f
+  for n in ${MAGNUS_GIVEN_UP:-}; do [ "$n" = "$was_pr" ] && given_up=yes; done
+  for l in ${MAGNUS_LANDED:-}; do [ "${l%%=*}" = "$was_pr" ] && landed=${l#*=}; done
+  set +f; IFS=$old_ifs
 fi
 if [ -n "$landed" ] && [ -z "$given_up" ]; then
   if ! git merge-base --is-ancestor "$landed" HEAD 2>/dev/null; then
@@ -154,42 +172,51 @@ elif [ -n "$was" ] && ! git merge-base --is-ancestor "$was" HEAD 2>/dev/null; th
   exit 3
 fi
 
+publish_stage=$(mktemp -d "$dir/.publish.XXXXXX")
+trap 'rm -rf "$publish_stage"' EXIT HUP INT TERM
+
 case $what in
 server)
   previous=$( [ -f "$dir/latest.json" ] && python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["file"])' "$dir/latest.json" || true)
-  mkdir -p "$dir"
-  stage=$(mktemp -d)
-  trap 'rm -rf "$stage"' EXIT
+  stage="$publish_stage/root"
+  mkdir -p "$stage"
   for p in "$@"; do cp -r "$p" "$stage/"; done
   echo "$version" > "$stage/VERSION"
   file=magnus-server-$version.tar.gz
-  tar -C "$stage" -czf "$dir/$file" .
-  sig=$(sign "$dir/$file")
-  manifest "$dir/latest.json" server "$version" "$notes" "$commit" "$base" "$pr" "$file" "$sig"
+  tar -C "$stage" -czf "$publish_stage/$file" .
+  sig=$(sign "$publish_stage/$file")
+  manifest "$publish_stage/latest.json" server "$version" "$notes" "$commit" "$base" "$pr" "$file" "$sig"
+  mv "$publish_stage/$file" "$dir/$file"
+  mv "$publish_stage/$file.sig" "$dir/$file.sig"
   ;;
 desktop)
   dist=$1
-  mkdir -p "$dir"
   linux=Magnus_${version}_amd64.AppImage
   windows=Magnus_${version}_x64-setup.exe
-  cp "$dist/$linux" "$dist/$windows" "$dir/"
-  linux_sig=$(sign "$dir/$linux")
-  windows_sig=$(sign "$dir/$windows")
-  manifest "$dir/latest.json" desktop "$version" "$notes" "$commit" "$base" "$pr" \
+  cp "$dist/$linux" "$dist/$windows" "$publish_stage/"
+  linux_sig=$(sign "$publish_stage/$linux")
+  windows_sig=$(sign "$publish_stage/$windows")
+  manifest "$publish_stage/latest.json" desktop "$version" "$notes" "$commit" "$base" "$pr" \
     linux-x86_64 "$linux" "$linux_sig" \
     windows-x86_64 "$windows" "$windows_sig"
+  mv "$publish_stage/$linux" "$dir/$linux"
+  mv "$publish_stage/$linux.sig" "$dir/$linux.sig"
+  mv "$publish_stage/$windows" "$dir/$windows"
+  mv "$publish_stage/$windows.sig" "$dir/$windows.sig"
   ;;
 esac
-mv "$dir/latest.json.tmp" "$dir/latest.json"
+mv "$publish_stage/latest.json" "$dir/latest.json"
 # The server's packages: this one and the one before it; the installed
 # releases themselves are kept by the server (`<dir>.prev`).
 if [ "$what" = server ]; then
   for f in "$dir"/magnus-server-*; do
+    [ -e "$f" ] || continue
     case $f in "$dir/$file" | "$dir/$file.sig" | "$dir/$previous" | "$dir/$previous.sig") ;; *) rm -f "$f" ;; esac
   done
 fi
 if [ "$what" = desktop ] && [ "$channel" != production ]; then
   for f in "$dir"/Magnus_*; do
+    [ -e "$f" ] || continue
     case $f in "$dir/$linux" | "$dir/$windows" | "$dir/$linux.sig" | "$dir/$windows.sig") ;; *) rm -f "$f" ;; esac
   done
 fi

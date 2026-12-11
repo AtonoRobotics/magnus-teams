@@ -49,7 +49,7 @@ pub fn main() {
                 Ok(())
             }
             _ => {
-                eprintln!("usage: magnus migrate --config <file> --admin-url <url>\n       magnus serve --config <file>\n       magnus password --config <file> --person <id>   (password on stdin)\n       magnus totp-enroll --config <file> --person <id>   (prints the enrollment URI)\n       magnus invite --config <file> --person <id> [--email <address>]   (prints the invite token)\n       magnus person-status --config <file> --person <id> --status active|disabled\n       magnus person-role --config <file> --person <id> --role admin|member\n       magnus person-add --config <file> --person <id> [--name <name>] [--email <address>]\n       magnus person-remove --config <file> --person <id>\n       magnus conformance --config <file> --adapter <id> [--model <id>]\n       magnus restore --config <file> --admin-url <url> --from <backup file>\n       magnus check --config <file>   (reads the log and the vault, as a new release must)\n       magnus kill --config <file> [--release]   (stops everything on the server, from the server itself)\n       magnus version");
+                eprintln!("usage: magnus migrate --config <file> (--admin-url <url> | --admin-url-file <path>)\n       magnus serve --config <file>\n       magnus password --config <file> --person <id>   (password on stdin)\n       magnus totp-enroll --config <file> --person <id>   (prints the enrollment URI)\n       magnus invite --config <file> --person <id> [--email <address>]   (prints the invite token)\n       magnus person-status --config <file> --person <id> --status active|disabled\n       magnus person-role --config <file> --person <id> --role admin|member\n       magnus person-add --config <file> --person <id> [--name <name>] [--email <address>]\n       magnus person-remove --config <file> --person <id>\n       magnus conformance --config <file> --adapter <id> [--model <id>]\n       magnus restore --config <file> (--admin-url <url> | --admin-url-file <path>) --from <backup file>\n       magnus check --config <file>   (reads the log and the vault, as a new release must)\n       magnus kill --config <file> [--release]   (stops everything on the server, from the server itself)\n       magnus version");
                 std::process::exit(2);
             }
         }
@@ -74,10 +74,23 @@ fn config(args: &[String]) -> Result<Config> {
     Config::load(&path).with_context(|| format!("load {}", path.display()))
 }
 
+fn admin_url(args: &[String]) -> Result<String> {
+    if let Some(path) = arg(args, "--admin-url-file") {
+        let raw = std::fs::read_to_string(&path).with_context(|| format!("read {path}"))?;
+        let url = raw.trim().to_string();
+        anyhow::ensure!(!url.is_empty(), "{path} is empty");
+        return Ok(url);
+    }
+    let raw = arg(args, "--admin-url").context("--admin-url or --admin-url-file is required")?;
+    let url = raw.trim().to_string();
+    anyhow::ensure!(!url.is_empty(), "--admin-url is empty");
+    Ok(url)
+}
+
 /// Put a backup back into an empty event log and state directory (K10).
 async fn restore(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
-    let admin = arg(args, "--admin-url").context("--admin-url is required")?;
+    let admin = admin_url(args)?;
     let from = PathBuf::from(arg(args, "--from").context("--from is required")?);
     let (n, last) = crate::backup::restore(&cfg, &admin, &from).await?;
     println!("restored {n} events through {last} and the vault from {}", from.display());
@@ -97,7 +110,7 @@ async fn check(args: &[String]) -> Result<()> {
 
 async fn migrate(args: &[String]) -> Result<()> {
     let cfg = config(args)?;
-    let admin = arg(args, "--admin-url").context("--admin-url is required")?;
+    let admin = admin_url(args)?;
     crate::log::migrate(&admin, &cfg.database.url, None).await?;
     // Once: the JSON accounts files into the new tables, so the cutover
     // keeps everyone signing in; a rerun changes nothing (#466).
@@ -441,5 +454,23 @@ mod tests {
         // and fail, not serve on the socket the harness is holding.
         assert!(!super::use_inherited_listen("127.0.0.1:40060", "127.0.0.1:40059"));
         assert!(!super::use_inherited_listen("127.0.0.1:10", "127.0.0.1:40059"));
+    }
+
+    #[test]
+    fn admin_url_reads_from_file_or_flag_and_rejects_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("admin-url");
+        std::fs::write(&file, "postgres://postgres:pw@127.0.0.1:5432/postgres\n").unwrap();
+        let from_file = super::admin_url(&["magnus".into(), "--admin-url-file".into(), file.display().to_string()]).unwrap();
+        assert_eq!(from_file, "postgres://postgres:pw@127.0.0.1:5432/postgres");
+
+        let from_flag = super::admin_url(&["magnus".into(), "--admin-url".into(), "  postgres://p@localhost/db  ".into()]).unwrap();
+        assert_eq!(from_flag, "postgres://p@localhost/db");
+
+        let empty_file = dir.path().join("empty");
+        std::fs::write(&empty_file, "  \n").unwrap();
+        assert!(super::admin_url(&["magnus".into(), "--admin-url-file".into(), empty_file.display().to_string()]).is_err());
+        assert!(super::admin_url(&["magnus".into(), "--admin-url".into(), "   ".into()]).is_err());
+        assert!(super::admin_url(&["magnus".into()]).is_err());
     }
 }

@@ -44,7 +44,16 @@ function progat(words, nw,    k, w) {
   for (k = 0; k < nw; k++) {
     w = words[k]
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || w ~ /^-/ || w ~ /^[0-9.]+[smhd]?$/ || w == "!" || w == "{") continue
-    if (w ~ /^(timeout|nice|env|exec|time|command|builtin|nohup|sudo|doas)$/) continue
+    if (w ~ /^(timeout|nice|env|exec|time|command|builtin|nohup|sudo|doas)$/) {
+      for (k++; k < nw; k++) {
+        w = words[k]
+        if (w ~ /^(--kill-after|--signal|--unset|--chdir|--adjustment|-[ugChprtuCSksn])$/) { k++; continue }
+        if (w ~ /^-/) continue
+        if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+        k--; break
+      }
+      continue
+    }
     break
   }
   return k
@@ -57,7 +66,7 @@ function cargo_compiles(words, k, nw, fed,    j, w) {
     if (w !~ /^[-+]/) break
   }
   if (j >= nw) return fed
-  if (w ~ /^(build|b|test|t|check|c|clippy|nextest|bench|run|r|llvm-cov|rustc|miri)$/) return 1
+  if (w ~ /^(build|b|test|t|check|c|clippy|nextest|bench|run|r|llvm-cov|rustc|miri|install)$/) return 1
   return w == "tauri" && words[j + 1] ~ /^(build|dev)$/
 }
 # Whether make or just at words[k] runs its default target or one named
@@ -81,8 +90,8 @@ function compiles(words, k, nw,    b, j, w) {
   b = base(words[k])
   if (b == "cargo") return cargo_compiles(words, k, nw, 0)
   if (b ~ /^cargo-(nextest|clippy|llvm-cov)$/) return 1
-  if (words[k] ~ /(^|\/)ci\/acceptance\.sh$/) return 1
-  if (words[k] ~ /(^|\/)ci\/ratchet\.sh$/ && words[k + 1] == "clippy") return 1
+  if (words[k] ~ /(^|\/)(ci\/acceptance\.sh|ci\/fast\.sh|sandbox\/build\.sh|sandbox\/image\.sh|brokered\/build\.sh|release\/ensure-tauri\.sh)$/) return 1
+  if (words[k] ~ /(^|\/)ci\/ratchet\.sh$/ && words[k + 1] ~ /^clippy(-desktop)?$/) return 1
   if (b ~ /^(make|gmake|just)$/) return makes(words, k, nw)
   if (b ~ /^(xargs|parallel)$/) {
     for (j = k + 1; j < nw; j++) {
@@ -219,10 +228,10 @@ pieces=$(GUARD_CMD=$cmd awk "$split_commands") || pieces=X
 commands=$(printf '%s\n' "$pieces" | sed -n 's/^S //p')
 
 # A cargo command that compiles, where a simple command starts, or after
-# timeout, nice, env or a VAR=value prefix.
-start='(^|\b(timeout|nice|env|exec|time)\b.*|[A-Za-z_][A-Za-z0-9_]*=[^ ]*)[[:space:]]*'
-cargo='([^[:space:]]*/)?cargo([[:space:]]+\+[^[:space:]]+)?[[:space:]]+(build|b|test|t|check|c|clippy|nextest|bench|run|r|llvm-cov|tauri[[:space:]]+(build|dev))\b'
-others='(^|[[:space:]])([^[:space:]]*/)?(ci/ratchet\.sh[[:space:]]+clippy|ci/acceptance\.sh|cargo-nextest)\b'
+# timeout, nice, env, sudo or a VAR=value prefix.
+start='(^|\b(timeout|nice|env|exec|time|sudo|doas)\b.*|[A-Za-z_][A-Za-z0-9_]*=[^ ]*)[[:space:]]*'
+cargo='([^[:space:]]*/)?cargo([[:space:]]+\+[^[:space:]]+)?[[:space:]]+(build|b|test|t|check|c|clippy|nextest|bench|run|r|llvm-cov|install|tauri[[:space:]]+(build|dev))\b'
+others='(^|[[:space:]])([^[:space:]]*/)?(ci/ratchet\.sh[[:space:]]+(clippy|clippy-desktop)|ci/acceptance\.sh|ci/fast\.sh|sandbox/build\.sh|sandbox/image\.sh|brokered/build\.sh|release/ensure-tauri\.sh|cargo-nextest)\b'
 if printf '%s\n' "$pieces" | grep -q '^X' || printf '%s\n' "$commands" | grep -Eq "$start$cargo" || printf '%s\n' "$commands" | grep -Eq "$others"; then
   reason="This is the production server ($production). Builds and tests never run here; they starved it twice on 2026-11-11 and it had to be power-cycled. Run it on Strix Beta instead: ci/on-strix-beta.sh <name> <command>, for example ci/on-strix-beta.sh my-change cargo test --workspace --lib --bins. cargo fmt, ci/ratchet.sh size and git are fine here."
   jq -n --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'

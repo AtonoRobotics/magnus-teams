@@ -27,6 +27,10 @@ d=$FAKE_GH
 case $url in
   */workflows/release.yml/runs*)
     n=$(cat "$d/calls" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$d/calls"
+    if [ -f "$d/fail" ]; then
+      echo "api unavailable" >&2
+      exit 1
+    fi
     f=$d/runs.$n.json; [ -f "$f" ] || f=$(ls "$d"/runs.*.json | sort -t. -k2 -n | tail -1)
     jq -r "$q" "$f" ;;
   */workflows/fast.yml/runs*) jq -r "$q" "$d/fast.json" ;;
@@ -77,6 +81,17 @@ case_ later; echo "$no_runs" > "$tmp/later/runs.1.json"; echo "$fast_newer" > "$
 case_ manual; echo "$no_runs" > "$tmp/manual/runs.1.json"; echo "$fast_newer" > "$tmp/manual/fast.json"
 [ "$(run manual workflow_dispatch '' '')" = true ] || bad "a manual release run is not released"
 
+# gh api failure fails closed instead of exiting 0 with release=true.
+case_ apifail; touch "$tmp/apifail/fail"
+[ "$(run apifail workflow_run 100 success)" = error ] || bad "release queue failed open on gh api error"
+[ ! -s "$tmp/apifail/out" ] || bad "release queue wrote output when gh api failed"
+
+# Non-numeric RUN_ID is rejected.
+case_ badrun
+! FAKE_GH=$tmp/badrun PATH=$tmp/bin:$PATH RELEASE_QUEUE_POLL_INTERVAL_SECONDS=0 \
+  GITHUB_OUTPUT=$tmp/badrun/out GITHUB_STEP_SUMMARY=$tmp/badrun/summary \
+  sh "$queue" o/r "not_digits" workflow_run 100 success 2>/dev/null || bad "non-numeric RUN_ID accepted"
+
 # release.yml's wiring.
 ! grep -q '^concurrency:' "$release" || bad "release.yml has a concurrency group, which cancels a waiting release"
 grep -q '^  queue:' "$release" || bad "release.yml has no queue job"
@@ -84,6 +99,11 @@ grep -qF 'run: sh ci/release-queue.sh "$REPOSITORY" "$RUN_ID" "$EVENT" "$FAST_RU
 build=$(awk '/^  build:/ { b = 1; next } b && /^  [a-z]/ { exit } b' "$release")
 case $build in *"needs: queue"*) ;; *) bad "release.yml's build does not wait for the queue job" ;; esac
 case $build in *"needs.queue.outputs.release == 'true'"*) ;; *) bad "release.yml builds without the queue's word" ;; esac
+case $build in *"github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"*) ;; *) bad "release.yml build does not restrict workflow_dispatch to refs/heads/main" ;; esac
+! grep -E 'uses: [^#]+@v[0-9]+' "$release" >/dev/null || bad "release.yml uses mutable @v tag instead of commit SHA"
+checkouts=$(grep -c 'uses: actions/checkout@' "$release")
+pcreds=$(grep -c 'persist-credentials: false' "$release")
+[ "$checkouts" -eq "$pcreds" ] || bad "release.yml checkout steps lack persist-credentials: false ($pcreds/$checkouts)"
 
 [ "$fail" = 0 ] && echo "release queue check passed"
 exit "$fail"

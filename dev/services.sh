@@ -15,20 +15,19 @@ here=$(dirname "$0")
 "$here/postgres.sh"
 "$here/keycloak.sh" >/dev/null
 
-# Wait until $1 succeeds, for two minutes.
+# Wait until command "$@" succeeds, for two minutes.
 up() {
   end=$(( $(date +%s) + 120 ))
-  until eval "$1" >/dev/null 2>&1; do
+  until "$@" >/dev/null 2>&1; do
     [ "$(date +%s)" -lt "$end" ] || return 1
     sleep 2
   done
 }
-pg='docker exec magnus-claude-pg psql -U postgres -Atc "SELECT 1"'
-if ! up "$pg"; then
+if ! up docker exec magnus-claude-pg psql -U postgres -Atc "SELECT 1"; then
   echo "::warning::the test Postgres did not answer in two minutes; making it again, empty"
   docker logs --tail 20 magnus-claude-pg >&2 || true
   "$here/postgres.sh" --again
-  up "$pg" || { echo "the test Postgres, made again, did not answer within two minutes" >&2; exit 1; }
+  up docker exec magnus-claude-pg psql -U postgres -Atc "SELECT 1" || { echo "the test Postgres, made again, did not answer within two minutes" >&2; exit 1; }
 fi
-up 'curl -fsS -o /dev/null http://127.0.0.1:54380/realms/master' || { echo "Keycloak did not answer within two minutes" >&2; exit 1; }
+up curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null http://127.0.0.1:54380/realms/master || { echo "Keycloak did not answer within two minutes" >&2; exit 1; }
 echo "Postgres and Keycloak are up"

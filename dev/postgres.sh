@@ -21,8 +21,11 @@ here=$(dirname "$0")
 name=magnus-claude-pg
 volume=magnus-claude-pgdata
 image=magnus-postgres:16-pgvector
-set -- "${1:-}" $(sed -nE 's#.*"postgres://postgres:([^@]+)@127\.0\.0\.1:([0-9]+)/postgres".*#\1 \2#p' "$here/../tests/invariants/src/pg.rs")
-again=$1 pw=${2:?no default test Postgres address in tests/invariants/src/pg.rs} port=${3:?}
+again=${1:-}
+read -r pw port <<EOF
+$(sed -nE 's#.*"postgres://postgres:([^@]+)@127\.0\.0\.1:([0-9]+)/postgres".*#\1 \2#p' "$here/../tests/invariants/src/pg.rs")
+EOF
+: "${pw:?no default test Postgres address in tests/invariants/src/pg.rs}" "${port:?}"
 if [ "$again" = --again ]; then
   docker rm -f -v "$name" >/dev/null 2>&1 || true
   docker volume rm -f "$volume" >/dev/null

@@ -10,12 +10,19 @@
 # without the file used to hand tauri the path, which it decoded as the
 # key and rejected at the first "." (run 41948685783, build-box-beta).
 set -eu
-dest=$1
+umask 077
+throwaway=0
+if [ "${1:-}" = --throwaway ]; then
+  throwaway=1
+  shift
+fi
+dest=${1:?usage: release/signing-key.sh [--throwaway] DEST}
 real=${MAGNUS_RELEASE_KEY:-$HOME/.magnus-teams-release/update.key}
-if [ -f "$real" ]; then
+if [ "$throwaway" = 0 ] && [ -f "$real" ]; then
   printf '%s\n1\n' "$real"
   exit 0
 fi
 mkdir -p "$dest"
 cargo tauri signer generate --ci -p "" -f -w "$dest/key" >/dev/null
+chmod 0600 "$dest/key"
 printf '%s\n0\n' "$dest/key"

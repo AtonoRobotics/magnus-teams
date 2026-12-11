@@ -22,13 +22,15 @@
 # and keeps its last good list until its next look.
 set -eu
 
-updates=$1
+updates=${1:?usage: release/publish-withdrawals.sh UPDATES_DIR [LIST]}
 list=${2:-catalog/withdrawn.json}
 key=${MAGNUS_RELEASE_KEY:-$HOME/.magnus-teams-release/update.key}
 [ -r "$key" ] || { echo "no release key at $key" >&2; exit 1; }
 [ -r "$list" ] || { echo "no withdrawal list at $list" >&2; exit 1; }
 dir=$updates/catalog
 mkdir -p "$dir"
+exec 9> "$dir/.lock"
+flock 9
 
 # Checks the list and compares it with the one published: prints its serial,
 # or exits 10 when it is already published.
@@ -73,11 +75,20 @@ PY
 }
 
 stage=$(mktemp -d "$dir/.stage.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
+trap 'rm -rf "$stage"' EXIT HUP INT TERM
 cp "$list" "$stage/withdrawn.json"
 env -u TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
   cargo tauri signer sign -f "$key" -p "" --app-version "catalog-withdrawals.$serial" "$stage/withdrawn.json" >/dev/null
 [ -s "$stage/withdrawn.json.sig" ] || { echo "no signature for the withdrawal list" >&2; exit 4; }
+python3 -I - "$stage/withdrawn.json.sig" "$stage/withdrawn.json" <<'PY'
+import os, sys
+for p in sys.argv[1:]:
+    fd = os.open(p, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+PY
 mv "$stage/withdrawn.json.sig" "$dir/withdrawn.json.sig"
 mv "$stage/withdrawn.json" "$dir/withdrawn.json"
 echo "published the withdrawal list, serial $serial, to $dir"

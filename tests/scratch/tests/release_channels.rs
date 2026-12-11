@@ -516,9 +516,12 @@ fn a_server_release_is_published_to_its_channel() {
 fn the_release_job_checks_out_the_history_publish_compares_against() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/release.yml");
     let workflow = std::fs::read_to_string(path).unwrap();
-    let checkout = workflow.split("uses: actions/checkout").nth(1).expect("the release job checks out the repository");
-    let step = checkout.split("\n      - ").next().unwrap();
-    assert!(step.contains("fetch-depth: 0"), "the release checkout fetches all history: {step}");
+    for job in ["\n  build:\n", "\n  publish:\n"] {
+        let section = workflow.split(job).nth(1).unwrap_or_else(|| panic!("missing job {job}"));
+        let checkout = section.split("uses: actions/checkout").nth(1).unwrap_or_else(|| panic!("{job} lacks actions/checkout"));
+        let step = checkout.split("\n      - ").next().unwrap();
+        assert!(step.contains("fetch-depth: 0"), "{job} checkout fetches all history: {step}");
+    }
 }
 
 /// Release run 42741994831 (2026-11-09): the AppImage failed to bundle
@@ -544,7 +547,7 @@ fn the_release_bundles_the_appimage_with_the_pinned_runtime() {
 fn the_server_release_installs_the_browser_packages_before_the_image() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/to-server.sh");
     let script = std::fs::read_to_string(path).unwrap();
-    let install = script.find("|| npm ci --prefix browser\n").expect("to-server.sh installs the browser's packages when they are missing");
+    let install = script.find("npm ci --prefix browser --ignore-scripts").expect("to-server.sh installs the browser's packages safely before image build");
     let image = script.find("image=$(sandbox/image.sh)").unwrap();
     assert!(install < image, "the packages are installed before the image is built");
 }
@@ -622,7 +625,7 @@ async fn the_provisioning_sends_each_client_and_never_prints_a_value() {
     ];
     let mut cmd = tokio::process::Command::new(root.join("release/provision-registrations.sh"));
     cmd.arg(&config);
-    for v in ["GOOGLE", "GOOGLE_DESKTOP", "GOOGLE_WEB", "MICROSOFT", "GH_OAUTH", "VERCEL", "SLACK", "SENTRY", "ASANA", "SHOPIFY"] {
+    for v in ["GOOGLE", "GOOGLE_DESKTOP", "GOOGLE_WEB", "MICROSOFT", "GH_OAUTH", "VERCEL", "SLACK", "SENTRY", "ASANA", "SHOPIFY", "STRIPE", "XERO", "QUICKBOOKS"] {
         cmd.env_remove(format!("{v}_CLIENT_ID")).env_remove(format!("{v}_CLIENT_SECRET"));
     }
     cmd.env_remove("MICROSOFT_TENANT_ID");

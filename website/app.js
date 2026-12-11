@@ -38,6 +38,15 @@
   let listening = false;
   let activeWorkflow = null;
 
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   const WORKFLOWS = {
     inbox: {
       prompt: "Clear my morning inbox and draft replies for urgent clients",
@@ -159,7 +168,7 @@
         cta: "Approve & Share",
         doneCta: "✓ Approved & confirmed",
         html: `
-          <div class="art-card"><div><strong>Request Summary</strong><span>${text.replace(/</g, "&lt;")}</span></div><span class="art-tag ok">Complete</span></div>
+          <div class="art-card"><div><strong>Request Summary</strong><span>${escapeHtml(text)}</span></div><span class="art-tag ok">Complete</span></div>
           <div class="art-card"><div><strong>Prepared Action</strong><span>Drafted cleanly in your team's tone with sources verified</span></div><span class="art-tag">Ready</span></div>
         `
       }
@@ -185,7 +194,7 @@
     // Phase 1: Thinking & Planning (Shader shifts to vibrant violet/cyan)
     setPresence("thinking", "Thinking & planning...");
     reasoningStepsEl.innerHTML = wf.steps
-      .map((s, i) => `<div class="r-step" id="r-step-${i}"><span>${s}</span><span></span></div>`)
+      .map((s, i) => `<div class="r-step" id="r-step-${i}"><span>${escapeHtml(s)}</span><span></span></div>`)
       .join("");
 
     for (let i = 0; i < wf.steps.length; i++) {

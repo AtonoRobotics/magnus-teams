@@ -46,33 +46,34 @@ done
 # `cargo test` does not build. ci/on-strix-beta.sh gives each NAME its own
 # build directory and copies changed files with fresh times, so the programs
 # built here are this checkout's own.
-cargo build --workspace --bins
+cargo build --locked --workspace --bins
 
 # The desktop-screens invariant drives a real Chromium; Strix Beta has
 # Playwright's. Name another with MAGNUS_CHROMIUM.
 if [ -z "${MAGNUS_CHROMIUM:-}" ]; then
-  for c in "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux64/chrome; do
-    [ -x "$c" ] && MAGNUS_CHROMIUM=$c
-  done
+  chromium=$(printf '%s\n' "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux64/chrome | sort -V | tail -n 1 || true)
+  [ -x "$chromium" ] && MAGNUS_CHROMIUM=$chromium
 fi
 [ -n "${MAGNUS_CHROMIUM:-}" ] && export MAGNUS_CHROMIUM
 
-failed=
-for s in $suites; do
-  echo "== acceptance: $s"
-  case $s in
+run_suite() {
+  case $1 in
     # One test at a time: a machine runs only so many computers, and the
     # invariants that start one fail when tests in parallel take every slot.
     # Every file runs: without --no-fail-fast the first failing file stopped
     # the other seven from running at all.
-    invariants) cmd="cargo test -p magnus-invariants --no-fail-fast -- --test-threads=1" ;;
-    evidence) cmd="cargo test -p magnus-invariants --test inv7_verify" ;;
+    invariants) cargo test --locked -p magnus-invariants --no-fail-fast -- --test-threads=1 ;;
+    evidence) cargo test --locked -p magnus-invariants --test inv7_verify ;;
     contracts)
-      export MAGNUS_REQUIRE_CONTRACTS=1
-      cmd="cargo test -p magnus-scratch --test gmail_contract --test calendar_contract --test slack_contract --test google_chat_contract" ;;
-    *) cmd="cargo test -p magnus-scratch --test $s" ;;
+      MAGNUS_REQUIRE_CONTRACTS=1 cargo test --locked -p magnus-scratch --test gmail_contract --test calendar_contract --test slack_contract --test google_chat_contract ;;
+    *) cargo test --locked -p magnus-scratch --test "$1" ;;
   esac
-  $cmd || failed="$failed $s"
+}
+
+failed=
+for s in $suites; do
+  echo "== acceptance: $s"
+  run_suite "$s" || failed="$failed $s"
 done
 [ -z "$failed" ] || { echo "acceptance failed:$failed" >&2; exit 1; }
 echo "acceptance passed: $suites"

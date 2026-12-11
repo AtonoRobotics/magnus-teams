@@ -16,26 +16,46 @@
 set -eu
 [ $# = 2 ] || { echo "usage: release/fetch-build.sh RUN_ID DEST" >&2; exit 2; }
 run=$1 dest=$2
-case $run in *[!0-9]*) echo "RUN_ID: digits only" >&2; exit 2 ;; esac
+case $run in '' | *[!0-9]*) echo "RUN_ID: digits only" >&2; exit 2 ;; esac
 STRIX_BETA_LAN_HOST_KEY_ALIAS=strix-beta
 export STRIX_BETA_LAN_HOST_KEY_ALIAS
 read -r host host_key_alias <<EOF
 $(sh "$(dirname "$0")/../ci/strix-beta-host.sh")
 EOF
 echo "fetching from $host" >&2
-ssh_="ssh -o BatchMode=yes -o ConnectTimeout=15 -o HostKeyAlias=$host_key_alias"
+ssh_="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o HostKeyAlias=$host_key_alias"
 src=magnus-teams-release/$run
-mkdir -p "$dest"
-rsync -a -e "$ssh_" "$host:$src/programs" "$host:$src/dist" "$host:$src/brokered" "$dest/" >&2
-h=$($ssh_ "$host" "cat $src/image-hash")
-case $h in ????????????????) ;; *) echo "bad image hash from the build: $h" >&2; exit 3 ;; esac
+rm -rf "$dest" && mkdir -p "$dest"
+rsync -a -e "$ssh_" "$host:$src/programs" "$host:$src/dist" "$host:$src/brokered" "$host:$src/commit" "$host:$src/SHA256SUMS" "$dest/" >&2
+if $ssh_ -- "$host" "[ -d $src/browser_node_modules ]" </dev/null 2>/dev/null; then
+  rsync -a -e "$ssh_" "$host:$src/browser_node_modules" "$dest/" >&2
+fi
+h=$($ssh_ -- "$host" "cat $src/image-hash")
+case $h in '' | *[!0-9a-f]*) echo "bad image hash from the build: $h" >&2; exit 3 ;; esac
+[ "${#h}" -eq 16 ] || { echo "bad image hash from the build: $h" >&2; exit 3; }
+if head_sha=$(git rev-parse HEAD 2>/dev/null); then
+  got_commit=$(tr -d ' \n' < "$dest/commit")
+  [ "$got_commit" = "$head_sha" ] || { echo "build commit mismatch: got $got_commit, expected $head_sha" >&2; exit 3; }
+fi
 store=${MAGNUS_SANDBOX_STORE:-$HOME/magnus-ci/sandbox}
-if [ ! -f "$store/$h/rootfs.ext4" ] || [ ! -f "$store/$h/computer.ext4" ]; then
-  rm -rf "$store/$h.part" && mkdir -p "$store/$h.part"
-  rsync -a --sparse -e "$ssh_" "$host:$src/image/vmlinux" "$host:$src/image/rootfs.ext4" "$host:$src/image/computer.ext4" "$store/$h.part/" >&2
-  mv -T "$store/$h.part" "$store/$h"
+mkdir -p "$store"
+exec 9> "$store/.lock"
+flock 9
+part=
+trap 'rm -rf "${part:-}"' EXIT HUP INT TERM
+if [ ! -f "$store/$h/vmlinux" ] || [ ! -f "$store/$h/rootfs.ext4" ] || [ ! -f "$store/$h/computer.ext4" ]; then
+  part=$(mktemp -d "$store/.$h.XXXXXX")
+  rsync -a --sparse -e "$ssh_" "$host:$src/image/vmlinux" "$host:$src/image/rootfs.ext4" "$host:$src/image/computer.ext4" "$part/" >&2
+  rm -rf "$store/$h"
+  mv -T "$part" "$store/$h"
+  part=
 fi
 touch "$store/$h"
+ln -s "$store/$h" "$dest/image"
+(cd "$dest" && sha256sum -c SHA256SUMS >/dev/null)
+rm -f "$dest/image"
 # The store keeps this image and the one before it, as sandbox/image.sh does.
-ls -dt "$store"/????????????????/ | tail -n +3 | xargs -r rm -rf
+{ ls -dt "$store"/????????????????/ 2>/dev/null || true; } | tail -n +3 | while IFS= read -r old; do
+  [ -n "$old" ] && rm -rf -- "$old"
+done
 echo "$store/$h"

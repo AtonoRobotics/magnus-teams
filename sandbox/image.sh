@@ -25,12 +25,16 @@ d="$store/$h"
 mkdir -p "$store"
 exec 9> "$store/.lock"
 flock 9
-if [ ! -f "$d/rootfs.ext4" ] || [ ! -f "$d/computer.ext4" ]; then
+trap 'rm -rf "$d.part"' EXIT HUP INT TERM
+if [ ! -f "$d/vmlinux" ] || [ ! -f "$d/rootfs.ext4" ] || [ ! -f "$d/computer.ext4" ]; then
   rm -rf sandbox/out "$d.part" && mkdir -p "$d.part" && ln -s "$d.part" sandbox/out
   sandbox/build.sh >&2
   rm -rf "$d" && mv "$d.part" "$d"
 fi
+trap - EXIT HUP INT TERM
 touch "$d"
-ls -dt "$store"/????????????????/ | tail -n +$((keep + 1)) | xargs -r rm -rf
+{ ls -dt "$store"/????????????????/ 2>/dev/null || true; } | tail -n +$((keep + 1)) | while IFS= read -r old; do
+  [ -n "$old" ] && rm -rf -- "$old"
+done
 rm -rf sandbox/out && ln -s "$d" sandbox/out
 echo "$d"

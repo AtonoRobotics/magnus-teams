@@ -31,8 +31,13 @@ MIN_FREE_GB=200
 MAX_RUN_HOURS=12
 MAX_TARGET_GB=40
 current=${1:?usage: strix-gc.sh CURRENT_NAME}
+case $current in
+  '' | [.-]* | *[!A-Za-z0-9._-]*) echo "CURRENT_NAME: start with letter or digit, then letters, digits, dot, dash, underscore" >&2; exit 2 ;;
+esac
 root=${STRIX_GC_ROOT:-$HOME/magnus-teams-ci}
 mkdir -p "$root/.used" "$root/.running" "$root/targets"
+exec 9> "$root/.gc.lock"
+flock 9
 
 now=$(date +%s)
 # When NAME was last used, in seconds since the epoch: its stamp, or for a
@@ -58,16 +63,17 @@ remove() {
 
 # Every NAME, idle ones only, least recently used first.
 idle=$(
-  { ls -1 "$root/targets"; ls -1 "$root"; } 2>/dev/null | sort -u | while read -r n; do
+  { ls -1 "$root/targets"; ls -1 "$root"; } 2>/dev/null | sort -u | while IFS= read -r n; do
     # Not NAMEs: the build directories, the sandbox images (sandbox/image.sh
     # keeps its own newest four) and the shared image from before them.
-    case $n in targets | sandbox-images | sandbox-out | *.bundle | "$current") continue ;; esac
+    case $n in targets | sandbox-images | sandbox-out | *.bundle | "$current" | '' | [.-]* | *[!A-Za-z0-9._-]*) continue ;; esac
     [ -d "$root/$n" ] || [ -d "$root/targets/$n" ] || continue
     running "$n" && continue
     echo "$(last_used "$n") $n"
   done | sort -n | cut -d' ' -f2
 )
-for n in $idle; do
+printf '%s\n' "$idle" | while IFS= read -r n; do
+  [ -n "$n" ] || continue
   if [ $((now - $(last_used "$n"))) -ge $((KEEP_IDLE_HOURS * 3600)) ] || [ "$(free_gb)" -lt "$MIN_FREE_GB" ]; then
     remove "$n"
   fi
@@ -90,8 +96,10 @@ if [ -n "${STRIX_GC_PG:-}" ]; then
   done
   if [ $busy = 0 ]; then
     psql=${STRIX_GC_PSQL:-psql}
-    $psql "$STRIX_GC_PG" -Atqc "select datname from pg_database where not datistemplate and datname <> 'postgres'" | while read -r d; do
-      [ -n "$d" ] && $psql "$STRIX_GC_PG" -qc "drop database \"$d\" with (force)" >/dev/null && echo "strix-gc: dropped test database $d" >&2
+    "$psql" "$STRIX_GC_PG" -Atqc "select datname from pg_database where not datistemplate and datname <> 'postgres'" | while IFS= read -r d; do
+      [ -n "$d" ] || continue
+      escaped=$(printf '%s' "$d" | sed 's/"/""/g')
+      "$psql" "$STRIX_GC_PG" -qc "drop database \"$escaped\" with (force)" >/dev/null && echo "strix-gc: dropped test database $d" >&2
     done
   fi
 fi

@@ -10,14 +10,31 @@
 # packages), brokered/ (the connectors' server images), image (a link to
 # the directory of the sandbox image and the computer's, computer.ext4) and image-hash. Keeps the last three runs.
 set -eu
-run=$1 image=$2 brokered=$3
-case $run in *[!0-9]*) echo "RUN_ID: digits only" >&2; exit 2 ;; esac
+run=${1:?usage: release/hand-over.sh RUN_ID IMAGE_DIR BROKERED_DIR} image=${2:?} brokered=${3:?}
+case $run in '' | *[!0-9]*) echo "RUN_ID: digits only" >&2; exit 2 ;; esac
+image_abs=$(readlink -f "$image")
+[ -d "$image_abs" ] || { echo "IMAGE_DIR does not exist: $image" >&2; exit 2; }
 root=$HOME/magnus-teams-release
 out=$root/$run
-rm -rf "$out" && mkdir -p "$out/programs" "$out/brokered"
-while read -r p; do cp "target/release/$p" "$out/programs/"; done < release/server-programs
-cp -r dist "$out/dist"
-cp "$brokered"/*.cpio "$out/brokered/"
-ln -s "$image" "$out/image"
-basename "$image" > "$out/image-hash"
-ls -dt "$root"/*/ | tail -n +4 | xargs -r rm -rf
+mkdir -p "$root"
+tmp=$(mktemp -d "$root/.tmp-$run.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+mkdir -p "$tmp/programs" "$tmp/brokered"
+while IFS= read -r p || [ -n "$p" ]; do
+  [ -n "$p" ] || continue
+  cp "target/release/$p" "$tmp/programs/"
+done < release/server-programs
+cp -r dist "$tmp/dist"
+cp "$brokered"/*.cpio "$tmp/brokered/"
+if [ -d browser/node_modules ]; then
+  cp -a browser/node_modules "$tmp/browser_node_modules"
+fi
+ln -s "$image_abs" "$tmp/image"
+basename "$image_abs" > "$tmp/image-hash"
+git rev-parse HEAD > "$tmp/commit"
+(cd "$tmp" && sha256sum programs/* dist/* brokered/*.cpio image/vmlinux image/rootfs.ext4 image/computer.ext4 > SHA256SUMS)
+rm -rf "$out" && mv -T "$tmp" "$out"
+trap - EXIT HUP INT TERM
+{ ls -dt "$root"/*/ 2>/dev/null || true; } | tail -n +4 | while IFS= read -r old; do
+  [ -n "$old" ] && rm -rf -- "$old"
+done

@@ -25,17 +25,34 @@
 set -euo pipefail
 config=$1 version=$2 notes=$3 programs=${4:-target/release}
 cd "$(dirname "$0")/.."
-mapfile -t bins < <(sed "s#^#$programs/#" release/server-programs)
+bins=()
+while IFS= read -r p || [ -n "$p" ]; do
+  [ -n "$p" ] || continue
+  bins+=("$programs/$p")
+done < release/server-programs
 
 # The settings this needs, with the server's own defaults.
-read -r listen updates minutes automatic kernel rootfs < <(python3 -I - "$config" <<'EOF'
+mapfile -d '' -t cfg_vals < <(python3 -I - "$config" <<'EOF'
 import sys, tomllib, os
 c = tomllib.load(open(sys.argv[1], "rb"))
 a, u, s = c["server"], c.get("updates", {}), c["sandbox"]
-print(a["listen"], u.get("dir") or os.path.join(a["state_dir"], "updates"), u.get("check_minutes", 60),
-      str(u.get("automatic", True)).lower(), s["kernel_image"], s["rootfs"])
+for v in (
+    a["listen"],
+    u.get("dir") or os.path.join(a["state_dir"], "updates"),
+    str(u.get("check_minutes", 60)),
+    str(u.get("automatic", True)).lower(),
+    s["kernel_image"],
+    s["rootfs"],
+):
+    sys.stdout.buffer.write(str(v).encode("utf-8") + b"\0")
 EOF
 )
+listen=${cfg_vals[0]}
+updates=${cfg_vals[1]}
+minutes=${cfg_vals[2]}
+automatic=${cfg_vals[3]}
+kernel=${cfg_vals[4]}
+rootfs=${cfg_vals[5]}
 install=$(dirname "$kernel")
 [ "$(dirname "$rootfs")" = "$install" ] && [ -f "$install/VERSION" ] ||
   { echo "the config's [sandbox] kernel_image and rootfs must name files in the install directory (with its VERSION): $kernel, $rootfs" >&2; exit 2; }
@@ -43,7 +60,7 @@ own="$(dirname "$install")/sandbox"
 
 admin="$(dirname "$config")/admin-url"
 if [ -r "$admin" ]; then
-  "$programs/magnus" migrate --config "$config" --admin-url "$(cat "$admin")"
+  "$programs/magnus" migrate --config "$config" --admin-url-file "$admin"
 else
   echo "::warning::no $admin: the log's tables were not migrated"
 fi
@@ -58,17 +75,27 @@ fi
 if [ -n "${MAGNUS_IMAGE:-}" ]; then
   image=$MAGNUS_IMAGE
 else
-  [ -d browser/node_modules ] || npm ci --prefix browser
+  browser_lock=$(sha256sum browser/package-lock.json | cut -d' ' -f1)
+  if [ ! -d browser/node_modules ] || [ "$(cat browser/node_modules/.lock-sha 2>/dev/null || true)" != "$browser_lock" ]; then
+    npm ci --prefix browser --ignore-scripts --no-audit --no-fund
+    printf '%s\n' "$browser_lock" > browser/node_modules/.lock-sha
+  fi
   image=$(sandbox/image.sh)
 fi
 h=$(basename "$image")
-if [ ! -f "$own/$h/rootfs.ext4" ] || [ ! -f "$own/$h/computer.ext4" ]; then
-  rm -rf "$own/$h.part" && mkdir -p "$own/$h.part"
-  cp --sparse=always "$image/vmlinux" "$image/rootfs.ext4" "$image/computer.ext4" "$own/$h.part/"
-  mv -T "$own/$h.part" "$own/$h"
+mkdir -p "$own"
+img_part=
+links=
+cleanup() { rm -rf "${img_part:-}" "${links:-}"; }
+trap cleanup EXIT HUP INT TERM
+if [ ! -f "$own/$h/vmlinux" ] || [ ! -f "$own/$h/rootfs.ext4" ] || [ ! -f "$own/$h/computer.ext4" ]; then
+  img_part=$(mktemp -d "$own/.$h.XXXXXX")
+  cp --sparse=always "$image/vmlinux" "$image/rootfs.ext4" "$image/computer.ext4" "$img_part/"
+  rm -rf "$own/$h"
+  mv -T "$img_part" "$own/$h"
+  img_part=
 fi
 links=$(mktemp -d)
-trap 'rm -rf "$links"' EXIT
 ln -s "../sandbox/$h/vmlinux" "$links/$(basename "$kernel")"
 ln -s "../sandbox/$h/rootfs.ext4" "$links/$(basename "$rootfs")"
 # The computer's base image (decisions/2026-11-13-minimal-computer-image.md),
@@ -94,7 +121,10 @@ mkdir -p "$images"
 if [ -n "${MAGNUS_BROKERED_IMAGES:-}" ]; then
   cp "$MAGNUS_BROKERED_IMAGES"/*.cpio "$images/"
 else
-  while read -r p; do brokered/build.sh "$p" "$images" > /dev/null; done < release/brokered-images
+  while IFS= read -r p || [ -n "$p" ]; do
+    [ -n "$p" ] || continue
+    brokered/build.sh "$p" "$images" > /dev/null
+  done < release/brokered-images
 fi
 python3 -I - "$images" catalog/*.toml <<'EOF'
 import sys, tomllib, os
@@ -104,7 +134,14 @@ for f in sys.argv[2:]:
         sys.exit(f"{f} names the server image {m['endpoint']}, which this checkout does not build (release/brokered-images)")
 EOF
 
-npm ci --prefix browser --omit=dev
+browser_lock=$(sha256sum browser/package-lock.json | cut -d' ' -f1)
+if [ -n "${MAGNUS_BROWSER_MODULES:-}" ] && [ -d "$MAGNUS_BROWSER_MODULES" ] && [ "$(cat "$MAGNUS_BROWSER_MODULES/.lock-sha" 2>/dev/null || true)" = "$browser_lock" ]; then
+  rm -rf browser/node_modules
+  cp -a "$MAGNUS_BROWSER_MODULES" browser/node_modules
+else
+  npm ci --prefix browser --omit=dev --ignore-scripts --no-audit --no-fund
+  printf '%s\n' "$browser_lock" > browser/node_modules/.lock-sha
+fi
 # The browser's jail needs root, which the server's own update does not
 # have: `magnus check` refuses a release on a machine without it.
 if ! /usr/local/lib/magnus/bwrap --version > /dev/null 2>&1; then
@@ -114,7 +151,13 @@ fi
 release/publish.sh server "$version" "$updates" "$notes" \
   "${bins[@]}" browser config/install-browser-jail.sh config/install-computerd.sh config/magnus-computerd.service "$images" \
   "$links/$(basename "$kernel")" "$links/$(basename "$rootfs")" "$links/computer.ext4" "$links/images.sha256"
-published=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$updates/server/latest.json")
+channel=${MAGNUS_CHANNEL:-production}
+case $channel in
+  production) latest_manifest="$updates/server/latest.json" ;;
+  test | development) latest_manifest="$updates/server/$channel/latest.json" ;;
+  *) echo "no channel $channel: production, test or development" >&2; exit 2 ;;
+esac
+published=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$latest_manifest")
 [ "$published" = "$version" ] || exit 0
 if [ "$automatic" != true ] || [ "$minutes" = 0 ]; then
   echo "::warning::the server does not look for releases by itself: install $version from the app"
@@ -124,14 +167,21 @@ fi
 # A look every `check_minutes`, a minute for running tasks' current step,
 # and the start.
 deadline=$(( $(date +%s) + (minutes + 3) * 60 ))
-until [ "$(curl -fsS "http://$listen/v1/version" 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])' 2>/dev/null)" = "$version" ]; do
+until [ "$(curl -fsS --connect-timeout 5 --max-time 15 "http://$listen/v1/version" 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])' 2>/dev/null)" = "$version" ]; do
   [ "$(date +%s)" -lt "$deadline" ] || { echo "the server did not start $version within $((minutes + 3)) minutes" >&2; exit 1; }
   sleep 10
 done
 echo "the server runs $version, with the sandbox image $h"
 
 # Images neither the running release nor the one kept for rollback uses.
-keep=" $(readlink -f "$kernel" | xargs -r dirname) $(readlink -f "$install.prev/$(basename "$kernel")" 2>/dev/null | xargs -r dirname) "
-for d in "$own"/*; do
-  case $keep in *" $d "*) ;; *) rm -rf "$d" ;; esac
-done
+keep_cur=$(dirname "$(readlink -f "$kernel")")
+keep_prev=
+if [ -e "$install.prev/$(basename "$kernel")" ]; then
+  keep_prev=$(dirname "$(readlink -f "$install.prev/$(basename "$kernel")")")
+fi
+if [ -n "$keep_cur" ]; then
+  for d in "$own"/*; do
+    [ -d "$d" ] || continue
+    [ "$d" = "$keep_cur" ] || [ "$d" = "$keep_prev" ] || rm -rf -- "$d"
+  done
+fi

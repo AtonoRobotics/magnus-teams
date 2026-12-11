@@ -18,13 +18,16 @@ need=${MAGNUS_CI_FREE_GB:-25}
 short=0
 for d in "$@"; do
   # Available kilobytes, and the filesystem's mount point.
-  set -- $(df -Pk "$d" | awk 'NR == 2 { print $4, $6 }')
-  free=$(( $1 / 1048576 ))
+  line=$(df -Pk "$d" | awk 'NR == 2 { print $4 "\t" $6 }')
+  avail=${line%%	*}
+  mount=${line#*	}
+  [ -n "$avail" ] || { echo "::error::failed to read free disk on $d" >&2; short=1; continue; }
+  free=$(( avail / 1048576 ))
   if [ "$free" -lt "$need" ]; then
-    echo "::error::$free GB free on $2 ($d); a run needs $need GB. Clear what earlier runs left (release/ci-clean.sh, docker system df) before running again." >&2
+    echo "::error::$free GB free on $mount ($d); a run needs $need GB. Clear what earlier runs left (release/ci-clean.sh, docker system df) before running again." >&2
     short=1
   else
-    echo "$free GB free on $2 ($d); a run needs $need GB"
+    echo "$free GB free on $mount ($d); a run needs $need GB"
   fi
 done
 exit "$short"

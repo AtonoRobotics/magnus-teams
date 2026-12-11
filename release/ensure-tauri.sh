@@ -6,10 +6,11 @@
 # before any test (build-box-beta, 2026-11-05, master run 41942081672).
 set -eu
 bindir=${CARGO_HOME:-$HOME/.cargo}/bin
+version=${MAGNUS_TAURI_CLI_VERSION:-^2}
 mkdir -p "$bindir"
 export PATH="$bindir:$PATH"
 if ! cargo tauri --version >/dev/null 2>&1; then
-  cargo install tauri-cli --version "^2" --locked
+  cargo install tauri-cli --version "$version" --locked
 fi
 cargo tauri --version >/dev/null
 printf '%s\n' "$bindir"

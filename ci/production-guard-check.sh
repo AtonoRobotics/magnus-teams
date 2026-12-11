@@ -64,7 +64,19 @@ EOF" \
   "make -j4 check-all" \
   "just build" \
   "just --justfile ci.just ci" \
-  "sh ci/acceptance.sh autonomy"; do
+  "sh ci/acceptance.sh autonomy" \
+  "ci/fast.sh" \
+  "sh ci/fast.sh checks" \
+  "sandbox/build.sh" \
+  "sandbox/image.sh" \
+  "brokered/build.sh" \
+  "release/ensure-tauri.sh" \
+  "ci/ratchet.sh clippy-desktop" \
+  "ci/ratchet.sh \"clippy\"" \
+  "cargo install tauri-cli" \
+  "sudo -u samuel cargo build" \
+  "env -C /tmp cargo test" \
+  "timeout -s KILL 60 cargo test"; do
   check deny "$here" "$c"
   check allow "not-$here" "$c"
 done

@@ -55,7 +55,7 @@ kept "$r" current
 # Leftover test databases go only when no NAME is running, and postgres stays.
 cat > "$t/psql" <<'P'
 #!/bin/sh
-case "$*" in *"select datname"*) printf 'a_1\nt_2\n' ;; *drop*) echo "$*" >> "$PSQL_LOG" ;; esac
+case "$*" in *"select datname"*) printf 'a_1\na"b\nt_2\n' ;; *drop*) echo "$*" >> "$PSQL_LOG" ;; esac
 P
 chmod +x "$t/psql"
 r=$t/db; mkdir -p "$r/.running"; name "$r" current "1 hour ago"; name "$r" other "1 hour ago"
@@ -64,8 +64,17 @@ PSQL_LOG=$t/drops STRIX_GC_PG=pg STRIX_GC_PSQL=$t/psql STRIX_GC_ROOT=$r STRIX_GC
 [ ! -s "$t/drops" ] || { echo "FAIL: databases dropped while a NAME runs"; fail=1; }
 rm "$r/.running/other"
 PSQL_LOG=$t/drops STRIX_GC_PG=pg STRIX_GC_PSQL=$t/psql STRIX_GC_ROOT=$r STRIX_GC_FREE_GB=$t/free-big STRIX_GC_TARGET_GB=$t/size-big sh "$here/strix-gc.sh" current 2>/dev/null
-[ "$(grep -c 'drop database' "$t/drops" 2>/dev/null)" = 2 ] || { echo "FAIL: leftover databases should be dropped"; fail=1; }
+[ "$(grep -c 'drop database' "$t/drops" 2>/dev/null)" = 3 ] || { echo "FAIL: leftover databases should be dropped"; fail=1; }
+grep -qF 'drop database "a""b"' "$t/drops" 2>/dev/null || { echo "FAIL: embedded quote in datname was not escaped"; fail=1; }
 grep -q '"postgres"' "$t/drops" 2>/dev/null && { echo "FAIL: postgres was dropped"; fail=1; }
+
+# Invalid CURRENT_NAME values are refused before mutating anything.
+for bad_name in "." ".." "-rf" "a/b"; do
+  if STRIX_GC_ROOT=$t/bad sh "$here/strix-gc.sh" "$bad_name" >/dev/null 2>&1; then
+    echo "FAIL: invalid CURRENT_NAME '$bad_name' accepted"
+    fail=1
+  fi
+done
 
 [ $fail = 0 ] && echo "strix-gc-check: ok"
 exit $fail

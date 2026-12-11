@@ -65,7 +65,7 @@ print(json.dumps(b) if len(b) > 1 else "")')
     return 0
   fi
   code=$(printf '%s' "$body" |
-    curl -sS -o /dev/null -w '%{http_code}' --unix-socket "$socket" -X PUT -H 'Content-Type: application/json' \
+    curl -sS --connect-timeout 5 --max-time 30 -o /dev/null -w '%{http_code}' --unix-socket "$socket" -X PUT -H 'Content-Type: application/json' \
       --data-binary @- "http://server/v1/admin/registrations/$provider") || code=000
   id_var=${prefix}_CLIENT_ID secret_var=${prefix}_CLIENT_SECRET
   what="client ID $([ -n "${!id_var:-}" ] && echo provisioned || echo "from the catalog")"
@@ -84,6 +84,9 @@ provision vercel VERCEL
 provision slack SLACK
 provision asana ASANA
 provision shopify SHOPIFY
+provision stripe STRIPE
+provision xero XERO
+provision quickbooks QUICKBOOKS
 
 # The repository's other Google client and Microsoft's tenant, compared
 # only, so a mismatch is seen: the catalog's Google client is a desktop one.

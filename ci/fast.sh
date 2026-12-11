@@ -80,12 +80,17 @@ check sh ci/toolchain-check.sh
 check sh ci/egress-check.sh
 check sh ci/sandbox-image-check.sh
 check sh ci/strix-beta-host-check.sh
+check sh ci/release-scripts-check.sh
 check sh ci/no-scripts.sh
 check python3 -I sandbox/desktop/test_desktop.py
 check python3 -I sandbox/test_images.py
 check python3 -I voice/test_voice.py
 # The browser checks drive Chrome with playwright-core (artifact-editor-check.mjs).
-[ -d browser/node_modules ] || check sh -c 'cd browser && npm ci --no-audit --no-fund'
+browser_lock=$(sha256sum browser/package-lock.json | cut -d' ' -f1)
+if [ ! -d browser/node_modules ] || [ "$(cat browser/node_modules/.lock-sha 2>/dev/null || true)" != "$browser_lock" ]; then
+  check npm ci --prefix browser --ignore-scripts --no-audit --no-fund
+  printf '%s\n' "$browser_lock" > browser/node_modules/.lock-sha
+fi
 for f in desktop/tests/*-check.mjs; do
   check node "$f"
 done
@@ -93,7 +98,7 @@ check sh ci/ratchet.sh size
 check sh ci/ratchet.sh retired
 check sh ci/ratchet.sh tokens
 check sh ci/ratchet.sh clippy
-check cargo test --workspace --lib --bins
+check cargo test --locked --workspace --lib --bins
 if [ "$part" = all ]; then
   desktop
 fi

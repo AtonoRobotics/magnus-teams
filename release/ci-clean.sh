@@ -41,8 +41,8 @@ age=${MAGNUS_CLEAN_AGE:-10800}
 decide() {
   seen=$1 now=$2
   touch "$seen"
-  next="$seen.next"
-  : > "$next"
+  next=$(mktemp "${seen}.XXXXXX")
+  trap 'rm -f "$next"' EXIT HUP INT TERM
   # `read` returns failure at the last line when it has no newline. The
   # decision test writes its names that way; dropping the line kept a realm
   # that was old enough to delete (run 41929170386).
@@ -57,6 +57,7 @@ decide() {
     fi
   done
   mv "$next" "$seen"
+  trap - EXIT HUP INT TERM
 }
 
 # Whether a running process's program or working directory is under $1.
@@ -83,10 +84,13 @@ extractions_due() {
 
 clear_extractions() {
   n=0
-  for d in $(extractions_due /tmp "$now"); do
-    rm -rf "$d" && n=$((n + 1))
-  done
-  echo "AppImage extractions: removed $n unpacked $((age / 3600))h or more ago"
+  extractions_due /tmp "$now" | {
+    while IFS= read -r d; do
+      [ -n "$d" ] || continue
+      rm -rf "$d" && n=$((n + 1))
+    done
+    echo "AppImage extractions: removed $n unpacked $((age / 3600))h or more ago"
+  }
 }
 
 clear_build_cache() {
@@ -109,37 +113,54 @@ seen=${MAGNUS_CLEAN_SEEN:-$HOME/magnus-ci/keycloak-realms-seen}
 mkdir -p "$(dirname "$seen")"
 
 # The test Keycloak's admin, as the tests sign in (tests/scratch/src/keycloak.rs).
-token=$(curl -sf --max-time 20 "$kc/realms/master/protocol/openid-connect/token" \
-  -d grant_type=password -d client_id=admin-cli \
-  --data-urlencode "username=${MAGNUS_TEST_KEYCLOAK_ADMIN:-admin}" \
-  --data-urlencode "password=${MAGNUS_TEST_KEYCLOAK_PASSWORD:-magnus_dev}" |
+token=$(PW="${MAGNUS_TEST_KEYCLOAK_PASSWORD:-magnus_dev}" python3 -I -c \
+  'import json, os; print("data-urlencode = " + json.dumps("password=" + os.environ["PW"]))' |
+  curl -sf --max-time 20 -K - \
+    -d grant_type=password -d client_id=admin-cli \
+    --data-urlencode "username=${MAGNUS_TEST_KEYCLOAK_ADMIN:-admin}" \
+    "$kc/realms/master/protocol/openid-connect/token" |
   python3 -I -c 'import json, sys; print(json.load(sys.stdin)["access_token"])' 2>/dev/null) || token=""
 if [ -n "$token" ]; then
-  names=$(curl -sf --max-time 60 -H "Authorization: Bearer $token" "$kc/admin/realms?briefRepresentation=true" |
+  hdr=$(TOK="$token" python3 -I -c 'import json, os; print("header = " + json.dumps("Authorization: Bearer " + os.environ["TOK"]))')
+  names=$(printf '%s\n' "$hdr" | curl -sf --max-time 60 -K - "$kc/admin/realms?briefRepresentation=true" |
     python3 -I -c 'import json, sys; print("\n".join(r["realm"] for r in json.load(sys.stdin)))' 2>/dev/null) || names=""
-  n=0
-  for realm in $(printf '%s\n' "$names" | decide "$seen" "$now"); do
-    curl -sf --max-time 60 -X DELETE -H "Authorization: Bearer $token" "$kc/admin/realms/$realm" >/dev/null && n=$((n + 1))
-  done
-  echo "test Keycloak: deleted $n test realms left for $((age / 3600))h or more; $(wc -l < "$seen") newer ones kept"
+  deleted=$(printf '%s\n' "$names" | decide "$seen" "$now" | {
+    n=0
+    while IFS= read -r realm; do
+      [ -n "$realm" ] || continue
+      printf '%s\n' "$hdr" | curl -sf --max-time 60 -K - -X DELETE "$kc/admin/realms/$realm" >/dev/null && n=$((n + 1))
+    done
+    echo "$n"
+  })
+  echo "test Keycloak: deleted $deleted test realms left for $((age / 3600))h or more; $(wc -l < "$seen") newer ones kept"
 else
   echo "test Keycloak: not answering its admin, nothing deleted"
 fi
 
 kc_id=$(docker inspect -f '{{.Id}}' magnus-claude-kc 2>/dev/null) || kc_id=""
-n=0
 if [ -n "$kc_id" ]; then
-  for c in $(docker ps -q --no-trunc); do
-    set -- $(docker inspect -f '{{.Path}} {{.HostConfig.NetworkMode}} {{.Created}}' "$c" 2>/dev/null) || continue
-    [ "${1:-}" = /mail-sink ] || continue
-    case ${2:-} in "container:$kc_id" | container:magnus-claude-kc) ;; *) continue ;; esac
-    created=$(date -d "${3:-}" +%s 2>/dev/null) || continue
-    if [ $((now - created)) -ge "$age" ]; then
-      docker rm -f "$c" >/dev/null 2>&1 && n=$((n + 1))
-    fi
-  done
+  stopped=$(docker ps -q --no-trunc 2>/dev/null | {
+    n=0
+    while IFS= read -r c; do
+      [ -n "$c" ] || continue
+      line=$(docker inspect -f '{{.Path}}|{{.HostConfig.NetworkMode}}|{{.Created}}' "$c" 2>/dev/null) || continue
+      path=${line%%|*}
+      rest=${line#*|}
+      net=${rest%%|*}
+      c_created=${rest#*|}
+      [ "$path" = /mail-sink ] || continue
+      case $net in "container:$kc_id" | container:magnus-claude-kc) ;; *) continue ;; esac
+      created=$(date -d "$c_created" +%s 2>/dev/null) || continue
+      if [ $((now - created)) -ge "$age" ]; then
+        docker rm -f "$c" >/dev/null 2>&1 && n=$((n + 1))
+      fi
+    done
+    echo "$n"
+  })
+else
+  stopped=0
 fi
-echo "mail sinks: stopped $n left for $((age / 3600))h or more"
+echo "mail sinks: stopped $stopped left for $((age / 3600))h or more"
 clear_extractions
 clear_build_cache
 exit 0
