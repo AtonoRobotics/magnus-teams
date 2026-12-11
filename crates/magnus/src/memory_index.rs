@@ -49,6 +49,10 @@ const NEGATIONS: &[&str] = &[
     "shouldnt", "wouldnt", "longer",
 ];
 
+pub(crate) fn negation_count(s: &str) -> usize {
+    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).filter(|w| NEGATIONS.contains(&w.as_str())).count()
+}
+
 /// Whether `fact` repeats `existing`: the same words whatever the case,
 /// spacing or punctuation, at any length, or a near duplicate when long
 /// enough for word overlap to mean anything. A fact that says no where the
@@ -56,9 +60,8 @@ const NEGATIONS: &[&str] = &[
 /// "The person never wants ..." corrects "The person wants ...".
 pub fn same_fact(fact: &str, existing: &str) -> bool {
     let words = |s: &str| s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();
-    let negations = |w: &[String]| w.iter().filter(|w| NEGATIONS.contains(&w.as_str())).count();
     let (a, b) = (words(fact), words(existing));
-    !a.is_empty() && (a == b || (a.len() >= 4 && negations(&a) == negations(&b) && token_overlap_similarity(fact, existing) >= DEDUP_TOKEN_OVERLAP_THRESHOLD))
+    !a.is_empty() && (a == b || (a.len() >= 4 && negation_count(fact) == negation_count(existing) && token_overlap_similarity(fact, existing) >= DEDUP_TOKEN_OVERLAP_THRESHOLD))
 }
 
 /// Why `fact` may not be remembered, if it may not: memory keeps short
@@ -149,8 +152,40 @@ impl Kernel {
                 "kernel".to_string(),
             ),
         };
+        let trimmed_fact = f.fact.trim();
         let known = self.remembered(f.person, |_| true).await?;
-        let same: Vec<&Remembered> = known.iter().filter(|m| says_the_same(&f, m)).collect();
+        let mut same: Vec<&Remembered> = known.iter().filter(|m| says_the_same(&f, m)).collect();
+
+        let fact_words = trimmed_fact.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count();
+        let semantic_emb = if !f.answers_topic && self.cfg.knowledge.embeddings.is_some() && fact_words >= crate::retrieval::SEMANTIC_DEDUP_MIN_WORDS {
+            self.embed_vec(crate::spend::allowance::Owner::Person(f.person.to_string()), trimmed_fact).await.unwrap_or_else(|e| {
+                tracing::warn!("embed fact for semantic dedup: {e:#}");
+                None
+            })
+        } else {
+            None
+        };
+        if let Some(emb) = semantic_emb.as_ref().filter(|_| !known.is_empty()) {
+            let live_seqs: Vec<i64> = known.iter().map(|m| m.entry.seq).collect();
+            match self.recall.nearest_memory_neighbors(f.person, &live_seqs, emb, 5).await {
+                Ok(neighbors) => {
+                    let new_neg = negation_count(trimmed_fact);
+                    for (seq, sim) in neighbors {
+                        if sim < crate::retrieval::SEMANTIC_DEDUP_COSINE_THRESHOLD {
+                            continue;
+                        }
+                        let Some(m) = known.iter().find(|k| k.entry.seq == seq) else {
+                            continue;
+                        };
+                        if negation_count(&m.fact) == new_neg && !same.iter().any(|existing| existing.entry.id == m.entry.id) {
+                            same.push(m);
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!("semantic dedup neighbor lookup: {e:#}"),
+            }
+        }
+
         // A copy stands in for this one unless it is strictly less clean:
         // one tainted in another way (private where this one read a page)
         // is kept as it is, so no copy loses a label to a later write.
@@ -159,9 +194,15 @@ impl Kernel {
             return Ok(Filed::Known(kept.entry.id.clone()));
         }
         let id = new_id("mem");
+        if let Some(emb) = semantic_emb {
+            self.recall.stash_pending_embedding(&id, emb);
+        }
         let topic = f.topic.map(str::trim).filter(|t| !t.is_empty()).map(String::from);
-        let payload = MemoryPayload { id: id.clone(), person: f.person.into(), run, fact: f.fact.trim().into(), topic, label, sources, by };
-        self.emit(&actor, Ev::Memory(payload)).await?;
+        let payload = MemoryPayload { id: id.clone(), person: f.person.into(), run, fact: trimmed_fact.into(), topic, label, sources, by };
+        if let Err(e) = self.emit(&actor, Ev::Memory(payload)).await {
+            let _ = self.recall.take_pending_embedding(&id);
+            return Err(e);
+        }
         for old in same {
             if !matches!(self.trash(f.person, false, &old.entry.id).await, Ok(Ok(()))) {
                 tracing::warn!("could not put {}'s less clean copy {} of {id} in the trash", f.person, old.entry.id);

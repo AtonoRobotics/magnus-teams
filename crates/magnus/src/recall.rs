@@ -10,19 +10,42 @@ use crate::pg_pool::PgPool;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// Maximum concurrent Postgres connections held by the per-person content recall pool.
 const RECALL_POOL_SIZE: usize = 8;
+const MAX_PENDING_EMBED_STASH: usize = 64;
 
 pub struct Recall {
     reader: String,
     pool: PgPool,
+    pending_emb: Mutex<HashMap<String, crate::retrieval::Embedding>>,
 }
 
 impl Recall {
     pub fn new(url: &str) -> Recall {
         let role = url::Url::parse(url).map(|u| u.username().to_string()).unwrap_or_default();
-        Recall { reader: format!("{role}_person"), pool: PgPool::new(url, RECALL_POOL_SIZE) }
+        Recall { reader: format!("{role}_person"), pool: PgPool::new(url, RECALL_POOL_SIZE), pending_emb: Mutex::new(HashMap::new()) }
+    }
+
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    pub(crate) fn reader(&self) -> &str {
+        &self.reader
+    }
+
+    pub(crate) fn stash_pending_embedding(&self, id: &str, emb: crate::retrieval::Embedding) {
+        let mut guard = self.pending_emb.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= MAX_PENDING_EMBED_STASH {
+            guard.clear();
+        }
+        guard.insert(id.to_string(), emb);
+    }
+
+    pub(crate) fn take_pending_embedding(&self, id: &str) -> Option<crate::retrieval::Embedding> {
+        self.pending_emb.lock().unwrap_or_else(|e| e.into_inner()).remove(id)
     }
 
     /// The content of these events that belongs to `person`, by event seq.

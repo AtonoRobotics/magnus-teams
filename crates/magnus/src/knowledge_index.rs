@@ -109,18 +109,20 @@ impl Index {
         Ok(row.map(|r| r.get::<_, Value>(0)))
     }
 
-    /// Index an entry as it now stands, with what it says. `embedding` is
-    /// its model and vector.
-    async fn put(&self, e: &KnowledgeEntry, says: &Value, embedding: Option<(String, String)>) -> Result<()> {
+    /// Index an entry as it now stands, with what it says.
+    async fn put(&self, e: &KnowledgeEntry, says: &Value, embedding: Option<&crate::retrieval::Embedding>) -> Result<()> {
         let c = self.pool.get().await?;
-        let (model, vector) = embedding.unzip();
+        let (model, dim, vector) = match embedding {
+            Some(emb) => (Some(emb.model.clone()), Some(emb.dim() as i32), Some(emb.pg_literal())),
+            None => (None, None, None),
+        };
         c.execute(
-            "INSERT INTO public.knowledge (id, readers, integrity, entry, version, model, embedding, words)
-             VALUES ($1, $2, $3, $4, $5, $6, $7::text::vector, to_tsvector('simple', $8))
+            "INSERT INTO public.knowledge (id, readers, integrity, entry, version, model, dim, embedding, words)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::vector, to_tsvector('simple', $9))
              ON CONFLICT (id) DO UPDATE SET readers = EXCLUDED.readers, integrity = EXCLUDED.integrity, entry = EXCLUDED.entry,
-                 version = EXCLUDED.version, model = EXCLUDED.model, embedding = EXCLUDED.embedding, words = EXCLUDED.words
+                 version = EXCLUDED.version, model = EXCLUDED.model, dim = EXCLUDED.dim, embedding = EXCLUDED.embedding, words = EXCLUDED.words
              WHERE knowledge.version <= EXCLUDED.version",
-            &[&e.id, &json!(e.readers), &e.integrity, &shown(e, says), &e.version, &model, &vector, &format!("{} {}", e.title, text_of(says))],
+            &[&e.id, &json!(e.readers), &e.integrity, &shown(e, says), &e.version, &model, &dim, &vector, &format!("{} {}", e.title, text_of(says))],
         )
         .await
         .context("index the entry (has `magnus migrate` run since this release was installed?)")?;
@@ -142,45 +144,98 @@ impl Index {
     }
 
     /// The entries these principals may read that best match the query (by
-    /// meaning with an embedding, and by words those not yet embedded; by
-    /// words without), or the latest with no query. Postgres filters them as the reader role.
-    pub(crate) async fn search(&self, principals: &[String], query: &str, embedding: Option<(String, String)>) -> Result<Vec<Value>> {
+    /// hybrid RRF fusion of HNSW vector similarity and GIN full-text search
+    /// when embeddings are configured, or full-text search otherwise).
+    /// Postgres enforces row-level security as the reader role.
+    pub(crate) async fn search(&self, principals: &[String], query: &str, embedding: Option<&crate::retrieval::Embedding>) -> Result<Vec<Value>> {
         let mut c = self.pool.get().await?;
         let tx = c.transaction().await?;
         tx.batch_execute(&format!("SET LOCAL ROLE {}", self.reader)).await?;
         tx.execute("SELECT set_config('magnus.principals', $1, true)", &[&serde_json::to_string(principals)?]).await?;
         let words: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 2).map(String::from).collect();
-        let rows = match embedding {
-            Some((model, v)) => {
-                // An entry not embedded with this model (saved while the
-                // server was down, until the next sync embeds it) is found
-                // by its words, first, as it matched them.
-                let mut rows = match words.is_empty() {
-                    true => vec![],
-                    false => tx
+        let out = match embedding {
+            Some(emb) if !emb.values.is_empty() => {
+                tx.execute(
+                    "SELECT set_config('hnsw.iterative_scan', 'strict_order', true), set_config('hnsw.ef_search', $1, true)",
+                    &[&crate::retrieval::HNSW_EF_SEARCH.to_string()],
+                )
+                .await?;
+                let mut entries: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
+                let lex_ids: Vec<String> = if words.is_empty() {
+                    Vec::new()
+                } else {
+                    let q = words.join(" | ");
+                    let rows = tx
                         .query(
-                            "SELECT entry FROM public.knowledge WHERE model IS DISTINCT FROM $1 AND words @@ to_tsquery('simple', $2) ORDER BY ts_rank(words, to_tsquery('simple', $2)) DESC, version DESC LIMIT $3",
-                            &[&model, &words.join(" | "), &HITS],
+                            "SELECT id, entry FROM public.knowledge WHERE words @@ to_tsquery('simple', $1)
+                             ORDER BY ts_rank_cd(words, to_tsquery('simple', $1)) DESC, version DESC LIMIT $2",
+                            &[&q, &crate::retrieval::MAX_HNSW_CANDIDATES],
                         )
-                        .await?,
+                        .await?;
+                    rows.into_iter()
+                        .map(|r| {
+                            let id: String = r.get(0);
+                            entries.insert(id.clone(), r.get(1));
+                            id
+                        })
+                        .collect()
                 };
-                let room = HITS - rows.len() as i64;
-                rows.extend(tx.query("SELECT entry FROM public.knowledge WHERE model = $1 ORDER BY embedding <=> $2::text::vector LIMIT $3", &[&model, &v, &room]).await?);
-                rows
+                let dim = emb.dim() as i32;
+                let literal = emb.pg_literal();
+                let vec_sql = match crate::retrieval::rrf::known_hnsw_dim(emb.dim()) {
+                    Some(d) => {
+                        let cast = crate::retrieval::rrf::hnsw_cast(d);
+                        format!(
+                            "SELECT id, entry FROM public.knowledge
+                         WHERE model = $1 AND dim = $2 AND ((embedding::{cast}) <=> $3::text::{cast}) <= $4
+                         ORDER BY (embedding::{cast}) <=> $3::text::{cast} ASC, version DESC
+                         LIMIT $5"
+                        )
+                    }
+                    None => "SELECT id, entry FROM public.knowledge
+                         WHERE model = $1 AND dim = $2 AND (embedding <=> $3::text::vector) <= $4
+                         ORDER BY embedding <=> $3::text::vector ASC, version DESC
+                         LIMIT $5"
+                        .to_string(),
+                };
+                let vec_rows = tx.query(&vec_sql, &[&emb.model, &dim, &literal, &crate::retrieval::MAX_VECTOR_COSINE_DISTANCE, &crate::retrieval::MAX_HNSW_CANDIDATES]).await?;
+                let vec_ids: Vec<String> = vec_rows
+                    .into_iter()
+                    .map(|r| {
+                        let id: String = r.get(0);
+                        entries.entry(id.clone()).or_insert_with(|| r.get(1));
+                        id
+                    })
+                    .collect();
+                let fused = crate::retrieval::rrf::fuse(
+                    &[
+                        crate::retrieval::rrf::RrfChannel { weight: crate::retrieval::RRF_LEXICAL_WEIGHT, ranked: lex_ids },
+                        crate::retrieval::rrf::RrfChannel { weight: crate::retrieval::RRF_VECTOR_WEIGHT, ranked: vec_ids },
+                    ],
+                    crate::retrieval::RRF_K,
+                    HITS as usize,
+                );
+                fused.into_iter().filter_map(|hit| entries.remove(&hit.key)).collect()
             }
-            None if query.trim().is_empty() => tx.query("SELECT entry FROM public.knowledge ORDER BY version DESC LIMIT 50", &[]).await?,
-            None if words.is_empty() => vec![],
+            Some(_) => Vec::new(),
+            None if query.trim().is_empty() => {
+                tx.query("SELECT entry FROM public.knowledge ORDER BY version DESC LIMIT 50", &[]).await?.into_iter().map(|r| r.get::<_, Value>(0)).collect()
+            }
+            None if words.is_empty() => Vec::new(),
             None => {
                 let q = words.join(" | ");
                 tx.query(
-                    "SELECT entry FROM public.knowledge WHERE words @@ to_tsquery('simple', $1) ORDER BY ts_rank(words, to_tsquery('simple', $1)) DESC, version DESC LIMIT $2",
+                    "SELECT entry FROM public.knowledge WHERE words @@ to_tsquery('simple', $1) ORDER BY ts_rank_cd(words, to_tsquery('simple', $1)) DESC, version DESC LIMIT $2",
                     &[&q, &HITS],
                 )
                 .await?
+                .into_iter()
+                .map(|r| r.get::<_, Value>(0))
+                .collect()
             }
         };
         tx.commit().await?;
-        Ok(rows.iter().map(|r| r.get::<_, Value>(0)).collect())
+        Ok(out)
     }
 }
 
@@ -191,7 +246,8 @@ fn is_entry(item: &str) -> bool {
 
 impl Kernel {
     /// The index follows a write: what it touched is marked and, with the
-    /// marks before it, worked off now. What fails stays marked for the
+    /// marks before it, worked off now, along with per-person retrieval
+    /// indexes (vectors and entity graph). What fails stays marked for the
     /// retry; the write itself stands either way.
     pub(crate) async fn follow_index(&self, es: &[Event]) {
         if self.knowledge.follow(es) {
@@ -199,6 +255,7 @@ impl Kernel {
                 tracing::warn!("knowledge index: {e:#}; tried again within {}s", RETRY_EVERY.as_secs());
             }
         }
+        self.follow_retrieval(es).await;
     }
 
     /// Work off the index's marks: the entries marked, the rows of entries
@@ -273,14 +330,14 @@ impl Kernel {
     /// taken out.
     async fn index_entry(&self, e: &KnowledgeEntry) -> Result<()> {
         let Some(says) = self.knowledge.content(e).await? else { return self.knowledge.drop_entry(&e.id).await };
-        let embedding = match self.embed(crate::spend::allowance::Owner::Server, &format!("{}\n{}", e.title, text_of(&says))).await {
+        let embedding = match self.embed_vec(crate::spend::allowance::Owner::Server, &format!("{}\n{}", e.title, text_of(&says))).await {
             Ok(v) => v,
             Err(err) => {
                 tracing::warn!("embed {}: {err:#}", e.id);
                 None
             }
         };
-        self.knowledge.put(e, &says, embedding).await
+        self.knowledge.put(e, &says, embedding.as_ref()).await
     }
 
     /// Take out the rows of entries the state no longer has.

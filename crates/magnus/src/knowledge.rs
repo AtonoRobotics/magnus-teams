@@ -21,7 +21,6 @@ use crate::events::Ev;
 use crate::extract::Caller;
 use crate::kernel::{new_id, Kernel};
 use crate::spend::allowance::Owner;
-use crate::spend::paid::{no_usage, Bill, Failure, Payer, Quote, Refused};
 use crate::state::{KnowledgeEntry, Run};
 use anyhow::{Context, Result};
 use axum::extract::{Path, Query, State};
@@ -29,7 +28,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use magnus_adapter_proto::Usage;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -74,6 +72,16 @@ pub fn may_endorse(p: &Person) -> bool {
 /// The search index and the reader role whose row security filters it.
 pub fn migrate_sql(role: &str) -> String {
     let reader = format!("{role}_reader");
+    let mut hnsw_indexes = String::new();
+    for dim in crate::retrieval::KNOWN_HNSW_DIMS {
+        let cast = crate::retrieval::rrf::hnsw_cast(dim);
+        let ops = crate::retrieval::rrf::hnsw_ops(dim);
+        hnsw_indexes.push_str(&format!(
+            "CREATE INDEX IF NOT EXISTS knowledge_hnsw_{dim}
+             ON public.knowledge USING hnsw ((embedding::{cast}) {ops})
+             WHERE dim = {dim};\n"
+        ));
+    }
     format!(
         "CREATE EXTENSION IF NOT EXISTS vector;
          DO $$ BEGIN CREATE ROLE {reader} NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
@@ -85,9 +93,14 @@ pub fn migrate_sql(role: &str) -> String {
              entry     jsonb NOT NULL,
              version   bigint NOT NULL,
              model     text,
+             dim       integer,
              embedding vector,
              words     tsvector NOT NULL
          );
+         ALTER TABLE public.knowledge ADD COLUMN IF NOT EXISTS dim integer;
+         UPDATE public.knowledge SET dim = vector_dims(embedding) WHERE embedding IS NOT NULL AND dim IS NULL;
+         CREATE INDEX IF NOT EXISTS knowledge_words_gin ON public.knowledge USING gin (words);
+         {hnsw_indexes}
          ALTER TABLE public.knowledge ENABLE ROW LEVEL SECURITY;
          ALTER TABLE public.knowledge FORCE ROW LEVEL SECURITY;
          REVOKE ALL ON public.knowledge FROM PUBLIC;
@@ -136,60 +149,13 @@ fn source_of(tool: &str, input: &Value) -> String {
     }
 }
 
-/// What an embedding's charge is for, as its record names it.
-const EMBEDDING_PURPOSE: &str = "embedding";
-/// What an embedding's record names the embedding server, which is no adapter.
-const EMBEDDINGS: &str = "embeddings";
-/// How long opening a connection to the embedding server may take.
-const EMBEDDING_CONNECT_WAIT_SECS: std::time::Duration = std::time::Duration::from_secs(10);
-
 impl Kernel {
     /// A text's embedding from the configured server, as its model and a
-    /// vector literal; None without a server. Through the one paid call
-    /// (`spend::paid`), charged to `owner` at the server's price, at
-    /// nothing for a local one, so every embedding is on the ledger.
+    /// vector literal; None without a server. Delegates to the unified
+    /// `retrieval::embedder` (`spend::paid`) and preserves exact format.
+    #[cfg(test)]
     pub(crate) async fn embed(&self, owner: Owner, text: &str) -> Result<Option<(String, String)>> {
-        let Some(e) = &self.cfg.knowledge.embeddings else { return Ok(None) };
-        let estimate = magnus_adapter_proto::chars_to_tokens(text.len());
-        let price = |tokens: u64| e.usd_per_mtok.map(|p| tokens as f64 * p / 1_000_000.0);
-        let quote = price(estimate).map(|input_usd| Quote { input_tokens: estimate, input_usd, output_usd: 0.0 });
-        let key = match &e.credential {
-            Some(name) => self.vault.get(name)?.map(|k| k.expose().to_string()),
-            None => None,
-        };
-        let call = async {
-            let fail = |message: String| Failure { message, usage: None };
-            let client = crate::egress_client::configured(EMBEDDING_CONNECT_WAIT_SECS, std::time::Duration::from_secs(e.timeout_s)).map_err(|err| fail(format!("{err:#}")))?;
-            let mut req = client.post(format!("{}/embeddings", e.url.trim_end_matches('/'))).json(&json!({ "model": e.model, "input": [text] }));
-            if let Some(key) = &key {
-                req = req.bearer_auth(key);
-            }
-            let v: Value = req.send().await.and_then(|r| r.error_for_status()).map_err(|e| fail(e.to_string()))?.json().await.map_err(|e| fail(e.to_string()))?;
-            let nums: Vec<String> = v["data"][0]["embedding"].as_array().into_iter().flatten().map(|x| x.as_f64().unwrap_or(0.0).to_string()).collect();
-            if nums.is_empty() {
-                return Err(fail("the embedding server returned no embedding".into()));
-            }
-            // What the server counted, else the estimate it was priced at.
-            let tokens = v["usage"]["prompt_tokens"].as_u64().unwrap_or(estimate);
-            let usage = Usage { input_tokens: tokens, cost_usd: price(tokens).unwrap_or_default(), ..no_usage() };
-            Ok((format!("[{}]", nums.join(",")), usage))
-        };
-        let bill = Bill {
-            payer: Payer::Owner(owner),
-            purpose: EMBEDDING_PURPOSE,
-            adapter: EMBEDDINGS,
-            model: &e.model,
-            servers_model: true,
-            timeout: Some(std::time::Duration::from_secs(e.timeout_s)),
-        };
-        // Boxed: indexing embeds while it follows a write, and the record
-        // is a write of its own (a charge touches no entry, so it is not
-        // followed in turn).
-        match Box::pin(self.pay(bill, quote, call, |_, _| None)).await {
-            Ok((vector, _)) => Ok(Some((e.model.clone(), vector))),
-            Err(Refused::Record(err)) => Err(err),
-            Err(why) => Err(anyhow::anyhow!("{why}")),
-        }
+        Ok(self.embed_vec(owner, text).await?.map(|e| (e.model.clone(), e.pg_literal())))
     }
 
     /// An entry as it is shown, with what it says read from the content
@@ -204,12 +170,12 @@ impl Kernel {
         let embedding = if query.trim().is_empty() {
             None
         } else {
-            self.embed(Owner::Person(p.id.clone()), query).await.unwrap_or_else(|e| {
+            self.embed_vec(Owner::Person(p.id.clone()), query).await.unwrap_or_else(|e| {
                 tracing::warn!("embed a query: {e:#}");
                 None
             })
         };
-        let hits = self.knowledge.search(&principals(p), query, embedding).await?;
+        let hits = self.knowledge.search(&principals(p), query, embedding.as_ref()).await?;
         // An entry no longer in the state (trashed, removed, erased) is not
         // found, even while the index still holds it (`knowledge_index`).
         Ok(self.read(|s| hits.into_iter().filter(|h| h["id"].as_str().is_some_and(|id| s.library.knowledge().contains_key(id))).collect()))

@@ -447,7 +447,12 @@ impl Log {
             return Ok(0);
         }
         let sql = "DELETE FROM public.content WHERE seq IN (SELECT jsonb_array_elements_text(body->'seqs')::bigint FROM public.events WHERE kind = 'removed')";
-        self.client().await?.execute(sql, &[]).await.context("finish removals")
+        let client = self.client().await?;
+        let deleted = client.execute(sql, &[]).await.context("finish removals")?;
+        if client.query_one("SELECT to_regclass('public.entities') IS NOT NULL", &[]).await.map(|r| r.get::<_, bool>(0)).unwrap_or(false) {
+            let _ = client.execute("DELETE FROM public.entities e WHERE NOT EXISTS (SELECT 1 FROM public.entity_mentions m WHERE m.entity_id = e.id)", &[]).await;
+        }
+        Ok(deleted)
     }
 
     /// One run's events in order: the developer view's full trace (V4).

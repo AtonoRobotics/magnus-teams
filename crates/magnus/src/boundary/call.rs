@@ -185,29 +185,103 @@ impl Kernel {
         self.carry_out(a, key).await.map_err(|e| CallFailure::NotDone(format!("{e:#}")))
     }
 
+    /// Search a person's live memory across lexical full-text, HNSW vector
+    /// similarity (when embeddings are configured), and 1-hop entity graph
+    /// expansion, fused via Reciprocal Rank Fusion through `{role}_person` RLS.
+    /// Queries with no searchable tokens and no embeddings server list newest facts.
+    pub(crate) async fn hybrid_memory_hits(&self, person: &str, query: &str) -> Result<Vec<crate::recall::Remembered>> {
+        let current = self.read(|s| s.current_memory(person));
+        if current.is_empty() {
+            return Ok(vec![]);
+        }
+        let lex_q = crate::recall::tsquery(query);
+        if query.trim().is_empty() || (lex_q.is_none() && self.cfg.knowledge.embeddings.is_none()) {
+            let newest: Vec<String> = current.iter().rev().take(crate::recall::MAX_MEMORY_HITS).map(|m| m.id.clone()).collect();
+            let mut hits = self.remembered(person, |m| newest.contains(&m.id)).await?;
+            hits.reverse();
+            return Ok(hits);
+        }
+
+        let mut by_seq: std::collections::HashMap<i64, crate::state::MemoryEntry> = current.into_iter().map(|m| (m.seq, m)).collect();
+        let seqs: Vec<i64> = by_seq.keys().copied().collect();
+        let mut contents: std::collections::HashMap<i64, Value> = std::collections::HashMap::new();
+        let mut channels: Vec<crate::retrieval::rrf::RrfChannel<i64>> = Vec::new();
+
+        if let Some(q) = lex_q {
+            let matched = self.recall.search(person, &seqs, &q).await?;
+            let ranked: Vec<i64> = matched
+                .into_iter()
+                .map(|(seq, body)| {
+                    contents.entry(seq).or_insert(body);
+                    seq
+                })
+                .collect();
+            if !ranked.is_empty() {
+                channels.push(crate::retrieval::rrf::RrfChannel { weight: crate::retrieval::RRF_LEXICAL_WEIGHT, ranked });
+            }
+        }
+
+        if self.cfg.knowledge.embeddings.is_some() {
+            if let Some(emb) = self.embed_vec(crate::spend::allowance::Owner::Person(person.to_string()), query).await.unwrap_or_else(|e| {
+                tracing::warn!("embed memory search query: {e:#}");
+                None
+            }) {
+                let vec_hits = self.recall.search_vectors(person, &seqs, &emb, crate::retrieval::MAX_HNSW_CANDIDATES).await.unwrap_or_else(|e| {
+                    tracing::warn!("vector memory search: {e:#}");
+                    Vec::new()
+                });
+                let ranked: Vec<i64> = vec_hits
+                    .into_iter()
+                    .map(|(seq, body, _)| {
+                        contents.entry(seq).or_insert(body);
+                        seq
+                    })
+                    .collect();
+                if !ranked.is_empty() {
+                    channels.push(crate::retrieval::rrf::RrfChannel { weight: crate::retrieval::RRF_VECTOR_WEIGHT, ranked });
+                }
+            }
+        }
+
+        let graph_hits = self.recall.search_graph(person, &seqs, query, crate::retrieval::MAX_GRAPH_NEIGHBORS).await.unwrap_or_else(|e| {
+            tracing::warn!("graph memory search: {e:#}");
+            Vec::new()
+        });
+        let graph_ranked: Vec<i64> = graph_hits
+            .into_iter()
+            .map(|(seq, body)| {
+                contents.entry(seq).or_insert(body);
+                seq
+            })
+            .collect();
+        if !graph_ranked.is_empty() {
+            channels.push(crate::retrieval::rrf::RrfChannel { weight: crate::retrieval::RRF_GRAPH_WEIGHT, ranked: graph_ranked });
+        }
+
+        if channels.is_empty() {
+            return Ok(vec![]);
+        }
+        let fused = crate::retrieval::rrf::fuse(&channels, crate::retrieval::RRF_K, crate::recall::MAX_MEMORY_HITS);
+        Ok(fused
+            .into_iter()
+            .filter_map(|hit| {
+                let entry = by_seq.remove(&hit.key)?;
+                let body = contents.remove(&hit.key)?;
+                crate::recall::Remembered::from_content(entry, &body)
+            })
+            .collect())
+    }
+
     /// The person's current facts that best match the query, searched where
-    /// they are kept, through the person's content wall (`Recall::search`),
-    /// best match first. No words to match ("what do you remember?"): the
-    /// newest.
+    /// they are kept through the person's content wall (`Recall`),
+    /// best match first. Empty/unsearchable queries list the newest.
     pub(crate) async fn memory_hits(&self, run: &str, query: &str) -> Result<Vec<crate::recall::Remembered>> {
         // Nothing of the person's memory where others read (`audience`).
         if self.memory_closed(run).is_some() {
             return Ok(vec![]);
         }
         let Some(person) = self.read(|s| s.runs.get(run).map(|r| r.person.clone())) else { return Ok(vec![]) };
-        let current = self.read(|s| s.current_memory(&person));
-        let Some(q) = crate::recall::tsquery(query) else {
-            let newest: Vec<String> = current.iter().rev().take(crate::recall::MAX_MEMORY_HITS).map(|m| m.id.clone()).collect();
-            let mut hits = self.remembered(&person, |m| newest.contains(&m.id)).await?;
-            hits.reverse();
-            return Ok(hits);
-        };
-        let mut by_seq: std::collections::HashMap<i64, crate::state::MemoryEntry> = current.into_iter().map(|m| (m.seq, m)).collect();
-        let seqs: Vec<i64> = by_seq.keys().copied().collect();
-        // Best match first, newest first among equal matches: the order the
-        // database ranks them in.
-        let matched = self.recall.search(&person, &seqs, &q).await?;
-        Ok(matched.into_iter().filter_map(|(seq, content)| crate::recall::Remembered::from_content(by_seq.remove(&seq)?, &content)).take(crate::recall::MAX_MEMORY_HITS).collect())
+        self.hybrid_memory_hits(&person, query).await
     }
 }
 

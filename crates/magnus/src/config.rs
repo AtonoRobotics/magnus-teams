@@ -421,6 +421,12 @@ pub struct Embeddings {
     /// The API's base address, e.g. `http://127.0.0.1:11434/v1`.
     pub url: String,
     pub model: String,
+    /// Optional provider flavor: `"openai"` (default: OpenAI, Ollama, llama.cpp, TEI, vLLM) or `"gemini"`.
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// Optional requested output dimensionality.
+    #[serde(default)]
+    pub dimensions: Option<u32>,
     /// The vault secret holding its API key, if it needs one.
     #[serde(default)]
     pub credential: Option<String>,

@@ -20,8 +20,21 @@ impl Config {
             tracing::warn!("{}: [memory] configured the retired memory engine and is ignored; memory is searched where it is kept", path.display());
         }
         cfg.images.as_ref().map(|i| i.check(&cfg.adapters)).transpose()?;
-        if let Some(usd) = cfg.knowledge.embeddings.as_ref().and_then(|e| e.usd_per_mtok).filter(|u| !u.is_finite() || *u < 0.0) {
-            anyhow::bail!("[knowledge.embeddings] usd_per_mtok is a number of US dollars, zero or more, not {usd}");
+        if let Some(emb) = &cfg.knowledge.embeddings {
+            if let Some(usd) = emb.usd_per_mtok.filter(|u| !u.is_finite() || *u < 0.0) {
+                anyhow::bail!("[knowledge.embeddings] usd_per_mtok is a number of US dollars, zero or more, not {usd}");
+            }
+            anyhow::ensure!(!emb.model.trim().is_empty(), "[knowledge.embeddings] model cannot be empty");
+            anyhow::ensure!(emb.timeout_s >= 1, "[knowledge.embeddings] timeout_s must be at least 1 second");
+            magnus_adapter_proto::url_guard::validate_provider_url(&emb.url, cfg.web.allow_private_networks, true)
+                .map_err(|e| anyhow::anyhow!("[knowledge.embeddings] url: {e}"))?;
+            if let Some(provider) = &emb.provider {
+                let norm = provider.trim().to_ascii_lowercase();
+                anyhow::ensure!(matches!(norm.as_str(), "openai" | "gemini"), "[knowledge.embeddings] provider must be \"openai\" or \"gemini\", not {provider:?}");
+            }
+            if let Some(dim) = emb.dimensions {
+                anyhow::ensure!((1..=4096).contains(&dim), "[knowledge.embeddings] dimensions must be between 1 and 4096, not {dim}");
+            }
         }
         cfg.relay.as_ref().map(|r| r.check()).transpose()?;
         cfg.telegram.as_ref().map(|t| t.check()).transpose()?;

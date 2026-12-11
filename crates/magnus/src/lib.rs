@@ -141,6 +141,7 @@ pub mod reap;
 pub mod recall;
 pub mod registrations;
 pub mod relationship;
+pub mod retrieval;
 pub mod review_news;
 pub mod routines;
 pub mod rule_effects;
