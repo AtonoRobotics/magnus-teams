@@ -23,6 +23,9 @@ impl Config {
         if let Some(usd) = cfg.knowledge.embeddings.as_ref().and_then(|e| e.usd_per_mtok).filter(|u| !u.is_finite() || *u < 0.0) {
             anyhow::bail!("[knowledge.embeddings] usd_per_mtok is a number of US dollars, zero or more, not {usd}");
         }
+        if let Some(v) = &cfg.server.view_origin {
+            v.check(cfg.server.public_url.as_ref()).map_err(anyhow::Error::msg)?;
+        }
         cfg.relay.as_ref().map(|r| r.check()).transpose()?;
         cfg.telegram.as_ref().map(|t| t.check()).transpose()?;
         cfg.slack_bot.as_ref().map(|s| s.check()).transpose()?;

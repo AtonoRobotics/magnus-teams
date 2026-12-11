@@ -151,7 +151,14 @@ pub(crate) const FONTS: &[(&str, &[u8])] = &[
     ("ibm-plex-mono-latin-400-normal.woff2", include_bytes!("../../../../desktop/ui/fonts/ibm-plex-mono-latin-400-normal.woff2")),
     ("ibm-plex-mono-latin-500-normal.woff2", include_bytes!("../../../../desktop/ui/fonts/ibm-plex-mono-latin-500-normal.woff2")),
 ];
-const UI_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; font-src 'self'; connect-src 'self'; frame-src 'self' about: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+pub(crate) const UI_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; font-src 'self'; connect-src 'self'; frame-src 'self' about: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const UI_FRAME_SRC: &str = "frame-src 'self' about: blob:";
+
+/// The page's policy, letting it frame the view hosts `views` names too
+/// (`ui::view_host`).
+pub(crate) fn ui_csp_framing(views: &str) -> String {
+    UI_CSP.replacen(UI_FRAME_SRC, &format!("{UI_FRAME_SRC} {views}"), 1)
+}
 
 const NO_STORE_CACHE: &str = "private, no-store, no-cache, must-revalidate, max-age=0";
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
@@ -304,6 +311,13 @@ mod tests {
     use axum::body::to_bytes;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    #[test]
+    fn the_page_may_frame_the_view_hosts_and_nothing_else_more() {
+        let p = super::ui_csp_framing("https://*.magnusviews.example");
+        assert!(p.contains("frame-src 'self' about: blob: https://*.magnusviews.example;"), "{p}");
+        assert_eq!(p.replace(" https://*.magnusviews.example", ""), super::UI_CSP);
+    }
 
     #[test]
     fn everything_the_page_loads_is_served() {

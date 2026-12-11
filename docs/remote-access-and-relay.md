@@ -487,6 +487,51 @@ GitHub can stay on `http://127.0.0.1/callback` until the same cutover.
 Microsoft's Entra redirect list gains this URL and drops the loopback one
 at the same time.
 
+### A site for connectors' views
+
+Optional. Without it, connectors' views (Canva's, for one) draw in an
+opaque sandbox and keep no storage. With it, each connector's views draw on
+a host of their own under a separate domain, with storage, as in Claude
+(`decisions/2026-12-05-views-on-a-site-of-their-own.md`).
+
+1. **Register a domain apart from `pyrallon.ai`**, for example
+   `pyrallonviews.com` (any name; it is never shown to people). A
+   subdomain of `pyrallon.ai` will not do: the server refuses it, because
+   a browser would send Magnus's session cookie from it.
+2. **Add it to Cloudflare** as a zone in the same account as the tunnel,
+   and set its nameservers at the registrar. Free plan is enough. SSL/TLS
+   mode Full. Universal SSL covers the apex and `*.` one level down, which
+   is what the view hosts are; nothing else to issue.
+3. **DNS.** One proxied record: `CNAME`, name `*`, target
+   `<tunnel id>.cfargotunnel.com` (the tunnel id is on the tunnel's
+   page). The dashboard does not make this record for a wildcard hostname,
+   so add it by hand. No record for the apex.
+4. **Tunnel ingress** on `strix-alpha`, above the catch-all:
+
+   | Public hostname | Origin | Origin settings |
+   | --- | --- | --- |
+   | `*.pyrallonviews.com` | `https://127.0.0.1:7700` | No TLS Verify on. HTTP/2 to origin off. **HTTP Host Header left empty**: the server tells connectors apart by the host the browser asked for. |
+
+   No Access application, and no client-certificate rule on this zone:
+   the server answers a view host with one-time view pages and nothing
+   else (`ui::view_host`), and a person's browser holds no device
+   certificate for this domain.
+5. **Server config**, then restart:
+
+   ```toml
+   [server]
+   view_origin = "https://*.pyrallonviews.com"
+   ```
+
+   `public_url` must be set too (it is: `https://magnus.pyrallon.ai`).
+
+To check: show a Canva design in the chat from a browser on
+`magnus.pyrallon.ai`. The view's frame address is
+`https://<16 hex digits>.pyrallonviews.com/v1/ui/frames/frame_…`, and
+`https://<anything>.pyrallonviews.com/` answers 404 "nothing is served
+here". To turn it off, remove the line and restart. Views go back to the
+opaque sandbox.
+
 ## 5. Where the relay code goes
 
 Not in this repository yet.

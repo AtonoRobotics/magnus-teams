@@ -141,7 +141,12 @@ const Server = (() => {
     /** Apps the agent made, drawn in the conversation, and the elements they may use. */
     ui: {
       app: (/** @type {Id} */ id) => get(`/v1/ui/apps/${enc(id)}`),
-      /** A tool call an app asks for. @param {Id} id @param {{tool: string, arguments: any}} body */
+      /**
+       * A tool call a connector's view asks for: a read of its own app is
+       * answered ({result}); anything else starts a new request ({task_id, run_id}).
+       * @param {Id} id @param {{tool: string, arguments: any}} body
+       * @returns {Promise<{result?: {content: any[], structuredContent?: any, isError: boolean}, task_id?: Id, run_id?: Id}>}
+       */
       appRequest: (id, body) => post(`/v1/ui/apps/${enc(id)}/request`, body),
       catalog: () => get("/v1/ui/catalog"),
       /** @param {{version: string, elements: string[]}} body */

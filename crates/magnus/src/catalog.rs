@@ -126,6 +126,11 @@ pub struct Manifest {
     /// and what it made shown in the chat (`app_jobs`).
     #[serde(default)]
     pub after: BTreeMap<String, crate::app_jobs::After>,
+    /// The outside addresses the app's views may load from, connect to and
+    /// frame, at most: of what a view asks for, its frame allows only these
+    /// (`ui::view_policy`). None: a view loads nothing from elsewhere.
+    #[serde(default)]
+    pub view: Option<crate::ui::view_policy::ViewDomains>,
     /// The reads that tell Magnus of something new in the app, polled on
     /// their interval once a person connects it (`watch_reads`).
     #[serde(default)]
@@ -420,6 +425,10 @@ mod tests {
             assert_eq!(after.fault(t, |t| m.tools.get(t).cloned()), None, "{}", m.id);
         }
         assert_eq!(crate::watch_reads::fault(&m.id, &m.watch, |t| m.tools.get(t).cloned()), None);
+        if let Some(v) = &m.view {
+            assert_eq!(crate::ui::view_policy::fault(v), None, "{}", m.id);
+            assert_eq!(m.kind, "remote", "{}: only a remote app ships views", m.id);
+        }
         assert!(m.watch.iter().all(|w| !w.items.is_empty()), "{}: an app's answer is an object: its items are in it", m.id);
         // What the Library shows: a category chip, abilities, a plain line
         // for every scope asked for, and never a protocol word.

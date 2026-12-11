@@ -168,6 +168,14 @@ items = "/items"
 image = "/thumbnail/url"
 name = "Canva design"
 
+# Canva's view is its web app, loaded from static.canva.com, and its
+# pictures are on Canva's hosts. Of the addresses a view names in its
+# `_meta.ui.csp`, its frame allows only those under canva.com
+# (ui::view_policy); one it names outside them is left out and logged.
+[view]
+resource = ["https://*.canva.com"]
+connect = ["https://*.canva.com"]
+
 [[watch]]
 tool = "search-designs"
 items = "/items"

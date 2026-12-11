@@ -144,6 +144,11 @@ pub struct ServerSection {
     pub tls_key: Option<PathBuf>,
     /// The server's https address on the internet, where providers send notifications; unset, none are subscribed to.
     pub public_url: Option<crate::public_url::PublicUrl>,
+    /// The site connectors' views are drawn on, registered apart from
+    /// `public_url`'s: `https://*.domain` gives each connector a host of its
+    /// own there. Unset, a view is drawn with an opaque origin and no storage.
+    #[serde(default)]
+    pub view_origin: Option<crate::view_origin::ViewOrigin>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

@@ -65,4 +65,10 @@ const frameSrc = (/** @type {string} */ csp) => csp.match(/frame-src ([^;"]*)/)?
 for (const [where, text] of [["index.html", read("../ui/index.html")], ["assets.rs", read("../../crates/magnus/src/ui/assets.rs")], ["tauri.conf.json", read("../src-tauri/tauri.conf.json")]]) {
   assert.ok(frameSrc(text).includes("blob:"), `${where} does not let the app frame a PDF`);
 }
+// The app's own policies let it frame a view on the server's view site,
+// whatever that is; the server's page names it exactly (ui::view_host).
+for (const [where, text] of [["index.html", read("../ui/index.html")], ["tauri.conf.json", read("../src-tauri/tauri.conf.json")]]) {
+  assert.ok(frameSrc(text).includes("https:"), `${where} does not let the app frame a view on its view site`);
+}
+assert.ok(!frameSrc(read("../../crates/magnus/src/ui/assets.rs")).includes("https:"), "the server's page frames any https page");
 console.log("find started work check passed");

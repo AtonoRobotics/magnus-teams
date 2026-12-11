@@ -44,11 +44,14 @@ impl Kernel {
     /// A staged item the person sent is theirs to send, and its read-back
     /// with it: it goes while the item is open, after its run went on and
     /// ended, though not once the task was cancelled
-    /// (decisions/2026-11-23-staged-sends-are-performed.md).
+    /// (decisions/2026-11-23-staged-sends-are-performed.md). So does a
+    /// read a connector's view makes of its own app, which the person asks
+    /// for in the view after its run ended
+    /// (decisions/2026-12-05-connector-views-draw-under-their-own-policy.md).
     fn still_running(&self, a: &Action, app: &str) -> std::result::Result<(), String> {
         let staged = a.call_id.strip_prefix(crate::read_back::CALL_PREFIX).unwrap_or(&a.call_id);
         let open = |s: &crate::state::State| s.staged.get(staged).is_some_and(|i| i.run == a.run && i.resolution.is_none());
-        match self.read(|s| s.runs.get(&a.run).map(|r| (r.status, open(s)))) {
+        match self.read(|s| s.runs.get(&a.run).map(|r| (r.status, open(s) || is_view_read(a)))) {
             Some((Status::Running, _)) => Ok(()),
             Some((st, true)) if st != Status::Cancelled => Ok(()),
             Some((st, _)) => Err(format!("the task was {} before it went out. Nothing was sent to {app}", crate::api::status_str(st))),
@@ -151,7 +154,7 @@ impl Kernel {
                         let data = o.structured.clone().or_else(|| serde_json::from_str(&o.text).ok()).unwrap_or(Value::Null);
                         self.note_watched(person, &f.app, &f.remote, &c.watch, &data).await;
                     }
-                    Ok(self.with_app_view(a, &t, bearer, &f.remote, o).await)
+                    Ok(self.with_app_view(a, c, &t, bearer, &f.remote, o).await)
                 }
                 Err(crate::apps::CallError::NotSent(m)) if self.still_running(a, &f.app).is_err() => Err(CallFailure::Stopped(m)),
                 Err(crate::apps::CallError::NotSent(m)) => Err(CallFailure::NotDone(m)),
@@ -330,5 +333,34 @@ mod blank_tests {
         let mut none_required = json!({ "continuation": "", "design_types": [] });
         without_blank_optionals(&mut none_required, &json!({ "type": "object" }));
         assert_eq!(none_required, json!({ "design_types": [] }));
+    }
+}
+
+/// Whether an action is a connector's view reading its own app
+/// (`ui::app_calls`): only the server's own read, under the view's call id.
+fn is_view_read(a: &Action) -> bool {
+    a.issuer.reads_only() && a.call_id.starts_with(crate::ui::app_calls::VIEW_CALL_PREFIX)
+}
+
+#[cfg(test)]
+mod view_read_tests {
+    use super::super::Issuer;
+    use super::*;
+
+    /// A view's read goes after its run ended; the model's call does not,
+    /// whatever its id says, and nor does another read-back.
+    #[test]
+    fn only_a_views_own_read_goes_after_its_run() {
+        let action = |call_id: &str, issuer| Action {
+            run: "r".into(),
+            call_id: call_id.into(),
+            step_id: "s".into(),
+            tool: "canva__get-design".into(),
+            input: serde_json::json!({}),
+            issuer,
+        };
+        assert!(is_view_read(&action("view:r.view_1.read_1", Issuer::ReadBack)));
+        assert!(!is_view_read(&action("view:r.view_1.read_1", Issuer::Model)));
+        assert!(!is_view_read(&action("readback:c1", Issuer::ReadBack)));
     }
 }

@@ -214,6 +214,7 @@ pub fn router(k: Arc<Kernel>, transport: Transport) -> Router {
         .layer(axum::middleware::from_fn_with_state(k.clone(), config_tokens_on_this_machine))
         .layer(Extension(transport))
         .layer(axum::middleware::from_fn_with_state(k.clone(), require_device_cert))
+        .layer(axum::middleware::from_fn_with_state(k.clone(), crate::ui::view_host::gate)) // a view host's request: its page and nothing else
         .with_state(k)
 }
 

@@ -22,6 +22,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/ui/docs/{id}/export/{format}", get(exported))
         .merge(super::images::router())
         .merge(super::apps::router())
+        .merge(super::app_calls::router())
         .merge(super::frames::router())
 }
 

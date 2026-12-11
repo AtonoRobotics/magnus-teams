@@ -182,6 +182,14 @@ const appBridge = tauri && {
   async loopbackOpen(redirect) { return this.invoke("loopback_open", { redirect: redirect || null }); },
   async loopbackWait() { return this.invoke("loopback_wait"); },
   async sandboxUrl(html) { return this.invoke("sandbox_frame", { html, csp: UiSpec.catalog?.html_csp || null }); },
+  // A connector's view, served by the app under the policy the server keeps with it.
+  // A view's page: on its own host when the server has a view site, else
+  // served by the app under the same policy.
+  async viewFrameUrl(id, view) {
+    const f = await this.api("POST", `/v1/ui/apps/${encodeURIComponent(id)}/frame`, {});
+    if (f.own_origin) return { url: f.url, ownOrigin: true };
+    return { url: await this.invoke("sandbox_frame", { html: `<!doctype html>${view.html}`, csp: view.csp || UiSpec.catalog?.html_csp || null }), ownOrigin: false };
+  },
   async putBytes(path, bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return this.invoke("put_bytes", { path, dataB64: btoa(s) }); },
   async localState() { return this.invoke("local_state"); },
   async localStart(how) { return this.invoke("local_start", how); },
@@ -355,6 +363,11 @@ const webBridge = {
   async setBackground() {},
   async systemLook() { return {}; },
   async sandboxUrl(html) { return (await this.api("POST", "/v1/ui/frames", { html })).url; },
+  // A connector's view, served by the server under the policy it keeps with it.
+  async viewFrameUrl(id) {
+    const f = await this.api("POST", `/v1/ui/apps/${encodeURIComponent(id)}/frame`, {});
+    return { url: f.url, ownOrigin: !!f.own_origin };
+  },
   async putBytes(path, bytes) {
     const r = await fetch(path, { method: "PUT", credentials: "same-origin", body: bytes });
     if (!r.ok) throw errorOf(r.status, await r.text());
