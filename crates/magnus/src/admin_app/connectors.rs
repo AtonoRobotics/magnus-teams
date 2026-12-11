@@ -164,6 +164,7 @@ mod tests {
                 path: "/orders".into(),
                 input_schema: json!({ "type": "object" }),
                 risk: None,
+                pagination: None,
             }],
             read_back: BTreeMap::new(),
         };

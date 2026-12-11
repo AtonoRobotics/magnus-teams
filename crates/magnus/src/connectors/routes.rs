@@ -6,7 +6,7 @@
 
 use super::admin::Refusal;
 use super::slack::slack_oauth_callback;
-use super::{allows, listing, relay, requests, suggested_risk, title, Standing, OAUTH};
+use super::{allows, listing, relay, requests, safe_risk_from_annotations, title, Standing, OAUTH};
 use crate::api::{err, internal};
 use crate::api_error::{refuse, ApiResult};
 use crate::config::Connector;
@@ -44,6 +44,7 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/connectors/{name}/sign-in/complete", post(sign_in_complete))
         .route("/v1/connectors/{name}/connection", delete(disconnect))
         .route("/v1/registrations/{provider}", put(set_registration))
+        .merge(super::personal_mcp::router())
         .merge(relay::router())
         .merge(super::client_metadata::router())
         .merge(super::store_privacy::router())
@@ -97,7 +98,7 @@ async fn listed(k: &Kernel, p: &crate::config::Person, c: &Connector, added: &[S
                 ts.iter()
                     .map(|t| {
                         // No description: it is screened, not shown (spec rev 140).
-                        json!({ "name": t.name, "risk": c.tools.get(&t.name).map(|x| x.risk.clone()), "suggested": suggested_risk(&t.annotations) })
+                        json!({ "name": t.name, "risk": c.tools.get(&t.name).map(|x| x.risk.clone()), "suggested": safe_risk_from_annotations(&t.name, &t.annotations) })
                     })
                     .collect(),
                 None,

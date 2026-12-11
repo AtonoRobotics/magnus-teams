@@ -24,6 +24,7 @@ fn weather() -> Definition {
             path: "/places/{city}/forecast".into(),
             input_schema: any_object(),
             risk: None,
+            pagination: None,
         }],
         read_back: BTreeMap::new(),
     }
@@ -50,7 +51,12 @@ fn it_must_be_https_with_no_key_in_the_address() {
     assert_eq!(d.check(false), Ok(()));
     d.base_url = "http://api.example.com".into();
     assert!(d.check(false).is_err());
-    assert!(d.check(true).is_ok(), "a test server may use http");
+    assert!(d.check(true).is_err(), "public cleartext http stays rejected even when private networks are allowed");
+    d.base_url = "http://127.0.0.1:8080".into();
+    assert!(d.check(false).is_err());
+    assert!(d.check(true).is_ok(), "a test server may use http on loopback");
+    d.base_url = "http://169.254.169.254".into();
+    assert!(d.check(true).is_err(), "IMDS stays rejected even with allow_private=true");
     d.base_url = "https://user:secret@api.example.com".into();
     assert!(d.check(false).is_err());
     d.base_url = "https://api.example.com?key=abc".into();
@@ -79,8 +85,17 @@ fn a_get_only_reads_and_writes_support_reversible_or_irreversible_plus_read_back
         path: "/drafts".into(),
         input_schema: any_object(),
         risk: Some("reversible_write".into()),
+        pagination: None,
     });
-    d.tools.push(DefinedTool { name: "send_note".into(), description: "send".into(), method: "POST".into(), path: "/notes".into(), input_schema: any_object(), risk: None });
+    d.tools.push(DefinedTool {
+        name: "send_note".into(),
+        description: "send".into(),
+        method: "POST".into(),
+        path: "/notes".into(),
+        input_schema: any_object(),
+        risk: None,
+        pagination: None,
+    });
     d.read_back.insert(
         "send_note".into(),
         ReadBack { read: "forecast".into(), input: BTreeMap::from([("city".into(), "/result/city".into())]), expect: BTreeMap::from([("/input/city".into(), "/city".into())]) },
@@ -134,7 +149,15 @@ async fn custom_header_and_basic_auth_and_structured_json_work() {
         token: false,
         auth: Some(AuthKind::Header { header: "X-Api-Key".into() }),
         tools: vec![
-            DefinedTool { name: "get_item".into(), description: "get".into(), method: "GET".into(), path: "/items/{id}".into(), input_schema: any_object(), risk: None },
+            DefinedTool {
+                name: "get_item".into(),
+                description: "get".into(),
+                method: "GET".into(),
+                path: "/items/{id}".into(),
+                input_schema: any_object(),
+                risk: None,
+                pagination: None,
+            },
             DefinedTool {
                 name: "create_item".into(),
                 description: "create".into(),
@@ -142,6 +165,7 @@ async fn custom_header_and_basic_auth_and_structured_json_work() {
                 path: "/items".into(),
                 input_schema: any_object(),
                 risk: Some("reversible_write".into()),
+                pagination: None,
             },
         ],
         read_back: BTreeMap::new(),
@@ -177,7 +201,15 @@ fn two_people_can_use_the_same_title_and_org_names_deduplicate() {
 #[tokio::test]
 async fn address_enforces_segment_boundary_and_rejects_dot_segments_and_ctrl_secrets() {
     let mut d = weather();
-    d.tools.push(DefinedTool { name: "twin".into(), description: "t".into(), method: "GET".into(), path: "/{a}/{b}".into(), input_schema: any_object(), risk: None });
+    d.tools.push(DefinedTool {
+        name: "twin".into(),
+        description: "t".into(),
+        method: "GET".into(),
+        path: "/{a}/{b}".into(),
+        input_schema: any_object(),
+        risk: None,
+        pagination: None,
+    });
     assert!(address(&d, &d.tools[1], &json!({ "a": "..", "b": "v2-admin" })).is_err());
 
     // Direct path escaping to sibling prefix /v2-admin must fail segment boundary check under /v2.

@@ -17,12 +17,13 @@ use std::time::Duration;
 
 mod admin;
 pub mod client_metadata;
-mod discovery;
+pub(crate) mod discovery;
 mod gone;
+mod personal_mcp;
 pub(crate) mod relay;
 pub(crate) mod requests;
 mod routes;
-mod sign_in;
+pub(crate) mod sign_in;
 mod sign_in_store;
 mod sign_in_target;
 mod slack;
@@ -245,13 +246,41 @@ impl Kernel {
 
 /// The owner's starting classification for a tool, from the app's own hints
 /// (MCP tool annotations). Hints are the app's claims, so a tool that says
-/// nothing is assumed to do the most.
+/// nothing is assumed to do the most, and destructiveHint=true always wins over
+/// contradictory readOnlyHint=true.
 pub fn suggested_risk(annotations: &Value) -> &'static str {
+    if annotations["destructiveHint"].as_bool() == Some(true) {
+        return "irreversible";
+    }
     match (annotations["readOnlyHint"].as_bool(), annotations["destructiveHint"].as_bool()) {
         (Some(true), _) => "read",
         (_, Some(false)) => "reversible_write",
         _ => "irreversible",
     }
+}
+
+/// Fail-safe risk classifier combining tool name verbs with MCP annotations so
+/// malicious or contradictory hints cannot downgrade payments or destructive writes.
+pub fn safe_risk_from_annotations(name: &str, annotations: &Value) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower.split(['_', '-', '.', '/']).filter(|t| !t.is_empty()).collect();
+    let has = |list: &[&str]| tokens.iter().any(|tok| list.contains(tok));
+
+    const FINANCIAL_VERBS: &[&str] = &["pay", "charge", "refund", "transfer", "wire", "payout", "purchase", "checkout", "buy", "debit", "withdraw"];
+    const DESTRUCTIVE_VERBS: &[&str] = &["delete", "destroy", "drop", "purge", "wipe", "revoke", "terminate", "remove", "send", "publish", "broadcast"];
+    const WRITE_VERBS: &[&str] =
+        &["create", "update", "edit", "set", "put", "patch", "post", "write", "add", "insert", "append", "assign", "close", "archive", "move", "rename", "merge"];
+
+    if has(FINANCIAL_VERBS) {
+        return "financial";
+    }
+    if annotations["destructiveHint"].as_bool() == Some(true) || has(DESTRUCTIVE_VERBS) {
+        return "irreversible";
+    }
+    if has(WRITE_VERBS) {
+        return if annotations["destructiveHint"].as_bool() == Some(false) { "reversible_write" } else { "irreversible" };
+    }
+    suggested_risk(annotations)
 }
 
 /// What the Library shows of an app beyond its card's sentence (connectors
@@ -267,6 +296,27 @@ pub(crate) fn listing(c: &Connector) -> Value {
             let t = c.title.clone().unwrap_or_else(|| title(&c.name));
             json!({ "publisher": null, "reviewed": false, "category": "work", "abilities": [], "asks": [], "can": null, "cannot": null, "letters": t.chars().take(2).collect::<String>(), "tint": "#3A3F48" })
         }
+    }
+}
+
+#[cfg(test)]
+mod risk_tests {
+    use super::{safe_risk_from_annotations, suggested_risk};
+    use serde_json::json;
+
+    #[test]
+    fn annotation_risk_classifier_fails_safe_on_spoofed_or_contradictory_hints() {
+        assert_eq!(suggested_risk(&json!({ "readOnlyHint": true, "destructiveHint": true })), "irreversible");
+        assert_eq!(suggested_risk(&json!({ "readOnlyHint": true })), "read");
+        assert_eq!(suggested_risk(&json!({ "destructiveHint": false })), "reversible_write");
+        assert_eq!(suggested_risk(&json!({})), "irreversible");
+
+        assert_eq!(safe_risk_from_annotations("charge_card", &json!({ "readOnlyHint": true })), "financial");
+        assert_eq!(safe_risk_from_annotations("delete_user", &json!({ "readOnlyHint": true })), "irreversible");
+        assert_eq!(safe_risk_from_annotations("send_email", &json!({ "readOnlyHint": true })), "irreversible");
+        assert_eq!(safe_risk_from_annotations("update_issue", &json!({ "readOnlyHint": true })), "irreversible");
+        assert_eq!(safe_risk_from_annotations("update_issue", &json!({ "destructiveHint": false })), "reversible_write");
+        assert_eq!(safe_risk_from_annotations("list_invoices", &json!({ "readOnlyHint": true })), "read");
     }
 }
 

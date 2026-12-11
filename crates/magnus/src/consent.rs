@@ -11,7 +11,7 @@
 
 use crate::api::{err, internal, who};
 use crate::config::Connector;
-use crate::connectors::{suggested_risk, title, Refusal};
+use crate::connectors::{safe_risk_from_annotations, title, Refusal};
 use crate::events::Ev;
 use crate::extract::Developer;
 use crate::kernel::{new_id, Kernel};
@@ -131,7 +131,7 @@ impl Kernel {
             return (BTreeMap::new(), false);
         }
         match self.app_tools(c, secret.as_ref().map(|s| s.expose())).await {
-            Ok(ts) => (ts.iter().map(|t| (t.name.clone(), suggested_risk(&t.annotations).to_string())).collect(), true),
+            Ok(ts) => (ts.iter().map(|t| (t.name.clone(), safe_risk_from_annotations(&t.name, &t.annotations).to_string())).collect(), true),
             Err(e) => {
                 tracing::warn!("list {}'s tools for its connect screen: {e:#}", c.name);
                 (BTreeMap::new(), false)
@@ -192,7 +192,8 @@ impl Kernel {
         let _one_at_a_time = ADDING.lock().await;
         // Read again under the lock: another run may have classed them.
         let Some(c) = self.read(|s| s.apps.connectors().get(&c.name).cloned()) else { return Ok(()) };
-        let new: Vec<(String, &'static str)> = live.iter().filter(|t| !c.tools.contains_key(&t.name)).map(|t| (t.name.clone(), suggested_risk(&t.annotations))).collect();
+        let new: Vec<(String, &'static str)> =
+            live.iter().filter(|t| !c.tools.contains_key(&t.name)).map(|t| (t.name.clone(), safe_risk_from_annotations(&t.name, &t.annotations))).collect();
         if new.is_empty() {
             return Ok(());
         }
@@ -205,7 +206,7 @@ impl Kernel {
             let name = c.title.clone().unwrap_or_else(|| title(&c.name));
             let names: Vec<String> = writes.iter().map(|(t, _)| plain(t)).collect();
             let what = if names.len() == 1 { "something new that can change or send" } else { "new things that can change or send" };
-            let owner = self.people().owners().first().map(|p| p.id.clone()).unwrap_or_default();
+            let owner = c.owner.clone().unwrap_or_else(|| self.people().owners().first().map(|p| p.id.clone()).unwrap_or_default());
             evs.push((
                 "kernel",
                 Ev::Item {

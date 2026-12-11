@@ -368,6 +368,7 @@ async fn sharing_a_generated_connector_requires_stepped_up_admin() {
             path: "/ping".into(),
             input_schema: json!({ "type": "object" }),
             risk: None,
+            pagination: None,
         }],
         read_back: Default::default(),
     };

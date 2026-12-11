@@ -7,11 +7,15 @@
 mod exec;
 #[cfg(test)]
 mod generated_tests;
+mod oauth;
+mod openapi;
 mod publish;
 mod schema;
+#[cfg(test)]
+mod stage3_tests;
 
 pub(crate) use exec::answer;
-pub use schema::{is_generated, AuthKind, DefinedTool, Definition};
+pub use schema::{is_generated, AuthKind, DefinedTool, Definition, Pagination};
 
 use crate::api::err;
 use crate::boundary::Action;
@@ -41,7 +45,7 @@ pub const BUILTINS: &[Builtin] = &[Builtin { name: "connector_build", app: "conn
 pub fn specs() -> Vec<ToolSpec> {
     let definition = json!({
         "type": "object",
-        "description": "title, description, base_url (https), token (true for Bearer) or auth ({kind: 'none'|'bearer'|'header'|'basic', header?: string}; never put a secret here), tools (each with name, description, method, path with {argument} placeholders, input_schema, and optional risk: 'read'|'reversible_write'|'irreversible'), and optional read_back map"
+        "description": "title, description, base_url (https), token (true for Bearer) or auth ({kind: 'none'|'bearer'|'header'|'basic'|'oauth2_pkce', header?: string, authorize_url?: string, token_url?: string, scopes?: string[], client_id?: string}; never put a secret here), tools (each with name, description, method, path with {argument} placeholders, input_schema, optional risk: 'read'|'reversible_write'|'irreversible', optional pagination: {kind:'cursor'|'page'|'link_header', ...}), and optional read_back map"
     });
     vec![ToolSpec {
         name: "connector_build".into(),
@@ -74,7 +78,7 @@ impl Kernel {
     }
 
     /// Their volume holds exactly their connectors' definitions, as approved.
-    async fn sync_definitions(&self, person: &str) {
+    pub(crate) async fn sync_definitions(&self, person: &str) {
         let computer = self.read(|s| s.computers.all().find(|c| c.role == Role::Computer && matches!(&c.owner, Owner::Person(p) if p == person)).cloned());
         let Some(computer) = computer else { return };
         let mine: Vec<(String, String)> = self
@@ -121,9 +125,12 @@ type K = State<Arc<Kernel>>;
 
 pub fn router() -> Router<Arc<Kernel>> {
     Router::new()
+        .route("/v1/connectors/import-openapi", post(openapi::import_openapi))
         .route("/v1/connectors/{name}/definition", get(definition))
         .route("/v1/connectors/{name}/generated", delete(remove))
         .route("/v1/connectors/{name}/token", put(set_token))
+        .route("/v1/connectors/{name}/oauth/begin", post(oauth::begin))
+        .route("/v1/connectors/{name}/oauth/complete", post(oauth::complete))
         .route("/v1/connectors/{name}/share", post(publish::share_to_project))
 }
 
