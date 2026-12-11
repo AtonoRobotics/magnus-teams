@@ -102,5 +102,126 @@ class Colors(unittest.TestCase):
             self.assertIn('"  c None"', files["top-left-active.xpm"], "the top corners are not rounded")
 
 
+class SemanticAndVirtualDisplayTests(unittest.TestCase):
+    def test_magnus_desktop_cdp_port_and_display_guards(self) -> None:
+        import pathlib
+        import subprocess
+
+        desktop = pathlib.Path(__file__).with_name("magnus-desktop")
+        browser = pathlib.Path(__file__).with_name("magnus-browser")
+        for script in (desktop, browser):
+            res = subprocess.run(["sh", "-n", str(script)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+        content_desktop = desktop.read_text()
+        self.assertIn("NO_AT_BRIDGE=0", content_desktop)
+        content_browser = browser.read_text()
+        self.assertIn("--remote-debugging-address=127.0.0.1", content_browser)
+        self.assertNotIn("0.0.0.0", content_browser)
+
+        for disp, expected in ((":0", "9222"), (":10", "9232"), (":25", "9247")):
+            out = subprocess.run(
+                ["sh", str(desktop), "cdp-port", disp],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(out.stdout.strip(), expected)
+
+        for bad in (":1", ":9", ":26", "0"):
+            out = subprocess.run(
+                ["sh", str(desktop), "cdp-port", bad],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(out.returncode, 0)
+
+        for cmd in ("virtual-start", "virtual-stop"):
+            out = subprocess.run(
+                ["sh", str(desktop), cmd, ":0"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(out.returncode, 0)
+
+    def test_semantic_redaction_validation_and_cdp_loopback(self) -> None:
+        import importlib.util
+        import json
+        import pathlib
+
+        sem_path = pathlib.Path(__file__).with_name("semantic.py")
+        spec = importlib.util.spec_from_file_location("magnus_semantic", sem_path)
+        assert spec and spec.loader
+        sem = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sem)
+
+        self.assertEqual(sem.parse_display(":0"), 0)
+        self.assertEqual(sem.parse_display(":10"), 10)
+        with self.assertRaises(ValueError):
+            sem.parse_display(":9")
+
+        self.assertEqual(sem.validate_node_ref("atspi:0.1.2"), "atspi:0.1.2")
+        self.assertEqual(sem.validate_node_ref("cdp:0:14"), "cdp:0:14")
+        with self.assertRaises(ValueError):
+            sem.validate_node_ref("cdp:../bad")
+
+        self.assertEqual(sem.validate_keys("ctrl+shift+Tab"), "ctrl+shift+Tab")
+        with self.assertRaises(ValueError):
+            sem.validate_keys("ctrl+c;id")
+
+        self.assertIsNone(
+            sem._cdp_ws_path({"webSocketDebuggerUrl": "ws://192.168.1.9:9222/devtools/page/1"}, 9222)
+        )
+        self.assertIsNone(
+            sem._cdp_ws_path({"webSocketDebuggerUrl": "ws://127.0.0.1:9999/devtools/page/1"}, 9222)
+        )
+        self.assertEqual(
+            sem._cdp_ws_path({"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/1"}, 9222),
+            "/devtools/page/1",
+        )
+
+        cleaned = sem.redact_and_cap_tree(
+            {
+                "ok": True,
+                "title": "token sk-proj-1234567890abcdef",
+                "nodes": [
+                    {
+                        "ref": "cdp:0:1",
+                        "role": "textbox",
+                        "input_type": "password",
+                        "label": "Password",
+                        "value": "s3cr3t-pw",
+                    },
+                    {
+                        "ref": "cdp:0:2",
+                        "role": "textbox",
+                        "label": "Verification Code",
+                        "value": "918273",
+                    },
+                    {
+                        "ref": "cdp:0:3",
+                        "role": "button",
+                        "label": "Pin tab",
+                        "text": "Pin tab",
+                    },
+                ],
+            },
+            2,
+        )
+        self.assertTrue(cleaned["truncated"])
+        self.assertEqual(cleaned["total_nodes"], 3)
+        self.assertEqual(len(cleaned["nodes"]), 2)
+        self.assertNotIn("s3cr3t-pw", json.dumps(cleaned))
+        self.assertNotIn("918273", json.dumps(cleaned))
+        self.assertNotIn("sk-proj-1234567890abcdef", json.dumps(cleaned))
+        self.assertEqual(cleaned["nodes"][0]["value"], "[REDACTED]")
+
+        pin_only = sem.redact_and_cap_tree(
+            {"ok": True, "nodes": [{"ref": "cdp:0:3", "role": "button", "text": "Pin tab"}]},
+            10,
+        )
+        self.assertEqual(pin_only["nodes"][0]["text"], "Pin tab")
+
+
 if __name__ == "__main__":
     unittest.main()

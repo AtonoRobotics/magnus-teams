@@ -56,6 +56,8 @@
   "computer_type": "Type text.",
   "computer_key": "Press keys, xdotool style (for example ctrl+s, Return, Tab).",
   "computer_scroll": "Scroll at a position (negative down scrolls up).",
+  "computer_ui_tree": "Inspect the active window's redacted AT-SPI2/browser UI tree with element refs (prefer this and ui_act over pixel coordinates).",
+  "computer_ui_act": "Act on a UI element by node_ref (click, focus, set_value, select) or press_key with keys (xdotool key syntax).",
   "deliver_file": "Give the person a file you made that is not an artifact (a CAD model, an archive, audio, a file in any other format), up to 25 MB; a document, spreadsheet, presentation, PDF, page, drawing or image they keep and edit is an artifact (artifact_create). from: computer or sandbox; left out, it is looked for where you have been working, then in the other. On your computer the file must be under /workspace/. The sandbox is deleted when the task ends and only delivered files remain; a larger set goes as several files, or zipped in parts.",
   "task_plan": "Optional: record or revise your plan, shown on the task's card (\"Reading the support inbox · step 2 of 4\"). title: two to six words for the person's task list, like a to-do item (\"Compare LLC and S-corp\"). units: the ordered steps, each with an id and a goal; send the whole list again with each unit's status to move it on. It changes freely, is never approved, and is not evidence.",
   "task_complete.summary": "The work in a few sentences. Shown under the deliverable; it does not replace it.",

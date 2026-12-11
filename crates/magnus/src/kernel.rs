@@ -93,6 +93,8 @@ pub struct Kernel {
     pub(crate) push_subs_gate: crate::push_subs::PushSubsGate,
     /// Multi-tier model router and endpoint circuit breaker.
     pub(crate) router: crate::run::router::ModelRouter,
+    /// Pooled virtual Xvfb display leases (:10..:25) held by active background runs.
+    pub(crate) virtual_displays: crate::computer::virtual_display::VirtualDisplayPool,
 }
 
 impl Kernel {
@@ -161,6 +163,7 @@ impl Kernel {
             sse_slots: Default::default(),
             push_subs_gate: Default::default(),
             router: crate::run::router::ModelRouter::new(),
+            virtual_displays: Default::default(),
             cfg,
         });
         k.emit("kernel", Ev::KernelBoot { version: HARNESS_VERSION.into(), pid: std::process::id(), instructions: crate::run::instructions_version() }).await?;

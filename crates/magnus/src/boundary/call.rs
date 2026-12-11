@@ -324,9 +324,12 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// The guest command for a desktop action: start the desktop if needed (else
-/// an older image's bare display), act with xdotool, then take a screenshot.
-pub fn computer_command(tool: &str, input: &Value) -> Result<String> {
+/// The guest command for a desktop action on `display` (`:0` or `:10..:25`):
+/// start the desktop session for that display if needed, act with xdotool,
+/// then save the display's screenshot.
+pub fn computer_command_on(display: &str, tool: &str, input: &Value) -> Result<String> {
+    let disp_num = crate::computer::virtual_display::parse_display(display)?;
+    let shot_path = crate::computer::virtual_display::screenshot_path_for(display)?;
     let n = |k: &str| input[k].as_i64().unwrap_or(0);
     let act = match tool {
         "computer_screenshot" => "true".to_string(),
@@ -352,9 +355,20 @@ pub fn computer_command(tool: &str, input: &Value) -> Result<String> {
         }
         other => anyhow::bail!("no desktop action {other}"),
     };
-    Ok(format!(
-        "export DISPLAY=:0; if command -v magnus-desktop >/dev/null; then magnus-desktop start >&2 || exit 1; elif ! xdpyinfo >/dev/null 2>&1; then (Xvfb :0 -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &); for i in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done; (fluxbox >/tmp/wm.log 2>&1 &); sleep 0.5; fi; {act}; sleep 0.4; import -window root /tmp/magnus-shot.png"
-    ))
+    if disp_num == 0 {
+        Ok(format!(
+            "export DISPLAY=:0; if command -v magnus-desktop >/dev/null; then magnus-desktop start >&2 || exit 1; elif ! xdpyinfo >/dev/null 2>&1; then (Xvfb :0 -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &); for i in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done; (fluxbox >/tmp/wm.log 2>&1 &); sleep 0.5; fi; {act}; sleep 0.4; import -window root {shot_path}"
+        ))
+    } else {
+        Ok(format!(
+            "export DISPLAY=:{disp_num}; if command -v magnus-desktop >/dev/null; then magnus-desktop virtual-start :{disp_num} >&2 || exit 1; elif ! xdpyinfo -display :{disp_num} >/dev/null 2>&1; then (Xvfb :{disp_num} -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb-{disp_num}.log 2>&1 &); for i in $(seq 50); do xdpyinfo -display :{disp_num} >/dev/null 2>&1 && break; sleep 0.1; done; (fluxbox -display :{disp_num} >/tmp/wm-{disp_num}.log 2>&1 &); sleep 0.5; fi; {act}; sleep 0.4; import -window root {shot_path}"
+        ))
+    }
+}
+
+/// The guest command for a foreground `:0` desktop action.
+pub fn computer_command(tool: &str, input: &Value) -> Result<String> {
+    computer_command_on(crate::computer::virtual_display::FOREGROUND_DISPLAY, tool, input)
 }
 
 pub fn media_type_for(name: &str) -> String {

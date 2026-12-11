@@ -398,6 +398,22 @@ pub(super) static DECLS: &[Decl] = &[
     Decl::tool("computer_type", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| obj(json!({ "text": { "type": "string" } }), &["text"])).doing(COMPUTER_WORDS),
     Decl::tool("computer_key", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| obj(json!({ "keys": { "type": "string" } }), &["keys"])).doing(COMPUTER_WORDS),
     Decl::tool("computer_scroll", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| obj(json!({ "x": xy(), "y": xy(), "down": { "type": "integer" } }), &["x", "y", "down"])).doing(COMPUTER_WORDS),
+    Decl::tool("computer_ui_tree", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| {
+        obj(json!({ "max_nodes": { "type": "integer", "minimum": 1, "maximum": 500 } }), &[])
+    })
+    .doing(COMPUTER_WORDS),
+    Decl::tool("computer_ui_act", ON_COMPUTER, Exec::Core(Op::Computer), SCREEN, |_| {
+        obj(
+            json!({
+                "action": { "type": "string", "enum": ["click", "focus", "set_value", "select", "press_key"] },
+                "node_ref": { "type": "string" },
+                "text": { "type": "string" },
+                "keys": { "type": "string" }
+            }),
+            &["action"],
+        )
+    })
+    .doing(COMPUTER_WORDS),
     Decl::tool("deliver_file", IN_SANDBOX, Exec::Core(Op::DeliverFile), SANDBOX, |_| {
         obj(json!({ "path": { "type": "string" }, "name": { "type": "string" }, "from": { "type": "string", "enum": ["computer", "sandbox"] } }), &["path"])
     }),

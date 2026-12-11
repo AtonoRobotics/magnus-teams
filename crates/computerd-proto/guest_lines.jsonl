@@ -14,3 +14,8 @@
 {"op":"freeze"}
 {"op":"thaw"}
 {"op":"reset","unix_seconds":1794000000,"machine_id":"0123456789abcdef0123456789abcdef","hostname":"computer-0a1b2c","mac":"06:00:ac:10:00:02","entropy_b64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
+{"op":"display_alloc","run_id":"run-1"}
+{"op":"display_release","display":":10"}
+{"op":"display_list"}
+{"op":"semantic_tree","display":":0","max_nodes":200}
+{"op":"semantic_act","display":":0","action":"click","node_ref":"atspi:1.2:0","text":"hi","keys":"Return"}

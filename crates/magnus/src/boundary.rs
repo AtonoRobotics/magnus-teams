@@ -13,7 +13,7 @@ mod record;
 pub(crate) use call::memory_result;
 use call::memory_taint;
 pub(crate) use call::CallFailure;
-pub use call::{computer_command, media_type_for};
+pub use call::{computer_command, computer_command_on, media_type_for};
 use finish::Answer;
 use record::err_text;
 pub(crate) use record::Record;

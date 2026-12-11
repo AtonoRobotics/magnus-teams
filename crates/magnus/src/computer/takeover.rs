@@ -6,7 +6,7 @@
 //! WebSocket subprotocol, never in a URL. Only the ticket's hash is kept.
 use super::leftovers;
 use super::service::failed;
-use super::wake::{act_and_capture, screenshot, Woken};
+use super::wake::{screenshot, Woken};
 use super::{client, Activity, Change, Computer, Ledger, OperatorSession, Owner, Status};
 use crate::config::Person;
 use crate::controls::Refused;
@@ -183,8 +183,15 @@ impl Kernel {
 
     /// Whether a person holds the screen of the computer this run is using.
     pub(crate) fn computer_held(&self, run: &Run) -> bool {
+        let (is_bg, mine) = self.read(|s| {
+            let bg = super::virtual_display::run_uses_virtual_display(s, &run.id);
+            let mine = (!bg).then(|| s.computers.one_of(&Owner::Person(run.person.clone())).map(|c| c.id.clone())).flatten();
+            (bg, mine)
+        });
+        if is_bg {
+            return false;
+        }
         let uses = run.replies.iter().any(|r| r.calls().iter().any(|c| c.tool().is_some_and(is_capture)));
-        let mine = self.computer_of_run(run);
         uses && self.read(|s| s.computers.all().any(|c| Some(&c.id) == mine.as_ref() && c.controller.is_some()))
     }
 
@@ -196,23 +203,42 @@ impl Kernel {
         if tool == super::driving::REQUEST_TOOL {
             return self.request_takeover(run, input).await.map(Some);
         }
-        let Some(owner) = self.read(|s| s.runs.get(run).cloned()).map(|r| self.owner_of_run(&r)) else { return Ok(None) };
+        let Some((owner, is_background)) = self.read(|s| s.runs.get(run).map(|r| (self.owner_of_run(r), super::virtual_display::run_uses_virtual_display(s, run)))) else {
+            return Ok(None);
+        };
         if super::agent_tools::handles(tool) {
             return self.agent_computer_tool(&owner, &format!("run:{run}"), tool, input).await;
         }
-        self.use_computer(&owner, &format!("run:{run}"), tool, input).await
+        self.use_computer_for(&owner, &format!("run:{run}"), Some(run), is_background, tool, input).await
     }
 
-    /// One desktop tool on `owner`'s computer, for `actor`.
+    /// One desktop tool on `owner`'s computer, for `actor` on the foreground display `:0`.
+    #[cfg(test)]
     pub(crate) async fn use_computer(&self, owner: &Owner, actor: &str, tool: &str, input: &Value) -> Result<Option<(String, bool, Option<Value>)>> {
+        self.use_computer_for(owner, actor, None, false, tool, input).await
+    }
+
+    /// One desktop tool on `owner`'s computer, routed to a pooled virtual
+    /// display (`:10..:25`) when `is_background` is true.
+    pub(crate) async fn use_computer_for(
+        &self,
+        owner: &Owner,
+        actor: &str,
+        run: Option<&str>,
+        is_background: bool,
+        tool: &str,
+        input: &Value,
+    ) -> Result<Option<(String, bool, Option<Value>)>> {
         let id = match self.computer_for(owner).await {
             Ok(Some(id)) => id,
             Ok(None) => return Ok(None),
             Err(e) => return Ok(Some((format!("Your computer could not be made ready: {e}"), true, None))),
         };
-        let held = self.read(|s| s.computers.get(&id).is_some_and(|c| c.controller.is_some()));
-        if held {
-            return Ok(Some(("A person has control of this computer, so this was refused. Its tools work again once they give control back.".to_string(), true, None)));
+        if !is_background {
+            let held = self.read(|s| s.computers.get(&id).is_some_and(|c| c.controller.is_some()));
+            if held {
+                return Ok(Some(("A person has control of this computer, so this was refused. Its tools work again once they give control back.".to_string(), true, None)));
+            }
         }
         let room = std::time::Duration::from_secs(super::wake::ROOM_WAIT_MINUTES * 60);
         if let Err(e) = self.wake_in_turn(&id, actor, room).await {
@@ -220,8 +246,32 @@ impl Kernel {
         }
         super::idle::touch(&id);
         let socket = self.computer_socket().map_err(|e| anyhow!("{e}"))?;
-        let image = act_and_capture(&socket, &id, tool, input).await?;
-        Ok(Some(("Screenshot of your computer attached.".to_string(), false, Some(json!({ "image_b64": image })))))
+        let display = if is_background {
+            let lease_key = run.unwrap_or(actor);
+            match self.ensure_virtual_display(&socket, &id, lease_key).await {
+                Ok(disp) => disp,
+                Err(e) => return Ok(Some((format!("Could not allocate virtual display: {e}"), true, None))),
+            }
+        } else {
+            super::virtual_display::FOREGROUND_DISPLAY.to_string()
+        };
+        match tool {
+            "computer_ui_tree" => {
+                let max_nodes = input["max_nodes"].as_u64().and_then(|v| u32::try_from(v).ok());
+                match super::virtual_display::semantic_tree_on(&socket, &id, &display, max_nodes).await {
+                    Ok(tree) => Ok(Some((serde_json::to_string(&tree)?, false, None))),
+                    Err(e) => Ok(Some((format!("Semantic UI tree unavailable: {e}"), true, None))),
+                }
+            }
+            "computer_ui_act" => match super::virtual_display::semantic_act_on(&socket, &id, &display, input).await {
+                Ok(res) => Ok(Some((serde_json::to_string(&res)?, false, None))),
+                Err(e) => Ok(Some((format!("Semantic UI action failed: {e}"), true, None))),
+            },
+            _ => {
+                let image = super::wake::act_and_capture_on(&socket, &id, &display, tool, input).await?;
+                Ok(Some(("Screenshot of your computer attached.".to_string(), false, Some(json!({ "image_b64": image })))))
+            }
+        }
     }
 
     /// Taking control wakes a sleeping computer first.
@@ -242,7 +292,7 @@ impl Kernel {
         }
         if c.controller.as_deref() != Some(who.id.as_str()) {
             let (cause, runs) = self.read(|s| {
-                let on_it = runs_on(s, &c.owner).filter(|r| !r.status.terminal());
+                let on_it = runs_on(s, &c.owner).filter(|r| !r.status.terminal() && !super::virtual_display::run_uses_virtual_display(s, &r.id));
                 let (waiting, active): (Vec<_>, Vec<_>) = on_it.partition(|r| r.status == crate::state::Status::Suspended);
                 let asked = waiting.iter().find_map(|r| s.inbox.items().values().find(|i| i.run.as_deref() == Some(r.id.as_str()) && i.resolution.is_none()));
                 let cause = match (asked, waiting.is_empty() && active.is_empty()) {

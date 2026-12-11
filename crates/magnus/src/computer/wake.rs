@@ -355,20 +355,28 @@ pub(super) async fn screenshot(socket: &Path, id: &str) -> Result<String> {
     act_and_capture(socket, id, "computer_screenshot", &json!({})).await
 }
 
-const SCREENSHOT_PATH: &str = "/tmp/magnus-shot.png";
 const CAPTURE_TIMEOUT_SECONDS: u64 = 60;
 
-/// One desktop action, then a screenshot of what it left.
-pub(super) async fn act_and_capture(socket: &Path, id: &str, tool: &str, input: &Value) -> Result<String> {
-    let command = crate::boundary::computer_command(tool, input)?;
+/// One desktop action on `display`, then a screenshot of what it left. Only
+/// the foreground display (`:0`) updates the user-facing last screen preview.
+pub(super) async fn act_and_capture_on(socket: &Path, id: &str, display: &str, tool: &str, input: &Value) -> Result<String> {
+    let command = crate::boundary::computer_command_on(display, tool, input)?;
     let done = client::guest(socket, id, GuestRequest::exec(command, CAPTURE_TIMEOUT_SECONDS)).await?;
     if done["exit_code"] != json!(0) {
         return Err(anyhow!("the desktop action failed: {}", done["stderr"].as_str().unwrap_or_default()));
     }
-    let shot = client::guest(socket, id, GuestRequest::read(SCREENSHOT_PATH)).await?;
+    let shot_path = super::virtual_display::screenshot_path_for(display)?;
+    let shot = client::guest(socket, id, GuestRequest::read(&shot_path)).await?;
     let image = shot["data_b64"].as_str().map(String::from).ok_or_else(|| anyhow!("the computer did not return its screen"))?;
-    keep_screen(id, &image);
+    if display == super::virtual_display::FOREGROUND_DISPLAY {
+        keep_screen(id, &image);
+    }
     Ok(image)
+}
+
+/// One foreground `:0` desktop action, then a screenshot of what it left.
+pub(super) async fn act_and_capture(socket: &Path, id: &str, tool: &str, input: &Value) -> Result<String> {
+    act_and_capture_on(socket, id, super::virtual_display::FOREGROUND_DISPLAY, tool, input).await
 }
 
 #[cfg(test)]

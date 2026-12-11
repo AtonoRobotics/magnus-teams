@@ -11,7 +11,7 @@
 use magnus_computerd_proto::guest::GuestRequest;
 use magnus_computerd_proto::{Request, OPS};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -62,6 +62,8 @@ struct Memory {
     /// Those whose VM runs, and those whose VM is paused.
     live: HashSet<String>,
     paused: HashSet<String>,
+    /// Pooled virtual displays allocated by DisplayAlloc (:10..:25).
+    vdisplays: BTreeMap<u16, String>,
 }
 
 type Shared = Arc<Mutex<Memory>>;
@@ -240,7 +242,7 @@ async fn guest(mut lines: tokio::io::Lines<BufReader<tokio::net::unix::OwnedRead
             if turn == Turn::TakesAndCloses {
                 return;
             }
-            guest_answer(&line, &m.script)
+            guest_answer(&line, &mut m)
         };
         if w.write_all(format!("{reply}\n").as_bytes()).await.is_err() {
             return;
@@ -249,7 +251,7 @@ async fn guest(mut lines: tokio::io::Lines<BufReader<tokio::net::unix::OwnedRead
 }
 
 /// As `sandbox/guest` answers, with every desktop action's screenshot "SHOT".
-fn guest_answer(line: &str, script: &Script) -> Value {
+fn guest_answer(line: &str, m: &mut Memory) -> Value {
     let req = match serde_json::from_str::<GuestRequest>(line) {
         Ok(req) => req,
         Err(e) => return json!({ "error": format!("bad request: {e}") }),
@@ -262,7 +264,67 @@ fn guest_answer(line: &str, script: &Script) -> Value {
         GuestRequest::Write { path, .. } => json!({ "ok": true, "path": path }),
         GuestRequest::List { path } => json!({ "path": path, "entries": [] }),
         GuestRequest::TakeoverLeftovers => json!({ "ok": true, "programs": ["gedit"] }),
-        GuestRequest::TakeoverEnd if script.unclean => json!({ "error": "1 processes started during the takeover would not stop: spy (pid 9)" }),
+        GuestRequest::TakeoverEnd if m.script.unclean => json!({ "error": "1 processes started during the takeover would not stop: spy (pid 9)" }),
         GuestRequest::TakeoverEnd => json!({ "ok": true, "stopped": ["spy (pid 9)"], "stopped_count": 1, "removed": [] }),
+        GuestRequest::DisplayAlloc { run_id } => {
+            if let Some((&slot, _)) = m.vdisplays.iter().find(|(_, rid)| *rid == &run_id) {
+                return json!({
+                    "ok": true,
+                    "display": format!(":{slot}"),
+                    "display_num": slot,
+                    "cdp_port": 9222 + slot,
+                    "run_id": run_id,
+                    "reused": true,
+                });
+            }
+            if let Some(slot) = (10u16..=25).find(|n| !m.vdisplays.contains_key(n)) {
+                m.vdisplays.insert(slot, run_id.clone());
+                json!({
+                    "ok": true,
+                    "display": format!(":{slot}"),
+                    "display_num": slot,
+                    "cdp_port": 9222 + slot,
+                    "run_id": run_id,
+                    "reused": false,
+                })
+            } else {
+                json!({ "ok": false, "error": "virtual display pool exhausted (:10..:25)" })
+            }
+        }
+        GuestRequest::DisplayRelease { display } => {
+            let slot = display.trim().strip_prefix(':').and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
+            let released = slot >= 10 && m.vdisplays.remove(&slot).is_some();
+            json!({ "ok": true, "display": display, "released": released })
+        }
+        GuestRequest::DisplayList => {
+            let displays: Vec<Value> = m
+                .vdisplays
+                .iter()
+                .map(|(slot, run_id)| {
+                    json!({
+                        "display": format!(":{slot}"),
+                        "display_num": slot,
+                        "cdp_port": 9222 + slot,
+                        "run_id": run_id,
+                    })
+                })
+                .collect();
+            json!({ "ok": true, "displays": displays })
+        }
+        GuestRequest::SemanticTree { display, max_nodes } => {
+            let _ = max_nodes;
+            json!({
+                "ok": true,
+                "display": display,
+                "title": "Workspace App",
+                "nodes": [
+                    { "ref": "atspi:0.1", "role": "push-button", "name": "Submit", "text": "Submit" },
+                    { "ref": "cdp:0:1", "role": "textbox", "input_type": "password", "label": "Password", "value": "raw-guest-leak" }
+                ]
+            })
+        }
+        GuestRequest::SemanticAct { display, action, .. } => {
+            json!({ "ok": true, "display": display, "action": action })
+        }
     }
 }

@@ -10,8 +10,10 @@
 //! so the checking tool is the image's, never one the work put there.
 
 mod browser;
+mod display_pool;
 mod files;
 mod leftovers;
+mod semantic;
 
 use files::Files;
 
@@ -518,6 +520,11 @@ fn handle(req: GuestRequest) -> Value {
             unsafe { libc::sync() };
             json!({ "ok": true })
         }
+        GuestRequest::DisplayAlloc { run_id } => display_pool::alloc(&run_id),
+        GuestRequest::DisplayRelease { display } => display_pool::release(&display),
+        GuestRequest::DisplayList => display_pool::list(),
+        GuestRequest::SemanticTree { display, max_nodes } => semantic::tree(&display, max_nodes),
+        GuestRequest::SemanticAct { display, action, node_ref, text, keys } => semantic::act(&display, &action, node_ref.as_deref(), text.as_deref(), keys.as_deref()),
     }
 }
 

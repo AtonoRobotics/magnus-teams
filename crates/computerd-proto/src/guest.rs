@@ -67,6 +67,29 @@ pub enum GuestRequest {
     Freeze,
     /// Computerd's, after the copy: lets the volume's writes go.
     Thaw,
+    /// Allocate or reuse a pooled virtual Xvfb display (`:10..:25`) for a background run.
+    DisplayAlloc { run_id: String },
+    /// Release a previously allocated virtual Xvfb display (`:10..:25`).
+    DisplayRelease { display: String },
+    /// List active virtual displays managed by the guest pool.
+    DisplayList,
+    /// Read a redacted semantic UI tree (AT-SPI2 and loopback CDP) for `display`.
+    SemanticTree {
+        display: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_nodes: Option<u32>,
+    },
+    /// Execute a semantic UI action on `display`.
+    SemanticAct {
+        display: String,
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keys: Option<String>,
+    },
 }
 
 impl GuestRequest {

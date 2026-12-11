@@ -49,6 +49,7 @@ cp "$src/chromium-policy.json" /etc/chromium/policies/managed/magnus.json
 install -m 755 "$src/magnus-desktop" /usr/local/bin/magnus-desktop
 install -m 755 "$src/magnus-browser" /usr/local/bin/magnus-browser
 cp "$src/arrange.py" /usr/local/lib/magnus/desktop/arrange.py
+install -m 755 "$src/semantic.py" /usr/local/lib/magnus/desktop/semantic.py
 mkdir -p /usr/share/doc/magnus-desktop
 cp "$src/LICENSES" /usr/share/doc/magnus-desktop/LICENSES
 # The recoloring's source, beside the GPL-3.0 icons it changed.

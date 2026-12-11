@@ -203,6 +203,9 @@ impl Kernel {
                 if let Some(done) = self.computer_tool(&a.run, t, &a.input).await? {
                     return Ok(done);
                 }
+                if matches!(t, "computer_ui_tree" | "computer_ui_act") {
+                    return Ok(("Semantic UI control requires a Magnus computer VM; use computer screenshot, click, or type on a bare sandbox.".into(), true, None));
+                }
                 let cmd = computer_command(t, &a.input)?;
                 let v = self.sandboxes.exec(&a.run, &cmd, 60).await?;
                 if v["exit_code"] != json!(0) {

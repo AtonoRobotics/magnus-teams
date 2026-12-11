@@ -32,7 +32,7 @@ session_env() {
   export XDG_CONFIG_HOME="$state/config" XDG_CACHE_HOME="$state/cache" XDG_RUNTIME_DIR="$state/run"
   export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
   export XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce XDG_MENU_PREFIX=xfce-
-  export NO_AT_BRIDGE=1 GTK_OVERLAY_SCROLLING=0
+  export NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge QT_ACCESSIBILITY=1 ACCESSIBILITY_ENABLED=1 GTK_OVERLAY_SCROLLING=0
 }
 
 wait_for() { # tenths command...
@@ -155,10 +155,84 @@ EOF
   echo "added to the menu"
 }
 
+parse_virtual_display() {
+  case ${1:-} in
+    :1[0-9]|:2[0-5]) printf '%s\n' "${1#:}" ;;
+    *) echo "invalid virtual display '${1:-}': allowed :10..:25" >&2; return 1 ;;
+  esac
+}
+
+cdp_port() {
+  case ${1:-} in
+    :0) cdp_num=0 ;;
+    :1[0-9]|:2[0-5]) cdp_num="${1#:}" ;;
+    *) echo "invalid display '${1:-}': allowed :0 or :10..:25" >&2; return 1 ;;
+  esac
+  echo $((9222 + cdp_num))
+}
+
+virtual_start() {
+  vd_num=$(parse_virtual_display "${1:-}") || return 1
+  vstate="/tmp/magnus-desktop-$vd_num"
+  mkdir -p "$vstate"
+  export DISPLAY=":$vd_num"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$vstate/bus"
+  export XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce XDG_MENU_PREFIX=xfce-
+  export NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge QT_ACCESSIBILITY=1 ACCESSIBILITY_ENABLED=1 GTK_OVERLAY_SCROLLING=0
+
+  if ! xdpyinfo -display ":$vd_num" >/dev/null 2>&1; then
+    rm -f "/tmp/.X${vd_num}-lock" "/tmp/.X11-unix/X${vd_num}" 2>/dev/null || true
+    Xvfb ":$vd_num" -screen 0 1280x800x24 -nolisten tcp >"$vstate/xvfb.log" 2>&1 9>&- &
+    echo $! >"$vstate/xvfb.pid"
+    vd_i=0
+    while [ "$vd_i" -lt 50 ]; do
+      xdpyinfo -display ":$vd_num" >/dev/null 2>&1 && break
+      vd_i=$((vd_i + 1))
+      sleep 0.1
+    done
+    xdpyinfo -display ":$vd_num" >/dev/null 2>&1 || { echo "Xvfb :$vd_num failed to start" >&2; return 1; }
+  fi
+
+  [ -S "$vstate/bus" ] || dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS" >/dev/null 2>&1 9>&- || true
+  if [ -f "$vstate/wm.pid" ]; then
+    vd_pid=$(cat "$vstate/wm.pid" 2>/dev/null || true)
+    [ -n "$vd_pid" ] && kill -0 "$vd_pid" 2>/dev/null || rm -f "$vstate/wm.pid"
+  fi
+  if [ ! -f "$vstate/wm.pid" ] && command -v fluxbox >/dev/null 2>&1; then
+    fluxbox -display ":$vd_num" >"$vstate/wm.log" 2>&1 9>&- &
+    echo $! >"$vstate/wm.pid"
+  elif [ ! -f "$vstate/wm.pid" ] && command -v xfwm4 >/dev/null 2>&1; then
+    xfwm4 --display=":$vd_num" >"$vstate/wm.log" 2>&1 9>&- &
+    echo $! >"$vstate/wm.pid"
+  fi
+  xset -display ":$vd_num" s off s noblank -dpms >/dev/null 2>&1 || true
+}
+
+virtual_stop() {
+  vd_num=$(parse_virtual_display "${1:-}") || return 1
+  vstate="/tmp/magnus-desktop-$vd_num"
+  for pidfile in "$vstate/wm.pid" "$vstate/xvfb.pid"; do
+    if [ -f "$pidfile" ]; then
+      vd_pid=$(cat "$pidfile" 2>/dev/null || true)
+      if [ -n "$vd_pid" ]; then
+        kill "$vd_pid" 2>/dev/null || true
+        sleep 0.1
+        kill -9 "$vd_pid" 2>/dev/null || true
+      fi
+    fi
+  done
+  pkill -f "Xvfb :${vd_num} " 2>/dev/null || true
+  pkill -f "magnus-browser-v${vd_num}" 2>/dev/null || true
+  rm -rf "$vstate" "/tmp/.X${vd_num}-lock" "/tmp/.X11-unix/X${vd_num}" "/tmp/magnus-shot-${vd_num}.png" 2>/dev/null || true
+}
+
 case ${1:-} in
   start) start ;;
+  virtual-start) virtual_start "${2:-}" ;;
+  virtual-stop) virtual_stop "${2:-}" ;;
+  cdp-port) cdp_port "${2:-}" ;;
   theme) theme "${2:-}" ;;
   app-installed) app_installed "${2:-}" ;;
   env) session_env; env | grep -E '^(DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_[A-Z_]*|DESKTOP_SESSION)=' ;;
-  *) echo "usage: magnus-desktop start | theme light|dark | app-installed NAME | env" >&2; exit 2 ;;
+  *) echo "usage: magnus-desktop start | virtual-start :N | virtual-stop :N | cdp-port :N | theme light|dark | app-installed NAME | env" >&2; exit 2 ;;
 esac

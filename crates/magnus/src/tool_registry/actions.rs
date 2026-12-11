@@ -68,7 +68,15 @@ pub(crate) static MERGED: &[Merged] = &[
     },
     Merged {
         name: "computer",
-        actions: &[("screenshot", "computer_screenshot"), ("click", "computer_click"), ("type", "computer_type"), ("key", "computer_key"), ("scroll", "computer_scroll")],
+        actions: &[
+            ("screenshot", "computer_screenshot"),
+            ("click", "computer_click"),
+            ("type", "computer_type"),
+            ("key", "computer_key"),
+            ("scroll", "computer_scroll"),
+            ("ui_tree", "computer_ui_tree"),
+            ("ui_act", "computer_ui_act"),
+        ],
         signed_in: &[],
     },
     // Files Magnus writes and keeps for the person (`artifact`); edit is

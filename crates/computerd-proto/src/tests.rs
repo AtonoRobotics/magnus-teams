@@ -153,6 +153,21 @@ fn guest_requests() -> Vec<(GuestRequest, Value)> {
                 "entropy_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             }),
         ),
+        (GuestRequest::DisplayAlloc { run_id: "run-1".into() }, json!({ "op": "display_alloc", "run_id": "run-1" })),
+        (GuestRequest::DisplayRelease { display: ":10".into() }, json!({ "op": "display_release", "display": ":10" })),
+        (GuestRequest::DisplayList, json!({ "op": "display_list" })),
+        (GuestRequest::SemanticTree { display: ":0".into(), max_nodes: Some(200) }, json!({ "op": "semantic_tree", "display": ":0", "max_nodes": 200 })),
+        (
+            GuestRequest::SemanticAct { display: ":0".into(), action: "click".into(), node_ref: Some("atspi:1.2:0".into()), text: Some("hi".into()), keys: Some("Return".into()) },
+            json!({
+                "op": "semantic_act",
+                "display": ":0",
+                "action": "click",
+                "node_ref": "atspi:1.2:0",
+                "text": "hi",
+                "keys": "Return",
+            }),
+        ),
     ]
 }
 

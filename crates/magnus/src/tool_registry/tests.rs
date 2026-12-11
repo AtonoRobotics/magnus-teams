@@ -151,7 +151,7 @@ fn web_reads_are_declared() {
 /// so what its shell and screen return taints the run like any page.
 #[test]
 fn what_the_computer_returns_is_untrusted() {
-    for name in [crate::computer::EXEC_TOOL, "computer_screenshot", "computer_click", "computer_type", "computer_key", "computer_scroll"] {
+    for name in [crate::computer::EXEC_TOOL, "computer_screenshot", "computer_click", "computer_type", "computer_key", "computer_scroll", "computer_ui_tree", "computer_ui_act"] {
         let class = decl(name).and_then(|d| d.class.as_ref()).unwrap_or_else(|| panic!("{name} has no class"));
         assert!(class.label.untrusted, "{name} returns principal text");
     }
