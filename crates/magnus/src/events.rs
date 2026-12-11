@@ -757,6 +757,8 @@ pub enum Ev {
     ScheduleNoticed(ScheduleNoticedPayload),
     /// The reasoning level chosen for a run left on Auto (`run::auto_reasoning`).
     ReasoningChosen(ReasoningChosenPayload),
+    /// Compiled workflow save/delete/schedule binding and execution checkpoints.
+    Workflow(crate::workflow::Change),
 }
 
 #[path = "events_content.rs"]

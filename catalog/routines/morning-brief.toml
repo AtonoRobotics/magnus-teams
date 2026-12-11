@@ -12,3 +12,53 @@ what came in overnight from customers and suppliers, and today's meetings with w
 Done is one message I can read in two minutes, each item linked to its email or event. \
 Newsletters, receipts and notifications are left out. Nothing is sent or changed in my mailbox.
 """
+
+[workflow]
+schema_version = 1
+name = "Morning brief"
+description = "Compiled daily mailbox and calendar synthesis."
+
+[[workflow.steps]]
+id = "fetch_mail"
+kind = "tool"
+tool = "google__gmail_search_threads"
+input = { q = "in:inbox newer_than:2d", maxResults = 30 }
+alternatives = [{ tool = "microsoft__outlook_search_messages", input = { query = "in:inbox", top = 30 } }]
+
+[[workflow.steps]]
+id = "fetch_calendar"
+kind = "tool"
+tool = "google__calendar_list_events"
+input = { timeMin = "{{today_iso}}T00:00:00Z", singleEvents = true }
+alternatives = [{ tool = "microsoft__calendar_list_events", input = { startDateTime = "{{today_iso}}T00:00:00Z" } }]
+
+[[workflow.steps]]
+id = "bundle"
+depends_on = ["fetch_mail", "fetch_calendar"]
+kind = "transform"
+transform = { op = "template" }
+source = { date = "{{today_iso}}", mail = "{{steps.fetch_mail}}", calendar = "{{steps.fetch_calendar}}" }
+
+[[workflow.steps]]
+id = "synthesize"
+depends_on = ["bundle"]
+kind = "llm"
+tier = "fast"
+max_tokens = 1200
+prompt = """
+Compile a concise two-minute morning brief for {{person.name}} ({{today_iso}}). Group:
+1. Mail needing a reply today
+2. Customer and supplier updates from overnight
+3. Today's meetings and attendees
+Omit newsletters, receipts, and automated notifications. Include thread/event links where present.
+
+Data:
+{{steps.bundle}}
+"""
+
+[[workflow.steps]]
+id = "done"
+depends_on = ["synthesize"]
+kind = "complete"
+summary = "{{steps.synthesize}}"
+

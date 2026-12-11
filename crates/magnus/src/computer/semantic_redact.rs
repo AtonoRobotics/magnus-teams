@@ -279,7 +279,7 @@ fn contains_any_keyword(text: &str, keywords: &[&str]) -> bool {
     })
 }
 
-fn contains_secret_otp_digits(text: &str) -> bool {
+pub(crate) fn contains_secret_otp_digits(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     if !(lower.contains("otp")
         || lower.contains("verification code")
@@ -293,30 +293,42 @@ fn contains_secret_otp_digits(text: &str) -> bool {
     text.split(|c: char| !c.is_ascii_digit()).any(|run| (4..=8).contains(&run.len()))
 }
 
-fn node_is_sensitive(node: &Map<String, Value>) -> bool {
-    if node.get("is_password").and_then(Value::as_bool) == Some(true) || node.get("input_type").and_then(Value::as_str) == Some("password") {
+pub(crate) fn is_sensitive_input(role: Option<&str>, label: Option<&str>, is_password: bool) -> bool {
+    if is_password {
         return true;
     }
-    if let Some(role) = node.get("role").and_then(Value::as_str) {
-        let lower_role = role.to_ascii_lowercase();
+    if let Some(r) = role {
+        let lower_role = r.to_ascii_lowercase();
         if SENSITIVE_ROLE_KEYWORDS.iter().any(|kw| lower_role.contains(kw)) {
             return true;
         }
     }
-    let is_input_role = node
-        .get("role")
-        .and_then(Value::as_str)
+    let is_input_role = role
         .map(|r| {
             let lr = r.to_ascii_lowercase();
             lr.contains("text") || lr.contains("entry") || lr.contains("input") || lr.contains("edit") || lr.contains("password")
         })
         .unwrap_or(false);
+    if let Some(s) = label {
+        if contains_any_keyword(s, SENSITIVE_LABEL_KEYWORDS)
+            || contains_any_keyword(s, &["pin code", "pin number", "enter pin", "security pin"])
+            || (is_input_role && contains_any_keyword(s, &["pin"]))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn node_is_sensitive(node: &Map<String, Value>) -> bool {
+    let is_pwd = node.get("is_password").and_then(Value::as_bool) == Some(true) || node.get("input_type").and_then(Value::as_str) == Some("password");
+    let role = node.get("role").and_then(Value::as_str);
+    if is_sensitive_input(role, None, is_pwd) {
+        return true;
+    }
     for key in ["name", "label", "placeholder", "description"] {
         if let Some(s) = node.get(key).and_then(Value::as_str) {
-            if contains_any_keyword(s, SENSITIVE_LABEL_KEYWORDS)
-                || contains_any_keyword(s, &["pin code", "pin number", "enter pin", "security pin"])
-                || (is_input_role && contains_any_keyword(s, &["pin"]))
-            {
+            if is_sensitive_input(role, Some(s), false) {
                 return true;
             }
         }

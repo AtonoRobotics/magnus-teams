@@ -122,6 +122,7 @@ impl State {
             catalog,
             missions,
             onboarding,
+            workflows,
             // The person's own records.
             tasks,
             runs,
@@ -137,7 +138,7 @@ impl State {
             // again (2026-11-11-an-erased-persons-id-is-not-given-again.md).
             last_seq: _,
         } = self;
-        let parts: [&mut dyn Forget; 37] = [
+        let parts: [&mut dyn Forget; 38] = [
             computers,
             payments,
             rules,
@@ -175,6 +176,7 @@ impl State {
             spend,
             catalog,
             onboarding,
+            workflows,
         ];
         for part in parts {
             part.forget(&who);

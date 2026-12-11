@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// The cards a run waits on to go on: each is closed when its run ends.
 /// Its outputs (a suggestion, a message, a draft) and its notices stay.
-pub const WAITS_OF_A_RUN: [&str; 7] = ["approval", "question", "review", "monitor", "secure_form", "takeover_request", "contract_change"];
+pub const WAITS_OF_A_RUN: [&str; 8] = ["approval", "question", "review", "monitor", "secure_form", "takeover_request", "contract_change", "workflow_gate"];
 
 /// What a card closed by its run's end says.
 pub const RUN_ENDED_TEXT: &str = "The task this was for has ended, so nothing waits on this now.";

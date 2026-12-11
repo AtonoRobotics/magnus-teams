@@ -106,6 +106,8 @@ pub struct State {
     pub library: library::Library,
     /// Files attached to each task, by task id.
     pub(crate) attachments: HashMap<String, Vec<Value>>,
+    /// Compiled workflows, schedule bindings, and resumable workflow run checkpoints.
+    pub workflows: crate::workflow::Ledger,
     pub last_seq: i64,
 }
 
@@ -422,6 +424,7 @@ impl State {
                 self.prefetches.insert(run.clone(), (person.clone(), e.seq, *label));
             }
             Ev::WelcomeOpened(_) | Ev::FactNoticed(_) | Ev::ScheduleNoticed(_) | Ev::NoticedKept(_) | Ev::NoticedWrong(_) => self.onboarding.apply(e),
+            Ev::Workflow(c) => self.workflows.apply(c, e.at),
         }
         crate::outcomes::observe(self, e);
     }

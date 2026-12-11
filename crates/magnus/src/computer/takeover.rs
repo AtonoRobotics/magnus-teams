@@ -154,7 +154,7 @@ pub(super) fn is_capture(tool: &str) -> bool {
 }
 
 impl Kernel {
-    pub(super) fn opened_computer(&self, who: &Person, id: &str) -> Result<Computer, Refused> {
+    pub(crate) fn opened_computer(&self, who: &Person, id: &str) -> Result<Computer, Refused> {
         self.computer_as(who, id, super::access::Access::Open)
     }
 
@@ -326,6 +326,7 @@ impl Kernel {
             return Err(Refused::Conflict("you do not hold this computer".into()));
         }
         let socket = self.computer_socket()?;
+        self.workflow_recorder.abort_computer(id);
         let _closing = leftovers::handing_back(id);
         super::display::cut(id);
         let cleared = match leftovers::end(&socket, id).await {

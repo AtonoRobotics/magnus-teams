@@ -11,3 +11,63 @@ A receivables summary from the invoices, reminders and remittances in my mailbox
 Done is one message with the total outstanding, each customer's open invoices grouped as not yet due, \
 up to 30 days late and over 30 days late, and the payments that came in last week. Nothing is sent.
 """
+
+[workflow]
+schema_version = 1
+name = "Monday receivables summary"
+description = "Compiled deterministic AR aging buckets and weekly receivables summary."
+
+[[workflow.steps]]
+id = "list_invoices"
+kind = "tool"
+tool = "xero__list_invoices"
+input = { status = "AUTHORISED" }
+alternatives = [
+  { tool = "quickbooks__list_invoices", input = { query = "select * from Invoice where Balance > '0'" } },
+  { tool = "stripe__list_invoices", input = { status = "open" } },
+  { tool = "google__gmail_search_threads", input = { q = "invoice" } },
+  { tool = "microsoft__outlook_search_messages", input = { query = "invoice" } },
+]
+
+[[workflow.steps]]
+id = "list_payments"
+kind = "tool"
+tool = "xero__list_payments"
+input = {}
+alternatives = [
+  { tool = "quickbooks__list_payments", input = {} },
+  { tool = "stripe__list_charges", input = {} },
+  { tool = "google__gmail_search_threads", input = { q = "remittance OR payment newer_than:8d" } },
+  { tool = "microsoft__outlook_search_messages", input = { query = "payment remittance" } },
+]
+
+[[workflow.steps]]
+id = "aging"
+depends_on = ["list_invoices"]
+kind = "transform"
+transform = { op = "aging_buckets", due_date_field = "due_date", amount_field = "amount_due" }
+source = "{{steps.list_invoices}}"
+
+[[workflow.steps]]
+id = "summarize"
+depends_on = ["aging", "list_payments"]
+kind = "llm"
+tier = "fast"
+max_tokens = 1200
+prompt = """
+Produce the Monday AR summary for {{person.name}} ({{today_iso}}). Include:
+- Total outstanding receivables
+- Per-customer open invoices grouped into not due, 1-30 days late, and >30 days late
+- Payments received over the past 7 days
+
+Aging: {{steps.aging}}
+Payments: {{steps.list_payments}}
+"""
+
+[[workflow.steps]]
+id = "done"
+depends_on = ["summarize"]
+kind = "complete"
+summary = "{{steps.summarize}}"
+deliverable = "{{steps.aging}}"
+

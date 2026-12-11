@@ -230,6 +230,28 @@ impl Kernel {
     async fn start_schedule(self: &Arc<Self>, sc: &Schedule, text: String, scope: Option<String>) -> anyhow::Result<String> {
         let given = Given { scope, ..Default::default() };
         let mut ready = self.admit(Start::new(&sc.person, text, Origin::Schedule(Box::new(sc.clone()))).given(given)).await?;
+        if let Some(binding) = self.read(|s| s.workflows.schedule_binding(&sc.id).cloned()) {
+            let resolved = if let Some(rid) = binding.workflow_id.strip_prefix("routine:") {
+                crate::routines::by_id(rid).and_then(|r| r.workflow.clone()).map(|spec| (1u32, spec))
+            } else {
+                self.read(|s| s.workflows.get_saved(&sc.person, &binding.workflow_id).and_then(|w| w.spec.clone().map(|spec| (w.version, spec))))
+            };
+            let Some((version, spec)) = resolved else {
+                anyhow::bail!("bound workflow {} no longer exists or has no specification", binding.workflow_id);
+            };
+            let bound_inputs = crate::workflow::bind_inputs(&spec, &binding.inputs).map_err(|e| anyhow::anyhow!(e))?;
+            ready.before(
+                &format!("person:{}", sc.person),
+                Ev::Workflow(crate::workflow::Change::RunBound {
+                    run: ready.run.clone(),
+                    person: sc.person.clone(),
+                    workflow_id: binding.workflow_id,
+                    version,
+                    spec: Some(spec),
+                    inputs: serde_json::Value::Object(bound_inputs),
+                }),
+            );
+        }
         ready.after("kernel", Ev::ScheduleFired { id: sc.id.clone(), task: ready.task.clone() });
         let (task, _) = self.go(ready).await?;
         Ok(task)

@@ -11,3 +11,57 @@ The pull requests on GitHub waiting for my review, oldest first, with their size
 and the failing builds on the main branches of my repositories with the error each one shows. \
 Done is one list. Nothing is merged, approved or commented on.
 """
+
+[workflow]
+schema_version = 1
+name = "Pull request review queue"
+description = "Compiled GitHub review queue and main branch check."
+
+[[workflow.steps]]
+id = "whoami"
+kind = "tool"
+tool = "github__get_me"
+input = {}
+
+[[workflow.steps]]
+id = "fetch_prs"
+depends_on = ["whoami"]
+kind = "tool"
+tool = "github__search_pull_requests"
+input = { query = "is:open is:pr review-requested:@me sort:created-asc" }
+
+[[workflow.steps]]
+id = "fetch_repos"
+depends_on = ["whoami"]
+kind = "tool"
+tool = "github__search_repositories"
+input = { query = "user:@me sort:updated-desc" }
+
+[[workflow.steps]]
+id = "limit_prs"
+depends_on = ["fetch_prs"]
+kind = "transform"
+transform = { op = "limit", count = 50 }
+source = "{{steps.fetch_prs}}"
+
+[[workflow.steps]]
+id = "summarize"
+depends_on = ["limit_prs", "fetch_repos"]
+kind = "llm"
+tier = "fast"
+max_tokens = 1200
+prompt = """
+Assemble one prioritized list for {{person.name}}:
+- Pull requests waiting on review, oldest first, showing size and failing checks
+- Failing main-branch builds across active repositories and each error shown
+
+PRs: {{steps.limit_prs}}
+Repositories: {{steps.fetch_repos}}
+"""
+
+[[workflow.steps]]
+id = "done"
+depends_on = ["summarize"]
+kind = "complete"
+summary = "{{steps.summarize}}"
+

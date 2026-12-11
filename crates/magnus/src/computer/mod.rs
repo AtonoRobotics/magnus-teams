@@ -32,7 +32,7 @@ mod service_version;
 mod settings;
 pub(crate) use service_version::report as service_report;
 pub use settings::Settings;
-mod semantic_redact;
+pub(crate) mod semantic_redact;
 mod sources;
 #[cfg(test)]
 mod stage5_tests;

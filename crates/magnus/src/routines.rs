@@ -90,6 +90,9 @@ pub struct Routine {
     #[serde(default)]
     pub per_account: bool,
     pub principal: String,
+    /// Optional compiled hybrid workflow specification (`workflow::ir::WorkflowSpec`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<crate::workflow::WorkflowSpec>,
 }
 
 /// What the person fills in at install.
@@ -125,6 +128,8 @@ pub struct Entry {
     pub inputs: Vec<Input>,
     pub per_account: bool,
     pub instructions: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<crate::workflow::WorkflowSummary>,
 }
 
 /// A connector an entry works through, and whether the person has it.
@@ -151,6 +156,11 @@ pub fn load() -> Result<&'static [Routine], String> {
 /// this is empty only in a process that never started the server.
 pub fn routines() -> &'static [Routine] {
     load().unwrap_or(&[])
+}
+
+/// Look up one catalog routine by its slug id.
+pub fn by_id(id: &str) -> Option<&'static Routine> {
+    routines().iter().find(|r| r.id == id)
 }
 
 /// Parse and check each file. `known` is the connector ids the catalog ships.
@@ -231,6 +241,17 @@ fn check(file: &str, r: &Routine, known: &BTreeSet<String>) -> Result<(), String
             return Err(format!("the instructions use {{{used}}}, which is not an input"));
         }
     }
+    if let Some(wf) = &r.workflow {
+        let known_tools = crate::workflow::known_tools_for(Some(known));
+        let plan = crate::workflow::validate_spec(wf, Some(&known_tools)).map_err(|e| format!("workflow is invalid: {e}"))?;
+        if !r.requires.is_empty() {
+            for conn in &plan.referenced_connectors {
+                if !r.requires.contains(conn) {
+                    return Err(format!("workflow references connector {conn:?}, which is not listed in requires"));
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -273,6 +294,7 @@ pub fn for_person(all: &[Routine], connected: &BTreeSet<String>, name: impl Fn(&
                 inputs: r.inputs.clone(),
                 per_account: r.per_account,
                 instructions: r.instructions.clone(),
+                workflow: r.workflow.as_ref().and_then(|w| crate::workflow::validate_spec(w, None).ok().map(|p| p.summary())),
             }
         })
         .collect();

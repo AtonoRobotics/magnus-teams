@@ -18,3 +18,51 @@ key = "days"
 label = "Days past due before a reminder"
 placeholder = "7"
 default = "7"
+
+[workflow]
+schema_version = 1
+name = "Overdue invoice sweep"
+description = "Deterministic overdue invoice aging and draft reminder workflow."
+
+[[workflow.inputs]]
+key = "days"
+label = "Days past due before a reminder"
+kind = "integer"
+default = 7
+
+[[workflow.steps]]
+id = "list_invoices"
+kind = "tool"
+tool = "xero__list_invoices"
+input = { status = "AUTHORISED" }
+alternatives = [
+  { tool = "quickbooks__list_invoices", input = { query = "select * from Invoice where Balance > '0'" } },
+  { tool = "stripe__list_invoices", input = { status = "open" } },
+  { tool = "google__gmail_search_threads", input = { q = "invoice -label:paid" } },
+  { tool = "microsoft__outlook_search_messages", input = { query = "invoice" } },
+]
+
+[[workflow.steps]]
+id = "bucket_invoices"
+depends_on = ["list_invoices"]
+kind = "transform"
+transform = { op = "aging_buckets", due_date_field = "due_date", amount_field = "amount_due", overdue_days_min = "{{inputs.days}}" }
+source = "{{steps.list_invoices}}"
+
+[[workflow.steps]]
+id = "draft_reminders"
+depends_on = ["bucket_invoices"]
+kind = "for_each"
+items = "{{steps.bucket_invoices.overdue}}"
+item_var = "inv"
+max_items = 50
+when = { op = "and", conditions = [{ op = "greater_than", left = "{{steps.bucket_invoices.overdue_count}}", right = 0 }, { op = "or", conditions = [{ op = "connector_connected", connector = "google" }, { op = "connector_connected", connector = "microsoft" }] }] }
+body = { kind = "tool", tool = "google__gmail_create_draft", input = { to = "{{inv.customer_email}}", subject = "Reminder: Overdue Invoice {{inv.invoice_number}}", body = "Hello,\n\nThis is a reminder for invoice {{inv.invoice_number}} ({{inv.amount_due}}), now {{inv.days_late}} days past due.\n\nThank you." }, alternatives = [{ tool = "microsoft__outlook_create_draft", input = { to = "{{inv.customer_email}}", subject = "Reminder: Overdue Invoice {{inv.invoice_number}}", body = "Hello,\n\nThis is a reminder for invoice {{inv.invoice_number}} ({{inv.amount_due}}), now {{inv.days_late}} days past due.\n\nThank you." } }] }
+
+[[workflow.steps]]
+id = "done"
+depends_on = ["bucket_invoices", "draft_reminders"]
+kind = "complete"
+summary = "Overdue sweep ({{inputs.days}}+ days): {{steps.bucket_invoices.overdue_count}} overdue invoices totaling {{steps.bucket_invoices.overdue_amount}}."
+deliverable = "{{steps.bucket_invoices}}"
+

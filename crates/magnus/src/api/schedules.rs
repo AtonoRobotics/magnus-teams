@@ -54,6 +54,7 @@ pub(super) async fn schedules(State(k): K, Caller(p): Caller, h: HeaderMap) -> A
                     "skipped": x.skipped.as_ref().map(|(at, task, why)| json!({ "at": at, "task": task, "why": why })),
                     "last": last, "last_failed": last_failed, "failures": failures, "runs": rows,
                     "allowed_accounts": s.arrangements.allowed_accounts(&x.id),
+                    "workflow_id": s.workflows.schedule_binding(&x.id).map(|b| b.workflow_id.clone()),
                     "project": s.project_of(&x.id).filter(|_| x.person == p.id).and_then(|id| s.library.projects().get(&id)).map(|p| json!({ "id": p.id, "name": p.name })),
                 })
             })
@@ -114,6 +115,24 @@ pub(super) async fn add_schedule(State(k): K, Caller(p): Caller, Body(b): Body<V
     let project = crate::library::chosen_project(&k, &p, &b)?;
     let title = b["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
     let system = b["system"].as_bool().unwrap_or(false) || crate::outcomes::is_heartbeat_text(title.as_deref(), &text);
+    let workflow_binding = if let Some(raw_wf_id) = b.get("workflow_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        let resolved = if let Some(rid) = raw_wf_id.strip_prefix("routine:") {
+            crate::routines::by_id(rid).and_then(|r| r.workflow.clone())
+        } else {
+            k.read(|s| s.workflows.get_saved(&p.id, raw_wf_id).and_then(|w| w.spec.clone()))
+        };
+        let Some(spec) = resolved else {
+            return refuse(StatusCode::NOT_FOUND, format!("workflow {raw_wf_id} not found"));
+        };
+        let raw_inputs = b.get("workflow_inputs").cloned().unwrap_or(Value::Null);
+        let bound = match crate::workflow::bind_inputs(&spec, &raw_inputs) {
+            Ok(m) => m,
+            Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
+        };
+        Some((raw_wf_id.to_string(), Value::Object(bound)))
+    } else {
+        None
+    };
     let id = new_id("sched");
     let actor = format!("person:{}", p.id);
     if let Err(e) = k
@@ -142,13 +161,20 @@ pub(super) async fn add_schedule(State(k): K, Caller(p): Caller, Body(b): Body<V
     {
         return Ok(internal(e));
     }
+    if let Some((workflow_id, inputs)) = workflow_binding.as_ref() {
+        k.emit(
+            &actor,
+            Ev::Workflow(crate::workflow::Change::ScheduleBound { schedule_id: id.clone(), person: p.id.clone(), workflow_id: workflow_id.clone(), inputs: inputs.clone() }),
+        )
+        .await?;
+    }
     if !allowed_accounts.is_empty() {
         k.emit(&actor, Ev::ScheduleAccountsSet(crate::events::ScheduleAccountsSetPayload { id: id.clone(), allowed_accounts: allowed_accounts.clone() })).await?;
     }
     if project.is_some() {
         k.emit(&actor, Ev::Moved { item: id.clone(), project }).await?;
     }
-    Ok((StatusCode::CREATED, Json(json!({ "id": id, "system": system, "allowed_accounts": allowed_accounts }))).into_response())
+    Ok((StatusCode::CREATED, Json(json!({ "id": id, "system": system, "allowed_accounts": allowed_accounts, "workflow_id": workflow_binding.map(|(w, _)| w) }))).into_response())
 }
 
 /// Start a paused schedule again: failures count afresh, and the next run

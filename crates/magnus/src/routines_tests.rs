@@ -127,6 +127,7 @@ fn entry(id: &str, category: &str, title: &str, requires: &[&str]) -> Routine {
         inputs: vec![],
         per_account: false,
         principal: "person".into(),
+        workflow: None,
     }
 }
 

@@ -95,6 +95,8 @@ pub struct Kernel {
     pub(crate) router: crate::run::router::ModelRouter,
     /// Pooled virtual Xvfb display leases (:10..:25) held by active background runs.
     pub(crate) virtual_displays: crate::computer::virtual_display::VirtualDisplayPool,
+    /// Opt-in per-computer takeover UI action recorder.
+    pub(crate) workflow_recorder: crate::workflow::Recorder,
 }
 
 impl Kernel {
@@ -164,6 +166,7 @@ impl Kernel {
             push_subs_gate: Default::default(),
             router: crate::run::router::ModelRouter::new(),
             virtual_displays: Default::default(),
+            workflow_recorder: crate::workflow::Recorder::new(),
             cfg,
         });
         k.emit("kernel", Ev::KernelBoot { version: HARNESS_VERSION.into(), pid: std::process::id(), instructions: crate::run::instructions_version() }).await?;

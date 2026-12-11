@@ -133,6 +133,8 @@ fn seed(s: &mut State, base: i64, p: &str) {
             "kernel".into(),
             json!({ "kind": "draft_scoped", "run": run, "person": p, "draft": format!("dr-{p}"), "threads": [format!("thread_{p}")], "participants": [], "usage": { "input_tokens": 1, "output_tokens": 1, "cost_usd": 0.0 } }),
         ),
+        (actor.clone(), json!({ "kind": "workflow", "change": "saved", "id": format!("wf-{p}"), "person": p, "version": 1, "title": format!("Workflow {p}"), "source": "api" })),
+        ("kernel".into(), json!({ "kind": "workflow", "change": "run_bound", "run": run, "person": p, "workflow_id": format!("wf-{p}"), "version": 1 })),
         // Last, so the run it stops is still going.
         (actor.clone(), json!({ "kind": "cancelled", "run": run })),
     ];
@@ -173,6 +175,7 @@ fn parts(s: &State) -> Vec<(&'static str, String)> {
         ("openers", format!("{:?}", s.openers)),
         ("draft_sources", format!("{:?}", s.draft_sources)),
         ("attachments", format!("{:?}", s.attachments)),
+        ("workflows", format!("{:?}", s.workflows)),
     ]
 }
 

@@ -11,3 +11,52 @@ Remittance advice, payment notices and bank payment emails that arrived today. \
 Done is a list matching each payment to the invoice it pays, with any short payment, overpayment or \
 payment that matches no invoice called out. Nothing is sent, and no invoice is marked paid.
 """
+
+[workflow]
+schema_version = 1
+name = "Match payments received"
+description = "Compiled payment-to-invoice reconciliation workflow."
+
+[[workflow.steps]]
+id = "fetch_payments"
+kind = "tool"
+tool = "xero__list_payments"
+input = {}
+alternatives = [
+  { tool = "quickbooks__list_payments", input = {} },
+  { tool = "stripe__list_charges", input = {} },
+  { tool = "google__gmail_search_threads", input = { q = "remittance OR payment newer_than:2d" } },
+  { tool = "microsoft__outlook_search_messages", input = { query = "remittance payment" } },
+]
+
+[[workflow.steps]]
+id = "fetch_invoices"
+kind = "tool"
+tool = "xero__list_invoices"
+input = { status = "AUTHORISED" }
+alternatives = [
+  { tool = "quickbooks__list_invoices", input = {} },
+  { tool = "stripe__list_invoices", input = { status = "open" } },
+  { tool = "google__gmail_search_threads", input = { q = "invoice" } },
+  { tool = "microsoft__outlook_search_messages", input = { query = "invoice" } },
+]
+
+[[workflow.steps]]
+id = "reconcile"
+depends_on = ["fetch_payments", "fetch_invoices"]
+kind = "llm"
+tier = "fast"
+max_tokens = 1500
+prompt = """
+Match each payment arrived today to its invoice for {{person.name}} ({{today_iso}}). Flag short payments, overpayments, and unmatched receipts.
+
+Payments: {{steps.fetch_payments}}
+Invoices: {{steps.fetch_invoices}}
+"""
+
+[[workflow.steps]]
+id = "done"
+depends_on = ["reconcile"]
+kind = "complete"
+summary = "{{steps.reconcile}}"
+

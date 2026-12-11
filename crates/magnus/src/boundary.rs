@@ -269,7 +269,7 @@ pub(crate) enum Gate {
 impl Kernel {
     /// Run an action through the boundary. Errors inside any stage deny it.
     pub async fn execute(self: &Arc<Self>, a: Action) -> Result<Verdict> {
-        match self.pipeline(&a).await {
+        match Box::pin(self.pipeline(&a)).await {
             Ok(v) => Ok(v),
             Err(e) => {
                 // Fail closed. If even the denial cannot be recorded, the error
@@ -352,14 +352,14 @@ impl Kernel {
         };
 
         // 4. Policy denials, the person's rules (block, ask first), and the kernel's asks: a payment, case 3.
-        let policy = self.policy_stage(a, &run, &person, &f, shown.as_ref()).await?;
-        let asked = match self.person_rules(a, &run, &f, shown.as_ref(), policy).await? {
+        let policy = Box::pin(self.policy_stage(a, &run, &person, &f, shown.as_ref())).await?;
+        let asked = match Box::pin(self.person_rules(a, &run, &f, shown.as_ref(), policy)).await? {
             Ok(ask) => ask.map(|(why, rule)| (why, rule.unwrap_or_default())),
             Err(v) => return Ok(v),
         };
 
         // 5. The person's answer, one of the four asks, or Auto Review.
-        if let Gate::Stop(v) = self.settle(a, &run, &f, shown.as_ref(), asked).await? {
+        if let Gate::Stop(v) = Box::pin(self.settle(a, &run, &f, shown.as_ref(), asked)).await? {
             return Ok(v);
         }
 
@@ -449,14 +449,14 @@ impl Kernel {
                 Ok(Answer { taint: Some(memory_taint(&hits)), ..Answer::of(memory_result(&hits)) })
             }
         } else {
-            self.call(a, &f, bearer, &person, &key, stops).await.map(Answer::of)
+            Box::pin(self.call(a, &f, bearer, &person, &key, stops)).await.map(Answer::of)
         };
         let clean = |t: &str| match bearer {
             Some(s) => redact(t, s),
             None => t.to_string(),
         };
         match out {
-            Ok(answer) => self.finish(a, &f, shown.as_ref(), bearer, key, answer).await,
+            Ok(answer) => Box::pin(self.finish(a, &f, shown.as_ref(), bearer, key, answer)).await,
             Err(CallFailure::NotDone(m)) => {
                 self.record(
                     a,
@@ -485,8 +485,8 @@ impl Kernel {
                 match self.reconcile(a, &f, &key).await? {
                     Gate::Pass => {
                         // The resend's answer is finished as a first try's is.
-                        match self.call(a, &f, bearer, &person, &key, stops).await {
-                            Ok(answer) => self.finish(a, &f, shown.as_ref(), bearer, key, Answer::of(answer)).await,
+                        match Box::pin(self.call(a, &f, bearer, &person, &key, stops)).await {
+                            Ok(answer) => Box::pin(self.finish(a, &f, shown.as_ref(), bearer, key, Answer::of(answer))).await,
                             Err(e) => {
                                 let m = match e {
                                     CallFailure::NotDone(m) | CallFailure::Unknown(m) | CallFailure::Stopped(m) => m,

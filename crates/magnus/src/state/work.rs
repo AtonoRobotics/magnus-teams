@@ -684,6 +684,9 @@ impl State {
                 crate::artifact::Change::Edited { id, person, .. } => return Some(self.artifacts.owner(id).unwrap_or(person).to_string()),
                 _ => return None,
             },
+            Ev::Workflow(c) => {
+                return c.person().map(String::from).or_else(|| c.run().and_then(|r| self.runs.get(r).map(|x| x.person.clone()).or_else(|| runs.get(r).cloned())));
+            }
             _ => {}
         }
         if let Some(p) = serde_json::to_value(ev).ok().and_then(|v| v["person"].as_str().map(String::from)) {

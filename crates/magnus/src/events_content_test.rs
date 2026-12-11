@@ -8,7 +8,7 @@ fn the_content_list_names_real_kinds_and_fields() {
     let end = src.find("pub const CONTENT").or_else(|| src.find("#[path = \"events_content.rs\"]")).unwrap();
     let src = &src[src.find("pub enum Ev {").unwrap()..end];
     for (kind, fields) in
-        super::CONTENT.iter().filter(|(k, _)| !["team", "team_mission", "rule", "spend", "evidence", "staged", "outside_agent", "open_work", "artifact"].contains(k))
+        super::CONTENT.iter().filter(|(k, _)| !["team", "team_mission", "rule", "spend", "evidence", "staged", "outside_agent", "open_work", "artifact", "workflow"].contains(k))
     {
         let variant: String = kind.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect();
         let (body, field_prefix) = if let Some(start) = src.find(&format!("\n    {variant} {{")) {
@@ -124,5 +124,29 @@ fn an_outside_agents_words_are_content_and_read_once_deleted() {
         serde_json::json!({ "change": "replied", "task": "in-1", "by": "kernel" }),
     ] {
         assert!(serde_json::from_value::<crate::a2a::Change>(deleted.clone()).is_ok(), "{deleted} does not read once its words are deleted");
+    }
+}
+
+/// Every workflow content field (`title`, `spec`, `inputs`, `output`, `error`)
+/// has a serde default so events still replay once stripped into `public.content`.
+#[test]
+fn workflow_content_fields_have_defaults() {
+    let src = include_str!("workflow/ledger.rs");
+    let src = &src[src.find("pub enum Change {").unwrap()..src.find("\nimpl Change").unwrap()];
+    for field in super::content_fields("workflow") {
+        let decl = format!("\n        {field}: ");
+        assert!(src.contains(&decl), "no workflow event has {field}");
+        assert_eq!(src.matches(&decl).count(), src.matches(&format!("#[serde(default)]{decl}")).count(), "workflow.{field} has no serde(default)");
+    }
+    for stripped in [
+        serde_json::json!({ "change": "saved", "id": "w1", "person": "p1", "version": 1, "source": "api" }),
+        serde_json::json!({ "change": "schedule_bound", "schedule_id": "s1", "person": "p1", "workflow_id": "w1" }),
+        serde_json::json!({ "change": "run_bound", "run": "r1", "person": "p1", "workflow_id": "w1", "version": 1 }),
+        serde_json::json!({ "change": "step_completed", "run": "r1", "step_id": "s1", "skipped": false, "duration_ms": 1, "llm_used": false }),
+        serde_json::json!({ "change": "step_failed", "run": "r1", "step_id": "s1", "attempt": 1, "retryable": false }),
+        serde_json::json!({ "change": "run_completed", "run": "r1" }),
+        serde_json::json!({ "change": "run_failed", "run": "r1" }),
+    ] {
+        assert!(serde_json::from_value::<crate::workflow::Change>(stripped.clone()).is_ok(), "{stripped} failed after stripping");
     }
 }

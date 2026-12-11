@@ -11,3 +11,43 @@ Supplier invoices that arrived today, each checked against the purchase order an
 Done is a list of invoices marked as matching, or with the difference in quantity, price or terms spelled out \
 and a query to the supplier drafted. Every query stays a draft for my approval; nothing is paid or sent.
 """
+
+[workflow]
+schema_version = 1
+name = "Match supplier invoices to POs"
+description = "Compiled supplier invoice vs purchase order and delivery verification workflow."
+
+[[workflow.steps]]
+id = "fetch_invoices"
+kind = "tool"
+tool = "google__gmail_search_threads"
+input = { q = "subject:invoice newer_than:2d" }
+alternatives = [{ tool = "microsoft__outlook_search_messages", input = { query = "invoice" } }]
+
+[[workflow.steps]]
+id = "fetch_pos"
+kind = "tool"
+tool = "google__gmail_search_threads"
+input = { q = "\"purchase order\" OR PO OR delivery" }
+alternatives = [{ tool = "microsoft__outlook_search_messages", input = { query = "purchase order delivery" } }]
+
+[[workflow.steps]]
+id = "compare"
+depends_on = ["fetch_invoices", "fetch_pos"]
+kind = "llm"
+tier = "fast"
+max_tokens = 1500
+prompt = """
+Check supplier invoices from today against matching purchase orders and delivery notes for {{person.name}} ({{today_iso}}).
+List invoices that match cleanly and spell out any variances in quantity, price, or payment terms.
+
+Invoices: {{steps.fetch_invoices}}
+Purchase orders and delivery notes: {{steps.fetch_pos}}
+"""
+
+[[workflow.steps]]
+id = "done"
+depends_on = ["compare"]
+kind = "complete"
+summary = "{{steps.compare}}"
+

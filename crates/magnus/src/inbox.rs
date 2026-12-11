@@ -560,6 +560,29 @@ impl Kernel {
                 evs.push((&actor, resolve(None)));
                 removed = item.details["app"].as_str().map(String::from);
             }
+            ("workflow_gate", "allow" | "approve") => {
+                let step_id = item.details["step_id"].as_str().unwrap_or_default().to_string();
+                evs.push((&actor, resolve(None)));
+                evs.push((
+                    &actor,
+                    Ev::Workflow(crate::workflow::Change::StepCompleted {
+                        run: run.clone(),
+                        step_id,
+                        output: json!({ "approved": true, "by": p.id, "note": text }),
+                        skipped: false,
+                        duration_ms: 0,
+                        llm_used: false,
+                    }),
+                ));
+                evs.extend(self.resume_on(&run, &item));
+            }
+            ("workflow_gate", "reject") => {
+                let reason = format!("workflow gate rejected{}", text.as_ref().map(|t| format!(": {t}")).unwrap_or_default());
+                evs.push((&actor, resolve(None)));
+                evs.push(("kernel", Ev::Workflow(crate::workflow::Change::RunFailed { run: run.clone(), error: reason.clone() })));
+                evs.push((&actor, Ev::Failed { run: run.clone(), reason, by: actor.clone() }));
+                ended = true;
+            }
             (kind, d) => return Ok(Answer::Invalid(format!("{d:?} is not a decision for a {kind} item"))),
         }
         // Once the person sets up or dismisses the last open suggestion from an

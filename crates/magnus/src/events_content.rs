@@ -56,6 +56,7 @@ pub const CONTENT: &[(&str, &[&str])] = &[
     ("notice", &["text"]),
     ("reviewer_reply", &["blocks"]),
     ("safety_blocked", &["reason"]),
+    ("workflow", &["title", "spec", "inputs", "output", "error"]),
 ];
 
 /// The content fields of one kind of event (a lane stored under its lane's kind, a mission's); none for most.

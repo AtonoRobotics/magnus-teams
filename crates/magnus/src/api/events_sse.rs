@@ -115,6 +115,7 @@ pub(crate) fn invalidation_domains(ev: &Ev) -> &'static [&'static str] {
         Ev::OpenWork(_) => &["inbox"],
         Ev::WelcomeOpened(_) => &["onboarding", "chat"],
         Ev::FactNoticed(_) | Ev::ScheduleNoticed(_) | Ev::NoticedKept(_) | Ev::NoticedWrong(_) => &["onboarding"],
+        Ev::Workflow(_) => &["workflows", "tasks", "schedules"],
         Ev::KillSwitch { .. } | Ev::Trashed { .. } | Ev::Restored { .. } | Ev::Removed { .. } => &["tasks", "inbox", "chat", "schedules", "projects"],
         _ => &[],
     }

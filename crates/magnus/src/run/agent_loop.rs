@@ -175,6 +175,9 @@ impl Kernel {
     }
 
     pub async fn drive(self: Arc<Self>, run: &str) -> Result<()> {
+        if self.read(|s| s.workflows.is_workflow_run(run)) {
+            return Box::pin(self.drive_workflow(run)).await;
+        }
         loop {
             match self.step(run).await? {
                 Flow::Continue => continue,
