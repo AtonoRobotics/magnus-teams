@@ -71,7 +71,10 @@ fn mine(k: &Kernel, person: &str, id: &str) -> bool {
 }
 
 async fn view(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): UrlPath<String>) -> Response {
-    let stored = view_file(&k.cfg.server.state_dir, &id).filter(|_| mine(&k, &p.id, &id)).and_then(|f| std::fs::read(f).ok());
+    let stored = match view_file(&k.cfg.server.state_dir, &id).filter(|_| mine(&k, &p.id, &id)) {
+        Some(f) => tokio::fs::read(f).await.ok(),
+        None => None,
+    };
     match stored.and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
         Some(v) => Json(v).into_response(),
         None => err(StatusCode::NOT_FOUND, "no such view"),

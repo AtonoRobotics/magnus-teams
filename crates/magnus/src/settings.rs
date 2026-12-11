@@ -158,7 +158,7 @@ async fn clear_account(State(k): K, Owner(me): Owner, Path(id): Path<String>) ->
     if k.cfg.person(&id).is_none() {
         return refuse(StatusCode::NOT_FOUND, "no such person");
     }
-    let _decide = k.decide.lock().await;
+    let _decide = k.decide.lock(&format!("subject:{id}")).await;
     if !k.read(|s| s.identity.subject(&id).is_some()) {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }

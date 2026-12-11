@@ -143,7 +143,10 @@ impl Kernel {
     }
 
     pub async fn respond(self: &Arc<Self>, p: &Person, item_id: &str, body: &Value) -> Result<Answer> {
-        let _decide = self.decide.lock().await;
+        let Some(owner) = self.read(|s| s.inbox.items().get(item_id).map(|i| i.person.clone())) else {
+            return Ok(Answer::NotFound);
+        };
+        let decide = self.decide.lock(&format!("person:{owner}")).await;
         let Some(item) = self.read(|s| s.inbox.items().get(item_id).cloned()) else { return Ok(Answer::NotFound) };
         if !self.read(|s| visible(s, p, &item)) {
             return Ok(Answer::NotFound);
@@ -190,6 +193,8 @@ impl Kernel {
         let mut started_task: Option<String> = None;
         // An app its card disconnects is removed once the decision is written.
         let mut removed: Option<String> = None;
+        let mut pending_approved_edit: Option<(String, String, Value)> = None;
+        let mut pending_edit_obs: Option<(String, String, String, String, Value, Value)> = None;
 
         match (inbox_kind(&item.kind), decision.as_str()) {
             ("approval", "approve") => {
@@ -235,9 +240,9 @@ impl Kernel {
                         }
                     }
                     if p.id == item.person {
-                        self.observe_edit(&item.person, &run, &item.id, &item.summary, &before, &merged).await;
+                        pending_edit_obs = Some((item.person.clone(), run.clone(), item.id.clone(), item.summary.clone(), before, merged.clone()));
                     }
-                    self.record_approved_edit(&run, &call_id, merged);
+                    pending_approved_edit = Some((run.clone(), call_id.clone(), merged));
                     (Some(new_hash), new_dests, keys)
                 } else {
                     (item.details["input_hash"].as_str().map(String::from), crate::asks::item_destinations(&item.details), Vec::new())
@@ -567,11 +572,22 @@ impl Kernel {
         // A run resumed here is driven from now. One whose driver a crash
         // stopped is running in the log, and the kernel's sweep drives it.
         let resumed = evs.iter().any(|(_, e)| matches!(e, Ev::Resumed { .. }));
-        if ends_run {
+        if let Some((r, cid, merged)) = pending_approved_edit {
+            self.record_approved_edit(&r, &cid, merged);
+        }
+        let cancelled_runs = if ends_run {
             evs.push((&actor, Ev::Cancelled { run: run.clone(), source: Some("button".into()), turn: None }));
-            self.cancel_tree(&run, evs).await?;
+            Some(self.cancel_tree_commit(&run, evs).await?)
         } else {
             self.emit_all(evs).await?;
+            None
+        };
+        drop(decide);
+        if let Some(runs) = cancelled_runs {
+            self.stop_cancelled(runs).await;
+        }
+        if let Some((person, run_id, id, summary, before, after)) = pending_edit_obs {
+            self.observe_edit(&person, &run_id, &id, &summary, &before, &after).await;
         }
         if resumed {
             self.wake(&run);

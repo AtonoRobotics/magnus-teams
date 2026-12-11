@@ -391,6 +391,9 @@ struct Open {
     until: DateTime<Utc>,
 }
 
+/// Maximum one-time channel link tokens held in memory at once.
+const MAX_OPEN_LINKS: usize = 2048;
+
 /// The one-time links, in memory only: a link lives minutes, so a restart
 /// that forgets one costs a new click.
 #[derive(Default)]
@@ -416,6 +419,10 @@ impl Links {
                 }
         };
         open.retain(|_, o| !same(o) && o.until > now);
+        while open.len() >= MAX_OPEN_LINKS {
+            let Some(oldest) = open.iter().min_by_key(|(_, o)| o.until).map(|(k, _)| k.clone()) else { break };
+            open.remove(&oldest);
+        }
         open.insert(token.clone(), Open { holder, channel: channel.to_string(), until: now + chrono::Duration::minutes(LINK_TOKEN_MINUTES) });
         token
     }

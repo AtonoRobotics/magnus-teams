@@ -93,3 +93,26 @@ async fn put_adapter_rejects_bad_ids_commands_and_personal_secrets() {
 
     s.done().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn launching_one_adapter_does_not_block_other_adapters_or_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Arc::new(Vault::open(dir.path()).unwrap());
+    let fast_cfg = config::Adapter { id: "fast".into(), command: vec!["sleep".into(), "3600".into()], settings: Default::default() };
+    let slow_cfg = config::Adapter { id: "slow".into(), command: vec!["sleep".into(), "5".into()], settings: Default::default() };
+    let adapters = Arc::new(Adapters::new(dir.path(), vault, &[fast_cfg, slow_cfg], crate::spawn::HostEnv::from_process()));
+    adapters.install_served("fast", dir.path().join("fast.sock")).await;
+
+    let slow_adapters = adapters.clone();
+    let slow_task = tokio::spawn(async move { slow_adapters.get("slow").await });
+    tokio::time::sleep(Duration::from_millis(120)).await;
+
+    let fast = tokio::time::timeout(Duration::from_millis(500), adapters.get("fast")).await;
+    assert!(fast.is_ok(), "fast adapter blocked while slow adapter launched");
+    assert!(fast.unwrap().is_ok());
+
+    let listed = tokio::time::timeout(Duration::from_millis(500), adapters.list()).await;
+    assert!(listed.is_ok(), "adapter list blocked while slow adapter launched");
+
+    slow_task.abort();
+}

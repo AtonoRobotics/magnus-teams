@@ -90,12 +90,13 @@ fn task_row(t: &Task, r: &Run) -> Value {
 
 /// One schedule's row for lists and get, with its latest run.
 fn schedule_row(s: &Projection, x: &Schedule) -> Value {
-    let latest = s
-        .tasks
-        .values()
-        .filter(|t| t.schedule.as_deref() == Some(&x.id))
-        .max_by_key(|t| t.created_at)
-        .and_then(|t| s.runs.get(&t.run_id).map(|r| json!({ "task": t.task_id, "status": crate::api::status_str(r.status), "at": t.created_at, "summary": r.summary })));
+    let latest_task = s.tasks.values().filter(|t| t.schedule.as_deref() == Some(&x.id)).max_by_key(|t| t.created_at);
+    schedule_row_with_latest(s, x, latest_task)
+}
+
+fn schedule_row_with_latest(s: &Projection, x: &Schedule, latest_task: Option<&Task>) -> Value {
+    let latest =
+        latest_task.and_then(|t| s.runs.get(&t.run_id).map(|r| json!({ "task": t.task_id, "status": crate::api::status_str(r.status), "at": t.created_at, "summary": r.summary })));
     json!({
         "id": x.id, "person": x.person, "every_minutes": x.every_minutes, "daily_at": x.daily_at, "until": x.until, "max_runs": x.max_runs,
         "runs": x.started, "paused": x.paused, "next": x.next_due(), "latest": latest,
@@ -134,7 +135,27 @@ impl Kernel {
     /// The schedules `who` controls.
     pub async fn schedules_for(&self, who: &Person) -> Vec<Value> {
         let authority = self.authority(who).await;
-        self.read(|s| s.arrangements.schedules().values().filter(|x| may_control(who, authority, &x.person)).map(|x| schedule_row(s, x)).collect())
+        self.read(|s| {
+            let mut latest_by_schedule: std::collections::HashMap<&str, &Task> = std::collections::HashMap::new();
+            for t in s.tasks.values() {
+                if let Some(sid) = t.schedule.as_deref() {
+                    latest_by_schedule
+                        .entry(sid)
+                        .and_modify(|cur| {
+                            if t.created_at > cur.created_at {
+                                *cur = t;
+                            }
+                        })
+                        .or_insert(t);
+                }
+            }
+            s.arrangements
+                .schedules()
+                .values()
+                .filter(|x| may_control(who, authority, &x.person))
+                .map(|x| schedule_row_with_latest(s, x, latest_by_schedule.get(x.id.as_str()).copied()))
+                .collect()
+        })
     }
 
     /// One task by id, however old: the list's row, and what its run did
@@ -614,5 +635,35 @@ mod tests {
         assert_eq!(report_class(Some(&rec("unknown", false))), ReportClass::Possibly);
         assert_eq!(report_class(Some(&rec("done", false))), ReportClass::Done);
         assert_eq!(report_class(Some(&rec("failed", true))), ReportClass::Skip);
+    }
+
+    #[test]
+    fn schedule_row_with_latest_matches_schedule_row() {
+        let mut s = Projection::default();
+        let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 1, "max_actions": 1, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
+        let t0 = chrono::Utc::now();
+        s.apply(&Event {
+            seq: 1,
+            at: t0,
+            actor: "person:carol".into(),
+            ev: serde_json::from_value(json!({ "kind": "schedule_set", "id": "s1", "person": "carol", "daily_at": "03:00" })).unwrap(),
+        });
+        s.apply(&Event {
+            seq: 2,
+            at: t0 + chrono::Duration::minutes(1),
+            actor: "schedule:s1".into(),
+            ev: serde_json::from_value(json!({ "kind": "task_created", "task": "t1", "run": "r1", "person": "carol", "text": "Old", "config": config })).unwrap(),
+        });
+        s.apply(&Event {
+            seq: 3,
+            at: t0 + chrono::Duration::minutes(2),
+            actor: "schedule:s1".into(),
+            ev: serde_json::from_value(json!({ "kind": "task_created", "task": "t2", "run": "r2", "person": "carol", "text": "New", "config": config })).unwrap(),
+        });
+        let sc = &s.arrangements.schedules()["s1"];
+        let direct = super::schedule_row(&s, sc);
+        let pre = super::schedule_row_with_latest(&s, sc, s.tasks.get("t2"));
+        assert_eq!(direct, pre);
+        assert_eq!(pre["latest"]["task"], json!("t2"));
     }
 }

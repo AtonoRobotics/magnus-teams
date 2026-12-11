@@ -33,10 +33,10 @@ fn with<T>(f: impl FnOnce(&mut Vec<Held>) -> T) -> T {
     f(&mut HELD.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-fn prune(held: &mut Vec<Held>, now: Instant) {
+fn prune_with_limit(held: &mut Vec<Held>, now: Instant, max_bytes: usize) {
     held.retain(|h| now.saturating_duration_since(h.at) < HELD_FOR_SECS);
     let mut total: usize = held.iter().map(|h| h.data_b64.len()).sum();
-    while total > MAX_HELD_BYTES && !held.is_empty() {
+    while total > max_bytes && !held.is_empty() {
         total -= held.remove(0).data_b64.len();
     }
 }
@@ -53,25 +53,36 @@ pub fn hold(run: &str, found: Vec<Value>) -> Vec<Value> {
     hold_at(run, found, Instant::now())
 }
 
-fn hold_at(run: &str, found: Vec<Value>, now: Instant) -> Vec<Value> {
+fn prepare_batch(found: Vec<Value>) -> Vec<(Value, String, String)> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    with(|held| {
-        prune(held, now);
-        found
-            .into_iter()
-            .map(|mut a| {
-                let data = a.as_object_mut().and_then(|o| o.remove("data_b64")).and_then(|d| d.as_str().map(String::from)).unwrap_or_default();
-                let bytes = b64.decode(&data).unwrap_or_default();
-                a["size"] = json!(bytes.len());
-                let sha256 = hex::encode(Sha256::digest(&bytes));
-                a["sha256"] = json!(sha256);
-                a["ref"] = json!(reference(a["name"].as_str().unwrap_or_default(), &sha256));
-                held.retain(|h| !(h.run == run && h.sha256 == sha256));
-                held.push(Held { run: run.to_string(), sha256, data_b64: data, at: now });
-                a
-            })
-            .collect()
-    })
+    found
+        .into_iter()
+        .map(|mut a| {
+            let data = a.as_object_mut().and_then(|o| o.remove("data_b64")).and_then(|d| d.as_str().map(String::from)).unwrap_or_default();
+            let bytes = b64.decode(&data).unwrap_or_default();
+            a["size"] = json!(bytes.len());
+            let sha256 = hex::encode(Sha256::digest(&bytes));
+            a["sha256"] = json!(sha256);
+            a["ref"] = json!(reference(a["name"].as_str().unwrap_or_default(), &sha256));
+            (a, sha256, data)
+        })
+        .collect()
+}
+
+fn store_batch_with_limit(held: &mut Vec<Held>, run: &str, prepared: Vec<(Value, String, String)>, now: Instant, max_bytes: usize) -> Vec<Value> {
+    let mut out = Vec::with_capacity(prepared.len());
+    for (a, sha256, data) in prepared {
+        held.retain(|h| !(h.run == run && h.sha256 == sha256));
+        held.push(Held { run: run.to_string(), sha256, data_b64: data, at: now });
+        out.push(a);
+    }
+    prune_with_limit(held, now, max_bytes);
+    out
+}
+
+fn hold_at(run: &str, found: Vec<Value>, now: Instant) -> Vec<Value> {
+    let prepared = prepare_batch(found);
+    with(|held| store_batch_with_limit(held, run, prepared, now, MAX_HELD_BYTES))
 }
 
 /// The bytes `run` fetched with this SHA-256, while they are held.
@@ -147,5 +158,24 @@ mod tests {
         assert_eq!(held_at("run-hold-4", &sha(&kept[0]), now + HELD_FOR_SECS * 2), None);
         assert_eq!(held("run-hold-3", &sha(&kept[0])).as_deref(), Some("SEVMTE8="), "a read of another run dropped these bytes");
         release("run-hold-3");
+    }
+
+    #[test]
+    fn hold_prunes_after_batch_insert_and_preserves_metadata() {
+        let now = Instant::now();
+        let mut held = Vec::new();
+        let batch = vec![file("one.bin", "Rmlyc3Q="), file("two.bin", "U2Vjb25k"), file("three.bin", "VGhpcmQ=")];
+        let kept = store_batch_with_limit(&mut held, "run-cap", prepare_batch(batch), now, 16);
+        assert_eq!(kept.len(), 3);
+        assert_eq!(kept[0]["size"], json!(5));
+        assert_eq!(kept[1]["size"], json!(6));
+        assert_eq!(kept[2]["size"], json!(5));
+        assert!(kept[0]["sha256"].as_str().is_some_and(|s| s.len() == 64));
+        assert!(kept[2]["ref"].as_str().is_some_and(|r| r.starts_with("three.bin#")));
+        let total: usize = held.iter().map(|h| h.data_b64.len()).sum();
+        assert!(total <= 16, "expected post-batch prune to enforce limit, got {total}");
+        assert_eq!(held.len(), 2);
+        assert!(held.iter().any(|h| h.data_b64 == "U2Vjb25k"));
+        assert!(held.iter().any(|h| h.data_b64 == "VGhpcmQ="));
     }
 }

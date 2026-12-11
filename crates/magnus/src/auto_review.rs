@@ -124,16 +124,27 @@ fn cached(key: &str) -> Option<Verdict> {
     }
 }
 
+fn remember_in(map: &mut HashMap<String, (Instant, Verdict)>, key: String, verdict: &Verdict, now: Instant, max: usize) {
+    if matches!(verdict, Verdict::Ask(_)) || max == 0 {
+        return;
+    }
+    if !map.contains_key(&key) && map.len() >= max {
+        map.retain(|_, (at, _)| now.saturating_duration_since(*at) < CACHE_FOR_SECS);
+        while map.len() >= max {
+            let Some(oldest) = map.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) else { break };
+            map.remove(&oldest);
+        }
+    }
+    map.insert(key, (now, verdict.clone()));
+}
+
 fn remember(key: String, verdict: &Verdict) {
     if matches!(verdict, Verdict::Ask(_)) {
         return;
     }
     let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let map = slot.get_or_insert_with(HashMap::new);
-    if map.len() >= MAX_CACHED {
-        map.retain(|_, (at, _)| at.elapsed() < CACHE_FOR_SECS);
-    }
-    map.insert(key, (Instant::now(), verdict.clone()));
+    remember_in(map, key, verdict, Instant::now(), MAX_CACHED);
 }
 
 impl Kernel {
@@ -426,5 +437,17 @@ mod tests {
     fn a_review_cannot_be_switched_off_in_the_config() {
         assert!(toml::from_str::<Settings>("enabled = false").is_err());
         assert!(toml::from_str::<Settings>("").unwrap().delegate);
+    }
+
+    #[test]
+    fn remember_in_enforces_cap_when_all_entries_are_fresh() {
+        let mut m = HashMap::new();
+        let t0 = Instant::now();
+        remember_in(&mut m, "k1".into(), &Verdict::Allow("one".into()), t0, 2);
+        remember_in(&mut m, "k2".into(), &Verdict::Allow("two".into()), t0 + Duration::from_secs(1), 2);
+        remember_in(&mut m, "k3".into(), &Verdict::Allow("three".into()), t0 + Duration::from_secs(2), 2);
+        assert_eq!(m.len(), 2);
+        assert!(!m.contains_key("k1"), "oldest entry should be evicted when full");
+        assert!(m.contains_key("k2") && m.contains_key("k3"));
     }
 }

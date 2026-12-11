@@ -100,12 +100,17 @@ impl Kernel {
         let roots = picked(paths)?;
         let whole = roots == [USER_FILES];
         let files = self.with_files(&c, true, |f| async move { gather(&roots, |req| f.ask(req)).await }).await?;
-        let mut named: Vec<(String, Vec<u8>)> = files.into_iter().map(|(p, b)| (format!("{FILES_FOLDER}{}", p.trim_start_matches(USER_FILES)), b)).collect();
-        if whole {
-            let manifest = serde_json::to_vec_pretty(&c.apps).map_err(|e| Refused::Failed(e.to_string()))?;
-            named.push((MANIFEST_NAME.into(), manifest));
-        }
-        pack(&named).map_err(|e| Refused::Failed(format!("pack the files: {e}")))
+        let apps = c.apps.clone();
+        tokio::task::spawn_blocking(move || -> Result<Vec<u8>, Refused> {
+            let mut named: Vec<(String, Vec<u8>)> = files.into_iter().map(|(p, b)| (format!("{FILES_FOLDER}{}", p.trim_start_matches(USER_FILES)), b)).collect();
+            if whole {
+                let manifest = serde_json::to_vec_pretty(&apps).map_err(|e| Refused::Failed(e.to_string()))?;
+                named.push((MANIFEST_NAME.into(), manifest));
+            }
+            pack(&named).map_err(|e| Refused::Failed(format!("pack the files: {e}")))
+        })
+        .await
+        .map_err(|e| Refused::Failed(e.to_string()))?
     }
 }
 

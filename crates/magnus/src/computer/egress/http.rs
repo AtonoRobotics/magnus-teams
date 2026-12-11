@@ -17,6 +17,7 @@ const MAX_HEAD_BYTES: usize = 64 << 10;
 const MAX_BODY_BYTES: u64 = 256 << 20;
 const MAX_PAGE_BYTES: usize = 2 << 20;
 const MAX_PAGE_ASSETS_PER_PAGE: usize = 64;
+const MAX_TRACKED_PAGES: usize = 1024;
 const COPY_BUFFER_BYTES: usize = 64 << 10;
 const HOP_BY_HOP: [&str; 8] = ["connection", "proxy-connection", "proxy-authorization", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade"];
 
@@ -168,7 +169,7 @@ pub(super) async fn serve_connection(proxy: Arc<Proxy>, computer: String, conn: 
         stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await?;
         stream.flush().await?;
         // The CA is unavailable while the vault is sealed: nothing leaves then.
-        let tls = proxy.leaves.server_config(&proxy.kernel.vault, &computer, &host)?;
+        let tls = proxy.leaves.server_config_async(proxy.kernel.vault.clone(), computer.clone(), host.clone()).await?;
         let accepted = tokio::time::timeout(HEAD_WAIT_SECS, tokio_rustls::TlsAcceptor::from(tls).accept(stream)).await.context("a TLS handshake took too long")??;
         let mut inner = BufReader::new(accepted);
         let Some(head) = read_head(&mut inner).await? else { return Ok(()) };
@@ -380,35 +381,68 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
         if is_html && !seen.is_empty() {
             let base = url::Url::parse(&full_url).ok();
             let (hosts, assets) = policy::html_resources(&String::from_utf8_lossy(&seen), base.as_ref());
+            prune_if_needed(proxy, &page);
             let mut learned = proxy.learned.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = learned.entry(page.clone()).or_default();
-            for h in hosts {
-                if entry.len() >= policy::MAX_LEARNED_HOSTS_PER_PAGE {
-                    break;
+            if can_track_page(&learned, &page, MAX_TRACKED_PAGES) {
+                let entry = learned.entry(page.clone()).or_default();
+                for h in hosts {
+                    if entry.len() >= policy::MAX_LEARNED_HOSTS_PER_PAGE {
+                        break;
+                    }
+                    entry.insert(h);
                 }
-                entry.insert(h);
             }
             drop(learned);
             let mut page_assets = proxy.page_assets.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = page_assets.entry(page).or_default();
-            for url in assets {
-                if entry.len() >= MAX_PAGE_ASSETS_PER_PAGE {
-                    break;
+            if can_track_page(&page_assets, &page, MAX_TRACKED_PAGES) {
+                let entry = page_assets.entry(page).or_default();
+                for url in assets {
+                    if entry.len() >= MAX_PAGE_ASSETS_PER_PAGE {
+                        break;
+                    }
+                    entry.insert(url);
                 }
-                entry.insert(url);
             }
         }
     } else if let Some(pid) = asset_page {
         if is_script_or_css && !seen.is_empty() {
+            prune_if_needed(proxy, &pid);
             let mut learned = proxy.learned.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = learned.entry(pid).or_default();
-            let remaining = policy::MAX_LEARNED_HOSTS_PER_PAGE.saturating_sub(entry.len());
-            if remaining > 0 {
-                entry.extend(policy::hosts_from_asset_body(&String::from_utf8_lossy(&seen), remaining));
+            if can_track_page(&learned, &pid, MAX_TRACKED_PAGES) {
+                let entry = learned.entry(pid).or_default();
+                let remaining = policy::MAX_LEARNED_HOSTS_PER_PAGE.saturating_sub(entry.len());
+                if remaining > 0 {
+                    entry.extend(policy::hosts_from_asset_body(&String::from_utf8_lossy(&seen), remaining));
+                }
             }
         }
     }
     Ok(status)
+}
+
+fn can_track_page<V>(map: &std::collections::HashMap<String, V>, page: &str, max_pages: usize) -> bool {
+    map.contains_key(page) || map.len() < max_pages
+}
+
+fn prune_closed_pages(learned: &mut policy::Learned, page_assets: &mut policy::PageAssets, open_pages: &std::collections::HashSet<String>) {
+    learned.retain(|pid, _| open_pages.contains(pid));
+    page_assets.retain(|pid, _| open_pages.contains(pid));
+}
+
+fn prune_if_needed(proxy: &Proxy, page: &str) {
+    let need_prune = {
+        let learned = proxy.learned.lock().unwrap_or_else(|e| e.into_inner());
+        let page_assets = proxy.page_assets.lock().unwrap_or_else(|e| e.into_inner());
+        !learned.contains_key(page) || learned.len() >= MAX_TRACKED_PAGES || page_assets.len() >= MAX_TRACKED_PAGES
+    };
+    if !need_prune {
+        return;
+    }
+    // Always acquire kernel.read OUTSIDE learned/page_assets locks (`request` locks kernel before learned).
+    let open_pages: std::collections::HashSet<String> = proxy.kernel.read(|s| s.computers.all().flat_map(|c| c.pages.iter().map(|p| p.id.clone())).collect());
+    let mut learned = proxy.learned.lock().unwrap_or_else(|e| e.into_inner());
+    let mut page_assets = proxy.page_assets.lock().unwrap_or_else(|e| e.into_inner());
+    prune_closed_pages(&mut learned, &mut page_assets, &open_pages);
 }
 
 #[cfg(test)]
@@ -517,5 +551,22 @@ mod tests {
         for bad in ["", ":443", "a.test:0", "a.test:+443", "2001:db8::1", "[::1]:0", "[]", "a.test/evil:443", "a.test\r\n:443", "user@a.test:443", "[not-ip]:443"] {
             assert_eq!(host_and_port(bad, 443), None, "expected None for {bad:?}");
         }
+    }
+
+    #[test]
+    fn prune_closed_pages_drops_stale_entries_and_respects_page_cap() {
+        let mut learned = policy::Learned::new();
+        let mut assets = policy::PageAssets::new();
+        learned.insert("open".into(), ["cdn.test".into()].into());
+        learned.insert("closed".into(), ["old.test".into()].into());
+        assets.insert("open".into(), ["https://cdn.test/a.js".into()].into());
+        assets.insert("closed".into(), ["https://old.test/b.js".into()].into());
+
+        let open: std::collections::HashSet<String> = ["open".to_string()].into_iter().collect();
+        prune_closed_pages(&mut learned, &mut assets, &open);
+        assert!(learned.contains_key("open") && !learned.contains_key("closed"));
+        assert!(assets.contains_key("open") && !assets.contains_key("closed"));
+        assert!(can_track_page(&learned, "open", 1));
+        assert!(!can_track_page(&learned, "new_page", 1));
     }
 }

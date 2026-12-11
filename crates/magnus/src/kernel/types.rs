@@ -63,3 +63,68 @@ impl Live {
         (so_far.get(run).cloned().unwrap_or_default(), self.tx.subscribe())
     }
 }
+
+/// Idle lock pruning threshold for per-key decision serialization.
+const MAX_DECIDE_LOCKS: usize = 512;
+
+/// Per-key async serialization locks replacing one global decision mutex,
+/// so unrelated people and domains never contend while concurrent decisions
+/// on the same key remain strictly serialized.
+#[derive(Default)]
+pub(crate) struct DecideLocks(Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>);
+
+impl DecideLocks {
+    pub(crate) async fn lock(&self, key: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let m = {
+            let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if map.len() >= MAX_DECIDE_LOCKS && !map.contains_key(key) {
+                map.retain(|_, v| std::sync::Arc::strong_count(v) > 1);
+            }
+            map.entry(key.to_string()).or_insert_with(|| std::sync::Arc::new(tokio::sync::Mutex::new(()))).clone()
+        };
+        m.lock_owned().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn decide_locks_serialize_same_key_and_allow_distinct_keys_concurrently() {
+        let locks = Arc::new(DecideLocks::default());
+        let g = locks.lock("person:alice").await;
+
+        // Distinct key acquires immediately without waiting for alice's lock.
+        let bob = tokio::time::timeout(std::time::Duration::from_millis(200), locks.lock("person:bob")).await;
+        assert!(bob.is_ok(), "distinct key blocked on unrelated decide lock");
+        drop(bob);
+
+        // Same key waits until alice's lock drops, never overlapping.
+        let entered = Arc::new(AtomicUsize::new(0));
+        let entered2 = entered.clone();
+        let locks2 = locks.clone();
+        let waiter = tokio::spawn(async move {
+            let _g2 = locks2.lock("person:alice").await;
+            entered2.fetch_add(1, Ordering::SeqCst);
+        });
+        tokio::task::yield_now().await;
+        assert_eq!(entered.load(Ordering::SeqCst), 0);
+        drop(g);
+        waiter.await.unwrap();
+        assert_eq!(entered.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn decide_locks_prune_idle_entries_at_cap() {
+        let locks = DecideLocks::default();
+        for i in 0..MAX_DECIDE_LOCKS {
+            let _g = locks.lock(&format!("k{i}")).await;
+        }
+        assert_eq!(locks.0.lock().unwrap().len(), MAX_DECIDE_LOCKS);
+        let _g = locks.lock("fresh").await;
+        assert_eq!(locks.0.lock().unwrap().len(), 1);
+    }
+}

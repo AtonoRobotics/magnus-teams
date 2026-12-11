@@ -360,7 +360,7 @@ impl Kernel {
         if let Some(answered) = self.decide_welcome_card(person, card, decision, reason).await? {
             return Ok(answered);
         }
-        let _decide = self.decide.lock().await;
+        let _decide = self.decide.lock(&format!("card:{person}")).await;
         let found = self.read(|s| {
             s.runs.values().find_map(|r| {
                 let t = s.tasks.get(&r.task).filter(|t| t.is_chat_turn() && t.person == person)?;

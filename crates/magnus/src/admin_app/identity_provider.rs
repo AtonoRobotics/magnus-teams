@@ -158,11 +158,15 @@ fn shown(k: &Kernel) -> Value {
     }
 }
 
+/// Maximum concurrent IdP test sign-ins retained in memory.
+const MAX_IDP_TESTS: usize = 64;
+
 /// A test sign-in under way or passed, by the owner making it.
 struct Test {
     settings: Value,
     provider: Arc<Provider>,
     flow: String,
+    started: DateTime<Utc>,
     passed: Option<DateTime<Utc>>,
 }
 
@@ -203,8 +207,17 @@ async fn test(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>, Json
     let provider = Arc::new(provider);
     match provider.start(false).await {
         Ok(s) => {
+            let now = Utc::now();
             let started = json!({ "user_code": s.user_code, "verification_uri": s.verification_uri, "verification_uri_complete": s.verification_uri_complete, "expires_in": s.expires_in, "interval": s.interval });
-            tests().lock().unwrap_or_else(|e| e.into_inner()).insert(a.person.id.clone(), Test { settings, provider, flow: s.flow, passed: None });
+            let mut map = tests().lock().unwrap_or_else(|e| e.into_inner());
+            map.retain(|_, t| now - t.started < chrono::Duration::seconds(IDP_TEST_VALID_SECONDS));
+            if !map.contains_key(&a.person.id) {
+                while map.len() >= MAX_IDP_TESTS {
+                    let Some(oldest) = map.iter().min_by_key(|(_, t)| t.started).map(|(k, _)| k.clone()) else { break };
+                    map.remove(&oldest);
+                }
+            }
+            map.insert(a.person.id.clone(), Test { settings, provider, flow: s.flow, started: now, passed: None });
             Json(started).into_response()
         }
         Err(e) => refuse(StatusCode::BAD_GATEWAY, "provider", &format!("The provider did not start a sign-in: {e:#}")),

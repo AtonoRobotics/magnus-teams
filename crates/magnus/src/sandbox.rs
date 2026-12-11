@@ -118,35 +118,40 @@ impl Sandboxes {
     /// Boot a VM whose files live in `dir`, creating its workspace disk if
     /// there is none.
     async fn launch_in(&self, dir: &Path, check: bool) -> Result<Arc<Vm>> {
-        let cfg = self.cfg.as_ref().ok_or_else(|| anyhow!("no sandbox is configured on this server"))?;
-        std::fs::create_dir_all(dir)?;
-        let workspace = dir.join("workspace.ext4");
-        if !workspace.exists() {
-            let f = std::fs::File::create(&workspace)?;
-            f.set_len(cfg.workspace_mib as u64 * 1024 * 1024)?;
-            drop(f);
-            let out = Command::new("mkfs.ext4")
-                .args(["-q", "-F", "-L", "workspace"])
-                .arg(&workspace)
-                .output()
-                .or_else(|_| Command::new("/usr/sbin/mkfs.ext4").args(["-q", "-F", "-L", "workspace"]).arg(&workspace).output())
-                .context("run mkfs.ext4")?;
-            anyhow::ensure!(out.status.success(), "mkfs.ext4 failed: {}", String::from_utf8_lossy(&out.stderr));
-        }
-        let vsock = dir.join("vsock.sock");
-        let api = dir.join("api.sock");
-        let _ = std::fs::remove_file(&vsock);
-        let _ = std::fs::remove_file(&api);
-        let config = vm_config(cfg, &workspace, &vsock, check);
-        anyhow::ensure!(config.get("network-interfaces").is_none(), "refusing a sandbox with a network device");
-        let config_path = dir.join("vm.json");
-        std::fs::write(&config_path, serde_json::to_vec_pretty(&config)?)?;
-        let console = std::fs::File::create(dir.join("console.log"))?;
-        let mut cmd = Command::new(&cfg.firecracker);
-        cmd.arg("--api-sock").arg(&api).arg("--config-file").arg(&config_path).arg("--level").arg("Error");
-        cmd.env_clear();
-        cmd.stdin(Stdio::null()).stdout(Stdio::from(console.try_clone()?)).stderr(Stdio::from(console));
-        let child = crate::spawn::spawn(cmd).context("start firecracker")?;
+        let cfg = self.cfg.as_ref().ok_or_else(|| anyhow!("no sandbox is configured on this server"))?.clone();
+        let dir_owned = dir.to_path_buf();
+        let (child, vsock) = tokio::task::spawn_blocking(move || -> Result<(Child, PathBuf)> {
+            std::fs::create_dir_all(&dir_owned)?;
+            let workspace = dir_owned.join("workspace.ext4");
+            if !workspace.exists() {
+                let f = std::fs::File::create(&workspace)?;
+                f.set_len(cfg.workspace_mib as u64 * 1024 * 1024)?;
+                drop(f);
+                let out = Command::new("mkfs.ext4")
+                    .args(["-q", "-F", "-L", "workspace"])
+                    .arg(&workspace)
+                    .output()
+                    .or_else(|_| Command::new("/usr/sbin/mkfs.ext4").args(["-q", "-F", "-L", "workspace"]).arg(&workspace).output())
+                    .context("run mkfs.ext4")?;
+                anyhow::ensure!(out.status.success(), "mkfs.ext4 failed: {}", String::from_utf8_lossy(&out.stderr));
+            }
+            let vsock = dir_owned.join("vsock.sock");
+            let api = dir_owned.join("api.sock");
+            let _ = std::fs::remove_file(&vsock);
+            let _ = std::fs::remove_file(&api);
+            let config = vm_config(&cfg, &workspace, &vsock, check);
+            anyhow::ensure!(config.get("network-interfaces").is_none(), "refusing a sandbox with a network device");
+            let config_path = dir_owned.join("vm.json");
+            std::fs::write(&config_path, serde_json::to_vec_pretty(&config)?)?;
+            let console = std::fs::File::create(dir_owned.join("console.log"))?;
+            let mut cmd = Command::new(&cfg.firecracker);
+            cmd.arg("--api-sock").arg(&api).arg("--config-file").arg(&config_path).arg("--level").arg("Error");
+            cmd.env_clear();
+            cmd.stdin(Stdio::null()).stdout(Stdio::from(console.try_clone()?)).stderr(Stdio::from(console));
+            let child = crate::spawn::spawn(cmd).context("start firecracker")?;
+            Ok((child, vsock))
+        })
+        .await??;
         let vm = Arc::new(Vm { child: Mutex::new(child), vsock });
         // Wait for the guest agent.
         let start = std::time::Instant::now();
@@ -156,8 +161,9 @@ impl Sandboxes {
                     return Ok(vm);
                 }
             }
-            if let Ok(Some(st)) = vm.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait() {
-                let log = std::fs::read_to_string(dir.join("console.log")).unwrap_or_default();
+            let exited = vm.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().ok().flatten();
+            if let Some(st) = exited {
+                let log = tokio::fs::read_to_string(dir.join("console.log")).await.unwrap_or_default();
                 return Err(anyhow!("the sandbox VM exited during boot ({st}): {}", log.chars().rev().take(800).collect::<String>().chars().rev().collect::<String>()));
             }
             if start.elapsed() > BOOT_TIMEOUT_SECS {
@@ -281,25 +287,32 @@ impl Sandboxes {
             Ok(found)
         }
         .await;
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = tokio::fs::remove_dir_all(&dir).await;
         result
     }
 
     async fn in_check_vm(&self, run: &str, req: GuestRequest, timeout: Duration) -> Result<Value> {
         self.stop(run).await;
         let dir = self.scratch_dir();
-        std::fs::create_dir_all(&dir)?;
+        tokio::fs::create_dir_all(&dir).await?;
         let result = async {
             let source = self.dir(run).join("workspace.ext4");
-            if source.exists() {
-                let out = Command::new("cp").args(["--sparse=always", "--reflink=auto"]).arg(&source).arg(dir.join("workspace.ext4")).output().context("copy the workspace")?;
+            if tokio::fs::try_exists(&source).await.unwrap_or(false) {
+                let out = tokio::process::Command::new("cp")
+                    .args(["--sparse=always", "--reflink=auto"])
+                    .arg(&source)
+                    .arg(dir.join("workspace.ext4"))
+                    .kill_on_drop(true)
+                    .output()
+                    .await
+                    .context("copy the workspace")?;
                 anyhow::ensure!(out.status.success(), "copying the workspace failed: {}", String::from_utf8_lossy(&out.stderr));
             }
             let vm = self.launch_in(&dir, true).await?;
             request(&vm.vsock, &req, timeout).await
         }
         .await;
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = tokio::fs::remove_dir_all(&dir).await;
         result
     }
 
@@ -328,7 +341,7 @@ impl Sandboxes {
         self.release_inputs(run);
         self.stop(run).await;
         self.run_locks.lock().unwrap_or_else(|e| e.into_inner()).remove(run);
-        let _ = std::fs::remove_dir_all(self.dir(run));
+        let _ = tokio::fs::remove_dir_all(self.dir(run)).await;
     }
 }
 

@@ -235,14 +235,12 @@ impl Provider {
     }
 
     /// Room for one more waiting sign-in, after forgetting the expired.
-    fn room(&self, now: DateTime<Utc>) -> Result<()> {
-        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        let mut c = self.code_flows.lock().unwrap_or_else(|e| e.into_inner());
+    fn with_room(&self, now: DateTime<Utc>, add: impl FnOnce(&mut BTreeMap<String, Pending>, &mut BTreeMap<String, CodeFlow>)) -> Result<()> {
+        let (mut p, mut c) = (self.pending.lock().unwrap_or_else(|e| e.into_inner()), self.code_flows.lock().unwrap_or_else(|e| e.into_inner()));
         p.retain(|_, f| f.expires > now);
         c.retain(|_, f| f.expires > now);
-        if p.len() + c.len() >= self.cfg.max_pending {
-            bail!("too many sign-ins are waiting; try again in a few minutes");
-        }
+        anyhow::ensure!(p.len() + c.len() < self.cfg.max_pending, "too many sign-ins are waiting; try again in a few minutes");
+        add(&mut p, &mut c);
         Ok(())
     }
 
@@ -273,7 +271,7 @@ impl Provider {
     pub async fn begin(&self, redirect_uri: &str, login_hint: Option<&str>, app: bool) -> Result<Begun> {
         crate::oauth::loopback(redirect_uri)?;
         let now = Utc::now();
-        self.room(now)?;
+        self.with_room(now, |_, _| {})?;
         let d = self.discovery().await?;
         let endpoint = d.authorization_endpoint.as_deref().ok_or_else(|| anyhow!("{} does not offer the authorization code grant", self.label()))?;
         let (verifier, state, nonce) = (crate::oauth::random(), crate::oauth::random(), crate::oauth::random());
@@ -291,10 +289,10 @@ impl Provider {
             u.query_pairs_mut().append_pair("login_hint", h);
         }
         let expires_in = i64::from(self.cfg.sign_in_minutes) * 60;
-        self.code_flows
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(state.clone(), CodeFlow { verifier, nonce, redirect_uri: redirect_uri.into(), expires: now + Duration::seconds(expires_in), app });
+        let flow = CodeFlow { verifier, nonce, redirect_uri: redirect_uri.into(), expires: now + Duration::seconds(expires_in), app };
+        self.with_room(Utc::now(), |_, c| {
+            c.insert(state.clone(), flow);
+        })?;
         Ok(Begun { state, authorize_url: u.into(), expires_in })
     }
 
@@ -505,7 +503,7 @@ impl Provider {
 
     pub async fn start(&self, app: bool) -> Result<Started> {
         let now = Utc::now();
-        self.room(now)?;
+        self.with_room(now, |_, _| {})?;
         let d = self.discovery().await?;
         let endpoint = d.device_authorization_endpoint.as_deref().ok_or_else(|| anyhow!("{} does not offer the device-code grant", self.label()))?;
         let verifier = crate::oauth::random();
@@ -532,10 +530,11 @@ impl Provider {
             expires_in,
             interval,
         };
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(
-            flow,
-            Pending { device_code: field("device_code")?, verifier, interval: Duration::seconds(interval), next_poll: now, expires: now + Duration::seconds(expires_in), app },
-        );
+        let entry =
+            Pending { device_code: field("device_code")?, verifier, interval: Duration::seconds(interval), next_poll: now, expires: now + Duration::seconds(expires_in), app };
+        self.with_room(Utc::now(), |p, _| {
+            p.insert(flow, entry);
+        })?;
         Ok(started)
     }
 

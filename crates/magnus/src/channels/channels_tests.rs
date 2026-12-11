@@ -124,3 +124,18 @@ fn the_settings_name_a_bot_and_a_safe_address() {
     assert!(s("acme_bot", "http://example.com").check().is_err(), "plain http off this machine");
     assert_eq!(s("@acme_bot", "https://api.telegram.org").link_url("tok"), "https://t.me/acme_bot?start=tok");
 }
+
+#[test]
+fn links_map_is_capped_at_max_open_links() {
+    let links = Links::default();
+    let now = Utc::now();
+    let mut first = String::new();
+    for i in 0..=MAX_OPEN_LINKS {
+        let tok = links.make(Holder::Person(format!("u{i}")), "telegram", now + chrono::Duration::milliseconds(i as i64));
+        if i == 0 {
+            first = tok;
+        }
+    }
+    assert_eq!(links.open.lock().unwrap().len(), MAX_OPEN_LINKS);
+    assert!(links.take(&first, "telegram", now).is_none(), "oldest link should be evicted");
+}

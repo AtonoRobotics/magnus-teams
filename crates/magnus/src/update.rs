@@ -333,22 +333,30 @@ impl Kernel {
 
     /// Verify, unpack and check a release; its programs' directory.
     async fn prepare(&self, m: &Value, to: &str) -> Result<PathBuf> {
-        let file = m["file"].as_str().context("the release names no file")?;
+        let file = m["file"].as_str().context("the release names no file")?.to_string();
         anyhow::ensure!(!file.contains('/') && !file.contains(".."), "not a release file name");
-        let bytes = std::fs::read(crate::admin_app::server_channel::release_dir(self).join(file)).with_context(|| format!("read {file}"))?;
-        verify(&bytes, m["signature"].as_str().unwrap_or_default(), &self.cfg.updates.public_key, to)?;
-        let dir = installed_dir()?;
-        let new = sibling(&dir, ".new");
-        if new.exists() {
-            std::fs::remove_dir_all(&new)?;
-        }
-        std::fs::create_dir_all(&new)?;
-        tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..])).unpack(&new).context("unpack the release")?;
-        let v = std::fs::read_to_string(new.join("VERSION")).context("the release has no VERSION")?;
-        anyhow::ensure!(v.trim() == to, "the release holds {}, not {to}", v.trim());
-        let exe = std::env::current_exe()?;
-        let prog = new.join(exe.file_name().context("program name")?);
-        anyhow::ensure!(prog.is_file(), "the release has no {}", prog.display());
+        let signature = m["signature"].as_str().unwrap_or_default().to_string();
+        let release_path = crate::admin_app::server_channel::release_dir(self).join(&file);
+        let public_key = self.cfg.updates.public_key.clone();
+        let to_owned = to.to_string();
+        let (new, prog) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, PathBuf)> {
+            let bytes = std::fs::read(&release_path).with_context(|| format!("read {file}"))?;
+            verify(&bytes, &signature, &public_key, &to_owned)?;
+            let dir = installed_dir()?;
+            let new = sibling(&dir, ".new");
+            if new.exists() {
+                std::fs::remove_dir_all(&new)?;
+            }
+            std::fs::create_dir_all(&new)?;
+            tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..])).unpack(&new).context("unpack the release")?;
+            let v = std::fs::read_to_string(new.join("VERSION")).context("the release has no VERSION")?;
+            anyhow::ensure!(v.trim() == to_owned, "the release holds {}, not {to_owned}", v.trim());
+            let exe = std::env::current_exe()?;
+            let prog = new.join(exe.file_name().context("program name")?);
+            anyhow::ensure!(prog.is_file(), "the release has no {}", prog.display());
+            Ok((new, prog))
+        })
+        .await??;
         let out = tokio::process::Command::new(&prog).args(["check", "--config"]).arg(&self.cfg.path).output().await.context("run the new release's check")?;
         anyhow::ensure!(out.status.success(), "the new release cannot read this server: {}", String::from_utf8_lossy(&out.stderr).trim());
         Ok(new)

@@ -25,18 +25,26 @@ fn cancelled(run: &str) -> Ev {
 }
 
 impl Kernel {
-    /// End a run and every sub-agent below it in one write: `evs` holds the
-    /// run's own end (its `Cancelled`, and whatever is said with it), and
-    /// each sub-agent still going is cancelled with it, so no reader sees
-    /// the run ended and a child of it still going. Each run this write
-    /// ended then lets go of what it held. Every cancel takes this path.
+    /// End a run and every sub-agent below it in one write, then release resources.
     pub(crate) async fn cancel_tree(&self, run: &str, evs: Vec<(&str, Ev)>) -> Result<()> {
         self.cancel_trees(&[run.to_string()], evs).await
     }
 
+    /// Commit `Cancelled` for `run` and all active descendants in one write without
+    /// waiting for post-commit cleanup.
+    pub(crate) async fn cancel_tree_commit(&self, run: &str, evs: Vec<(&str, Ev)>) -> Result<Vec<String>> {
+        self.cancel_trees_commit(&[run.to_string()], evs).await
+    }
+
     /// `cancel_tree` for several runs in one write: `evs` holds each run's
     /// own end, and whatever else must be written with them.
-    pub(crate) async fn cancel_trees(&self, runs: &[String], mut evs: Vec<(&str, Ev)>) -> Result<()> {
+    pub(crate) async fn cancel_trees(&self, runs: &[String], evs: Vec<(&str, Ev)>) -> Result<()> {
+        let stopped = self.cancel_trees_commit(runs, evs).await?;
+        self.stop_cancelled(stopped).await;
+        Ok(())
+    }
+
+    pub(crate) async fn cancel_trees_commit(&self, runs: &[String], mut evs: Vec<(&str, Ev)>) -> Result<Vec<String>> {
         let below: Vec<String> = self.read(|s| {
             let mut below: Vec<String> = runs.iter().flat_map(|r| going_below(s, r)).filter(|c| !runs.contains(c)).collect();
             below.sort();
@@ -47,12 +55,15 @@ impl Kernel {
             evs.push(("kernel", cancelled(c)));
         }
         self.emit_all(evs).await?;
-        for r in runs.iter().cloned().chain(below) {
+        Ok(runs.iter().cloned().chain(below).collect())
+    }
+
+    pub(crate) async fn stop_cancelled(&self, runs: Vec<String>) {
+        for r in runs {
             if self.read(|s| s.runs.get(&r).is_some_and(|x| x.status == Status::Cancelled)) {
                 self.on_stop(&r, true).await;
             }
         }
-        Ok(())
     }
 
     /// A run ended, however it ended (done, failed or cancelled): every
@@ -71,6 +82,9 @@ impl Kernel {
             if r != run {
                 self.leases.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, holder| holder != r);
             }
+            self.approved_edits.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _), _| k != r);
+            self.handle_reservations.lock().unwrap_or_else(|e| e.into_inner()).remove(r);
+            self.live_text.end(r);
             self.release_run(r).await;
             crate::attachment_hold::release(r);
         }

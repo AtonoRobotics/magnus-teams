@@ -409,9 +409,9 @@ impl Kernel {
 
     /// Every run waiting on this sign-in carries on.
     async fn finish_forms(self: &Arc<Self>, who: &Person, id: &str) -> Result<(), Refused> {
-        // Decided as any card is: under the one lock, from what is still
+        // Decided as any card is: under the person's lock, from what is still
         // open now, so a form answered or closed meanwhile is left as it is.
-        let _decide = self.decide.lock().await;
+        let decide = self.decide.lock(&format!("person:{}", who.id)).await;
         let open: Vec<crate::state::Item> = self.read(|s| {
             s.inbox.items().values().filter(|i| i.kind == "secure_form" && i.resolution.is_none() && i.person == who.id && i.details["identity"] == json!(id)).cloned().collect()
         });
@@ -429,6 +429,7 @@ impl Kernel {
             return Ok(());
         }
         self.emit_all(evs).await.map_err(failed)?;
+        drop(decide);
         for run in woken {
             self.wake(&run);
         }

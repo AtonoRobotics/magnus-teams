@@ -203,7 +203,7 @@ impl Kernel {
             }
         }
         let task = task_id(&agent.id, message_id);
-        let _decide = self.decide.lock().await;
+        let _decide = self.decide.lock(&format!("a2a:{}", agent.id)).await;
         // A replay finds the task it made.
         if let Some(t) = self.read(|s| s.outside_agents.inbound_of(&agent.id, &task).map(|i| task_view(s, i))) {
             return result(id, json!({ "task": t }));
@@ -268,26 +268,32 @@ impl Kernel {
     }
 
     async fn cancelled_by_agent(self: &Arc<Self>, agent: &OutsideAgent, id: &Value, task: &str) -> Answer {
-        let _decide = self.decide.lock().await;
+        let Some(lock_key) = self.read(|s| s.outside_agents.inbound_of(&agent.id, task).map(inbound_lock_key)) else {
+            return error(StatusCode::OK, id, TASK_NOT_FOUND, "no such task of yours");
+        };
+        let decide = self.decide.lock(&lock_key).await;
         let Some(i) = self.read(|s| s.outside_agents.inbound_of(&agent.id, task).cloned()) else {
             return error(StatusCode::OK, id, TASK_NOT_FOUND, "no such task of yours");
         };
         if super::terminal(&i.state) {
             return error(StatusCode::OK, id, TASK_NOT_CANCELABLE, format!("the task has ended ({})", i.state));
         }
-        if let Err(e) = self.end_request(&i, CANCELED, "the outside agent cancelled it").await {
-            tracing::warn!("cancelling an outside request: {e:#}");
-            return error(StatusCode::INTERNAL_SERVER_ERROR, id, INTERNAL_ERROR, "the task could not be cancelled");
-        }
+        let stopped = match self.end_request_commit(&i, CANCELED, "the outside agent cancelled it").await {
+            Ok(stopped) => stopped,
+            Err(e) => {
+                tracing::warn!("cancelling an outside request: {e:#}");
+                return error(StatusCode::INTERNAL_SERVER_ERROR, id, INTERNAL_ERROR, "the task could not be cancelled");
+            }
+        };
+        drop(decide);
+        self.stop_cancelled(stopped).await;
         match self.read(|s| s.outside_agents.inbound(task).map(|i| task_view(s, i))) {
             Some(t) => result(id, t),
             None => error(StatusCode::OK, id, TASK_NOT_FOUND, "no such task of yours"),
         }
     }
 
-    /// End a request: its open cards close, and a run taken up for it stops.
-    /// One write.
-    pub(crate) async fn end_request(&self, i: &Inbound, state: &str, reason: &str) -> anyhow::Result<()> {
+    async fn end_request_commit(&self, i: &Inbound, state: &str, reason: &str) -> anyhow::Result<Vec<String>> {
         let mut evs: Vec<(&str, Ev)> = vec![("kernel", Ev::OutsideAgent(Change::RequestEnded { task: i.task.clone(), state: state.into(), reason: reason.into() }))];
         let open: Vec<String> = self.read(|s| i.item.iter().chain(i.held.iter()).filter(|c| s.inbox.items().get(*c).is_some_and(|c| c.resolution.is_none())).cloned().collect());
         for c in open {
@@ -297,19 +303,36 @@ impl Kernel {
         match going {
             Some(run) => {
                 evs.push(("kernel", Ev::Cancelled { run: run.clone(), source: None, turn: None }));
-                self.cancel_tree(&run, evs).await
+                self.cancel_tree_commit(&run, evs).await
             }
-            None => self.emit_all(evs).await.map(|_| ()),
+            None => self.emit_all(evs).await.map(|_| Vec::new()),
         }
     }
 
     /// End every open request `agent` sent; the number ended.
     pub(crate) async fn end_requests(&self, agent: &str, reason: &str) -> anyhow::Result<usize> {
-        let _decide = self.decide.lock().await;
-        let open = self.read(|s| s.outside_agents.open_inbound(agent));
-        for i in &open {
-            self.end_request(i, CANCELED, reason).await?;
+        let open: Vec<(String, String)> = self.read(|s| s.outside_agents.open_inbound(agent).into_iter().map(|i| (i.task.clone(), inbound_lock_key(&i))).collect());
+        let mut ended = 0usize;
+        for (task, lock_key) in open {
+            let decide = self.decide.lock(&lock_key).await;
+            let Some(i) = self.read(|s| s.outside_agents.inbound(&task).filter(|i| !super::terminal(&i.state)).cloned()) else {
+                continue;
+            };
+            let stopped = self.end_request_commit(&i, CANCELED, reason).await?;
+            drop(decide);
+            self.stop_cancelled(stopped).await;
+            ended += 1;
         }
-        Ok(open.len())
+        Ok(ended)
+    }
+}
+
+fn inbound_lock_key(i: &Inbound) -> String {
+    if let Target::Person(p) = &i.to {
+        format!("person:{p}")
+    } else if let Some(p) = &i.person {
+        format!("person:{p}")
+    } else {
+        format!("a2a:{}", i.agent)
     }
 }

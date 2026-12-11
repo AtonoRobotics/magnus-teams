@@ -467,7 +467,7 @@ async fn provider_answered(k: &Arc<Kernel>, t: Transport, label: String, polled:
             // renamed, under the same name is someone else (owner's
             // rulings, 2026-11-01).
             if let Some(sub) = rights.subject.clone() {
-                let _decide = k.decide.lock().await;
+                let _decide = k.decide.lock(&format!("subject:{person}")).await;
                 match k.read(|s| s.identity.subject(&person).map(str::to_string)) {
                     Some(bound) if bound != sub => {
                         tracing::warn!("identity: an account at {label} other than {person}'s signed in as {person}; refused");

@@ -224,32 +224,41 @@ impl Kernel {
             "vault": { "key": B64.encode(vault_key), "secrets": secrets },
             "databases": databases, "accounts": accounts, "devices": devices, "team_files": shared_files,
         });
-        let plain = serde_json::to_vec(&doc)?;
-        let cipher = key(&self.cfg, true)?;
-        let bytes = seal(&cipher, &plain)?;
-        let dir = self.cfg.backup_dir();
-        std::fs::create_dir_all(&dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-        }
+        let dbs = doc["databases"].as_array().map(|d| d.len()).unwrap_or(0);
+        let accounts = if doc.get("accounts").is_some() { ", the accounts tables read back" } else { "" };
+        let cfg = self.cfg.clone();
         let file = format!("magnus-{}.backup", made.format("%Y%m%dT%H%M%S%.3fZ"));
-        let path = dir.join(&file);
-        crate::vault::write_private(&path, &bytes)?;
-        self.emit(actor, Ev::BackupMade { file: file.clone(), through_seq: through, events: rows.len(), bytes: bytes.len() }).await?;
-        // The restore test, on the file as written.
-        let checked = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| open(&cipher, &b)).and_then(|v| check(&v));
-        let (ok, detail) = match &checked {
-            Ok((n, last)) => {
-                let dbs = doc["databases"].as_array().map(|d| d.len()).unwrap_or(0);
-                let accounts = if doc.get("accounts").is_some() { ", the accounts tables read back" } else { "" };
-                (true, format!("restored in memory: {n} events through {last}, every secret decrypts, {dbs} databases read back{accounts}"))
+        let file_for_write = file.clone();
+        let (cipher, byte_len, dir, path) = tokio::task::spawn_blocking(move || -> Result<(XChaCha20Poly1305, usize, std::path::PathBuf, std::path::PathBuf)> {
+            let plain = serde_json::to_vec(&doc)?;
+            let cipher = key(&cfg, true)?;
+            let bytes = seal(&cipher, &plain)?;
+            let dir = cfg.backup_dir();
+            std::fs::create_dir_all(&dir)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
             }
+            let path = dir.join(&file_for_write);
+            crate::vault::write_private(&path, &bytes)?;
+            Ok((cipher, bytes.len(), dir, path))
+        })
+        .await??;
+        self.emit(actor, Ev::BackupMade { file: file.clone(), through_seq: through, events: rows.len(), bytes: byte_len }).await?;
+        // The restore test, on the file as written.
+        let checked = tokio::task::spawn_blocking(move || std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| open(&cipher, &b)).and_then(|v| check(&v)))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|r| r);
+        let (ok, detail) = match &checked {
+            Ok((n, last)) => (true, format!("restored in memory: {n} events through {last}, every secret decrypts, {dbs} databases read back{accounts}")),
             Err(e) => (false, format!("{e:#}")),
         };
         self.emit("kernel", Ev::BackupChecked { file: file.clone(), ok, detail: detail.clone() }).await?;
-        let removed = prune(&dir, self.backup_keep_days())?;
+        let dir_for_prune = dir.clone();
+        let keep_days = self.backup_keep_days();
+        let removed = tokio::task::spawn_blocking(move || prune(&dir_for_prune, keep_days)).await??;
         // Off host, when a destination is configured: the directory as it
         // is now, pruned; a failed copy is recorded, not a failed backup.
         let (copied, copy_detail) = match self.cfg.backup.copy_to.clone().filter(|d| !d.trim().is_empty()) {
@@ -261,7 +270,7 @@ impl Kernel {
             None => (None, None),
         };
         Ok(json!({
-            "file": file, "through_seq": through, "events": rows.len(), "bytes": bytes.len(),
+            "file": file, "through_seq": through, "events": rows.len(), "bytes": byte_len,
             "restored": ok, "detail": detail, "removed": removed, "copied": copied, "copy_detail": copy_detail,
         }))
     }
@@ -287,7 +296,8 @@ pub(crate) async fn mirror(dir: &Path, dest: &str, timeout_secs: u32) -> (bool, 
         let why = String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect::<String>();
         return (false, format!("the copy to {dest} failed ({})", if why.is_empty() { out.status.to_string() } else { why }));
     }
-    let n = std::fs::read_dir(dir).map(|d| d.count()).unwrap_or(0);
+    let dir_owned = dir.to_path_buf();
+    let n = tokio::task::spawn_blocking(move || std::fs::read_dir(&dir_owned).map(|d| d.count()).unwrap_or(0)).await.unwrap_or(0);
     (true, format!("mirrored {n} files to {dest}"))
 }
 
@@ -517,17 +527,19 @@ fn to_std_or(wait: chrono::Duration, fallback_secs: u32) -> std::time::Duration 
 
 /// `magnus restore`: a backup into an empty event log and an empty vault.
 pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usize, i64)> {
-    let cipher = key(cfg, false)?;
-    let v = open(&cipher, &std::fs::read(from).with_context(|| format!("read {}", from.display()))?)?;
-    let (n, last) = check(&v)?;
-    // A backup that could not be rewritten after a removal (an erasure)
-    // still holds what was removed: it is left out here too, from every
-    // store that holds a person (#195, `person_stores`).
-    let erased = crate::person_stores::for_restore(cfg, from)?;
-    let v = tokio::task::spawn_blocking(move || -> Result<Value> {
+    let cfg_c = cfg.clone();
+    let from_p = from.to_path_buf();
+    let (v, n, last) = tokio::task::spawn_blocking(move || -> Result<(Value, usize, i64)> {
+        let cipher = key(&cfg_c, false)?;
+        let v = open(&cipher, &std::fs::read(&from_p).with_context(|| format!("read {}", from_p.display()))?)?;
+        let (n, last) = check(&v)?;
+        // A backup that could not be rewritten after a removal (an erasure)
+        // still holds what was removed: it is left out here too, from every
+        // store that holds a person (#195, `person_stores`).
+        let erased = crate::person_stores::for_restore(&cfg_c, &from_p)?;
         let mut v = v;
         crate::person_stores::drop_erased(&mut v, &erased)?;
-        Ok(v)
+        Ok((v, n, last))
     })
     .await??;
     let devices = crate::person_stores::devices_file(&v)?;

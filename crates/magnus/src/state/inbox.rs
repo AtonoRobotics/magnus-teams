@@ -8,7 +8,7 @@ use crate::forget::Erased;
 use crate::log::Event;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// The cards a run waits on to go on: each is closed when its run ends.
 /// Its outputs (a suggestion, a message, a draft) and its notices stay.
@@ -58,6 +58,8 @@ pub struct Approval {
 #[derive(Default, Debug)]
 pub struct Inbox {
     items: BTreeMap<String, Item>,
+    /// Open item IDs grouped by `item.run` for fast `open_for_run` / `close_waits_of`.
+    open_by_run: HashMap<String, BTreeSet<String>>,
     approvals: Vec<Approval>,
     /// When each inbox item was first presented to its person (#367).
     items_opened: HashMap<String, DateTime<Utc>>,
@@ -90,6 +92,14 @@ impl crate::forget::Forget for Inbox {
     fn forget(&mut self, who: &Erased) {
         let p = who.person.as_str();
         self.items.retain(|_, i| i.person != p && i.run.as_ref().is_none_or(|r| !who.runs.contains(r)));
+        let items = &self.items;
+        self.open_by_run.retain(|r, ids| {
+            if who.runs.contains(r) {
+                return false;
+            }
+            ids.retain(|id| items.get(id).is_some_and(|i| i.resolution.is_none()));
+            !ids.is_empty()
+        });
         self.items_opened.retain(|id, _| !who.items.contains(id));
         self.items_resolved_at.retain(|id, _| !who.items.contains(id));
         self.approvals.retain(|a| a.person != p);
@@ -104,6 +114,23 @@ impl crate::forget::Forget for Inbox {
 }
 
 impl Inbox {
+    fn index_open(&mut self, run: Option<&str>, id: &str) {
+        if let Some(r) = run {
+            self.open_by_run.entry(r.to_string()).or_default().insert(id.to_string());
+        }
+    }
+
+    fn unindex_open(&mut self, run: Option<&str>, id: &str) {
+        if let Some(r) = run {
+            if let Some(ids) = self.open_by_run.get_mut(r) {
+                ids.remove(id);
+                if ids.is_empty() {
+                    self.open_by_run.remove(r);
+                }
+            }
+        }
+    }
+
     /// `Item`, `ItemOpened`, `Approval`, `ApprovalUsed` and `ReviewWoken`;
     /// `prefs` gives each person's zone, whose day an interruption and a
     /// wake count in. `State::apply` routes no other kind here.
@@ -115,7 +142,10 @@ impl Inbox {
                 self.items_opened.entry(id.clone()).or_insert(e.at);
             }
             Ev::Item { id, item_kind, task, run, person, summary, details } => {
-                self.items.insert(
+                let resolution =
+                    crate::consent::RETIRED_KINDS.contains(&item_kind.as_str()).then(|| ("superseded".into(), None, Some(crate::consent::RETIRED_TEXT.into()), "kernel".into()));
+                let is_open = resolution.is_none();
+                if let Some(old) = self.items.insert(
                     id.clone(),
                     Item {
                         id: id.clone(),
@@ -128,11 +158,14 @@ impl Inbox {
                         created_at: e.at,
                         // A retired review of tool descriptions waits on no one
                         // now: definitions are screened (spec rev 140).
-                        resolution: crate::consent::RETIRED_KINDS
-                            .contains(&item_kind.as_str())
-                            .then(|| ("superseded".into(), None, Some(crate::consent::RETIRED_TEXT.into()), "kernel".into())),
+                        resolution,
                     },
-                );
+                ) {
+                    self.unindex_open(old.run.as_deref(), &old.id);
+                }
+                if is_open {
+                    self.index_open(run.as_deref(), id);
+                }
                 // A delivered interruption counts against the person's day
                 // (#237); observations and notices never do.
                 if item_kind == "interrupt" {
@@ -214,9 +247,11 @@ impl Inbox {
             return None;
         }
         i.resolution = Some((decision.clone(), scope.clone(), text.clone(), e.actor.clone()));
+        let run = i.run.clone();
         self.items_resolved_at.insert(id.clone(), e.at);
+        self.unindex_open(run.as_deref(), id);
         if decision == "dismiss" {
-            i.run.clone()
+            run
         } else {
             None
         }
@@ -231,10 +266,21 @@ impl Inbox {
     /// question, a review, the notice it stopped on): nothing is left to
     /// answer, so none is answerable after (`RUN_ENDED_TEXT`).
     pub(crate) fn close_waits_of(&mut self, run: &str, stopped_on: Option<&str>, at: DateTime<Utc>) {
-        for i in self.items.values_mut().filter(|i| i.run.as_deref() == Some(run) && i.resolution.is_none()) {
-            if WAITS_OF_A_RUN.contains(&i.kind.as_str()) || stopped_on == Some(i.id.as_str()) {
-                i.resolution = Some(("superseded".into(), None, Some(RUN_ENDED_TEXT.into()), "kernel".into()));
-                self.items_resolved_at.insert(i.id.clone(), at);
+        let candidates: Vec<String> = self.open_by_run.get(run).into_iter().flatten().cloned().collect();
+        for id in candidates {
+            let closed = if let Some(i) = self.items.get_mut(&id).filter(|i| i.resolution.is_none()) {
+                if WAITS_OF_A_RUN.contains(&i.kind.as_str()) || stopped_on == Some(i.id.as_str()) {
+                    i.resolution = Some(("superseded".into(), None, Some(RUN_ENDED_TEXT.into()), "kernel".into()));
+                    self.items_resolved_at.insert(id.clone(), at);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if closed {
+                self.unindex_open(Some(run), &id);
             }
         }
     }
@@ -248,12 +294,24 @@ impl Inbox {
     /// A task going to the trash takes its items with it.
     pub(crate) fn take_items_of(&mut self, task: &str) -> Vec<Item> {
         let ids: Vec<String> = self.items.values().filter(|i| i.task.as_deref() == Some(task)).map(|i| i.id.clone()).collect();
-        ids.iter().filter_map(|id| self.items.remove(id)).collect()
+        let taken: Vec<Item> = ids.iter().filter_map(|id| self.items.remove(id)).collect();
+        for item in &taken {
+            self.unindex_open(item.run.as_deref(), &item.id);
+        }
+        taken
     }
 
     /// And a restored one brings them back.
     pub(crate) fn put_item(&mut self, i: Item) {
-        self.items.insert(i.id.clone(), i);
+        let open = i.resolution.is_none();
+        let run = i.run.clone();
+        let id = i.id.clone();
+        if let Some(old) = self.items.insert(id.clone(), i) {
+            self.unindex_open(old.run.as_deref(), &old.id);
+        }
+        if open {
+            self.index_open(run.as_deref(), &id);
+        }
     }
 
     pub fn items(&self) -> &BTreeMap<String, Item> {
@@ -262,7 +320,7 @@ impl Inbox {
 
     /// The run's items still waiting on a decision.
     pub fn open_for_run<'a>(&'a self, run: &'a str) -> impl Iterator<Item = &'a Item> + 'a {
-        self.items.values().filter(move |i| i.run.as_deref() == Some(run) && i.resolution.is_none())
+        self.open_by_run.get(run).into_iter().flatten().filter_map(|id| self.items.get(id)).filter(|i| i.resolution.is_none())
     }
 
     pub fn approvals(&self) -> &Vec<Approval> {

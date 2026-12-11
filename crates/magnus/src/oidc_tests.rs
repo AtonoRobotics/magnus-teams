@@ -45,3 +45,48 @@ fn rejects_userinfo_and_personal_status_credential() {
         assert!(Provider::new(cfg, vault.clone(), true).is_err(), "{cred} was accepted as status_credential");
     }
 }
+
+#[test]
+fn oidc_insert_helpers_enforce_combined_max_pending_atomically() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Arc::new(crate::vault::Vault::open(dir.path()).unwrap());
+    let cfg: Cfg = toml::from_str("issuer = \"https://id.example/realms/m\"\nclient_id = \"magnus\"\nmax_pending = 2").unwrap();
+    let provider = Provider::new(cfg, vault, true).unwrap();
+    let now = Utc::now();
+    let valid_until = now + Duration::minutes(5);
+    let flow = |state: &str| CodeFlow { verifier: "v".into(), nonce: format!("n_{state}"), redirect_uri: "http://127.0.0.1:9/cb".into(), expires: valid_until, app: false };
+    let pending = |code: &str| Pending { device_code: code.into(), verifier: "v".into(), interval: Duration::seconds(5), next_poll: now, expires: valid_until, app: false };
+
+    provider
+        .with_room(now, |_, c| {
+            c.insert("s1".into(), flow("s1"));
+        })
+        .unwrap();
+    provider
+        .with_room(now, |p, _| {
+            p.insert("p1".into(), pending("d1"));
+        })
+        .unwrap();
+    assert!(
+        provider
+            .with_room(now, |_, c| {
+                c.insert("s2".into(), flow("s2"));
+            })
+            .is_err(),
+        "exceeded combined max_pending"
+    );
+    assert!(
+        provider
+            .with_room(now, |p, _| {
+                p.insert("p2".into(), pending("d2"));
+            })
+            .is_err(),
+        "exceeded combined max_pending"
+    );
+    let expired_at = valid_until + Duration::seconds(1);
+    provider
+        .with_room(expired_at, |p, _| {
+            p.insert("p3".into(), pending("d3"));
+        })
+        .unwrap();
+}

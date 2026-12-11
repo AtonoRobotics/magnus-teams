@@ -290,3 +290,34 @@ fn content_owner_resolves_a2a_staged_spend_and_coedited_artifacts() {
     });
     assert_eq!(s.content_owner(&edited, &empty_runs).as_deref(), Some("alice"));
 }
+
+#[test]
+fn open_by_run_index_tracks_items_across_resolve_trash_and_forget() {
+    let mut s = State::default();
+    let config = json!({ "adapter": "a", "model": "m", "max_retries": 0, "max_tokens": 1, "budget": { "max_model_calls": 1, "max_actions": 1, "max_usd": 1.0 }, "verifier": false, "instructions": "", "harness": "" });
+    s.apply(&ev(1, "person:alice", json!({ "kind": "task_created", "task": "task_1", "run": "r1", "person": "alice", "text": "Work", "config": config })));
+    s.apply(&ev(
+        2,
+        "kernel",
+        json!({ "kind": "item", "id": "i1", "item_kind": "approval", "task": "task_1", "run": "r1", "person": "alice", "summary": "Approve", "details": {} }),
+    ));
+    s.apply(&ev(3, "kernel", json!({ "kind": "item", "id": "i2", "item_kind": "suggestion", "task": "task_1", "run": "r1", "person": "alice", "summary": "Idea", "details": {} })));
+    fn open_ids(s: &State) -> Vec<&str> {
+        s.inbox.open_for_run("r1").map(|i| i.id.as_str()).collect()
+    }
+    assert_eq!(open_ids(&s), ["i1", "i2"]);
+
+    // Resolve one item.
+    s.apply(&ev(4, "person:alice", json!({ "kind": "item_resolved", "id": "i1", "decision": "approve" })));
+    assert_eq!(open_ids(&s), ["i2"]);
+
+    // Trash & restore task's items.
+    s.apply(&ev(5, "person:alice", json!({ "kind": "trashed", "item": "task_1", "person": "alice" })));
+    assert!(open_ids(&s).is_empty());
+    s.apply(&ev(6, "person:alice", json!({ "kind": "restored", "item": "task_1" })));
+    assert_eq!(open_ids(&s), ["i2"]);
+
+    // Forget removes remaining index entries cleanly.
+    s.apply(&ev(7, "kernel", json!({ "kind": "person_erased", "person": "alice" })));
+    assert!(open_ids(&s).is_empty());
+}

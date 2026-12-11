@@ -36,7 +36,7 @@ pub(crate) fn title_of(task: &crate::state::Task, run: Option<&Run>, words: &cra
 
 /// Whether the task waits on an inbox item this person can answer.
 fn needs(s: &crate::state::State, p: &Person, run: &Run) -> bool {
-    run.status == Status::Suspended && s.inbox.items().values().any(|i| i.run.as_deref() == Some(run.id.as_str()) && i.resolution.is_none() && inbox::may_respond(s, p, i))
+    run.status == Status::Suspended && s.inbox.open_for_run(&run.id).any(|i| inbox::may_respond(s, p, i))
 }
 
 /// A task in a list: what it is, where it stands, whether it needs this
@@ -45,7 +45,7 @@ fn needs(s: &crate::state::State, p: &Person, run: &Run) -> bool {
 pub(crate) fn task_row(k: &Kernel, s: &crate::state::State, p: &Person, t: &crate::state::Task, r: &Run, words: &crate::recall::Words) -> Value {
     let mut v = task_json(k, t, r, false, words);
     let mine = t.person == p.id;
-    let sub_agents_active = s.sub_agents.below(&r.id).into_iter().filter(|(_, c)| s.runs.get(&c.child).is_some_and(|cr| !cr.status.terminal())).count();
+    let sub_agents_active = s.sub_agents.active_below_count(&r.id, |c| s.runs.get(c).is_some_and(|cr| !cr.status.terminal()));
     let receipts_count = crate::evidence::receipts_count_in_state(s, r);
     v["needs_you"] = json!(needs(s, p, r));
     v["sub_agents_active"] = json!(sub_agents_active);
@@ -437,9 +437,9 @@ pub(crate) fn timeline_of(run: &Run, redact_private: bool) -> Value {
 }
 
 pub(super) async fn resume(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> ApiResult {
-    // Under the lock cards are answered under: an answer to the card the
+    // Under the person's lock cards are answered under: an answer to the card the
     // run stopped on sees it resumed, and resumes or extends nothing more.
-    let _decide = k.decide.lock().await;
+    let decide = k.decide.lock(&format!("person:{}", p.id)).await;
     let Some((run_id, status)) = k.read(|s| {
         let t = s.tasks.get(&id).filter(|t| visible_task(&p, t))?;
         s.runs.get(&t.run_id).map(|r| (r.id.clone(), r.status))
@@ -453,6 +453,7 @@ pub(super) async fn resume(State(k): K, Caller(p): Caller, Path(id): Path<String
         return refuse(StatusCode::CONFLICT, why.replace("kill switch engaged", "the kill switch is engaged"));
     }
     k.emit(&format!("person:{}", p.id), Ev::Resumed { run: run_id.clone() }).await?;
+    drop(decide);
     k.wake(&run_id);
     Ok(Json(json!({ "ok": true })).into_response())
 }

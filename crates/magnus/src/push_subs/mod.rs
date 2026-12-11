@@ -77,6 +77,36 @@ fn http() -> anyhow::Result<reqwest::Client> {
     crate::egress_client::configured(std::time::Duration::from_secs(CONNECT_TIMEOUT_SECS), std::time::Duration::from_secs(CALL_TIMEOUT_SECS))
 }
 
+/// Per-Kernel sweep throttle and concurrency gate with RAII guard so a
+/// panic in reconciliation resets the running flag rather than wedging sweeps.
+#[derive(Default)]
+pub(crate) struct PushSubsGate {
+    last: Mutex<Option<DateTime<Utc>>>,
+    running: Arc<AtomicBool>,
+}
+
+pub(crate) struct RunningGuard(Arc<AtomicBool>);
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+impl PushSubsGate {
+    pub(crate) fn try_acquire(&self, now: DateTime<Utc>) -> Option<RunningGuard> {
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| now.signed_duration_since(t).num_seconds() < PUSH_SUBS_EVERY_SECS) {
+            return None;
+        }
+        if self.running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+            return None;
+        }
+        *last = Some(now);
+        Some(RunningGuard(self.running.clone()))
+    }
+}
+
 impl Kernel {
     /// Whether Magnus subscribes to the app's notifications by itself here.
     pub fn push_automatic(&self, c: &Connector) -> bool {
@@ -99,25 +129,16 @@ impl Kernel {
     /// Bring subscriptions to what they should be, at most once a minute
     /// and one sweep at a time, without holding up the caller.
     pub(crate) fn push_subs_due(self: &Arc<Self>, now: DateTime<Utc>) {
-        static LAST: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
-        static RUNNING: AtomicBool = AtomicBool::new(false);
         if self.cfg.server.public_url.is_none() && self.read(|s| s.push.subs().is_empty()) {
             return;
         }
-        {
-            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-            if last.is_some_and(|t| now.signed_duration_since(t).num_seconds() < PUSH_SUBS_EVERY_SECS) {
-                return;
-            }
-            *last = Some(now);
-        }
-        if RUNNING.swap(true, Ordering::SeqCst) {
+        let Some(guard) = self.push_subs_gate.try_acquire(now) else {
             return;
-        }
+        };
         let k = self.clone();
         tokio::spawn(async move {
+            let _guard = guard;
             k.reconcile_push_subs(&Endpoints::default(), now).await;
-            RUNNING.store(false, Ordering::SeqCst);
         });
     }
 
@@ -303,5 +324,33 @@ mod tests {
         l.apply(&Change::Subscribed { person: "sam".into(), app: "google".into(), channel: Some("drive".into()), sub: s, at: t(4) });
         crate::forget::Forget::forget(&mut l, &crate::forget::Erased { person: "sam".into(), ..Default::default() });
         assert!(l.subs().is_empty(), "an erased person's subscriptions were kept");
+    }
+
+    #[test]
+    fn running_guard_resets_even_on_panic_and_blocks_overlap() {
+        let g1 = PushSubsGate::default();
+        let g2 = PushSubsGate::default();
+        let t0 = t(0);
+        let guard1 = g1.try_acquire(t0).expect("initial acquire");
+        // Separate Kernel gates do not interfere with each other.
+        assert!(g2.try_acquire(t0).is_some(), "independent PushSubsGate blocked");
+        // Overlapping sweep is blocked and does not advance last timestamp.
+        let t1 = t0 + chrono::Duration::seconds(PUSH_SUBS_EVERY_SECS + 5);
+        assert!(g1.try_acquire(t1).is_none(), "concurrent sweep was not blocked");
+        // Throttled inside window too.
+        drop(guard1);
+        assert!(g1.try_acquire(t0 + chrono::Duration::seconds(10)).is_none(), "throttle window ignored");
+        // Because rejected overlap did not bump `last`, t1 now acquires cleanly.
+        assert!(g1.try_acquire(t1).is_some(), "rejected concurrent attempt bumped last");
+
+        // Panic while holding RunningGuard resets running flag cleanly via Drop.
+        let t2 = t1 + chrono::Duration::seconds(PUSH_SUBS_EVERY_SECS + 5);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = g1.try_acquire(t2).expect("acquire before panic");
+            panic!("simulated sweep panic");
+        }));
+        assert!(panicked.is_err());
+        let t3 = t2 + chrono::Duration::seconds(PUSH_SUBS_EVERY_SECS + 5);
+        assert!(g1.try_acquire(t3).is_some(), "RunningGuard did not release running flag on panic");
     }
 }

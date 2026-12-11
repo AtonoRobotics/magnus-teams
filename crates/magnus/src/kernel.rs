@@ -33,7 +33,7 @@ pub struct Kernel {
     writer: crate::commit::Writer,
     /// Held while a person's decision is checked and recorded, so an inbox item or a chat card is decided once
     /// however many answers race in, and a change of roles keeps an owner however many race in.
-    pub(crate) decide: tokio::sync::Mutex<()>,
+    pub(crate) decide: DecideLocks,
     /// Held while a change to someone's account is checked and made, so two
     /// changes at once never leave the server without an enabled owner or
     /// admin (`Kernel::would_strand`).
@@ -89,6 +89,8 @@ pub struct Kernel {
     pub(crate) sign_in_limits: crate::api::sign_in::SignInLimits,
     /// Active SSE stream slots per-person and total.
     pub(crate) sse_slots: crate::api::events_sse::SseSlots,
+    /// Per-Kernel push subscription reconciliation gate and rate throttle.
+    pub(crate) push_subs_gate: crate::push_subs::PushSubsGate,
 }
 
 impl Kernel {
@@ -133,7 +135,7 @@ impl Kernel {
             oidc,
             log: writer.log.clone(),
             writer,
-            decide: tokio::sync::Mutex::new(()),
+            decide: DecideLocks::default(),
             account_changes: tokio::sync::Mutex::new(()),
             notes: tokio::sync::Mutex::new(()),
             drivers: Mutex::new(HashSet::new()),
@@ -155,6 +157,7 @@ impl Kernel {
             slack: Default::default(),
             sign_in_limits: Default::default(),
             sse_slots: Default::default(),
+            push_subs_gate: Default::default(),
             cfg,
         });
         k.emit("kernel", Ev::KernelBoot { version: HARNESS_VERSION.into(), pid: std::process::id(), instructions: crate::run::instructions_version() }).await?;

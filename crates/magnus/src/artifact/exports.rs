@@ -94,15 +94,20 @@ impl Kernel {
         let drawn = self.render_page(&key, person, html, pdf).await;
         self.release_run(&key).await;
         let drawn = drawn?;
-        let b64 = drawn[if pdf { "pdf_b64" } else { "image_b64" }].as_str().context("the browser drew nothing")?;
-        base64::engine::general_purpose::STANDARD.decode(b64).context("the browser's file")
+        let b64 = drawn[if pdf { "pdf_b64" } else { "image_b64" }].as_str().context("the browser drew nothing")?.to_string();
+        tokio::task::spawn_blocking(move || base64::engine::general_purpose::STANDARD.decode(b64).context("the browser's file")).await?
     }
 
     /// Markdown with magnus-ui blocks as a file: md, docx, pdf or png.
     pub(crate) async fn source_file(&self, person: &str, title: &str, text: &str, format: &str) -> Result<Option<(Vec<u8>, &'static str)>> {
         Ok(Some(match format {
             "md" => (text.as_bytes().to_vec(), "text/markdown; charset=utf-8"),
-            "docx" => (ooxml::docx(title, &ooxml::markup::word_of(text)), ooxml::DOCX_TYPE),
+            "docx" => {
+                let title_owned = title.to_string();
+                let text_owned = text.to_string();
+                let bytes = tokio::task::spawn_blocking(move || ooxml::docx(&title_owned, &ooxml::markup::word_of(&text_owned))).await?;
+                (bytes, ooxml::DOCX_TYPE)
+            }
             "pdf" => (self.render_export(person, &page::html(text), true).await?, "application/pdf"),
             "png" => (self.render_export(person, &page::html(text), false).await?, "image/png"),
             _ => return Ok(None),
@@ -113,16 +118,19 @@ impl Kernel {
 async fn make(State(k): K, Caller(p): Caller, Json(b): Json<Asked>) -> Response {
     let title = if b.title.trim().is_empty() { "Magnus".to_string() } else { b.title.trim().to_string() };
     let too_big = |n: usize| n > MAX_ARTIFACT_BYTES;
-    let made: Result<Option<(Vec<u8>, &'static str)>> = match (&b.text, &b.html, &b.rows) {
-        (Some(t), None, None) if !too_big(t.len()) => k.source_file(&p.id, &title, t, &b.format).await,
+    let made: Result<Option<(Vec<u8>, &'static str)>> = match (b.text, b.html, b.rows) {
+        (Some(t), None, None) if !too_big(t.len()) => k.source_file(&p.id, &title, &t, &b.format).await,
         (None, Some(h), None) if !too_big(h.len()) => match b.format.as_str() {
-            "pdf" => k.render_export(&p.id, &html_page(h), true).await.map(|f| Some((f, "application/pdf"))),
-            "png" => k.render_export(&p.id, &html_page(h), false).await.map(|f| Some((f, "image/png"))),
-            "html" => Ok(Some((h.as_bytes().to_vec(), "text/html; charset=utf-8"))),
+            "pdf" => k.render_export(&p.id, &html_page(&h), true).await.map(|f| Some((f, "application/pdf"))),
+            "png" => k.render_export(&p.id, &html_page(&h), false).await.map(|f| Some((f, "image/png"))),
+            "html" => Ok(Some((h.into_bytes(), "text/html; charset=utf-8"))),
             _ => Ok(None),
         },
         (None, None, Some(rows)) if rows.iter().map(Vec::len).sum::<usize>() <= MAX_TABLE_CELLS => match b.format.as_str() {
-            "xlsx" => Ok(Some((ooxml::xlsx(&title, rows), ooxml::XLSX_TYPE))),
+            "xlsx" => {
+                let title_owned = title.clone();
+                tokio::task::spawn_blocking(move || ooxml::xlsx(&title_owned, &rows)).await.map(|bytes| Some((bytes, ooxml::XLSX_TYPE))).map_err(anyhow::Error::from)
+            }
             _ => Ok(None),
         },
         (None, None, None) => return err(StatusCode::BAD_REQUEST, "send text, html or rows"),

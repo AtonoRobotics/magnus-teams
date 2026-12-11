@@ -14,7 +14,7 @@ use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -47,6 +47,8 @@ pub struct Ledger {
     children: BTreeMap<String, SubAgent>,
     /// The children in the order they were started.
     started: Vec<String>,
+    /// Children grouped by parent run ID in start order.
+    by_parent: HashMap<String, Vec<String>>,
 }
 
 /// The sub-agents of their runs.
@@ -55,13 +57,33 @@ impl crate::forget::Forget for Ledger {
         self.children.retain(|child, s| !who.runs.contains(child) && !who.runs.contains(&s.parent));
         let children = &self.children;
         self.started.retain(|c| children.contains_key(c));
+        self.by_parent.retain(|parent, kids| {
+            if who.runs.contains(parent) {
+                return false;
+            }
+            kids.retain(|c| children.contains_key(c));
+            !kids.is_empty()
+        });
     }
 }
 
 impl Ledger {
     pub fn apply(&mut self, s: &SubAgent) {
-        if self.children.insert(s.child.clone(), s.clone()).is_none() {
-            self.started.push(s.child.clone());
+        match self.children.insert(s.child.clone(), s.clone()) {
+            None => {
+                self.started.push(s.child.clone());
+                self.by_parent.entry(s.parent.clone()).or_default().push(s.child.clone());
+            }
+            Some(old) if old.parent != s.parent => {
+                if let Some(prev) = self.by_parent.get_mut(&old.parent) {
+                    prev.retain(|c| c != &s.child);
+                    if prev.is_empty() {
+                        self.by_parent.remove(&old.parent);
+                    }
+                }
+                self.by_parent.entry(s.parent.clone()).or_default().push(s.child.clone());
+            }
+            Some(_) => {}
         }
     }
 
@@ -93,7 +115,7 @@ impl Ledger {
         if self.depth(run) >= MAX_DEPTH {
             return Err("Sub-agents cannot be nested this deeply.".to_string());
         }
-        let started = self.children.values().filter(|s| s.parent == run).count();
+        let started = self.by_parent.get(run).map_or(0, Vec::len);
         if started >= MAX_CHILDREN_PER_RUN {
             return Err(format!("This run has started {started} sub-agents, the most one run may start. Finish the work with them or yourself."));
         }
@@ -137,9 +159,12 @@ impl Ledger {
             if depth > MAX_DEPTH {
                 continue;
             }
-            let kids: Vec<&SubAgent> = self.started.iter().filter_map(|c| self.children.get(c)).filter(|s| s.parent == at).collect();
-            for s in kids.iter().rev() {
-                stack.push((depth + 1, &s.child));
+            if let Some(kids) = self.by_parent.get(at) {
+                for c in kids.iter().rev() {
+                    if self.children.contains_key(c.as_str()) {
+                        stack.push((depth + 1, c.as_str()));
+                    }
+                }
             }
             if depth > 0 {
                 if let Some(s) = self.children.get(at) {
@@ -148,6 +173,28 @@ impl Ledger {
             }
         }
         out
+    }
+
+    /// Count active sub-agents below `run` without cloning `SubAgent` records.
+    pub fn active_below_count(&self, run: &str, mut is_active: impl FnMut(&str) -> bool) -> usize {
+        let mut count = 0usize;
+        let mut stack: Vec<(usize, &str)> = vec![(0, run)];
+        while let Some((depth, at)) = stack.pop() {
+            if depth > MAX_DEPTH {
+                continue;
+            }
+            if let Some(kids) = self.by_parent.get(at) {
+                for c in kids.iter().rev() {
+                    if self.children.contains_key(c.as_str()) {
+                        stack.push((depth + 1, c.as_str()));
+                    }
+                }
+            }
+            if depth > 0 && is_active(at) {
+                count += 1;
+            }
+        }
+        count
     }
 
     /// Why a sub-agent may not use this tool, if so: its own limit and every
@@ -422,8 +469,22 @@ mod tests {
         l.apply(&s("m", "z", &[]));
         let order: Vec<(usize, String)> = l.below("turn").into_iter().map(|(d, s)| (d, s.child)).collect();
         assert_eq!(order, [(1, "z".to_string()), (2, "m".to_string()), (1, "a".to_string())]);
+        assert_eq!(l.active_below_count("turn", |r| r == "z" || r == "a"), 2);
         assert_eq!(l.top("m").as_deref(), Some("turn"), "a grandchild lost its chat turn");
         assert_eq!(l.top("turn"), None, "the top run counted as a sub-agent");
+    }
+
+    #[test]
+    fn by_parent_index_counts_active_and_cleans_on_forget() {
+        let mut l = Ledger::default();
+        l.apply(&s("c1", "top", &[]));
+        l.apply(&s("c2", "top", &[]));
+        l.apply(&s("g1", "c1", &[]));
+        assert_eq!(l.active_below_count("top", |r| r != "c2"), 2);
+        let erased = crate::forget::Erased { person: "alice".into(), runs: ["top".into(), "c1".into()].into_iter().collect(), ..Default::default() };
+        crate::forget::Forget::forget(&mut l, &erased);
+        assert!(l.below("top").is_empty());
+        assert!(l.by_parent.is_empty());
     }
 
     fn ev(s: &mut State, seq: i64, actor: &str, e: Value) {

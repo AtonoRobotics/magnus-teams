@@ -22,12 +22,17 @@ pub(super) async fn schedules(State(k): K, Caller(p): Caller, h: HeaderMap) -> A
     }
     let words = k.person_words(&p.id).await?;
     let list: Vec<Value> = k.read(|s| {
+        let mut by_schedule: std::collections::HashMap<&str, Vec<(&crate::state::Task, &Run)>> = std::collections::HashMap::new();
+        for t in s.tasks.values() {
+            if let (Some(sid), Some(r)) = (t.schedule.as_deref(), s.runs.get(&t.run_id)) {
+                by_schedule.entry(sid).or_default().push((t, r));
+            }
+        }
         s.arrangements
             .schedules_of(&p.id)
             .map(|x| {
                 // Its runs, newest first; the last result is the newest that ended.
-                let mut runs: Vec<(&crate::state::Task, &Run)> =
-                    s.tasks.values().filter(|t| t.schedule.as_deref() == Some(x.id.as_str())).filter_map(|t| s.runs.get(&t.run_id).map(|r| (t, r))).collect();
+                let mut runs = by_schedule.remove(x.id.as_str()).unwrap_or_default();
                 runs.sort_by_key(|a| std::cmp::Reverse(a.0.created_at));
                 let rows: Vec<Value> = runs.iter().map(|(t, r)| task_row(&k, s, &p, t, r, &words)).collect();
                 // Every firing shows: the newest task whatever its state, and firings that could not start one.

@@ -17,6 +17,8 @@ const MAX_DOWNLOADS_REMEMBERED: usize = 512;
 /// Redirects kept per computer, newest last: a download follows its
 /// redirect at once.
 const MAX_REDIRECTS_REMEMBERED: usize = 64;
+/// Maximum computers whose redirect chains are held in memory at once.
+const MAX_REDIRECT_COMPUTERS: usize = 512;
 /// The longest chunk-size or trailer line read before the framing is taken
 /// as broken.
 const MAX_CHUNK_LINE_BYTES: usize = 4096;
@@ -73,14 +75,30 @@ impl Carried {
     pub(in crate::computer) fn forget(&self, computer: &str) {
         let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         let _ = std::fs::remove_file(self.file(computer));
+        redirects().lock().unwrap_or_else(|e| e.into_inner()).remove(computer);
     }
 }
 
-type Redirects = HashMap<String, VecDeque<(String, String)>>;
+type Redirects = HashMap<String, (std::time::Instant, VecDeque<(String, String)>)>;
 
 fn redirects() -> &'static Mutex<Redirects> {
     static SEEN: OnceLock<Mutex<Redirects>> = OnceLock::new();
     SEEN.get_or_init(Default::default)
+}
+
+fn record_redirect_in(seen: &mut Redirects, computer: &str, to: String, origin: String, now: std::time::Instant, max_computers: usize) {
+    if !seen.contains_key(computer) && max_computers > 0 {
+        while seen.len() >= max_computers {
+            let Some(oldest) = seen.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) else { break };
+            seen.remove(&oldest);
+        }
+    }
+    let entry = seen.entry(computer.to_string()).or_insert_with(|| (now, VecDeque::new()));
+    entry.0 = now;
+    if entry.1.len() >= MAX_REDIRECTS_REMEMBERED {
+        entry.1.pop_front();
+    }
+    entry.1.push_back((to, origin));
 }
 
 /// `from` (a full URL) answered with a redirect to `location`, which may be
@@ -90,18 +108,14 @@ pub(super) fn redirected(computer: &str, from: &str, location: &str) {
     let origin = origins(computer, from).pop().or_else(|| url::Url::parse(from).ok().and_then(|u| u.host_str().map(str::to_string)));
     let Some(origin) = origin else { return };
     let mut seen = redirects().lock().unwrap_or_else(|e| e.into_inner());
-    let mine = seen.entry(computer.to_string()).or_default();
-    if mine.len() >= MAX_REDIRECTS_REMEMBERED {
-        mine.pop_front();
-    }
-    mine.push_back((to.to_string(), origin.to_ascii_lowercase()));
+    record_redirect_in(&mut seen, computer, to.to_string(), origin.to_ascii_lowercase(), std::time::Instant::now(), MAX_REDIRECT_COMPUTERS);
 }
 
 /// The hosts a redirect to `url` came from, oldest first.
 pub(super) fn origins(computer: &str, url: &str) -> Vec<String> {
     let Ok(url) = url::Url::parse(url) else { return vec![] };
     let seen = redirects().lock().unwrap_or_else(|e| e.into_inner());
-    seen.get(computer).map(|mine| mine.iter().filter(|(to, _)| *to == url.as_str()).map(|(_, from)| from.clone()).collect()).unwrap_or_default()
+    seen.get(computer).map(|(_, mine)| mine.iter().filter(|(to, _)| *to == url.as_str()).map(|(_, from)| from.clone()).collect()).unwrap_or_default()
 }
 
 /// The sha256 of a response body as the computer saves it: with a chunked
@@ -249,5 +263,23 @@ mod tests {
         assert!(!after_restart.carried("c2", "github.com", "abc"));
         after_restart.forget("c1");
         assert!(!Carried::at(dir.path()).carried("c1", "github.com", "abc"));
+    }
+
+    #[test]
+    fn forget_clears_redirects_and_record_redirect_in_evicts_oldest() {
+        let dir = tempfile::tempdir().unwrap();
+        let computer = "c-redirect-forget-test";
+        redirected(computer, "https://github.com/a", "https://cdn.example/a");
+        assert_eq!(origins(computer, "https://cdn.example/a"), ["github.com"]);
+        Carried::at(dir.path()).forget(computer);
+        assert!(origins(computer, "https://cdn.example/a").is_empty(), "forget must clear redirect chain");
+
+        let mut seen = Redirects::default();
+        let t0 = std::time::Instant::now();
+        record_redirect_in(&mut seen, "c1", "https://to/1".into(), "from1".into(), t0, 2);
+        record_redirect_in(&mut seen, "c2", "https://to/2".into(), "from2".into(), t0 + std::time::Duration::from_secs(1), 2);
+        record_redirect_in(&mut seen, "c3", "https://to/3".into(), "from3".into(), t0 + std::time::Duration::from_secs(2), 2);
+        assert_eq!(seen.len(), 2);
+        assert!(!seen.contains_key("c1"));
     }
 }

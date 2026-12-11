@@ -45,6 +45,8 @@ use std::time::{Duration, Instant};
 pub const INSTALL_STATE_SECS: Duration = Duration::from_secs(10 * 60);
 /// Random bytes in an install's state.
 const STATE_BYTES: usize = 24;
+/// Maximum pending Slack installs kept at once.
+const MAX_PENDING_INSTALLS: usize = 256;
 
 type K = State<Arc<Kernel>>;
 
@@ -53,13 +55,21 @@ type K = State<Arc<Kernel>>;
 pub struct Started(Mutex<HashMap<String, (String, Instant)>>);
 
 impl Started {
+    fn make_in(m: &mut HashMap<String, (String, Instant)>, state: String, person: &str, now: Instant, max: usize) {
+        m.retain(|_, (_, at)| now.saturating_duration_since(*at) < INSTALL_STATE_SECS);
+        while m.len() >= max && max > 0 {
+            let Some(oldest) = m.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| k.clone()) else { break };
+            m.remove(&oldest);
+        }
+        m.insert(state, (person.to_string(), now));
+    }
+
     fn make(&self, person: &str) -> String {
         use base64::Engine;
         let bytes: [u8; STATE_BYTES] = rand::random();
         let state = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        m.retain(|_, (_, at)| at.elapsed() < INSTALL_STATE_SECS);
-        m.insert(state.clone(), (person.to_string(), Instant::now()));
+        Self::make_in(&mut m, state.clone(), person, Instant::now(), MAX_PENDING_INSTALLS);
         state
     }
 
@@ -318,5 +328,16 @@ mod tests {
         assert_eq!(h.get(header::REFERRER_POLICY).and_then(|v| v.to_str().ok()), Some("no-referrer"));
         assert_eq!(h.get(header::X_FRAME_OPTIONS).and_then(|v| v.to_str().ok()), Some("DENY"));
         assert_eq!(h.get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()), Some("frame-ancestors 'none'"));
+    }
+
+    #[test]
+    fn pending_installs_cap_evicts_oldest() {
+        let mut m = HashMap::new();
+        let t0 = Instant::now();
+        Started::make_in(&mut m, "s1".into(), "alice", t0, 2);
+        Started::make_in(&mut m, "s2".into(), "bob", t0 + Duration::from_secs(1), 2);
+        Started::make_in(&mut m, "s3".into(), "carl", t0 + Duration::from_secs(2), 2);
+        assert_eq!(m.len(), 2);
+        assert!(!m.contains_key("s1"));
     }
 }

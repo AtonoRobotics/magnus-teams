@@ -363,10 +363,10 @@ impl Kernel {
             }
         };
         self.decide_purchase(id, outcome).await?;
-        // Its cards are put away as any card is decided: under the one lock,
+        // Its cards are put away as any card is decided: under the person's lock,
         // each only if still open, so none closed meanwhile is overwritten.
         {
-            let _decide = self.decide.lock().await;
+            let _decide = self.decide.lock(&format!("person:{person}")).await;
             let decision = if outcome == Status::Ready { "approved" } else { "declined" };
             let open: Vec<String> = self.read(|s| items.iter().filter(|i| s.inbox.items().get(i.as_str()).is_some_and(|x| x.resolution.is_none())).cloned().collect());
             let evs: Vec<(&str, Ev)> = open.into_iter().map(|item| ("kernel", Ev::ItemResolved { id: item, decision: decision.into(), scope: None, text: None })).collect();

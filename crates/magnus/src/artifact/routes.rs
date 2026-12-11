@@ -79,9 +79,14 @@ async fn list(State(k): K, Caller(p): Caller) -> Response {
 async fn one(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
     match k.read(|s| s.artifact(&p.id, &id).cloned()) {
         Some(a) => {
-            let mut v = drawn(&a.body);
-            v["artifact"] = listed(&k, &p.id, &a);
-            v["versions"] = json!(a.versions);
+            let listed_v = listed(&k, &p.id, &a);
+            let versions = json!(a.versions);
+            let body = a.body;
+            let Ok(mut v) = tokio::task::spawn_blocking(move || drawn(&body)).await else {
+                return err(StatusCode::INTERNAL_SERVER_ERROR, "the artifact could not be drawn");
+            };
+            v["artifact"] = listed_v;
+            v["versions"] = versions;
             Json(v).into_response()
         }
         None => err(StatusCode::NOT_FOUND, NONE),
@@ -95,7 +100,9 @@ async fn version(State(k): K, Caller(p): Caller, Path((id, n)): Path<(String, u3
     };
     match k.artifact_body_at(seq, &title).await {
         Ok(Some(body)) => {
-            let mut v = drawn(&body);
+            let Ok(mut v) = tokio::task::spawn_blocking(move || drawn(&body)).await else {
+                return err(StatusCode::INTERNAL_SERVER_ERROR, "the artifact could not be drawn");
+            };
             v["version"] = json!(n);
             Json(v).into_response()
         }
@@ -153,7 +160,11 @@ fn answered(w: anyhow::Result<Wrote>) -> Response {
 /// An artifact made from a file the person adds.
 async fn make(State(k): K, Caller(p): Caller, Json(b): Json<Made>) -> Response {
     let Some(format) = Format::of_path(&b.name) else { return err(StatusCode::BAD_REQUEST, format!("{:?} is not a kind of file an artifact is", b.name)) };
-    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b.file.as_bytes()) else { return err(StatusCode::BAD_REQUEST, "file is not base64") };
+    let file = b.file;
+    let Ok(decoded) = tokio::task::spawn_blocking(move || base64::engine::general_purpose::STANDARD.decode(file.as_bytes())).await else {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "the artifact could not be read");
+    };
+    let Ok(bytes) = decoded else { return err(StatusCode::BAD_REQUEST, "file is not base64") };
     let stem = b.name.rsplit_once('.').map_or(b.name.as_str(), |(s, _)| s).to_string();
     let title = b.title.filter(|t| !t.trim().is_empty()).unwrap_or(stem);
     answered(k.artifact_make(Write { person: &p.id, run: None, title: Some(&title), body: Body::of_file(format, bytes) }, Kind::Doc).await)
@@ -161,15 +172,19 @@ async fn make(State(k): K, Caller(p): Caller, Json(b): Json<Made>) -> Response {
 
 async fn write(State(k): K, Caller(p): Caller, Path(id): Path<String>, Json(b): Json<Written>) -> Response {
     let Some((title, format)) = k.read(|s| s.artifact(&p.id, &id).map(|a| (a.title.clone(), a.format))) else { return err(StatusCode::NOT_FOUND, NONE) };
-    let title = b.title.as_deref().unwrap_or(&title);
+    let title_owned = b.title.clone().unwrap_or(title);
     let parts = [b.word.map(ooxml::Parts::Word), b.sheet.map(ooxml::Parts::Sheet), b.slides.map(ooxml::Parts::Slides), b.pdf.map(ooxml::Parts::Pdf)];
     let mut parts = parts.into_iter().flatten();
     let body = match (parts.next(), parts.next(), b.text, b.file) {
-        (Some(p), None, None, None) => Body::of_parts(title, &p),
+        (Some(p), None, None, None) => match tokio::task::spawn_blocking(move || Body::of_parts(&title_owned, &p)).await {
+            Ok(body) => body,
+            Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "the artifact could not be written"),
+        },
         (None, None, Some(t), None) if format.is_text() => Body::of_file(format, t.into_bytes()),
-        (None, None, None, Some(f)) => match base64::engine::general_purpose::STANDARD.decode(f.as_bytes()) {
-            Ok(bytes) => Body::of_file(format, bytes),
-            Err(_) => return err(StatusCode::BAD_REQUEST, "file is not base64"),
+        (None, None, None, Some(f)) => match tokio::task::spawn_blocking(move || base64::engine::general_purpose::STANDARD.decode(f.as_bytes())).await {
+            Ok(Ok(bytes)) => Body::of_file(format, bytes),
+            Ok(Err(_)) => return err(StatusCode::BAD_REQUEST, "file is not base64"),
+            Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "the artifact could not be written"),
         },
         _ => return err(StatusCode::BAD_REQUEST, "send one of word, sheet, slides or pdf (a written file's parts), a text file's text, or its file"),
     };

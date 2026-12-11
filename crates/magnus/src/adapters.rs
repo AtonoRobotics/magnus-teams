@@ -30,6 +30,9 @@ const ALLOWED_ADAPTER_BINS: &[&str] = &["magnus-adapter-anthropic", "magnus-adap
 /// Maximum length of an adapter id.
 const MAX_ADAPTER_ID_CHARS: usize = 64;
 
+/// Maximum per-adapter start locks retained in memory.
+const MAX_ADAPTER_START_LOCKS: usize = 64;
+
 /// Whether `id` is safe to interpolate into socket and log filenames.
 pub(crate) fn valid_adapter_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_ADAPTER_ID_CHARS && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
@@ -104,6 +107,7 @@ pub struct Adapters {
     vault: Arc<Vault>,
     running: RwLock<HashMap<String, Arc<Running>>>,
     configs: RwLock<HashMap<String, config::Adapter>>,
+    starting: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     generation: std::sync::atomic::AtomicU64,
     host: crate::spawn::HostEnv,
 }
@@ -141,9 +145,18 @@ impl Adapters {
             vault,
             running: RwLock::new(HashMap::new()),
             configs: RwLock::new(cfgs.iter().map(|c| (c.id.clone(), c.clone())).collect()),
+            starting: Mutex::new(HashMap::new()),
             generation: std::sync::atomic::AtomicU64::new(0),
             host,
         }
+    }
+
+    fn start_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self.starting.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= MAX_ADAPTER_START_LOCKS && !map.contains_key(id) {
+            map.retain(|_, v| Arc::strong_count(v) > 1);
+        }
+        map.entry(id.to_string()).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
     }
 
     pub async fn launch(&self, cfg: &config::Adapter) -> Result<Arc<Running>> {
@@ -190,21 +203,24 @@ impl Adapters {
                 return Ok(r.clone());
             }
         }
-        let cfg = self.configs.read().await.get(id).cloned().ok_or_else(|| anyhow!("no adapter named {id}"))?;
-        let mut w = self.running.write().await;
-        if let Some(r) = w.get(id) {
+        let lock = self.start_lock(id);
+        let _starting = lock.lock().await;
+        if let Some(r) = self.running.read().await.get(id) {
             if r.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().ok().flatten().is_none() {
                 return Ok(r.clone());
             }
         }
+        let cfg = self.configs.read().await.get(id).cloned().ok_or_else(|| anyhow!("no adapter named {id}"))?;
         let r = self.launch(&cfg).await?;
-        w.insert(id.to_string(), r.clone());
+        self.running.write().await.insert(id.to_string(), r.clone());
         Ok(r)
     }
 
     /// Put a launched adapter in service without restarting the kernel. New
     /// requests go to it; the old process finishes what it has in flight.
     pub async fn install(&self, r: Arc<Running>) {
+        let lock = self.start_lock(&r.cfg.id);
+        let _starting = lock.lock().await;
         self.configs.write().await.insert(r.cfg.id.clone(), r.cfg.clone());
         let old = self.running.write().await.insert(r.cfg.id.clone(), r);
         if let Some(old) = old {

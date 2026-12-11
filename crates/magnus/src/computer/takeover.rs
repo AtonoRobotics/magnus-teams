@@ -41,17 +41,25 @@ fn digest(ticket: &str) -> String {
     hex::encode(Sha256::digest(ticket.as_bytes()))
 }
 
-fn issue(computer: &str, person: &str) -> String {
+fn issue_in(map: &mut HashMap<String, Ticket>, computer: &str, person: &str, now: Instant, max: usize) -> String {
     let mut bytes = [0u8; TICKET_BYTES];
     rand::thread_rng().fill_bytes(&mut bytes);
     let ticket = hex::encode(bytes);
+    if map.len() >= max {
+        map.retain(|_, t| now.saturating_duration_since(t.issued) < TICKET_LIFETIME_SECS);
+        while map.len() >= max {
+            let Some(oldest) = map.iter().min_by_key(|(_, t)| t.issued).map(|(k, _)| k.clone()) else { break };
+            map.remove(&oldest);
+        }
+    }
+    map.insert(digest(&ticket), Ticket { computer: computer.to_string(), person: person.to_string(), issued: now });
+    ticket
+}
+
+fn issue(computer: &str, person: &str) -> String {
     let mut slot = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
     let map = slot.get_or_insert_with(HashMap::new);
-    if map.len() >= MAX_LIVE_TICKETS {
-        map.retain(|_, t| t.issued.elapsed() < TICKET_LIFETIME_SECS);
-    }
-    map.insert(digest(&ticket), Ticket { computer: computer.to_string(), person: person.to_string(), issued: Instant::now() });
-    ticket
+    issue_in(map, computer, person, Instant::now(), MAX_LIVE_TICKETS)
 }
 
 #[cfg(test)]
@@ -278,9 +286,13 @@ impl Kernel {
             }
         };
         let frame = screenshot(&socket, id).await.ok();
-        // The cards it answers are decided as any card is: under the one
+        // The cards it answers are decided as any card is: under the owner's
         // lock, from what is still open and waiting now.
-        let _decide = self.decide.lock().await;
+        let lock_key = match &c.owner {
+            Owner::Person(p) => format!("person:{p}"),
+            Owner::Workspace(w) => format!("workspace:{w}"),
+        };
+        let decide = self.decide.lock(&lock_key).await;
         let runs: Vec<(String, u32)> = self.read(|s| {
             runs_on(s, &c.owner)
                 .filter(|r| r.status == crate::state::Status::Suspended && matches!(r.reason.as_deref(), Some("takeover" | super::driving::REQUEST_REASON)))
@@ -314,6 +326,7 @@ impl Kernel {
             evs.extend(self.resume(run));
         }
         self.emit_all(evs).await.map_err(failed)?;
+        drop(decide);
         for (run, _) in &runs {
             self.wake(run);
         }
@@ -449,5 +462,17 @@ mod tests {
         assert!(may_open(&p("alice", json!([])), &owner));
         assert!(!may_open(&p("root", json!(["owner", "admin"])), &owner), "an admin opened a person's computer without a session");
         assert!(!may_open(&p("alice", json!([])), &Owner::Workspace("w".into())), "a shared project's computer was opened");
+    }
+
+    #[test]
+    fn issue_in_caps_live_tickets_when_all_unexpired() {
+        let mut m = HashMap::new();
+        let t0 = Instant::now();
+        let first = issue_in(&mut m, "a", "alice", t0, 2);
+        let second = issue_in(&mut m, "a", "bob", t0 + Duration::from_secs(1), 2);
+        let third = issue_in(&mut m, "a", "carl", t0 + Duration::from_secs(2), 2);
+        assert_eq!(m.len(), 2);
+        assert!(!m.contains_key(&digest(&first)), "oldest live ticket should be evicted");
+        assert!(m.contains_key(&digest(&second)) && m.contains_key(&digest(&third)));
     }
 }

@@ -71,7 +71,7 @@ impl Kernel {
         if note.chars().count() > MAX_REASON_CHARS {
             return Err((StatusCode::BAD_REQUEST, format!("a note is at most {MAX_REASON_CHARS} characters")));
         }
-        let _one = self.decide.lock().await;
+        let _one = self.decide.lock(&format!("spend:{id}")).await;
         let Some(r) = self.read(|s| s.spend.requests.get(id).cloned()) else { return Err((StatusCode::NOT_FOUND, "no such request".into())) };
         if r.decided.is_some() {
             return Err((StatusCode::CONFLICT, "this request is already decided".into()));
