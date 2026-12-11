@@ -175,6 +175,10 @@ const Server = (() => {
       version: (id, n) => get(`/v1/artifacts/${enc(id)}/versions/${n}`),
       /** One element redone by Magnus, in its kind's structure; not saved. @type {(id: Id, body: { element: object, around: string, ask: string }) => Promise<{ element: any }>} */
       redo: (id, body) => post(`/v1/artifacts/${enc(id)}/redo`, body),
+      /** A spreadsheet being edited, worked out: what each cell shows. Nothing is kept. @type {(sheet: Workbook) => Promise<{ sheet: Workbook }>} */
+      calc: sheet => post("/v1/artifacts/calc", { sheet }),
+      /** A document's design worked out, to draw it in. @type {(theme: object, title: string) => Promise<{ look: object }>} */
+      look: (theme, title) => post("/v1/artifacts/look", { theme, title }),
     },
 
     trash: {

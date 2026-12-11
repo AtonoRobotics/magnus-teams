@@ -97,7 +97,7 @@ pub fn word_of(text: &str) -> Word {
         }
     }
     flush(&mut para, &mut out);
-    Word { blocks: out }
+    Word { blocks: out, theme: None }
 }
 
 /// Markdown's inline marks: bold, italic, code, links and images (as their words).
@@ -282,6 +282,20 @@ pub fn block_markup(b: &Block) -> String {
         Block::Rule => "---".into(),
         Block::Chart { .. } => "[chart]".into(),
         Block::Image { caption, .. } => format!("[image{}]", caption.as_deref().map(|c| format!(": {c}")).unwrap_or_default()),
+        Block::Title { title, subtitle, meta, cover } => {
+            let mut out = format!("[{}title] {title}", if *cover { "cover " } else { "" });
+            for line in [subtitle, meta].into_iter().flatten() {
+                out.push_str(&format!("\n{line}"));
+            }
+            out
+        }
+        Block::Callout { tone, title, runs } => {
+            let head = title.as_deref().map(|t| format!(" **{t}**")).unwrap_or_default();
+            format!("> [{}]{head} {}", tone.name().to_lowercase(), inline(runs))
+        }
+        Block::Stats { stats } => format!("[stats] {}", stats.iter().map(|s| format!("{}: {}", s.label, s.value)).collect::<Vec<_>>().join(" | ")),
+        Block::Toc => "[contents]".into(),
+        Block::PageBreak => "[page break]".into(),
     }
 }
 

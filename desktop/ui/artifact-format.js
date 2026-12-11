@@ -24,10 +24,13 @@ const ArtifactFormat = (() => {
   const MORE = [
     ["underline", "Underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough", "Strikethrough"], ["fill", "Shaded box", "Shade the paragraph, as a callout"],
     ["image", "Picture…", "Insert a picture"], ["table", "Table", "Insert a table"], ["link", "Link", "Link the selected words"], ["hr", "Divider", "Insert a divider"],
+    ["callout", "Callout", "Insert a callout box"], ["stats", "Figures", "Insert a row of big figures"], ["toc", "Contents", "Insert the contents, listed from the headings"], ["pagebreak", "Page break", "Start a new page here"],
     ["removeFormat", "Clear formatting", "Clear the selected words' formatting"], ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"],
   ];
   /** What a Markdown file has no room for: colours, pictures, shading, underline. */
-  const NOT_IN_MARKDOWN = new Set(["underline", "fill", "image", "foreColor", "hiliteColor"]);
+  const NOT_IN_MARKDOWN = new Set(["underline", "fill", "image", "foreColor", "hiliteColor", "callout", "stats", "toc", "pagebreak"]);
+  /** A document's designs (`word_theme::Design`). */
+  const DESIGNS = [["modern", "Modern"], ["classic", "Classic"], ["minimal", "Minimal"], ["bold", "Bold"]];
   /** A presentation's + menu: its slides, what can be added to one, and the rest of the formatting. */
   const SLIDE_MORE = [
     ["slide", "New slide", "Add a slide after this one"], ["dupslide", "Duplicate slide", "Copy this slide"], ["delslide", "Delete slide", "Delete this slide"],
@@ -37,6 +40,19 @@ const ArtifactFormat = (() => {
     ["indent", "Indent", "Indent the point (Tab)"], ["outdent", "Outdent", "Outdent the point (Shift+Tab)"],
     ["underline", "Underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough", "Strikethrough"],
     ["removeFormat", "Clear formatting", "Clear the selected words' formatting"], ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"],
+  ];
+  /** A spreadsheet's bar: how numbers show, and the + menu of rows, columns, sheets and the rest. */
+  const SHEET_FORMATS = [["general", "General"], ["number", "Number"], ["integer", "Whole number"], ["currency", "Currency"], ["accounting", "Accounting"], ["percent", "Percent"], ["percent1", "Percent 0.0"], ["date", "Date"], ["short_date", "Short date"], ["time", "Time"], ["text", "Text"]];
+  const SHEET_BORDERS = [["all", "All borders"], ["outline", "Outside border"], ["bottom", "Bottom border"], ["top", "Top border"], ["total", "Total (line above, double below)"], ["none", "No border"]];
+  const SHEET_ALIGNS = [["left", "Align left"], ["center", "Centre"], ["right", "Align right"]];
+  const SHEET_MORE = [
+    ["rowabove", "Insert row above", "Insert rows above the picked ones"], ["rowbelow", "Insert row below", "Insert rows below the picked ones"],
+    ["colleft", "Insert column left", "Insert columns left of the picked ones"], ["colright", "Insert column right", "Insert columns right of the picked ones"],
+    ["delrow", "Delete rows", "Delete the picked rows"], ["delcol", "Delete columns", "Delete the picked columns"],
+    ["filldown", "Fill down", "Copy the top cell down the range (Ctrl+D)"], ["freeze", "Freeze panes", "Keep the rows above and the columns left of this cell in view"],
+    ["sheet", "New sheet", "Add a sheet"], ["delsheet", "Delete sheet", "Delete this sheet"],
+    ["underline", "Underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough", "Strikethrough"],
+    ["removeFormat", "Clear formatting", "Clear the picked cells' formatting"], ["undo", "Undo", "Undo (Ctrl+Z)"], ["redo", "Redo", "Redo (Ctrl+Y)"],
   ];
   /** A shaded box's colour, a pale blue. */
   const FILL = "#EAF2FB";
@@ -56,7 +72,14 @@ const ArtifactFormat = (() => {
    * @param {"word"|"md"|"sheet"|"slides"} [kind]
    */
   const html = (kind = "word") => {
-    if (kind === "sheet") return `<div class="art-format" role="toolbar" aria-label="Formatting">${SheetDoc.tools.map(t => button(t)).join("")}</div>`;
+    if (kind === "sheet") {
+      const formats = `<select class="art-style" data-fmt-own="format" aria-label="Number format" data-tooltip="How the picked cells show numbers"><option value="">Format</option>${SHEET_FORMATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
+      const aligns = `<details class="art-align"><summary aria-label="Alignment" data-tooltip="Alignment">≡</summary><div class="art-menu">${SHEET_ALIGNS.map(([k, l]) => item([k, l, l])).join("")}</div></details>`;
+      const borders = `<details class="art-align"><summary aria-label="Borders" data-tooltip="Borders">▦</summary><div class="art-menu">${SHEET_BORDERS.map(([v, l]) => `<button type="button" class="art-item" data-fmt="border" data-fmt-value="${v}" aria-label="${l}">${l}</button>`).join("")}</div></details>`;
+      return `<div class="art-format" role="toolbar" aria-label="Formatting">${formats}${TOOLS.map(t => button(t)).join("")}${swatch("foreColor", "A", "Text colour", "#C00000")}${swatch("fill", "▧", "Fill colour", "#FFF2CC")}${aligns}${borders}`
+        + `${button(["wrap", "↵", "Wrap text"])}${button(["merge", "⊞", "Merge or unmerge the picked cells"])}${button(["sum", "Σ", "Sum the numbers above or to the left (Alt+=)"])}`
+        + `<details class="art-insert"><summary aria-label="Rows, columns, sheets and more" data-tooltip="Rows, columns, sheets and more">+</summary><div class="art-menu">${SHEET_MORE.map(item).join("")}</div></details></div>`;
+    }
     const align = `<details class="art-align"><summary aria-label="Alignment" data-tooltip="Alignment">≡</summary><div class="art-menu">${ALIGNS.map(([k, l]) => item([k, l, l])).join("")}</div></details>`;
     if (kind === "slides") {
       const layout = `<select class="art-style" data-fmt-layout aria-label="Slide layout" data-tooltip="Slide layout"><option value="">Layout</option>${SlideDoc.LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
@@ -71,8 +94,10 @@ const ArtifactFormat = (() => {
     const md = kind === "md";
     const style = `<select class="art-style" data-fmt-style aria-label="Paragraph style" data-tooltip="Paragraph style">${STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
     const colour = md ? "" : swatch("foreColor", "A", "Text colour", "#C00000");
+    const design = md ? "" : `<select class="art-style" data-fmt-own="design" aria-label="Design" data-tooltip="The document's design"><option value="">Design</option>${DESIGNS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
     const more = MORE.filter(([k]) => !md || !NOT_IN_MARKDOWN.has(k)).map(item).join("")
-      + (md ? "" : swatch("hiliteColor", "Highlight", "Highlight the selected words", "#FFF2CC").replace('class="art-swatch"', 'class="art-swatch art-item"'));
+      + (md ? "" : swatch("hiliteColor", "Highlight", "Highlight the selected words", "#FFF2CC").replace('class="art-swatch"', 'class="art-swatch art-item"')
+        + swatch("accent", "Accent colour", "The document's accent colour", "#1F4E79").replace('class="art-swatch"', 'class="art-swatch art-item"') + design.replace('class="art-style"', 'class="art-style art-item"'));
     return `<div class="art-format" role="toolbar" aria-label="Formatting">${style}${TOOLS.map(t => button(t)).join("")}${colour}${md ? "" : align}${LISTS.map(t => button(t)).join("")}`
       + `<details class="art-insert"><summary aria-label="More formatting and insert" data-tooltip="More formatting and insert">+</summary><div class="art-menu">${more}</div></details>`
       + `<input type="file" accept="image/png,image/jpeg" data-fmt-picture hidden>`
@@ -131,7 +156,7 @@ const ArtifactFormat = (() => {
       if (b.hasAttribute("data-fmt-link")) { addLink(); return; }
       const k = /** @type {string} */ (b.getAttribute("data-fmt"));
       closeMenus();
-      if (own(k)) return;
+      if (own(k, b.getAttribute("data-fmt-value") || undefined)) return;
       if (k === "hr") run("insertHorizontalRule");
       else if (k === "table") run("insertHTML", TABLE);
       else if (k === "image") picture?.click();
@@ -148,6 +173,11 @@ const ArtifactFormat = (() => {
     });
     styleMenu?.addEventListener("change", () => { run("formatBlock", styleMenu.value); styleMenu.value = "p"; });
     layoutMenu?.addEventListener("change", () => { if (layoutMenu.value) own("layout", layoutMenu.value); layoutMenu.value = ""; });
+    [...(bar.querySelectorAll?.("select[data-fmt-own]") || [])].forEach(m => m.addEventListener("change", () => {
+      const menu = /** @type {HTMLSelectElement} */ (m);
+      if (menu.value) own(/** @type {string} */ (menu.dataset.fmtOwn), menu.value);
+      menu.value = "";
+    }));
     [...(bar.querySelectorAll?.("[data-fmt-color]") || [])].forEach(i => i.addEventListener("change", () => {
       const input = /** @type {HTMLInputElement} */ (i);
       closeMenus();

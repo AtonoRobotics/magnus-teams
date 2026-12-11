@@ -27,7 +27,7 @@ fn a_word_file_written_again_is_the_same() {
     assert_eq!(read(&docx("Plan", &w)).unwrap(), w);
 }
 
-/// A file Word itself wrote: its own toggles, a bullet list numbered by its
+/// A file Word itself wrote: its Title style as the document's title, its own toggles, a bullet list numbered by its
 /// numbering part, and runs split where they look the same.
 #[test]
 fn a_file_from_word_reads_too() {
@@ -40,10 +40,11 @@ fn a_file_from_word_reads_too() {
         w,
         Word {
             blocks: vec![
-                Block::heading(1, vec![run("Notes", false)]),
+                Block::Title { title: "Notes".into(), subtitle: None, meta: None, cover: false },
                 Block::para(vec![run("Bold still", true), run(" plain", false)]),
                 Block::Item { ordered: true, level: 0, runs: vec![run("first", false)] },
-            ]
+            ],
+            theme: None,
         }
     );
 }
@@ -75,10 +76,12 @@ pub(crate) fn polished() -> Word {
             Block::Image { src: picture, width: Some(3.5), align: Some(Align::Center), caption: Some("The lodge from the lake".into()) },
             Block::Table {
                 rows: vec![vec![vec![r("Day")], vec![r("Plan")]], vec![vec![r("Fri")], vec![Run { color: Some("#C00000".into()), ..r("Arrive") }]]],
-                header: Some("#1F4E79".into()),
+                header: Some("#7F1D1D".into()),
+                style: None,
             },
             Block::para(vec![r("After the table.")]),
         ],
+        theme: None,
     }
 }
 

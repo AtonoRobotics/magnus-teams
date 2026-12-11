@@ -1,13 +1,14 @@
 //! The one OOXML writer (docs/proposals/2026-12-05-artifacts-and-apps.md):
-//! a zip of XML parts, written here with no dependencies, so a real Office
-//! file is made on the server with no Office, LibreOffice or python-docx.
-//! Word documents are `docx` (written from `word::Word`, read back by
-//! `word::read`), spreadsheets `xlsx` (`sheet::Workbook`), presentations
+//! a zip of XML parts, so a real Office file is made on the server with no
+//! Office, LibreOffice or python-docx. Word documents are `docx` (written
+//! from `word::Word`, read back by `word::read`), spreadsheets `xlsx`
+//! (`sheet::Workbook`, made and worked out by a spreadsheet engine), presentations
 //! `pptx` (`slides::Deck`, written by `pptx`, read by `pptx_read`). Charts are native Office
 //! charts (`chart`). `Parts` is any of the three as the app edits it.
 
 mod chart;
 mod docx;
+mod docx_style;
 pub mod markup;
 pub mod media;
 mod package;
@@ -16,15 +17,17 @@ pub mod pptx;
 mod pptx_foreign;
 mod pptx_read;
 pub mod sheet;
+mod sheet_look;
 pub mod slide_layout;
 pub mod slides;
 pub mod word;
-mod xlsx;
+pub mod word_theme;
+pub mod xlsx;
 
 pub use docx::{docx, DOCX_TYPE};
 pub use parts::Parts;
 pub use word::Word;
-pub use xlsx::{workbook, xlsx, XLSX_TYPE};
+pub use xlsx::{xlsx, XLSX_TYPE};
 
 /// A presentation's media type.
 pub const PPTX_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";

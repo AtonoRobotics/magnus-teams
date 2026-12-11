@@ -14,7 +14,7 @@ use crate::kernel::Kernel;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use serde::Deserialize;
@@ -34,6 +34,8 @@ pub fn router() -> Router<Arc<Kernel>> {
         .route("/v1/artifacts/{id}/versions/{n}", get(version))
         .route("/v1/artifacts/{id}/file", get(file))
         .route("/v1/artifacts/{id}/as/{ext}", get(made_as))
+        .route("/v1/artifacts/calc", post(calc).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)))
+        .route("/v1/artifacts/look", post(look))
         .merge(super::exports::router())
         .merge(super::redo::router())
 }
@@ -57,6 +59,40 @@ async fn file(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Respons
     ([(header::CONTENT_TYPE, body.format().media_type().to_string()), (header::CONTENT_DISPOSITION, disposition)], body.bytes().to_vec()).into_response()
 }
 
+/// A document's design, as the person picks it in the app.
+#[derive(Deserialize)]
+struct LookOf {
+    #[serde(default)]
+    theme: ooxml::word::Theme,
+    #[serde(default)]
+    title: String,
+}
+
+/// A document's design worked out, for the app to draw it in: the same
+/// `Look` the Word and PDF writers use.
+async fn look(Caller(_): Caller, Json(b): Json<LookOf>) -> Response {
+    match b.theme.problem() {
+        Some(p) => err(StatusCode::BAD_REQUEST, p),
+        None => Json(json!({ "look": b.theme.look(&b.title) })).into_response(),
+    }
+}
+
+/// A spreadsheet being edited.
+#[derive(Deserialize)]
+struct Calc {
+    sheet: ooxml::sheet::Workbook,
+}
+
+/// A spreadsheet the person is editing, worked out by the engine its file
+/// is written with: what each cell shows now. Nothing is kept.
+async fn calc(Caller(_): Caller, Json(b): Json<Calc>) -> Response {
+    match tokio::task::spawn_blocking(move || ooxml::xlsx::computed(&b.sheet.resolved())).await {
+        Ok(Ok(wb)) => Json(json!({ "sheet": wb })).into_response(),
+        Ok(Err(e)) => err(StatusCode::BAD_REQUEST, e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("the spreadsheet could not be worked out: {e}")),
+    }
+}
+
 /// The artifact as another file Magnus makes from it: a presentation as a
 /// PDF, a page per slide, or a picture of its slides; a document as a PDF.
 async fn made_as(State(k): K, Caller(p): Caller, Path((id, ext)): Path<(String, String)>) -> Response {
@@ -70,11 +106,18 @@ async fn made_as(State(k): K, Caller(p): Caller, Path((id, ext)): Path<(String, 
 
 /// A version as the app draws it: a written file's parts (`{"word": …}`,
 /// `{"sheet": …}`, `{"slides": …}` or `{"pdf": …}`), a text file's text, or
-/// the file itself (an image, or a PDF the person added).
-fn drawn(body: &Body) -> serde_json::Value {
+/// the file itself (an image, or a PDF the person added). A document comes
+/// with its design worked out (`look`), which the app draws it in.
+fn drawn(body: &Body, title: &str) -> serde_json::Value {
     let f = body.format();
     match body.parts() {
-        Some(parts) => serde_json::to_value(parts).unwrap_or_default(),
+        Some(parts) => {
+            let mut v = serde_json::to_value(&parts).unwrap_or_default();
+            if let ooxml::Parts::Word(w) | ooxml::Parts::Pdf(w) = &parts {
+                v["look"] = json!(w.theme.clone().unwrap_or_default().look(title));
+            }
+            v
+        }
         None if f.is_text() => json!({ "text": body.markup() }),
         None => json!({ "file": base64::engine::general_purpose::STANDARD.encode(body.bytes()), "media_type": f.media_type() }),
     }
@@ -90,7 +133,7 @@ async fn list(State(k): K, Caller(p): Caller) -> Response {
 async fn one(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Response {
     match k.read(|s| s.artifact(&p.id, &id).cloned()) {
         Some(a) => {
-            let mut v = drawn(&a.body);
+            let mut v = drawn(&a.body, &a.title);
             v["artifact"] = listed(&k, &p.id, &a);
             v["versions"] = json!(a.versions);
             Json(v).into_response()
@@ -106,7 +149,7 @@ async fn version(State(k): K, Caller(p): Caller, Path((id, n)): Path<(String, u3
     };
     match k.artifact_body_at(seq, &title).await {
         Ok(Some(body)) => {
-            let mut v = drawn(&body);
+            let mut v = drawn(&body, &title);
             v["version"] = json!(n);
             Json(v).into_response()
         }

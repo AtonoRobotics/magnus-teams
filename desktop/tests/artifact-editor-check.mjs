@@ -29,7 +29,7 @@ const ui = f => readFileSync(join(root, "desktop/ui", f), "utf8");
 // The app's globals the viewer uses, and a server that keeps what is written
 // and redoes an element as Magnus would: in its kind's own structure.
 const STUBS = `
-  var toasts = [], writes = [], redos = [];
+  var toasts = [], writes = [], redos = [], calcs = [];
   function route() {} const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const enc = encodeURIComponent, toast = m => toasts.push(m), fontCss = () => "", look = () => [], $ = () => null, copyText = async () => {}, ask = async () => true;
   function sizeComposedFrame(f) { const d = f.contentDocument; if (d && d.body) f.style.height = (d.documentElement.scrollHeight + 4) + "px"; }
@@ -67,6 +67,24 @@ const STUBS = `
     get: async id => JSON.parse(JSON.stringify(FILES[id])),
     write: async (id, body) => { writes.push([id, body]); return { id, version: 2, merged: false }; },
     version: async () => ({}), remove: async () => {},
+    // The server's engine is tested in Rust (ooxml/xlsx_tests.rs); here, enough of it to show results.
+    calc: async sheet => {
+      calcs.push(sheet);
+      const s = JSON.parse(JSON.stringify(sheet));
+      for (const sh of s.sheets) {
+        const val = ref => { const [, c, r] = /([A-Z])(\\d+)/.exec(ref); const x = sh.rows[r - 1]?.[c.charCodeAt(0) - 65]; return Number(typeof x === "object" && x ? (x.shown ?? x.v) : x) || 0; };
+        sh.rows = sh.rows.map(row => row.map(x => {
+          const v = typeof x === "object" && x ? x.v : String(x ?? "");
+          let m, shown = null;
+          if ((m = /^=SUM\\(([A-Z])(\\d+):[A-Z](\\d+)\\)$/.exec(v))) { shown = 0; for (let r = +m[2]; r <= +m[3]; r++) shown += val(m[1] + r); }
+          else if ((m = /^=([A-Z]\\d+)\\*(\\d+)$/.exec(v))) shown = val(m[1]) * Number(m[2]);
+          else if ((m = /^=([A-Z]\\d+)$/.exec(v))) shown = val(m[1]);
+          else if (/^\\d+$/.test(v)) shown = Number(v);
+          return shown === null ? x : { ...(typeof x === "object" && x ? x : {}), v, shown: String(shown), kind: "number" };
+        }));
+      }
+      return { sheet: s };
+    },
     redo: async (id, body) => {
       redos.push([id, body]);
       if (id === "doc") return { element: { blocks: [{ type: "para", runs: [{ text: "We build the east wing " }, { text: "by March.", bold: true }] }] } };
@@ -77,7 +95,7 @@ const STUBS = `
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>${ui("base.css")}${ui("chat.css")}</style></head>
 <style>:root { --bg: #1c1c1e; --surface: #2c2c2e; --fg: #f2f2f7; --muted: #a1a1aa; --line: #3a3a3c; --accent: #0a84ff; }</style>
 <body style="margin:0;background:var(--bg);color:var(--fg)"><div id="root" style="width:600px;padding:8px"></div>
-<script>${STUBS}</script>${["word-doc.js", "sheet-doc.js", "slide-doc.js", "slide-edit.js", "slide-show.js", "artifact-format.js", "artifacts.js"].map(f => `<script>${ui(f)}</script>`).join("")}
+<script>${STUBS}</script>${["word-doc.js", "sheet-doc.js", "sheet-refs.js", "sheet-edit.js", "slide-doc.js", "slide-edit.js", "slide-show.js", "artifact-format.js", "artifacts.js"].map(f => `<script>${ui(f)}</script>`).join("")}
 <script>window.open1 = async id => { const r = document.getElementById("root"); r.innerHTML = ""; const v = await Artifacts.view(id); r.innerHTML = v.body; v.after(r); };</script></body></html>`;
 
 const browser = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -91,7 +109,8 @@ await page.setContent(html);
 /** Opens an artifact in the panel and waits for its page to be open to edit. */
 async function open(id) {
   await page.evaluate(id => window.open1(id), id);
-  await page.waitForFunction(() => document.querySelector("#root iframe.composed")?.contentDocument?.designMode === "on", null, { timeout: 5000 });
+  // A document is open to edit in design mode; a spreadsheet when its formula bar takes typing.
+  await page.waitForFunction(() => { const d = document.querySelector("#root iframe.composed")?.contentDocument; const fx = d?.querySelector(".s-in"); return fx ? !fx.readOnly : d?.designMode === "on"; }, null, { timeout: 5000 });
   const frame = page.frames().find(f => f !== page.mainFrame());
   return frame;
 }
@@ -195,24 +214,72 @@ assert.deepEqual(body.word.blocks.slice(0, 4), await page.evaluate(() => RICH.sl
 const last = body.word.blocks[4];
 assert.deepEqual([last.align, last.fill, last.runs.map(r => [r.text, r.color])], ["center", "#EAF2FB", [["Ends here.", "#00B050"]]], `the bar's colour, alignment and shading are kept: ${JSON.stringify(last)}`);
 
-// A spreadsheet: a cell is typed in and a cell is redone; Save writes its sheets.
-await page.evaluate(() => { writes.length = 0; redos.length = 0; });
+// A spreadsheet, edited as Excel edits one: F2 edits a cell, a formula is
+// typed and pointed at with a click, worked out by the engine; fill down and
+// paste move a formula's references; a row inserted moves the total's range
+// and Undo puts it back; a cell is redone by Magnus; Save writes its sheets.
+await page.evaluate(() => { writes.length = 0; redos.length = 0; calcs.length = 0; });
 f = await open("book");
-await f.locator("td", { hasText: "Rent" }).click();
+const cell = (r, c) => f.locator(`td[data-r="${r}"][data-c="${c}"]`);
+const fx = f.locator(".s-in");
+await cell(1, 0).click();
+assert.equal(await f.locator(".s-ref").inputValue(), "A2", "the cell box names the picked cell");
+await page.keyboard.press("F2");
 await page.keyboard.press("End");
 await page.keyboard.type(" and rates");
-await f.locator("tbody tr").nth(3).locator("td").nth(1).click();
+await page.keyboard.press("Enter");
+assert.equal(await cell(1, 0).getAttribute("data-v"), "Rent and rates", "F2 edits what the cell holds");
+await cell(1, 2).click();
+await page.keyboard.type("=B2*2");
+await page.keyboard.press("Enter");
+await cell(1, 2).filter({ hasText: "200" }).waitFor({ timeout: 3000 });
+assert.ok((await page.evaluate(() => calcs.length)) > 0, "an edit is worked out by the engine");
+await cell(1, 2).click();
+assert.equal(await fx.inputValue(), "=B2*2", "the formula bar shows the formula behind the result");
+await page.keyboard.press("Shift+ArrowDown");
+await page.keyboard.press("Control+d");
+assert.equal(await cell(2, 2).getAttribute("data-v"), "=B3*2", "fill down moves a formula's references");
+await cell(1, 3).click();
+await page.keyboard.type("=");
+await cell(1, 1).click();
+assert.equal(await cell(1, 3).textContent(), "=B2", "a click while typing a formula writes the cell's reference");
+await page.keyboard.press("Enter");
+await cell(1, 3).filter({ hasText: "100" }).waitFor({ timeout: 3000 });
+// Copied and pasted: relative references move with it.
+await cell(1, 2).click();
+const copied = await f.evaluate(() => { const dt = new DataTransfer(); document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true })); return dt.getData("text/plain"); });
+assert.equal(copied, "200", "Copy takes what the cell shows");
+await cell(2, 4).click();
+await f.evaluate(t => { const dt = new DataTransfer(); dt.setData("text/plain", t); document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true })); }, copied);
+assert.equal(await cell(2, 4).getAttribute("data-v"), "=D3*2", "a formula pasted from the sheet moves its references");
+await page.keyboard.press("Delete");
+assert.equal(await cell(2, 4).getAttribute("data-v"), null, "Delete clears the cell");
+// The total, redone by Magnus: it is sent with where it is.
+await cell(3, 1).click();
 assert.match(await page.locator('[data-redo="open"]').getAttribute("data-tooltip"), /redo this cell/);
 await page.locator('[data-redo="open"]').click();
 await page.locator(".art-redo-ask input").fill("the total");
 await page.keyboard.press("Enter");
-await f.locator("td", { hasText: "=SUM(B2:B3)" }).waitFor({ timeout: 3000 });
+await cell(3, 1).filter({ hasText: "150" }).waitFor({ timeout: 3000 });
 [[, sent]] = await page.evaluate(() => redos);
 assert.ok(sent.around.includes('column "Cost"') && sent.around.includes('row "Total"'), `the cell is sent with where it is: ${sent.around}`);
+// A row inserted above Power: the total's range grows; Undo puts it back.
+await cell(2, 0).click();
+await page.locator(".art-format .art-insert summary").click();
+await page.locator('[data-fmt="rowabove"]').click();
+assert.equal(await cell(4, 1).getAttribute("data-v"), "=SUM(B2:B4)", "a row inserted inside a range grows it");
+assert.equal(await cell(3, 2).getAttribute("data-v"), "=B4*2", "and a formula below it moves");
+await f.locator("body").focus();
+await page.keyboard.press("Control+z");
+assert.equal(await cell(3, 1).getAttribute("data-v"), "=SUM(B2:B3)", "Undo puts the sheet back");
+// Bold from the bar, a number format from its menu.
+await cell(3, 1).click();
+await page.locator('.art-format [data-fmt="bold"]').click();
+await page.locator('.art-format select[data-fmt-own="format"]').selectOption("currency");
 await shoot("editor-sheet.png");
 await page.locator('[data-art="save"]').click();
 [[id, body]] = await writes();
-assert.deepEqual(body.sheet.sheets[0].rows, [["Item", "Cost"], ["Rent and rates", "100"], ["Power", "50"], ["Total", "=SUM(B2:B3)"]], JSON.stringify(body));
+assert.deepEqual(body.sheet.sheets[0].rows, [["Item", "Cost"], ["Rent and rates", "100", "=B2*2", "=B2"], ["Power", "50", "=B3*2"], ["Total", { v: "=SUM(B2:B3)", bold: true, format: "currency" }]], JSON.stringify(body));
 
 // A presentation: drawn as PowerPoint draws it and read back as it was, every
 // slide, run, picture, table, chart, number, shape and note; a slide is

@@ -22,7 +22,8 @@ async fn a_table_and_a_block_export_as_office_files_for_their_maker() {
     assert_eq!(bytes(&s, &mo, &path).await.0, 404, "mo downloaded sam's file");
     let (st, file) = bytes(&s, &sam, &path).await;
     assert_eq!(st, 200);
-    assert!(unzip(&file)["xl/worksheets/sheet1.xml"].contains("<v>12</v>"));
+    let book = crate::artifact::ooxml::xlsx::read(&file).expect("a spreadsheet");
+    assert_eq!(book.sheets[0].rows[1][1].v, "12");
 
     let block = "```magnus-ui\ntable columns=Name,Score\n  row Ada,3\n```\n";
     let (st, v) = s.post(&sam, "/v1/exports", json!({ "format": "docx", "title": "Scores", "text": block })).await;

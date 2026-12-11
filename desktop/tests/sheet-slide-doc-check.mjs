@@ -8,43 +8,52 @@ const require = createRequire(import.meta.url);
 const SheetDoc = require("../ui/sheet-doc.js");
 const SlideDoc = require("../ui/slide-doc.js");
 
-// A small page as the frame holds it, built from the drawn HTML's shape.
-const T = text => ({ nodeType: 3, textContent: text });
-const E = (tag, attrs = {}, ...kids) => {
-  const childNodes = kids.map(k => typeof k === "string" ? T(k) : k);
-  return {
-    nodeType: 1, tagName: tag.toUpperCase(), childNodes, children: childNodes.filter(c => c.nodeType === 1),
-    getAttribute: a => attrs[a] ?? null,
-    get textContent() { return childNodes.map(c => c.textContent).join(""); },
-  };
-};
-
-// A spreadsheet: every sheet a grid with Excel's letters and row numbers,
-// its header bold, a formula marked and kept as written.
-const wb = { sheets: [{ name: "Costs", rows: [["Item", "Cost"], ["Trucks", "1200"], ["Sum", "=SUM(B2:B2)"]] }, { name: "Notes", rows: [["Note"], ["a < b & c"]] }] };
+// A spreadsheet, drawn as Excel shows it from its file's sheets
+// (decisions/2026-12-11-spreadsheets-are-spreadsheets.md): a formula bar,
+// column letters and row numbers, each cell's look, widths, merges, frozen
+// rows and a tab per sheet. A cell shows what the engine worked out and
+// keeps what was typed. Edited in a real browser: artifact-editor-check.mjs.
+const wb = { sheets: [
+  { name: "Costs", columns: [24, null], freeze: "A2", merge: ["A4:B4"], rows: [
+    [{ v: "Item", bold: true, fill: "#1F4E79", color: "#FFFFFF" }, "Cost"],
+    ["Trucks", { v: "1200", shown: "$1,200.00", kind: "number", format: "currency" }],
+    ["Sum", { v: "=SUM(B2:B2)", shown: "$1,200.00", kind: "number", border: { top: "thin", bottom: "double" } }],
+    ["Merged note"],
+    ["Broken", { v: "=1/0", shown: "#DIV/0!", kind: "error" }],
+  ] },
+  { name: "Notes", rows: [["Note"], ["a < b & c"]] },
+] };
 const html = SheetDoc.html(wb);
-assert.ok(html.includes('<h2 class="s-name">Costs</h2>') && html.includes('<h2 class="s-name">Notes</h2>'), html);
-assert.ok(html.includes("<th>A</th><th>B</th>") && html.includes('<th class="rn" contenteditable="false">3</th>'), "letters and row numbers are drawn, not edited");
-assert.ok(html.includes('<td class="f" data-f="=SUM(B2:B2)" data-v="1200" title="=SUM(B2:B2)">1200</td>'), `a formula shows its result and keeps the formula: ${html}`);
-const rows = [["Item", "Cost", "Qty", "Total"], ["A", "75", "6", "=B2*C2"], ["B", "50", "4", "=B3*C3"], ["Sum", "", "", "=SUM(D2:D3)"], ["", "", "", "=(D4-D2)/2+AVERAGE(B2:B3)"], ["", "", "", "=D6"], ["", "", "", "=D5"], ["", "", "", "=VLOOKUP(A2,A1:B3,2)"], ["x", "", "", "=A9+1"]];
-assert.deepEqual(rows.map(r => SheetDoc.value(rows, r[3].slice(1))).slice(1), [450, 200, 650, 162.5, null, 162.5, null, null], "arithmetic, ranges and references; a loop, an unknown function or text is no result");
+assert.ok(html.includes('class="s-in"') && html.includes('class="s-ref"'), "a formula bar and a cell box");
+assert.ok(html.includes('<label for="s-tab-0" data-i="0">Costs</label>') && html.includes('<label for="s-tab-1" data-i="1">Notes</label>'), "a tab for each sheet");
+assert.ok(html.includes("<th>A</th><th>B</th>") && html.includes('<th class="rn">3</th>'), "letters and row numbers");
+assert.match(html, /<td data-r="2" data-c="1" data-v="=SUM\(B2:B2\)" data-st="[^"]*double[^"]*" class="n"[^>]*>\$1,200\.00<\/td>/, "a formula shows its result and keeps the formula and its look");
+assert.match(html, /<td data-r="4" data-c="1" data-v="=1\/0" class="e"[^>]*>#DIV\/0!<\/td>/, "an error is marked");
+assert.match(html, /<td data-r="0" data-c="0" data-v="Item"[^>]*style="top:22px;font-weight:700;color:#FFFFFF;background-color:#1F4E79;"/, "a frozen row sticks; a cell's look is drawn");
+assert.match(html, /<td data-r="3" data-c="0" data-v="Merged note"[^>]*colspan="2"/, "a merge spans its cells");
+assert.ok(!html.split('data-name="Notes"')[0].includes('data-r="3" data-c="1"'), "and the cells under it are not drawn");
+assert.ok(html.includes('<col style="width:173px" data-w="24">'), "a column's width in characters, as Excel draws it");
+assert.match(html, /box-shadow:inset 0px 1px 0 #000000,inset 0px -1px 0 #000000,inset 0px -2px 0 #fff,inset 0px -3px 0 #000000/, "a thin line above and a double below");
 assert.ok(html.includes("a &lt; b &amp; c"), "cells are escaped");
+assert.match(SheetDoc.html({ sheets: [{ name: "x", rows: [[{ v: "y", color: "red;background:url(x)" }]] }] }), /data-v="y"[^>]* style="">y</, "only #RRGGBB colours are drawn");
 assert.deepEqual([0, 25, 26, 701].map(SheetDoc.letters), ["A", "Z", "AA", "ZZ"]);
+assert.deepEqual([SheetDoc.at("B3"), SheetDoc.at("$AA$10"), SheetDoc.at("A0")], [[2, 1], [9, 26], null]);
+assert.deepEqual(SheetDoc.area("C5:A1"), [0, 0, 4, 2]);
 assert.match(SheetDoc.page(wb, "Budget"), /^<!doctype html>.*<title>Budget<\/title>/s);
+assert.equal(SheetDoc.plain(wb).split("\n").slice(0, 3).join("|"), "Item\tCost|Trucks\t$1,200.00|Sum\t$1,200.00", "Copy takes what cells show, as a spreadsheet pastes them");
 
-// Edited: the row numbers and letters are not data; empty trailing cells go.
-const grid = (...rows) => E("table", {}, E("thead", {}, E("tr", {}, E("th"), E("th", {}, "A"), E("th", {}, "B"))), E("tbody", {}, ...rows.map((r, i) => E("tr", {}, E("th", { class: "rn" }, String(i + 1)), ...r.map(c => E("td", {}, c))))));
-const body = E("body", {},
-  E("section", {}, E("h2", {}, "Costs"), grid(["Item", "Cost"], ["Trucks", "1300 "], ["Sum", "=SUM(B2:B2)"], ["", ""])),
-  E("section", {}, E("h2", {}, "Shown"), E("table", {}, E("tbody", {}, E("tr", {}, E("th"), E("td", { "data-f": "=1+1", "data-v": "2" }, "2"), E("td", { "data-f": "=1+1", "data-v": "2" }, "5"))))),
-  E("section", {}, E("h2", {}, ""), grid(["x", ""])));
-assert.deepEqual(JSON.parse(JSON.stringify(SheetDoc.read(body))), { sheets: [
-  { name: "Costs", rows: [["Item", "Cost"], ["Trucks", "1300"], ["Sum", "=SUM(B2:B2)"]] },
-  { name: "Shown", rows: [["=1+1", "5"]] },
-  { name: "Sheet3", rows: [["x"]] },
-] }, "the page comes back as the sheets; a sheet with no name gets one");
-assert.equal(SheetDoc.plain(wb).split("\n")[0], "Item\tCost", "Copy takes its cells as a spreadsheet pastes them");
-assert.deepEqual(SheetDoc.tools.map(t => t[0]).slice(0, 5), ["row", "col", "delrow", "delcol", "sheet"]);
+// A formula's references moved as Excel moves them.
+const SheetRefs = require("../ui/sheet-refs.js");
+assert.equal(SheetRefs.moved("=B2*$C$1+SUM(A$1:A2)", 2, 1), "=C4*$C$1+SUM(B$1:B4)", "copied: relative references move, $ ones stay");
+assert.equal(SheetRefs.moved('=IF(A1="B2",A1,Costs!B2)', 1, 0), '=IF(A2="B2",A2,Costs!B3)', "words in quotes are not references");
+assert.equal(SheetRefs.moved("=A1", -1, 0), "=#REF!", "moved off the sheet");
+const ins = { name: "Costs", here: true, axis: "row", at: 2, n: 1 };
+assert.equal(SheetRefs.shifted("=SUM(B2:B3)+B1", ins), "=SUM(B2:B4)+B1", "a row inserted in a range grows it");
+assert.equal(SheetRefs.shifted("=Costs!B3+B3", { ...ins, here: false }), "=Costs!B4+B3", "from another sheet, only references to this one move");
+assert.equal(SheetRefs.shifted("=SUM(B2:B4)+B3", { ...ins, n: -1 }), "=SUM(B2:B3)+#REF!", "a row deleted: a range shrinks, a cell in it is gone");
+assert.equal(SheetRefs.shifted("=SUM(A1:C1)", { ...ins, axis: "col", at: 1, n: -2 }), "=SUM(A1:A1)", "columns deleted from a range");
+assert.equal(SheetRefs.shifted("=LOG10(A1)", ins), "=LOG10(A1)", "a function's name is not a reference");
+assert.equal(SheetRefs.renamed("=Costs!B2+'Costs'!A1+Other!A1", "costs", "Q1 Costs"), "='Q1 Costs'!B2+'Q1 Costs'!A1+Other!A1", "a sheet renamed in every formula");
 
 // A presentation: each slide placed, sized and coloured as its .pptx is
 // (crates/magnus/src/artifact/ooxml/slide_layout.rs), in the theme's colours.

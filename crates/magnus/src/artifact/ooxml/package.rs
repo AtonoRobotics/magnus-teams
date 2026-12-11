@@ -152,26 +152,6 @@ pub(super) fn numbered<'z>(parts: &'z Zip, dir: &str, stem: &str) -> Vec<&'z str
     found.into_iter().map(|(_, n)| n).collect()
 }
 
-/// The texts of `<t>` elements inside each `item` element.
-pub(super) fn texts_in(xml: &str, item: &str, text: &str) -> Vec<String> {
-    let (mut all, mut now, mut inside) = (Vec::new(), String::new(), false);
-    for bit in bits(xml) {
-        match bit {
-            Bit::Open(n, _) if n == text => inside = true,
-            Bit::Close(n) if n == text => inside = false,
-            Bit::Text(t) if inside => now.push_str(&unescape(t)),
-            Bit::Close(n) if n == item => all.push(std::mem::take(&mut now)),
-            _ => {}
-        }
-    }
-    all
-}
-
-/// A column's number from a cell reference: A1 is 0, AB7 is 27.
-pub(super) fn column(r: &str) -> usize {
-    r.chars().take_while(char::is_ascii_alphabetic).fold(0, |n, c| n * 26 + (c.to_ascii_uppercase() as usize - 'A' as usize + 1)).saturating_sub(1)
-}
-
 #[cfg(test)]
 #[path = "package_tests.rs"]
 mod tests;

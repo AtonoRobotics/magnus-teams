@@ -14,12 +14,12 @@
 "use strict";
 
 /** @typedef {{ id: string, title: string, kind: string, format: "docx"|"xlsx"|"pptx"|"pdf"|"html"|"svg"|"png"|"jpg"|"csv"|"md", version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
-/** @typedef {{ word?: Word, sheet?: Workbook, slides?: Deck, text?: string, file?: string, media_type?: string }} ArtifactVersion a version as the server draws it: an Office file's parts, a text file's text, or a PDF's or image's file in base64 */
+/** @typedef {{ word?: Word, sheet?: Workbook, slides?: Deck, text?: string, file?: string, media_type?: string, look?: WordLook }} ArtifactVersion a version as the server draws it: an Office file's parts, a text file's text, or a PDF's or image's file in base64 */
 /** @typedef {{ id: string, title: string, version: number }} ArtifactCard */
 
 const Artifacts = (() => {
   /** Each kind of Office file, by the key the server sends its parts under. */
-  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string, value?: string) => boolean, prepare?: (doc: Document) => void, element?: (doc: Document, at: Node|null) => any }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
+  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string, look?: any) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string, value?: string) => boolean, prepare?: (doc: Document) => void, element?: (doc: Document, at: Node|null) => any }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
   /** Which Office kind a version is, if one. @param {ArtifactVersion} v @returns {"word"|"sheet"|"slides"|"pdf"|undefined} */
   const kindOf = v => /** @type {const} */ (["word", "sheet", "slides", "pdf"]).find(k => v[k]);
   /** The kind an artifact's format is, for its bar. @param {Artifact} a */
@@ -59,7 +59,7 @@ const Artifacts = (() => {
    * program shows it, a Markdown file as Compose draws it.
    * @param {ArtifactVersion} v @param {string} title @param {boolean} [printing]
    */
-  const pageOf = (v, title, printing, format = "md") => { const k = kindOf(v); return k ? OFFICE[k].page(v[k], title) : SHOWN.has(format) ? pageAsItIs(v, title, format) : pageOfText(v, printing); };
+  const pageOf = (v, title, printing, format = "md") => { const k = kindOf(v); return k ? OFFICE[k].page(v[k], title, v.look) : SHOWN.has(format) ? pageAsItIs(v, title, format) : pageOfText(v, printing); };
   /** A CSV table's rows, quotes and all. @param {string} text */
   const csvRows = text => {
     /** @type {string[][]} */
@@ -200,8 +200,19 @@ const Artifacts = (() => {
     let putBack = null;
     let busy = false;
     const unpick = () => { picked = null; redoBox.hidden = true; focusBox.hidden = true; askForm.hidden = true; };
-    /** Marks `el` and puts the control above its right end. @param {HTMLElement} el */
+    /**
+     * Marks `el` and puts the control above its right end; a spreadsheet's
+     * cell has its own mark, and the control sits at the end of its formula
+     * bar, off the grid.
+     * @param {HTMLElement} el
+     */
     const place = el => {
+      if (kind === "sheet") {
+        redoBox.hidden = false;
+        redoBox.style.top = `${frame.offsetTop + 2}px`;
+        redoBox.style.left = `${Math.max(0, frame.offsetLeft + frame.offsetWidth - redoBox.offsetWidth - 4)}px`;
+        return;
+      }
       const r = el.getBoundingClientRect();
       const top = frame.offsetTop + r.top, left = frame.offsetLeft + r.left;
       Object.assign(focusBox.style, { top: `${top - 2}px`, left: `${left - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 4}px` });

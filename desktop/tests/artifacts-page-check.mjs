@@ -173,7 +173,7 @@ scope.Server.artifacts.get = async () => ({ artifact: { id: "a4", title: "Budget
 const xl = el();
 const xv = await Artifacts.view("a4");
 xv.after(xl);
-assert.ok(xv.body.includes('aria-label="Add a row below"') && xv.body.includes('aria-label="Add a sheet"') && !xv.body.includes("Paragraph style"), "a spreadsheet's bar is its own");
+assert.ok(xv.body.includes('aria-label="Insert rows below the picked ones"') && xv.body.includes('aria-label="Add a sheet"') && xv.body.includes('aria-label="Number format"') && !xv.body.includes("Paragraph style"), "a spreadsheet's bar is its own");
 assert.ok(xv.body.includes("Download the spreadsheet"));
 open(xl);
 const xbar = xl.found[".art-format"];
@@ -246,5 +246,5 @@ const htmlRoot = el(); (await Artifacts.view("a7")).after(htmlRoot);
 assert.equal(htmlRoot.found["iframe.composed"].srcdoc, "<!doctype html><h1># Not a heading</h1>", "a web page is the page as written");
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a8", title: "Loads", format: "csv", version, changed: "2026-12-05T00:00:00Z" }, text: 'Route,Cost\n"Reno, NV",1200\n' });
 const csvRoot = el(); (await Artifacts.view("a8")).after(csvRoot);
-assert.match(csvRoot.found["iframe.composed"].srcdoc, /<td>Reno, NV<\/td><td>1200<\/td>/, "a CSV table is a grid, quoted commas kept");
+assert.match(csvRoot.found["iframe.composed"].srcdoc, /data-v="Reno, NV"[^>]*>Reno, NV<\/td><td data-r="1" data-c="1" data-v="1200"[^>]*>1200<\/td>/, "a CSV table is a grid, quoted commas kept");
 console.log("artifacts page ok");

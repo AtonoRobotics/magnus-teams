@@ -29,7 +29,7 @@ assert.ok(html.includes('<a href="https://example.com/s">site</a>'), "a web link
 assert.ok(!html.includes("javascript:") && html.includes(" bad"), "any other link is drawn as its words");
 assert.ok(html.includes("<ul><li>Fuel</li><ul><li>Diesel</li></ul></ul><ol><li>Drivers</li></ol>"), `lists nest by level and change kind: ${html}`);
 assert.ok(html.includes("<pre>a &lt;b&gt;\nc</pre>") && html.includes("Routes &amp; &lt;stops&gt;"), "words are escaped");
-assert.ok(html.includes("<tr><th>Week</th><th>Goal</th></tr><tr><td>1</td>"), "a table's first row is its heading");
+assert.ok(html.includes(`<tr><th class="n">Week</th><th>Goal</th></tr><tr><td class="n">1</td>`), "a table's first row is its heading, a figure set right, and its heading with it");
 assert.ok(html.endsWith("<hr>"));
 assert.match(WordDoc.page(word, "Plan"), /^<!doctype html>.*<title>Plan<\/title>.*Calibri/s, "a whole page in Word's look");
 assert.equal(WordDoc.html({ blocks: [] }), "<p><br></p>", "an empty document can still be typed into");
@@ -47,7 +47,9 @@ const E = (tag, attrs = {}, ...kids) => {
     dataset: Object.fromEntries(Object.entries(attrs).filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5), v])),
     get textContent() { return childNodes.map(c => c.textContent).join(""); },
     querySelector(sel) { return n.querySelectorAll(sel)[0] ?? null; },
-    querySelectorAll(sel) { const out = []; const walk = x => x.children.forEach(c => { if (c.tagName.toLowerCase() === sel) out.push(c); walk(c); }); walk(n); return out; },
+    querySelectorAll(sel) { const out = []; const hit = c => sel.startsWith(".") ? c.classList.contains(sel.slice(1)) : c.tagName.toLowerCase() === sel; const walk = x => x.children.forEach(c => { if (hit(c)) out.push(c); walk(c); }); walk(n); return out; },
+    hasAttribute: a => a in attrs,
+    cloneNode() { return E(tag, attrs, ...kids.filter(k => !(typeof k !== "string" && k.classList.contains("w-ct")))); },
   };
   return n;
 };
@@ -85,4 +87,49 @@ assert.deepEqual(back.blocks, [
 const drawn = E("body", {}, E("ul", {}, E("li", {}, "Fuel"), E("ul", {}, E("li", {}, "Diesel"))), E("ol", {}, E("li", {}, "Drivers")));
 assert.deepEqual(WordDoc.read(drawn, word).blocks, word.blocks.slice(2, 5), "a list drawn one level deeper reads back at its level");
 assert.equal(WordDoc.plain(word).split("\n\n")[0], "Fit-out plan", "Copy takes its words");
-console.log("word doc ok");
+
+// A designed document (decisions/2026-12-11-designed-documents.md): its title,
+// callouts, figures, contents and page breaks drawn in its design, and read
+// back as they were, its design kept.
+{
+  const look = { accent: "0F766E", heading_font: "Georgia", body_font: "Cambria", headings: [{ size_pt: 22, colour: "FFFFFF", rule: false, band: true, before_pt: 24, after_pt: 8 }], tones: [{ tone: "warning", edge: "B45309", ground: "FFF8E6" }] };
+  const designed = {
+    theme: { design: "bold", accent: "#0F766E" },
+    blocks: [
+      { type: "title", title: "Trucking pilot", subtitle: "Plan & budget", meta: "December 2026", cover: true },
+      { type: "toc" },
+      { type: "heading", level: 1, runs: [run("Why now")] },
+      { type: "callout", tone: "warning", title: "Decision needed", runs: [run("Approve by "), run("Friday", { bold: true })] },
+      { type: "stats", stats: [{ value: "$1,325", label: "Budget" }, { value: "2 weeks", label: "Pilot" }] },
+      { type: "page_break" },
+      { type: "table", style: "grid", rows: [[[run("Item")], [run("Cost")]], [[run("Fuel")], [run("$450")]]] },
+    ],
+  };
+  const h = WordDoc.html(designed);
+  assert.ok(h.startsWith('<header class="w-title" data-cover><p class="w-t">Trucking pilot</p><p class="w-sub">Plan &amp; budget</p><p class="w-meta">December 2026</p></header><div class="w-break" contenteditable="false" data-cover></div>'), h);
+  assert.ok(h.includes('<nav class="w-toc" contenteditable="false"><p class="w-toch">Contents</p><ol><li data-l="1">Why now</li></ol></nav>'), "the contents list the headings");
+  assert.ok(h.includes('<aside class="w-callout" data-tone="warning"><p class="w-ct">Decision needed</p><p>Approve by <strong>Friday</strong></p></aside>'), h);
+  assert.ok(h.includes('<div class="w-stat"><span class="w-sv">$1,325</span><span class="w-sl">Budget</span></div>'), h);
+  assert.ok(h.includes('<table data-style="grid">') && h.includes('<td class="n">$450</td>'), h);
+  const page = WordDoc.page(designed, "Trucking pilot", look);
+  assert.ok(page.includes("#0F766E") && page.includes('"Georgia"') && page.includes('"Cambria"'), "the page is drawn in the document's accent and type");
+  assert.ok(page.includes("h1 { font-size:22pt; color:#FFFFFF;") && page.includes("background:#0F766E;padding:5pt 9pt"), "a Bold design sets chapter headings on a band");
+  assert.ok(page.includes('.w-callout[data-tone="warning"] { border-left-color:#B45309; background:#FFF8E6; }'), "a tone's colours are the design's");
+  assert.ok(page.includes(`data-theme="${JSON.stringify(designed.theme).replace(/"/g, "&quot;")}"`), "the design as set is kept on the page");
+  assert.ok(WordDoc.page(designed, "x").includes("#1F4E79"), "with no look yet, Modern's");
+
+  const back = WordDoc.read(E("body", { "data-theme": JSON.stringify(designed.theme) },
+    E("header", { class: "w-title", "data-cover": "" }, E("p", { class: "w-t" }, "Trucking pilot"), E("p", { class: "w-sub" }, "Plan & budget"), E("p", { class: "w-meta" }, "December 2026")),
+    E("div", { class: "w-break", "data-cover": "" }),
+    E("nav", { class: "w-toc" }, E("p", { class: "w-toch" }, "Contents")),
+    E("h1", {}, "Why now"),
+    E("aside", { class: "w-callout", "data-tone": "warning" }, E("p", { class: "w-ct" }, "Decision needed"), E("p", {}, "Approve by ", E("strong", {}, "Friday"))),
+    E("div", { class: "w-stats" }, E("div", { class: "w-stat" }, E("span", { class: "w-sv" }, "$1,325"), E("span", { class: "w-sl" }, "Budget")), E("div", { class: "w-stat" }, E("span", { class: "w-sv" }, "2 weeks"), E("span", { class: "w-sl" }, "Pilot"))),
+    E("div", { class: "w-break" }),
+    E("table", { "data-style": "grid" }, E("tr", {}, E("th", {}, "Item"), E("th", {}, "Cost")), E("tr", {}, E("td", {}, "Fuel"), E("td", {}, "$450"))),
+  ), { blocks: [] });
+  assert.deepEqual(back, designed, "read back as it was, design and all");
+  assert.equal(WordDoc.read(E("body", {}, E("p", {}, "x")), designed).theme, designed.theme, "a page with no design of its own keeps the one it had");
+  assert.ok(WordDoc.plain(designed).startsWith("Trucking pilot\nPlan & budget\nDecember 2026\n\n"), "a title's words copy as lines");
+}
+console.log("word-doc check ok: drawn, read back, designed");

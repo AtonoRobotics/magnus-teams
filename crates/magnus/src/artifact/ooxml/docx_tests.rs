@@ -55,3 +55,60 @@ fn underline_and_strike_are_words_own() {
     assert!(doc.contains(r#"<w:u w:val="single"/></w:rPr><w:t xml:space="preserve">under</w:t>"#), "{doc}");
     assert!(doc.contains(r#"<w:strike/></w:rPr><w:t xml:space="preserve">struck</w:t>"#), "{doc}");
 }
+
+/// A designed document (decisions/2026-12-11-designed-documents.md): a
+/// cover, contents, callouts, figures, a striped table and a page break are
+/// Word's own styles, fields and tables; the page is numbered and headed;
+/// and the file reads back as the document it was, design and all.
+#[test]
+fn a_designed_document_is_words_own_and_reads_back() {
+    use crate::artifact::ooxml::word::{self, Block, Run, Stat, Theme, Tone, Word};
+    use crate::artifact::ooxml::word_theme::Design;
+    let r = |t: &str| vec![Run { text: t.into(), ..Run::default() }];
+    let head = |t: &str| vec![Run { text: t.into(), bold: true, ..Run::default() }];
+    let doc = Word {
+        theme: Some(Theme { design: Some(Design::Modern), accent: Some("#0F766E".into()), footer: Some("Acme Freight".into()), ..Theme::default() }),
+        blocks: vec![
+            Block::Title { title: "Trucking pilot".into(), subtitle: Some("Plan and budget".into()), meta: Some("Prepared for Jillian · December 2026".into()), cover: true },
+            Block::Toc,
+            Block::heading(1, r("Why now")),
+            Block::Callout { tone: Tone::Warning, title: Some("Decision needed".into()), runs: r("Approve the budget by Friday.") },
+            Block::Stats { stats: vec![Stat { value: "$1,325".into(), label: "Budget".into() }, Stat { value: "2 weeks".into(), label: "Pilot".into() }] },
+            Block::heading(2, r("Costs")),
+            Block::table(vec![vec![head("Item"), head("Cost")], vec![r("Dispatch"), r("$450")], vec![r("Support"), r("$800")]]),
+            Block::PageBreak,
+            Block::Callout { tone: Tone::Note, title: None, runs: r("Figures are illustrative.") },
+        ],
+    };
+    let file = docx("Trucking pilot", &doc);
+    let parts = unzip(&file);
+    let body = &parts["word/document.xml"];
+    for want in [
+        r#"<w:pStyle w:val="Title"/><w:spacing w:before="2880"/>"#,
+        r#"<w:pStyle w:val="Subtitle"/>"#,
+        r#"<w:br w:type="page"/>"#,
+        r#"<w:docPartGallery w:val="Table of Contents"/>"#,
+        r#"<w:hyperlink w:anchor="_Toc0" w:history="1">"#,
+        r#"<w:bookmarkStart w:id="0" w:name="_Toc0"/>"#,
+        r#"<w:pStyle w:val="CalloutWarningTitle"/>"#,
+        r#"<w:tblStyle w:val="MagnusStats"/>"#,
+        r#"<w:tblStyle w:val="MagnusTable"/>"#,
+        r#"<w:shd w:val="clear" w:color="auto" w:fill="0F766E"/>"#,
+        r#"<w:jc w:val="right"/></w:pPr><w:r><w:rPr></w:rPr><w:t xml:space="preserve">$450"#,
+        r#"<w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t xml:space="preserve">Cost"#,
+        r#"<w:headerReference w:type="default" r:id="rIdHeader"/>"#,
+        "<w:titlePg/>",
+    ] {
+        assert!(body.contains(want), "{want} is not in the document: {body}");
+    }
+    let styles = &parts["word/styles.xml"];
+    assert!(styles.contains(r#"w:styleId="Heading1""#) && styles.contains(r#"<w:color w:val="0F766E"/>"#), "headings are in the accent");
+    assert!(styles.contains(r#"w:styleId="CalloutWarning""#) && styles.contains("FFF8E6"), "a warning's box");
+    assert!(parts["word/footer1.xml"].contains("Acme Freight") && parts["word/footer1.xml"].contains(r#"w:instr=" NUMPAGES ""#));
+    assert!(parts["word/header1.xml"].contains("Trucking pilot"));
+    assert!(parts["docProps/custom.xml"].contains("MagnusTheme"));
+    for (name, b) in &parts {
+        assert_eq!(b.matches('<').count(), b.matches('>').count(), "{name} is not well-formed");
+    }
+    assert_eq!(word::read(&file), Some(doc), "it reads back as it was");
+}

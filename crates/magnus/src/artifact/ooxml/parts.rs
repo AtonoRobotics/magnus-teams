@@ -3,7 +3,7 @@
 //! blocks (`artifact::pdf`). The app draws and
 //! edits these (`{"word": …}`, `{"sheet": …}`, `{"slides": …}`), Magnus reads
 //! them as text, and two changes at once merge unit by unit.
-use super::{markup, sheet, slides, word, Word};
+use super::{markup, sheet, slides, word, xlsx, Word};
 use crate::artifact::Format;
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +31,7 @@ impl Parts {
     pub fn read(format: Format, bytes: &[u8]) -> Option<Parts> {
         match format {
             Format::Docx => word::read(bytes).map(Parts::Word),
-            Format::Xlsx => sheet::read(bytes).map(Parts::Sheet),
+            Format::Xlsx => xlsx::read(bytes).map(Parts::Sheet),
             Format::Pptx => slides::read(bytes).map(Parts::Slides),
             Format::Pdf => crate::artifact::pdf::read(bytes).map(Parts::Pdf),
             _ => None,
@@ -50,7 +50,17 @@ impl Parts {
                 }
                 Ok(if format == Format::Pdf { Parts::Pdf(w) } else { Parts::Word(w) })
             }
-            Format::Xlsx => serde_json::from_value(content.clone()).map(Parts::Sheet).map_err(wrong),
+            Format::Xlsx => {
+                let wb: sheet::Workbook = serde_json::from_value(content.clone()).map_err(wrong)?;
+                if let Some(p) = wb.problem() {
+                    return Err(format!("that is not a {}'s content: {p}", format.name()));
+                }
+                let wb = wb.laid_out();
+                if let Some(p) = xlsx::problem(&wb) {
+                    return Err(format!("that is not a {}'s content: {p}", format.name()));
+                }
+                Ok(Parts::Sheet(wb))
+            }
             Format::Pptx => {
                 let d = serde_json::from_value::<slides::Deck>(content.clone()).map_err(wrong)?.laid_out();
                 if let Some(p) = d.problem() {
@@ -66,7 +76,7 @@ impl Parts {
     pub fn file(&self, title: &str) -> Vec<u8> {
         match self {
             Parts::Word(w) => super::docx(title, w),
-            Parts::Sheet(wb) => super::workbook(wb),
+            Parts::Sheet(wb) => xlsx::write(wb),
             Parts::Slides(d) => slides::pptx(d),
             Parts::Pdf(w) => crate::artifact::pdf::write(title, w),
         }
@@ -84,7 +94,13 @@ impl Parts {
     /// Units that merge one by one: a block, a sheet's name or row, a slide.
     pub fn units(&self) -> Vec<String> {
         match self {
-            Parts::Word(w) | Parts::Pdf(w) => w.blocks.iter().filter_map(|b| serde_json::to_string(b).ok()).collect(),
+            // Its design is a unit of its own, first, so a merge keeps it.
+            Parts::Word(w) | Parts::Pdf(w) => w
+                .theme
+                .iter()
+                .filter_map(|t| serde_json::to_string(&serde_json::json!({ "theme": t })).ok())
+                .chain(w.blocks.iter().filter_map(|b| serde_json::to_string(b).ok()))
+                .collect(),
             Parts::Sheet(wb) => sheet::units(wb),
             Parts::Slides(d) => slides::units(d),
         }
@@ -94,8 +110,18 @@ impl Parts {
     pub fn of_units<'a>(format: Format, units: impl Iterator<Item = &'a str>) -> Option<Parts> {
         match format {
             Format::Docx | Format::Pdf => {
-                let blocks: Option<Vec<word::Block>> = units.map(|u| serde_json::from_str(u).ok()).collect();
-                let w = Word { blocks: blocks? };
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Design {
+                    theme: word::Theme,
+                }
+                let mut w = Word::default();
+                for u in units {
+                    match serde_json::from_str::<word::Block>(u) {
+                        Ok(b) => w.blocks.push(b),
+                        Err(_) => w.theme = Some(serde_json::from_str::<Design>(u).ok()?.theme),
+                    }
+                }
                 Some(if format == Format::Pdf { Parts::Pdf(w) } else { Parts::Word(w) })
             }
             Format::Xlsx => sheet::of_units(units).map(Parts::Sheet),
