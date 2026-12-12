@@ -44,6 +44,7 @@
 #[cfg(test)]
 mod account_rule_tests;
 pub mod agents;
+pub mod compliance;
 pub mod connectors;
 pub mod guard;
 pub mod identity_provider;
@@ -58,6 +59,7 @@ pub mod overview_stops;
 pub mod people;
 pub mod remove;
 pub mod retention;
+pub mod roi;
 pub mod roles;
 pub mod rules;
 #[cfg(test)]
@@ -144,6 +146,7 @@ fn admin_routes() -> Router<Arc<Kernel>> {
         .merge(security::routes())
         .merge(operations::routes())
         .merge(crate::spend::routes::admin_routes())
+        .merge(roi::routes())
         .merge(agents::routes())
         .merge(workspaces::routes())
 }

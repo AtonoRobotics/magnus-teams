@@ -157,6 +157,19 @@ impl Ledger {
     fn get(&self, id: &str) -> Option<&Rule> {
         self.0.get(id)
     }
+
+    /// Count active rules and cumulative rule invocations across all people.
+    pub fn count_live(&self) -> (usize, u64) {
+        let mut live = 0usize;
+        let mut uses = 0u64;
+        for r in self.0.values() {
+            if r.live() {
+                live += 1;
+            }
+            uses = uses.saturating_add(u64::from(r.used));
+        }
+        (live, uses)
+    }
 }
 
 /// An address as a rule and an action both name it: an email address, a

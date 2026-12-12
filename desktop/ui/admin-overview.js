@@ -64,6 +64,16 @@ registerOverviewCard("kill", async el => {
   paint(el, typeof killSwitch === "function" ? killSwitch(ks) : `<h3>Kill switch</h3><p class="small muted">${ks.engaged ? "On." : "Off."}</p>`);
 });
 
+registerOverviewCard("roi", async el => {
+  const r = await Server.admin.roi();
+  const cost = typeof r.cost_per_completed_task_usd === "number" ? `$${r.cost_per_completed_task_usd.toFixed(2)}/task` : "–";
+  const hours = typeof r.estimated_hours_saved === "number" ? r.estimated_hours_saved.toFixed(1) : "–";
+  const value = typeof r.estimated_value_usd === "number" ? `$${Math.round(r.estimated_value_usd)}` : "–";
+  paint(el, `<h3>ROI &amp; autonomy (${esc(r.month || "this month")})</h3>
+    <p class="stat"><strong>${esc(overviewNumber(r.completed_tasks))}</strong> completed tasks · ${esc(hours)} hrs saved (${esc(value)})</p>
+    <p class="small muted">${esc(overviewNumber(r.autonomy_rate_pct))}% auto-handled · ${esc(overviewNumber(r.workflow_zero_llm_pct))}% zero-LLM workflow steps · ${esc(cost)}</p>`);
+});
+
 registerAdminSection("overview", async el => {
   /** @type {AdminOverview} */
   const o = await Server.admin.overview();

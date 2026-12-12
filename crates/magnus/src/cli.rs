@@ -44,12 +44,13 @@ pub fn main() {
             Some("restore") => restore(&args).await,
             Some("check") => check(&args).await,
             Some("kill") => kill(&args).await,
+            Some("doctor") => doctor(&args).await,
             Some("version") => {
                 println!("{}", crate::update::version());
                 Ok(())
             }
             _ => {
-                eprintln!("usage: magnus migrate --config <file> (--admin-url <url> | --admin-url-file <path>)\n       magnus serve --config <file>\n       magnus password --config <file> --person <id>   (password on stdin)\n       magnus totp-enroll --config <file> --person <id>   (prints the enrollment URI)\n       magnus invite --config <file> --person <id> [--email <address>]   (prints the invite token)\n       magnus person-status --config <file> --person <id> --status active|disabled\n       magnus person-role --config <file> --person <id> --role admin|member\n       magnus person-add --config <file> --person <id> [--name <name>] [--email <address>]\n       magnus person-remove --config <file> --person <id>\n       magnus conformance --config <file> --adapter <id> [--model <id>]\n       magnus restore --config <file> (--admin-url <url> | --admin-url-file <path>) --from <backup file>\n       magnus check --config <file>   (reads the log and the vault, as a new release must)\n       magnus kill --config <file> [--release]   (stops everything on the server, from the server itself)\n       magnus version");
+                eprintln!("usage: magnus migrate --config <file> (--admin-url <url> | --admin-url-file <path>)\n       magnus serve --config <file>\n       magnus password --config <file> --person <id>   (password on stdin)\n       magnus totp-enroll --config <file> --person <id>   (prints the enrollment URI)\n       magnus invite --config <file> --person <id> [--email <address>]   (prints the invite token)\n       magnus person-status --config <file> --person <id> --status active|disabled\n       magnus person-role --config <file> --person <id> --role admin|member\n       magnus person-add --config <file> --person <id> [--name <name>] [--email <address>]\n       magnus person-remove --config <file> --person <id>\n       magnus conformance --config <file> --adapter <id> [--model <id>]\n       magnus restore --config <file> (--admin-url <url> | --admin-url-file <path>) --from <backup file>\n       magnus check --config <file>   (reads the log and the vault, as a new release must)\n       magnus doctor --config <file> [--json]   (runs production readiness preflight checks)\n       magnus kill --config <file> [--release]   (stops everything on the server, from the server itself)\n       magnus version");
                 std::process::exit(2);
             }
         }
@@ -422,6 +423,31 @@ async fn sign_in_code(args: &[String]) -> Result<()> {
     let accounts = crate::accounts::Accounts::open(&cfg.database.url, cfg.sign_in.clone()).await?;
     println!("{}", accounts.new_machine_code().await?);
     eprintln!("good for one sign-in in the next 10 minutes");
+    Ok(())
+}
+
+/// Run production-readiness preflight checks. Prints JSON with `--json`, or
+/// a pass/warn/fail table otherwise, exiting non-zero if any check fails.
+async fn doctor(args: &[String]) -> Result<()> {
+    let cfg = config(args)?;
+    let report = crate::doctor::run_cli(&cfg).await;
+    if args.iter().any(|a| a == "--json") {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        for item in &report.checks {
+            let tag = match item.severity {
+                crate::doctor::Severity::Pass => "PASS",
+                crate::doctor::Severity::Warn => "WARN",
+                crate::doctor::Severity::Fail => "FAIL",
+            };
+            println!("[{tag}] [{}] {}: {}", item.area, item.id, item.summary);
+            if let Some(fix) = &item.remediation {
+                println!("  fix: {fix}");
+            }
+        }
+        println!("summary: {} pass, {} warn, {} fail", report.pass, report.warn, report.fail);
+    }
+    anyhow::ensure!(report.fail == 0, "doctor reported {} failing preflight check(s)", report.fail);
     Ok(())
 }
 

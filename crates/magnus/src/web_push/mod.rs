@@ -137,6 +137,14 @@ impl Ledger {
         }
         seen.into_iter().collect()
     }
+
+    pub fn active_subscription_count(&self) -> usize {
+        self.subs.len()
+    }
+
+    pub fn pinged_count(&self) -> usize {
+        self.pinged.len()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

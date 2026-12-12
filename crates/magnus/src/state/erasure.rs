@@ -55,6 +55,18 @@ impl Erasures {
         self.by_person.values().filter(|e| e.pending).count()
     }
 
+    /// Distinct erased identities recorded across active records and hashed archives.
+    pub fn total_count(&self) -> usize {
+        self.by_person.keys().map(|p| id_hash(p)).chain(self.erased_id_hashes.iter().cloned()).collect::<BTreeSet<_>>().len()
+    }
+
+    /// Sorted `(removal_seq, pending_backup_scrub)` proofs without retaining or exposing person identifiers.
+    pub fn removal_records(&self) -> Vec<(i64, bool)> {
+        let mut out: Vec<(i64, bool)> = self.by_person.values().map(|e| (e.removal, e.pending)).collect();
+        out.sort_by_key(|(seq, _)| *seq);
+        out
+    }
+
     #[cfg(test)]
     pub(crate) fn canonical_fields(&self) -> Vec<(&'static str, String)> {
         vec![("erasures", format!("{:?}", self.by_person))]

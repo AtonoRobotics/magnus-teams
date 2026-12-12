@@ -643,6 +643,14 @@ const Server = (() => {
       setModelAccess: body => post("/v1/admin/models/access", body),
       testers: () => get("/v1/admin/testers"),
       inviteTester: (/** @type {Id} */ who) => post("/v1/admin/testers/invite", { person: who }),
+      /** @param {string} [filter] query string without "?" (e.g. "month=2026-12") */
+      roi: filter => get(`/v1/admin/roi${filter ? `?${filter}` : ""}`),
+      compliancePublicKey: () => get("/v1/admin/compliance/public-key"),
+      /** @param {string} [filter] query string without "?" */
+      complianceBundle: filter => get(`/v1/admin/compliance/bundle${filter ? `?${filter}` : ""}`),
+      /** @param {string} [filter] query string without "?" */
+      auditNdjson: filter => get(`/v1/admin/audit/ndjson${filter ? `?${filter}` : ""}`),
+      doctor: () => get("/v1/admin/doctor"),
     },
   };
 })();

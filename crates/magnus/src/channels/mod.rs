@@ -355,6 +355,20 @@ impl Ledger {
     pub fn waiting(&self, channel: &str) -> Vec<(String, AskedIn)> {
         self.asked.iter().filter(|(_, a)| a.channel == channel && !a.replied).map(|(t, a)| (t.clone(), a.clone())).collect()
     }
+
+    /// Active linked account counts grouped by channel ID.
+    pub fn binding_counts_by_channel(&self) -> BTreeMap<String, usize> {
+        let mut out = BTreeMap::new();
+        for b in self.accounts.values() {
+            *out.entry(b.channel.clone()).or_default() += 1;
+        }
+        out
+    }
+
+    /// Total number of asks decided via an external channel.
+    pub fn answered_count(&self) -> usize {
+        self.answered.len()
+    }
 }
 
 /// A conversation's title when it is a channel's: the channel's name.

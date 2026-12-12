@@ -365,6 +365,14 @@ const table = [
   ["admin.setModelAccess", [{ person: "ada", models: null }], "POST", "/v1/admin/models/access", { person: "ada", models: null }],
   ["admin.testers", [], "GET", "/v1/admin/testers", undefined],
   ["admin.inviteTester", ["ada"], "POST", "/v1/admin/testers/invite", { person: "ada" }],
+  ["admin.roi", [], "GET", "/v1/admin/roi", undefined],
+  ["admin.roi", ["month=2026-12"], "GET", "/v1/admin/roi?month=2026-12", undefined],
+  ["admin.compliancePublicKey", [], "GET", "/v1/admin/compliance/public-key", undefined],
+  ["admin.complianceBundle", [], "GET", "/v1/admin/compliance/bundle", undefined],
+  ["admin.complianceBundle", ["actor=ada"], "GET", "/v1/admin/compliance/bundle?actor=ada", undefined],
+  ["admin.auditNdjson", [], "GET", "/v1/admin/audit/ndjson", undefined],
+  ["admin.auditNdjson", ["actor=ada"], "GET", "/v1/admin/audit/ndjson?actor=ada", undefined],
+  ["admin.doctor", [], "GET", "/v1/admin/doctor", undefined],
 ];
 
 {

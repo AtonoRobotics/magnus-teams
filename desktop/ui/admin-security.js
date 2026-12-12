@@ -57,7 +57,7 @@ function auditMeta(rows, showAll = false) {
 /** @param {AuditEntry[]} rows */
 function auditHtml(rows) {
   return `<section class="card"><h3>Audit log</h3>
-    <form class="row" data-audit-filter><input name="actor" placeholder="Who" aria-label="Who"><input name="action" placeholder="What" aria-label="What"><button>Filter</button><button type="button" data-audit-export>Export CSV</button></form>
+    <form class="row" data-audit-filter><input name="actor" placeholder="Who" aria-label="Who"><input name="action" placeholder="What" aria-label="What"><button>Filter</button><button type="button" data-audit-export>Export CSV</button><button type="button" data-audit-ndjson>Export SIEM NDJSON</button><button type="button" data-compliance-export>Export signed compliance bundle</button></form>
     <div data-audit-meta-wrap>${auditMeta(rows, false)}</div>
     <table class="t"><tbody data-audit>${auditRows(rows, false)}</tbody></table></section>`;
 }
@@ -98,10 +98,10 @@ function devAccessHtml(rows) {
     }).join("")}</tbody></table>` : `<p class="small muted">No one has granted access.</p>`}</section>`;
 }
 
-/** Save `csv` as a file named `filename`. @param {string} filename @param {string} csv */
-function securitySave(filename, csv) {
+/** Save `content` as a file named `filename`. @param {string} filename @param {string} content @param {string} [type] */
+function securitySave(filename, content, type = "text/csv") {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.href = URL.createObjectURL(new Blob([content], { type }));
   a.download = filename;
   document.body.append(a);
   a.click();
@@ -153,6 +153,14 @@ registerAdminSection("security", async el => {
   };
   $("[data-audit-export]", el).onclick = async () => {
     try { const v = await Server.admin.auditExport(query); securitySave(v.filename, v.csv); }
+    catch (err) { failed(err); }
+  };
+  $("[data-audit-ndjson]", el).onclick = async () => {
+    try { const v = await Server.admin.auditNdjson(query); securitySave(v.filename, v.ndjson, "application/x-ndjson"); }
+    catch (err) { failed(err); }
+  };
+  $("[data-compliance-export]", el).onclick = async () => {
+    try { const v = await Server.admin.complianceBundle(query); securitySave(v.filename, JSON.stringify(v.bundle, null, 2), "application/json"); }
     catch (err) { failed(err); }
   };
 });

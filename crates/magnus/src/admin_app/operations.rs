@@ -33,6 +33,7 @@ pub(super) fn routes() -> Router<Arc<Kernel>> {
         .route("/v1/admin/backups", get(backups).post(back_up))
         .route("/v1/admin/computers", get(computers))
         .route("/v1/admin/health", get(health))
+        .route("/v1/admin/doctor", get(doctor))
         .merge(super::server_channel::routes())
 }
 
@@ -128,4 +129,9 @@ async fn health(State(k): State<Arc<Kernel>>, Extension(a): Extension<Admin>) ->
         "recent_errors": o["recent_errors"],
     }))
     .into_response()
+}
+
+/// Live production-readiness preflight checks for Ops.
+async fn doctor(State(k): State<Arc<Kernel>>) -> Response {
+    Json(crate::doctor::run_live(&k).await).into_response()
 }

@@ -11,6 +11,7 @@
  * @typedef {{checked: boolean, behind: boolean, version?: ?string, expected: string, message?: string, command?: string}} AdminComputerService
  * @typedef {{computers: Array<{id: string, person: ?string, workspace: ?string, status: string, controller: ?string}>, capacity: {set_up: boolean, answers?: boolean, live?: number, max_live?: number, computers?: number, max_computers?: number, error?: string, service?: AdminComputerService}}} AdminComputers
  * @typedef {{services: Array<{name: string, up: boolean, note?: ?string}>, host: {cpus: number, load: ?number, memory_used: ?number, disk_used: ?number}}} AdminHealth
+ * @typedef {{version: string, ready: boolean, pass: number, warn: number, fail: number, checks: Array<{id: string, area: string, severity: "pass"|"warn"|"fail", summary: string, remediation?: ?string}>}} AdminDoctor
  */
 
 /** How often to poll for the server coming back after an update starts. */
@@ -91,6 +92,19 @@ function opsHealth(h) {
     <p class="small muted">${esc(h.host.cpus)} CPUs, load ${esc(h.host.load ?? "–")} · memory ${opsPercent(h.host.memory_used)} used · disk ${opsPercent(h.host.disk_used)} used</p></section>`;
 }
 
+/** @param {AdminDoctor} d */
+function opsDoctor(d) {
+  const status = d.ready ? `<span class="chip">Ready</span>` : `<span class="chip bad">Action needed</span>`;
+  return `<section class="card" data-ops-doctor><h3>Production readiness</h3>
+    <p class="small">${status} ${esc(String(d.pass ?? 0))} pass · ${esc(String(d.warn ?? 0))} warn · ${esc(String(d.fail ?? 0))} fail</p>
+    <ul class="small">${(d.checks || []).map(c => {
+      const sev = c.severity === "fail" ? "FAIL" : c.severity === "warn" ? "WARN" : "PASS";
+      const cls = c.severity === "pass" ? "chip" : "chip bad";
+      const fix = c.remediation ? ` <span class="muted">${esc(c.remediation)}</span>` : "";
+      return `<li><span class="${cls}">${sev}</span> <span class="muted">${esc(c.area)}</span> ${esc(c.summary)}${fix}</li>`;
+    }).join("")}</ul></section>`;
+}
+
 /** Poll until the server restarts onto the new version, then check for the matching desktop update.
  * @param {HTMLElement} el @param {string} fromVersion @param {() => Promise<void>} again */
 function opsWatchRestart(el, fromVersion, again) {
@@ -114,9 +128,12 @@ function opsWatchRestart(el, fromVersion, again) {
 }
 
 registerAdminSection("operations", async el => {
-  const [u, b, c, h] = await Promise.all([Server.admin.updates(), Server.admin.backups(), Server.admin.computers(), Server.admin.health()]);
+  const [u, b, c, h, d] = await Promise.all([
+    Server.admin.updates(), Server.admin.backups(), Server.admin.computers(), Server.admin.health(),
+    Server.admin.doctor().catch(() => null),
+  ]);
   if (typeof App !== "undefined" && u?.version) App.serverVersion = u.version;
-  paint(el, `<h2>Operations</h2><div class="admin-cards">${opsUpdates(u)}${opsBackups(b)}${opsComputers(c)}${opsHealth(h)}</div>`);
+  paint(el, `<h2>Operations</h2><div class="admin-cards">${opsUpdates(u)}${opsBackups(b)}${opsComputers(c)}${opsHealth(h)}${d ? opsDoctor(d) : ""}</div>`);
   const again = () => AdminState.sections.get("operations")?.(el);
   /** @param {any} err */
   const failed = err => { if (!err.cancelled) toast(err.body?.error || err.message); };

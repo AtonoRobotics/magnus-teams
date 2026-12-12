@@ -32,6 +32,7 @@ pub(super) fn routes() -> Router<Arc<Kernel>> {
         .route("/v1/admin/developer-access", get(developer_access))
         .merge(super::retention::routes())
         .merge(super::identity_provider::routes())
+        .merge(super::compliance::routes())
 }
 
 /// The sign-in rules, with the identity provider people sign in through.

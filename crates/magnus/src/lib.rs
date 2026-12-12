@@ -64,6 +64,7 @@ pub mod desktop_routes;
 pub mod dev;
 pub mod dev_panels;
 pub mod devices;
+pub mod doctor;
 pub(crate) mod egress_client;
 pub mod envelope;
 pub mod events;
@@ -171,6 +172,8 @@ pub mod shared;
 pub mod sign_in_name;
 pub mod spawn;
 pub mod spend;
+#[cfg(test)]
+mod stage8_tests;
 pub mod staging;
 pub(crate) mod start;
 pub mod state;
