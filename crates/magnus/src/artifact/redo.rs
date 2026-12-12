@@ -46,7 +46,7 @@ struct Redo {
 fn shape(format: Format) -> Option<&'static str> {
     Some(match format {
         Format::Docx | Format::Pdf => "{\"blocks\": [...]}: one or more blocks, each {\"type\": \"heading\", \"level\": 1-6, \"runs\"}, {\"type\": \"para\", \"runs\"}, {\"type\": \"item\", \"ordered\", \"level\": 0-8, \"runs\"}, {\"type\": \"quote\", \"runs\"}, {\"type\": \"code\", \"lines\"}, {\"type\": \"table\", \"rows\": [[runs per cell]]} or {\"type\": \"rule\"}; a run is {\"text\", \"bold\", \"italic\", \"underline\", \"strike\", \"code\", \"link\"}",
-        Format::Pptx => "{\"slides\": [slide]}: one slide, {\"title\", \"subtitle\", \"items\", \"text\", \"columns\", \"rows\"}, its layout following from what it holds",
+        Format::Pptx => "{\"slides\": [slide]}: one slide in the presentation's structure: {\"layout\", \"title\", \"subtitle\", \"body\", \"right\", \"picture\", \"table\", \"chart\", \"stats\", \"shapes\", \"background\", \"notes\"}; a picture named media:N stays that picture",
         Format::Xlsx => "{\"cell\": \"...\"}: the cell's value, one starting with = an Excel formula; the request names its column and row",
         _ => return None,
     })
@@ -67,7 +67,9 @@ async fn redo(State(k): State<Arc<Kernel>>, Caller(p): Caller, Path(id): Path<St
         "You redo one element of a file the person is editing: a {} titled \"{title}\". You get the element in the file's own structure, what the rest of the file says, and what the person asked for. The element is {shape}. Answer with the redone element alone, as JSON in that structure, nothing before or after it.",
         format.name()
     );
-    let text = format!("The rest of the file:\n{around}\n\nThe element:\n{}\n\nThe person asked for: {ask}", b.element);
+    // Its pictures by name, not their bytes, put back in the answer.
+    let had = super::pictures::kept(Some(&b.element));
+    let text = format!("The rest of the file:\n{around}\n\nThe element:\n{}\n\nThe person asked for: {ask}", super::pictures::named(b.element.clone()));
     let (adapter, model) = k.default_model();
     let call = Call {
         payer: Payer::Owner(Owner::Person(p.id.clone())),
@@ -87,7 +89,7 @@ async fn redo(State(k): State<Arc<Kernel>>, Caller(p): Caller, Path(id): Path<St
         Err(e) => return err(StatusCode::BAD_GATEWAY, e.to_string()),
     };
     let reply: String = out.blocks.iter().filter_map(|b| if let Block::Text { text } = b { Some(text.as_str()) } else { None }).collect();
-    match redone(format, &reply) {
+    match redone(format, &reply, &had) {
         Ok(element) => Json(json!({ "element": element })).into_response(),
         Err(why) => err(StatusCode::BAD_GATEWAY, format!("Magnus did not give the element back in its structure: {why}")),
     }
@@ -113,7 +115,7 @@ fn checked(format: Format, element: &Value) -> Result<Value, String> {
 /// The model's answer as the element, in its kind's structure: the JSON in
 /// it, a slide on its own taken as the one slide, a cell's bare value as
 /// the cell.
-fn redone(format: Format, reply: &str) -> Result<Value, String> {
+fn redone(format: Format, reply: &str, had: &[String]) -> Result<Value, String> {
     let json = match (reply.find('{'), reply.rfind('}')) {
         (Some(a), Some(z)) if z > a => serde_json::from_str::<Value>(&reply[a..=z]).ok(),
         _ => None,
@@ -125,7 +127,7 @@ fn redone(format: Format, reply: &str) -> Result<Value, String> {
         (_, Some(v)) => v,
         (_, None) => return Err("no JSON in it".into()),
     };
-    checked(format, &element)
+    checked(format, &super::pictures::restored(element, had)?)
 }
 
 #[cfg(test)]

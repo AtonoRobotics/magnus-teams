@@ -137,6 +137,22 @@ async fn picture(State(k): State<Arc<Kernel>>, Caller(p): Caller, UrlPath(id): U
     }
 }
 
+/// What became of a picture `person` had made, by its id: its PNG once it
+/// is made, None while it is being made, Err if it is not theirs or failed.
+pub(crate) fn made_for(k: &Kernel, person: &str, id: &str) -> Result<Option<Vec<u8>>, String> {
+    let theirs = split_id(id).is_some_and(|(run, _)| k.read(|s| s.runs.get(run).is_some_and(|r| r.person == person)));
+    let state = &k.cfg.server.state_dir;
+    match (theirs, png(state, id), failed_marker(state, id)) {
+        (true, Some(_), Some(failed)) if failed.exists() => Err(format!("the image {id} could not be made")),
+        (true, Some(path), _) => match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("the image {id} cannot be read: {e}")),
+        },
+        _ => Err(format!("there is no image {id} made for this person")),
+    }
+}
+
 /// One picture's PNG bytes, from whichever provider `[images]` names.
 async fn make(maker: Maker, model: String, prompt: String, source: Option<String>, premium: bool) -> Result<Vec<u8>> {
     let b64 = match maker {
@@ -163,7 +179,20 @@ fn bill<'a>(run: &'a crate::state::Run, provider: &'a str, model: &'a str) -> Bi
     Bill { payer: Payer::Run(run, Spender::Made), purpose: PURPOSE, adapter: provider, model, servers_model: true, timeout: Some(IMAGE_TIMEOUT_SECS) }
 }
 
+/// Whether `tool` is one of the picture tools.
+pub(crate) fn is_picture_tool(tool: &str) -> bool {
+    tool == GENERATE_TOOL || tool == EDIT_TOOL
+}
+
 impl Kernel {
+    /// Whether a picture for this run is made by the adapter the run's own
+    /// model calls go to: its prompt and picture reach the provider that
+    /// already has the whole conversation, and no one else
+    /// (decisions/2026-12-10-asked-in-chat-is-done.md).
+    pub(crate) fn pictures_stay_with_the_model(&self, run: &crate::state::Run) -> bool {
+        self.cfg.images.as_ref().and_then(|i| i.adapter.as_deref()).is_some_and(|id| id == run.model().0)
+    }
+
     /// Starts one image and answers with its placeholder.
     pub(crate) async fn image_tool(self: &Arc<Self>, a: &Action) -> Result<(String, bool, Option<Value>)> {
         let Some(cfg) = self.cfg.images.clone() else { return Ok(("This server has no image provider set up.".to_string(), true, None)) };

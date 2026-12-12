@@ -99,7 +99,7 @@ const Server = (() => {
     search: (/** @type {string} */ q) => get(`/v1/search?q=${enc(q)}`),
     /** Read aloud: one sentence's audio. */
     /** Voice input: what was said, written down by the server. */
-    transcribe: (/** @type {string} */ data_b64) => post("/v1/transcribe", { data_b64 }),
+    transcribe: (/** @type {string} */ data_b64, /** @type {?string} */ language = null) => post("/v1/transcribe", { data_b64, ...(language ? { language } : {}) }),
     /** The person opened Home: the updates since they last did. */
     homeOpened: () => post("/v1/home/opened"),
     /** Explore: trigger a read-only background scan for fresh ideas in For you. */
@@ -152,7 +152,7 @@ const Server = (() => {
       /** @param {{q?: string, project?: Id}} [filter] */
       list: (filter = {}) => get(`/v1/files${query(filter)}`),
       info: (/** @type {Id} */ id) => get(`/v1/files/${enc(id)}/info`),
-      /** A Word, Excel or PowerPoint file drawn as HTML, to open it in the side panel. @param {Id} id @returns {Promise<{html: string}>} */
+      /** A Word, Excel, PowerPoint or PDF file's parts, which the side panel draws. @param {Id} id @returns {Promise<any>} */
       view: (/** @type {Id} */ id) => get(`/v1/files/${enc(id)}/view`),
       /** @param {{name: string, media_type: string, data_b64: string, thread?: Id, project?: Id}} body */
       upload: body => post("/v1/files", body),
@@ -175,6 +175,10 @@ const Server = (() => {
       version: (id, n) => get(`/v1/artifacts/${enc(id)}/versions/${n}`),
       /** One element redone by Magnus, in its kind's structure; not saved. @type {(id: Id, body: { element: object, around: string, ask: string }) => Promise<{ element: any }>} */
       redo: (id, body) => post(`/v1/artifacts/${enc(id)}/redo`, body),
+      /** A spreadsheet being edited, worked out: what each cell shows. Nothing is kept. @type {(sheet: Workbook) => Promise<{ sheet: Workbook }>} */
+      calc: sheet => post("/v1/artifacts/calc", { sheet }),
+      /** A document's design worked out, to draw it in. @type {(theme: object, title: string) => Promise<{ look: object }>} */
+      look: (theme, title) => post("/v1/artifacts/look", { theme, title }),
     },
 
     trash: {

@@ -236,7 +236,7 @@ async fn magnus_writes_each_file_from_its_own_structure() {
         ),
         (
             "c3",
-            json!({ "title": "Pitch", "format": "pptx", "content": { "slides": [{ "title": "Pilot", "subtitle": "Two weeks" }, { "title": "Steps", "items": ["Book trucks"] }] } }),
+            json!({ "title": "Pitch", "format": "pptx", "content": { "slides": [{ "title": "Pilot", "subtitle": "Two weeks" }, { "title": "Steps", "body": [{ "runs": [{ "text": "Book trucks" }], "bullet": true }] }] } }),
         ),
         ("c4", json!({ "title": "Route sheet", "format": "pdf", "content": doc })),
         ("c5", json!({ "title": "Launch", "format": "html", "content": "<!doctype html><h1>Launch</h1>" })),
@@ -248,8 +248,8 @@ async fn magnus_writes_each_file_from_its_own_structure() {
     let body = |id: &str| s.k.read(|st| st.artifact("mo", id).map(|a| a.body.clone())).unwrap();
     let (docx, sheet, deck, pdf, page) = (body(&made("c1")), body(&made("c2")), body(&made("c3")), body(&made("c4")), body(&made("c5")));
     assert!(docx.bytes().starts_with(b"PK") && docx.markup().contains("Start **Monday**."), "{}", docx.markup());
-    assert!(sheet.bytes().starts_with(b"PK") && sheet.markup().contains("| Sum | =SUM(B2:B2) |"), "{}", sheet.markup());
-    assert_eq!(deck.parts().map(|p| p.units().len()), Some(2));
+    assert!(sheet.bytes().starts_with(b"PK") && sheet.markup().contains("| Sum | $1,200.00 (=SUM(B2:B2)) |"), "{}", sheet.markup());
+    assert_eq!(deck.parts().map(|p| p.units().len()), Some(3), "its theme and two slides");
     assert!(deck.markup().contains("- Book trucks"), "a slide with items is a bulleted slide: {}", deck.markup());
     assert!(pdf.bytes().starts_with(b"%PDF-") && pdf.format() == super::Format::Pdf);
     assert_eq!(page.bytes(), b"<!doctype html><h1>Launch</h1>");
@@ -379,13 +379,14 @@ async fn every_artifact_is_its_file() {
     use super::ooxml::{sheet, slides};
     let s = server().await;
     let row = |r: &[&str]| r.iter().map(|c| c.to_string()).collect::<Vec<_>>();
-    let wb = sheet::Workbook { sheets: vec![sheet::Sheet { name: "Costs".into(), rows: vec![row(&["Item", "Cost"]), row(&["Trucks", "1200"]), row(&["Sum", "=SUM(B2:B2)"])] }] };
-    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(file("Pilot budget.xlsx", &super::ooxml::workbook(&wb)))).await;
+    let wb = sheet::Workbook::of_rows("Costs", &[row(&["Item", "Cost"]), row(&["Trucks", "1200"]), row(&["Sum", "=SUM(B2:B2)"])]);
+    let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(file("Pilot budget.xlsx", &super::ooxml::xlsx::write(&wb)))).await;
     assert_eq!(st, 200, "{v}");
     let sheet = v["id"].as_str().unwrap().to_string();
     let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{sheet}"), None).await;
     assert_eq!((v["artifact"]["format"].as_str(), v["artifact"]["title"].as_str()), (Some("xlsx"), Some("Pilot budget")), "{v}");
-    assert_eq!(v["sheet"]["sheets"][0]["rows"][2][1].as_str(), Some("=SUM(B2:B2)"), "{v}");
+    let sum = &v["sheet"]["sheets"][0]["rows"][2][1];
+    assert_eq!((sum["v"].as_str(), sum["shown"].as_str(), sum["kind"].as_str()), (Some("=SUM(B2:B2)"), Some("1200"), Some("number")), "a formula comes with its result: {v}");
     let mut edited = v["sheet"].clone();
     edited["sheets"][0]["rows"][1][1] = json!("1300");
     let (st, v) = call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{sheet}"), Some(json!({ "base": 1, "sheet": edited }))).await;
@@ -393,14 +394,22 @@ async fn every_artifact_is_its_file() {
     let kept = s.k.read(|st| st.artifact("sam", &sheet).map(|a| a.body.clone())).unwrap();
     assert_eq!(kept.format(), super::Format::Xlsx);
     assert!(kept.bytes().starts_with(b"PK"), "kept as the .xlsx file");
-    assert!(kept.markup().contains("| Trucks | 1300 |"), "{}", kept.markup());
+    assert!(kept.markup().contains("| Trucks | 1300 |") && kept.markup().contains("| Sum | 1300 (=SUM(B2:B2)) |"), "worked out again when saved: {}", kept.markup());
 
-    let deck = slides::Deck { slides: vec![slides::Slide { layout: "bullets".into(), title: "Steps".into(), items: vec!["Book trucks".into()], ..slides::Slide::default() }] };
+    let deck = slides::Deck {
+        slides: vec![slides::Slide {
+            layout: "bullets".into(),
+            title: "Steps".into(),
+            body: vec![slides::Para { runs: vec![crate::artifact::ooxml::word::Run { text: "Book trucks".into(), ..Default::default() }], bullet: true, ..Default::default() }],
+            ..slides::Slide::default()
+        }],
+        ..Default::default()
+    };
     let (st, v) = call(&s, "sam", Method::POST, "/v1/artifacts", Some(file("talk.pptx", &slides::pptx(&deck)))).await;
     assert_eq!(st, 200, "{v}");
     let talk = v["id"].as_str().unwrap().to_string();
     let (_, v) = call(&s, "sam", Method::GET, &format!("/v1/artifacts/{talk}"), None).await;
-    assert_eq!(v["slides"]["slides"][0]["items"], json!(["Book trucks"]), "{v}");
+    assert_eq!(v["slides"]["slides"][0]["body"], json!([{ "runs": [{ "text": "Book trucks" }], "bullet": true }]), "{v}");
     assert_eq!(
         call(&s, "sam", Method::PUT, &format!("/v1/artifacts/{talk}"), Some(json!({ "base": 1, "sheet": edited }))).await.0,
         400,

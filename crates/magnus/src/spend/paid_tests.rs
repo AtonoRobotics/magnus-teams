@@ -43,6 +43,8 @@ fn clean(tool: &str) -> Value {
     match tool {
         "monitor" => json!({ "decision": "allow", "reason": "fine" }),
         "screen" => json!({ "injection": false, "finding": "" }),
+        "classify" => json!({ "sensitive": false, "finding": "" }),
+        "review" => json!({ "decision": "allow", "reason": "the person asked for it" }),
         _ => json!({}),
     }
 }
@@ -279,6 +281,42 @@ async fn an_adapters_unpriced_picture_is_made_under_a_limit() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(f.calls(), 1, "the picture was not made");
+    s.done().await;
+}
+
+/// A picture for a run that has read outside content and private data is
+/// made by the adapter the run's own model calls go to: its prompt reaches
+/// the provider that has the whole conversation already, and no one else,
+/// so it is not held as a send to a new destination. Production put the
+/// cover picture of a deck the person asked for to them as an approval.
+#[test]
+fn a_picture_from_the_runs_own_provider_is_not_a_new_destination() {
+    crate::audience::tests::on_big_stacks(picture_from_the_runs_own_provider());
+}
+
+async fn picture_from_the_runs_own_provider() {
+    let s = server_with(&format!("{IMAGES}{SAFETY}"), |_| Router::new()).await;
+    let f = Fake::new(0.1, 0.0);
+    serve(&s, "fake", &f).await;
+    run(&s, "r1", "mo").await;
+    let read = json!({ "kind": "tool_result", "run": "r1", "call_id": "c0", "status": "ok", "text": "a page", "is_error": false, "label": { "untrusted": true, "private": true }, "sources": ["mail"] });
+    emit(&s, "kernel", read).await;
+    assert!(s.k.read(|st| st.runs["r1"].untrusted && st.runs["r1"].private), "the run is not tainted");
+    let a = crate::boundary::Action {
+        run: "r1".into(),
+        call_id: "c1".into(),
+        step_id: "s1.c1".into(),
+        tool: crate::ui::images::GENERATE_TOOL.into(),
+        input: json!({ "prompt": "a truck at dusk" }),
+        issuer: crate::boundary::Issuer::Model,
+    };
+    let verdict = tokio::time::timeout(PICTURE_WAIT, s.k.execute(a)).await.expect("the picture waited on an answer").unwrap();
+    match verdict {
+        crate::boundary::Verdict::Done { text, is_error, .. } => assert!(!is_error, "{text}"),
+        other => panic!("the picture was held: {other:?}"),
+    }
+    let asked = s.k.read(|st| st.inbox.items().values().any(|i| i.run.as_deref() == Some("r1")));
+    assert!(!asked, "the picture was put to the person");
     s.done().await;
 }
 

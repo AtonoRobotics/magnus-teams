@@ -12,6 +12,7 @@ models loaded, so a sentence is spoken in well under a second.
                       16-bit mono samples at the rate its Content-Type
                       names (audio/L16; rate=...), until the connection closes
     POST /transcribe  audio bytes, any format ffmpeg reads  ->  {"text": "..."}
+                      (Content-Language: en, the language it is said in, when known)
     GET  /health      ->  {"ok": true, "voice": ..., "listening": ...}
 
 Only the addresses given with --allow are served: the Magnus server's own.
@@ -104,7 +105,7 @@ class Voice(BaseHTTPRequestHandler):
         if self.path == "/speak":
             return self.speak()
         if self.path == "/transcribe":
-            return self.transcribe()
+            return self.transcribe((self.headers.get("Content-Language") or "").strip().lower() or None)
         self.refuse(404, "no such path")
 
     def speak(self):
@@ -160,7 +161,7 @@ class Voice(BaseHTTPRequestHandler):
         self.log_message("spoke %d chars as %.1fs of audio in %.2fs", len(text), sent / self.speaker.rate, time.monotonic() - started)
         self.close_connection = True
 
-    def transcribe(self):
+    def transcribe(self, language: str | None = None):
         audio = self.body(MAX_AUDIO_BYTES)
         if audio is None:
             return
@@ -174,7 +175,7 @@ class Voice(BaseHTTPRequestHandler):
             return self.refuse(400, f"could not read the audio: {e.stderr.decode(errors='replace')[-300:]}")
         started = time.monotonic()
         with self.hearing:
-            text = self.listener.hear(samples)
+            text = self.listener.hear(samples, language)
         self.log_message("heard %.1fs of audio in %.2fs", len(samples) / listen.RATE, time.monotonic() - started)
         self.answer(200, json.dumps({"text": text}).encode())
 

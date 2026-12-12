@@ -244,15 +244,24 @@ async fn a_run_with_private_data_does_not_write_into_a_shared_document() {
     s.done().await;
 }
 
-/// Magnus finds people on the server by name, and `share_chat` puts a card
-/// in the conversation that opens its share review with them picked: it
-/// shares nothing itself.
-#[tokio::test(flavor = "multi_thread")]
-async fn share_chat_puts_up_a_card_and_shares_nothing() {
+/// Magnus finds people on the server by name. `share_chat` shares the chat
+/// with the people the person named in their own words when the turn ends,
+/// as the review's Share does, with nothing more to confirm; someone they
+/// did not name gets a card that opens the review, and nothing is shared
+/// until they confirm it. Production answered "Create a shared word document
+/// with Jillian" with "Confirm the share card to share this conversation
+/// with her".
+#[test]
+fn share_chat_shares_with_whom_the_person_named() {
+    crate::audience::tests::on_big_stacks(shares_with_whom_the_person_named());
+}
+
+async fn shares_with_whom_the_person_named() {
     let s = server_with("", |_| Router::new()).await;
     chat(&s).await;
-    // Each turn here is allowed one action.
-    for n in 1..=3 {
+    // Each turn here is allowed one action. The first names no one.
+    s.k.emit("person:sam", turn("t3.1", "r3.1", "Make this a shared document")).await.unwrap();
+    for n in 2..=4 {
         s.k.emit("person:sam", turn(&format!("t3.{n}"), &format!("r3.{n}"), "Create a shared document with mo")).await.unwrap();
     }
     let act = |n: usize, tool: &'static str, input: Value| {
@@ -260,17 +269,38 @@ async fn share_chat_puts_up_a_card_and_shares_nothing() {
         async move { crate::tools_core::tests::act(s, &format!("r3.{n}"), n, tool, input).await }
     };
 
-    let (found, failed) = act(1, "find_people", json!({ "name": "mo" })).await;
-    assert!(!failed && found.contains("Mo (id mo)") && !found.contains("Sam"), "{found}");
-    let (none, _) = act(2, "share_chat", json!({ "people": ["Jillian"] })).await;
-    assert!(none.contains("no one else on this server is named \"Jillian\""), "{none}");
-    let (put, failed) = act(3, "share_chat", json!({ "people": ["Mo"] })).await;
+    let (put, failed) = act(1, "share_chat", json!({ "people": ["Mo"] })).await;
     assert!(!failed && put.contains("card to share this conversation with Mo"), "{put}");
+    let (found, failed) = act(2, "find_people", json!({ "name": "mo" })).await;
+    assert!(!failed && found.contains("Mo (id mo)") && !found.contains("Sam"), "{found}");
+    let (none, _) = act(3, "share_chat", json!({ "people": ["Jillian"] })).await;
+    assert!(none.contains("no one else on this server is named \"Jillian\""), "{none}");
+    let (later, failed) = act(4, "share_chat", json!({ "people": ["mo"] })).await;
+    assert!(!failed && later.contains("shared with Mo when this turn ends"), "{later}");
+    assert_eq!(s.k.read(|st| st.shared.shared_chat("sam", "th1")), None, "shared before the turn ended");
 
-    assert_eq!(s.k.read(|st| st.shared.shared_chat("sam", "th1")), None, "the tool shared the chat");
+    for run in ["r3.1", "r3.2", "r3.3"] {
+        s.k.emit("person:sam", ev(json!({ "kind": "completed", "run": run, "summary": "ok" }))).await.unwrap();
+    }
+    let run = s.k.read(|st| st.runs["r3.4"].clone());
+    Box::pin(s.k.end_chat_turn(&run, "Shared it with Mo.".into())).await.unwrap();
+    let (ws, channel) = s.k.read(|st| st.shared.shared_chat("sam", "th1")).expect("the chat was not shared when the turn ended");
+    let mo = s.token("mo").await;
+    let words = said(&s, &mo, &ws, &channel).await;
+    assert!(words.contains("Plan the launch") && words.contains("The supplier wrote"), "{words}");
     let entries = serde_json::to_string(&s.k.thread_entries("sam", "th1").await.unwrap().unwrap()).unwrap();
-    assert!(entries.contains(r#""kind":"share_card""#) && entries.contains(r#""state":"open""#) && entries.contains(r#""id":"mo""#), "{entries}");
+    assert!(entries.contains(r#""state":"shared""#), "{entries}");
     s.done().await;
+}
+
+#[test]
+fn a_name_counts_only_as_a_whole_word_the_person_wrote() {
+    use super::chat_share_card::named_in;
+    assert!(named_in("Create a shared word document with Jillian.", "jillian"));
+    assert!(named_in("share it with Jillian Hartenfels", "Jillian Hartenfels"));
+    assert!(!named_in("Make this a shared document", "Mo"));
+    assert!(!named_in("Jillianne's notes", "Jillian"));
+    assert!(!named_in("anything", " "));
 }
 
 #[test]

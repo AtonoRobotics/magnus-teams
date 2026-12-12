@@ -132,6 +132,9 @@ pub struct Conformance {
 #[derive(Deserialize)]
 pub struct Transcribe {
     pub data_b64: Option<String>,
+    /// The language it is said in, as Whisper names it (`en`), when the app knows it.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 /// Text to speak.

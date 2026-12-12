@@ -14,12 +14,12 @@
 "use strict";
 
 /** @typedef {{ id: string, title: string, kind: string, format: "docx"|"xlsx"|"pptx"|"pdf"|"html"|"svg"|"png"|"jpg"|"csv"|"md", version: number, made: string, changed: string, shared?: boolean, owner?: string }} Artifact */
-/** @typedef {{ word?: Word, sheet?: Workbook, slides?: Deck, text?: string, file?: string, media_type?: string }} ArtifactVersion a version as the server draws it: an Office file's parts, a text file's text, or a PDF's or image's file in base64 */
+/** @typedef {{ word?: Word, sheet?: Workbook, slides?: Deck, text?: string, file?: string, media_type?: string, look?: WordLook }} ArtifactVersion a version as the server draws it: an Office file's parts, a text file's text, or a PDF's or image's file in base64 */
 /** @typedef {{ id: string, title: string, version: number }} ArtifactCard */
 
 const Artifacts = (() => {
   /** Each kind of Office file, by the key the server sends its parts under. */
-  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string) => boolean, element?: (doc: Document, at: Node|null) => any }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
+  const OFFICE = /** @type {Record<"word"|"sheet"|"slides"|"pdf", { page: (p: any, title: string, look?: any) => string, read: (body: HTMLElement, before: any) => any, plain: (p: any) => string, act?: (doc: Document, key: string, value?: string) => boolean, prepare?: (doc: Document) => void, element?: (doc: Document, at: Node|null) => any }>} */ ({ word: WordDoc, sheet: SheetDoc, slides: SlideDoc, pdf: WordDoc });
   /** Which Office kind a version is, if one. @param {ArtifactVersion} v @returns {"word"|"sheet"|"slides"|"pdf"|undefined} */
   const kindOf = v => /** @type {const} */ (["word", "sheet", "slides", "pdf"]).find(k => v[k]);
   /** The kind an artifact's format is, for its bar. @param {Artifact} a */
@@ -59,7 +59,7 @@ const Artifacts = (() => {
    * program shows it, a Markdown file as Compose draws it.
    * @param {ArtifactVersion} v @param {string} title @param {boolean} [printing]
    */
-  const pageOf = (v, title, printing, format = "md") => { const k = kindOf(v); return k ? OFFICE[k].page(v[k], title) : SHOWN.has(format) ? pageAsItIs(v, title, format) : pageOfText(v, printing); };
+  const pageOf = (v, title, printing, format = "md") => { const k = kindOf(v); return k ? OFFICE[k].page(v[k], title, v.look) : SHOWN.has(format) ? pageAsItIs(v, title, format) : pageOfText(v, printing); };
   /** A CSV table's rows, quotes and all. @param {string} text */
   const csvRows = text => {
     /** @type {string[][]} */
@@ -131,10 +131,11 @@ const Artifacts = (() => {
    */
   const actions = (a, extra, v) => {
     const tools = editable(a, v) && !hasBlocks(v);
-    const menu = [...(hasWords(v) ? [["copy", "Copy text"]] : []), ["ask", "Ask Magnus about it"], ...(v.file && a.format === "pdf" ? [] : [["print", "Print or save as PDF"]]), ["download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(a.owner ? [] : [["delete", "Delete"]])]
+    const menu = [...(hasWords(v) ? [["copy", "Copy text"]] : []), ["ask", "Ask Magnus about it"], ...(v.file && a.format === "pdf" ? [] : [["print", "Print"]]), ["download", `Download ${FILE_NAMES[a.format] || FILE_NAMES.docx}`], ...(v.slides || v.word ? [["pdf", "Download PDF"]] : []), ...(a.owner ? [] : [["delete", "Delete"]])]
       .map(([k, l]) => `<button type="button" class="art-item" data-art="${k}">${l}</button>`).join("");
     return `<div class="art-bar">${tools ? ArtifactFormat.html(barOf(a)) : ""}<span class="art-gap"></span>`
       + `${hasBlocks(v) ? `<button type="button" class="small" data-art="source">Edit text</button>` : ""}`
+      + `${v.slides ? `<button type="button" class="small" data-art="present" data-tooltip="Present full screen">▶ Present</button>` : ""}`
       + `<button type="button" class="primary small" data-art="save" hidden>Save</button><button type="button" class="small" data-art="discard" hidden>Discard</button><button type="button" class="small" data-art="restore" hidden>Restore</button>`
       + `<span class="art-versions"><button type="button" class="link small" data-art="older" aria-label="Older version" data-tooltip="Older version">‹</button><span data-art-shown data-tooltip="Version ${esc(a.version)} of ${esc(a.version)}">v${esc(a.version)}</span><button type="button" class="link small" data-art="newer" aria-label="Newer version" data-tooltip="Newer version" disabled>›</button></span>`
       + `<details class="art-more"><summary aria-label="More" data-tooltip="More">⋯</summary><div class="art-menu"><p class="small muted">${metaOf(a)}</p>${menu}${extra}</div></details></div>`;
@@ -192,7 +193,8 @@ const Artifacts = (() => {
     const versions = /** @type {HTMLElement|null} */ (root.querySelector(".art-versions"));
     const state = () => {
       btn("save").hidden = !dirty; btn("discard").hidden = !dirty;
-      if (versions) versions.hidden = dirty;
+      // The stepper shows once there is an older version to step to.
+      if (versions) versions.hidden = dirty || a.version <= 1;
     };
     state();
 
@@ -210,8 +212,19 @@ const Artifacts = (() => {
     let putBack = null;
     let busy = false;
     const unpick = () => { picked = null; redoBox.hidden = true; focusBox.hidden = true; askForm.hidden = true; };
-    /** Marks `el` and puts the control above its right end. @param {HTMLElement} el */
+    /**
+     * Marks `el` and puts the control above its right end; a spreadsheet's
+     * cell has its own mark, and the control sits at the end of its formula
+     * bar, off the grid.
+     * @param {HTMLElement} el
+     */
     const place = el => {
+      if (kind === "sheet") {
+        redoBox.hidden = false;
+        redoBox.style.top = `${frame.offsetTop + 2}px`;
+        redoBox.style.left = `${Math.max(0, frame.offsetLeft + frame.offsetWidth - redoBox.offsetWidth - 4)}px`;
+        return;
+      }
       const r = el.getBoundingClientRect();
       const top = frame.offsetTop + r.top, left = frame.offsetLeft + r.left;
       Object.assign(focusBox.style, { top: `${top - 2}px`, left: `${left - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 4}px` });
@@ -290,6 +303,7 @@ const Artifacts = (() => {
       doc.addEventListener("keydown", onKey);
       if (!live()) return;
       doc.designMode = "on";
+      if (kind) OFFICE[kind].prepare?.(doc);
       before = JSON.stringify(edited());
       doc.addEventListener("input", changed);
       for (const ev of ["selectionchange", "mouseup", "keyup"]) doc.addEventListener(ev, pick);
@@ -347,6 +361,11 @@ const Artifacts = (() => {
     act("print", () => print(shownVersion(), a.title, a.format));
     // The file itself, as it is kept: the .docx, .xlsx, .pptx, .pdf or other file it is.
     act("download", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/file`, `${slug}.${a.format || "docx"}`)}`); } catch (e) { toast(e.message); } });
+    // A PDF Magnus draws itself: a presentation a page per slide, each the
+    // slide's own size; a document as its pages.
+    act("pdf", async () => { try { toast(`Saved ${await Magnus.download(`/v1/artifacts/${enc(id)}/as/pdf`, `${slug}.pdf`)}`); } catch (e) { toast(e.message); } });
+    // The deck as it is in the editor, unsaved edits included.
+    act("present", () => { const doc = frame.contentDocument; if (doc) SlideShow.present(`<!doctype html>${doc.documentElement.outerHTML}`, a.title); });
     act("delete", async () => {
       if (!await ask(a.shared ? `Delete “${a.title}” and all its versions, for everyone it is shared with?` : `Delete “${a.title}” and all its versions?`, "Delete", true)) return;
       try { await Server.artifacts.remove(id); toast("Deleted."); after.gone(); } catch (e) { toast(e.message); }
@@ -386,7 +405,10 @@ const Artifacts = (() => {
     };
   }
 
-  return { showList, show, view, cards };
+  /** A Word, Excel, PowerPoint or PDF file's parts, as the page that draws them. @param {any} parts @param {string} title */
+  const page = (parts, title) => pageOf(parts, title, false);
+
+  return { showList, show, view, cards, page };
 })();
 
 route(/^#\/artifacts$/, main => Artifacts.showList(main));

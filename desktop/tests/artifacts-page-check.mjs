@@ -21,7 +21,8 @@ const scope = vm.createContext({
   route() {}, esc: String, enc: encodeURIComponent, toast: m => toasts.push(m), fontCss: () => "", look: () => [], sizeComposedFrame() {},
   ArtifactRender: { documentOf: () => "<p>page</p>" },
   // The page's words as one paragraph (word-doc-check.mjs checks the real reading).
-  WordDoc: { page: () => "<p>page</p>", read: body => W(body.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()), plain: w => w.blocks.map(b => b.runs.map(r => r.text).join("")).join("\n\n") },
+  WordDoc: { page: () => "<p>page</p>", read: body => W(body.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()), plain: w => w.blocks.map(b => b.runs.map(r => r.text).join("")).join("\n\n"),
+    hex: c => (/^#[0-9a-f]{6}$/i.test(String(c)) ? String(c).toUpperCase() : undefined), inline: runs => runs.map(r => r.text).join(""), SAFE_PICTURE: /^data:image\/(png|jpeg);base64,/ },
   RichText: { htmlToMarkdown: html => html.replace(/<h1>(.*?)<\/h1>/g, "# $1\n\n").replace(/<p>(.*?)<\/p>/g, "$1\n\n").trim() },
   UiSpec: { split: t => /```magnus-ui/.test(t) ? [{ kind: "ui" }] : [{ kind: "text", text: t }] },
   $: () => null, Event: class {}, copyText: async t => { copied.push(t); },
@@ -45,7 +46,7 @@ const scope = vm.createContext({
 });
 let panelDraws = 0, panelClosed = false;
 const copied = [];
-for (const f of ["sheet-doc.js", "slide-doc.js", "artifact-format.js"]) vm.runInContext(readFileSync(`${here}../ui/${f}`, "utf8").replace(/^const (\w+) = /m, "var $1 = "), scope, { filename: f });
+for (const f of ["sheet-doc.js", "slide-doc.js", "slide-edit.js", "artifact-format.js"]) vm.runInContext(readFileSync(`${here}../ui/${f}`, "utf8").replace(/^const (\w+) = /m, "var $1 = "), scope, { filename: f });
 // The page's cells as one sheet row (sheet-slide-doc-check.mjs checks the real reading).
 const sheetsActed = [];
 vm.runInContext("SheetDoc", scope).read = body => ({ sheets: [{ name: "Costs", rows: [body.innerHTML.replace(/<[^>]+>/g, " ").trim().split(/\s+/)] }] });
@@ -107,7 +108,7 @@ assert.equal(toasts.at(-1), "Saved Downloads/plan.docx");
 assert.match(Artifacts.cards([{ id: "a1", title: "Plan", version: 2 }]), /data-open="artifact:a1"/, "a chat's card opens the document beside the chat");
 const v = await Artifacts.view("a1");
 assert.match(v.head, /Plan/);
-for (const label of ["Ask Magnus about it", "Print or save as PDF", "Download the Word document", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
+for (const label of ["Ask Magnus about it", "Print", "Download the Word document", "Download PDF", "Delete"]) assert.ok(v.body.includes(`>${label}<`), `the panel offers ${label}`);
 assert.ok(!v.body.includes(">Markdown<"), "a Word document has no Markdown of itself to download");
 assert.match(v.body, /<iframe class="composed" sandbox="allow-same-origin"/, "the page is drawn in a frame whose scripts are off");
 const side = el();
@@ -134,7 +135,7 @@ assert.equal(scope.location.hash, "#/chat/c1", "it stays in the chat");
 // Formatting, as a word processor has it (owner, 2026-12-06: "formatting
 // and full features like claude"): the bar shows while it is open to edit,
 // and each button acts on the page in the frame.
-for (const tool of ["Heading 1", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Underline (Ctrl+U)", "Bulleted list", "Numbered list", "Quote", "Code block", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
+for (const tool of ["Paragraph style", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Text colour", "Alignment", "Underline (Ctrl+U)", "Highlight the selected words", "Shade the paragraph, as a callout", "Insert a picture", "Bulleted list", "Numbered list", "Link the selected words", "Insert a table", "Insert a divider", "Undo (Ctrl+Z)"]) assert.ok(v.body.includes(`aria-label="${tool}"`), `the formatting bar has ${tool}`);
 const fv = await Artifacts.view("a1");
 const fsite = el(); fv.after(fsite);
 const bar = fsite.found[".art-format"];
@@ -142,8 +143,8 @@ assert.equal(bar.hidden, false, "the bar shows");
 open(fsite);
 const press = k => bar.listeners.click({ target: { closest: () => ({ hasAttribute: () => false, getAttribute: () => k }) } });
 fsite.found["iframe.composed"].contentDocument = { ...frameDoc(), execCommand: (c, _, v) => commands.push([c, v]) };
-press("h2"); press("bold"); press("ul"); press("table");
-assert.deepEqual(commands.slice(-4).map(c => c[0]), ["formatBlock", "bold", "insertUnorderedList", "insertHTML"]);
+press("bold"); press("insertUnorderedList"); press("justifyCenter"); press("table");
+assert.deepEqual(commands.filter(c => c[0] !== "styleWithCSS").slice(-4).map(c => c[0]), ["bold", "insertUnorderedList", "justifyCenter", "insertHTML"]);
 assert.match(commands.at(-1)[1], /<table>/);
 
 // Its versions, stepped through and restored, as Claude's are.
@@ -172,7 +173,7 @@ scope.Server.artifacts.get = async () => ({ artifact: { id: "a4", title: "Budget
 const xl = el();
 const xv = await Artifacts.view("a4");
 xv.after(xl);
-assert.ok(xv.body.includes('aria-label="Add a row below"') && xv.body.includes('aria-label="Add a sheet"') && !xv.body.includes("Heading 1"), "a spreadsheet's bar is its own");
+assert.ok(xv.body.includes('aria-label="Insert rows below the picked ones"') && xv.body.includes('aria-label="Add a sheet"') && xv.body.includes('aria-label="Number format"') && !xv.body.includes("Paragraph style"), "a spreadsheet's bar is its own");
 assert.ok(xv.body.includes("Download the spreadsheet"));
 open(xl);
 const xbar = xl.found[".art-format"];
@@ -180,7 +181,7 @@ const xpress = k => xbar.listeners.click({ target: { closest: () => ({ hasAttrib
 const before = commands.length;
 xpress("row"); xpress("undo");
 assert.deepEqual(sheetsActed, ["row", "undo"], "the sheet's own tools act on its page");
-assert.deepEqual(commands.slice(before).map(c => c[0]), ["undo"], "a tool it does not own falls to the page's commands");
+assert.deepEqual(commands.slice(before).map(c => c[0]).filter(c => c !== "styleWithCSS"), ["undo"], "a tool it does not own falls to the page's commands");
 type(xl, "<td>Item</td><td>Price</td>");
 await click(xl, "save");
 assert.deepEqual(json(writes.at(-1)), { base: version - 1, sheet: { sheets: [{ name: "Costs", rows: [["Item", "Price"]] }] } }, "saved as the spreadsheet's sheets, never as Markdown");
@@ -249,5 +250,5 @@ assert.equal(
 );
 scope.Server.artifacts.get = async () => ({ artifact: { id: "a8", title: "Loads", format: "csv", version, changed: "2026-12-05T00:00:00Z" }, text: 'Route,Cost\n"Reno, NV",1200\n' });
 const csvRoot = el(); (await Artifacts.view("a8")).after(csvRoot);
-assert.match(csvRoot.found["iframe.composed"].srcdoc, /<td>Reno, NV<\/td><td>1200<\/td>/, "a CSV table is a grid, quoted commas kept");
+assert.match(csvRoot.found["iframe.composed"].srcdoc, /data-v="Reno, NV"[^>]*>Reno, NV<\/td><td data-r="1" data-c="1" data-v="1200"[^>]*>1200<\/td>/, "a CSV table is a grid, quoted commas kept");
 console.log("artifacts page ok");

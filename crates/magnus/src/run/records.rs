@@ -269,6 +269,8 @@ impl Kernel {
         }
         self.emit_all(evs).await?;
         self.on_stop(rid, true).await;
+        // A share the person asked for goes once the chat has its answer.
+        Box::pin(self.share_at_end(&run)).await;
         self.after_end(rid);
         Ok(())
     }

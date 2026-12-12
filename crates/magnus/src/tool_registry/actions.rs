@@ -90,6 +90,7 @@ pub(crate) static MERGED: &[Merged] = &[
             ("read", "artifact_read"),
             ("list", "artifact_list"),
             ("export", "artifact_export"),
+            ("view", "artifact_view"),
         ],
         signed_in: &[],
     },

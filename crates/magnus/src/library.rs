@@ -302,8 +302,10 @@ async fn view(State(k): K, Caller(p): Caller, Path(id): Path<String>) -> Respons
         Ok(None) => return err(StatusCode::NOT_FOUND, "no such file"),
         Err(e) => return internal(e),
     };
-    match crate::artifact::ooxml::view::view(&f.name, &bytes) {
-        Some(html) => Json(json!({ "html": html })).into_response(),
+    // Its parts (`{"word": …}`, `{"sheet": …}`, `{"slides": …}` or
+    // `{"pdf": …}`), which the app draws as it draws an artifact.
+    match crate::artifact::Format::of_path(&f.name).and_then(|format| crate::artifact::ooxml::Parts::read(format, &bytes)) {
+        Some(parts) => Json(parts).into_response(),
         None => err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "this file cannot be shown in Magnus; download it to open it"),
     }
 }

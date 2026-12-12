@@ -90,18 +90,6 @@ assert.equal(validForm[0].fields[0].type, "email");
 const officeHtml = ui.Compose.renderNative([{ type: "office", html: "<img src=x onerror=alert(1)>" }]);
 assert.ok(!officeHtml.includes("<img") && !officeHtml.includes("onerror"), "top-level office block must not render");
 
-const nativeFileOffice = ui.Compose.renderNative(
-  [{ type: "file", file: "doc.docx" }],
-  { "doc.docx": { office: "<p>OfficeDoc</p>" } },
-);
-assert.ok(!nativeFileOffice.includes("<p>OfficeDoc</p>"), "renderNative must not render file office HTML");
-
-const docFileOffice = ui.Compose.documentFor(
-  [{ type: "file", file: "doc.docx" }],
-  { "doc.docx": { office: "<p>OfficeDoc</p>" } },
-);
-assert.ok(docFileOffice.includes("<p>OfficeDoc</p>"), "documentFor allows sanitized file office HTML inside CSP iframe");
-
 const badSvgHtml = ui.Compose.renderNative(
   [{ type: "image", file: "a.svg" }],
   { "a.svg": { image: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" } },
@@ -159,14 +147,13 @@ assert.ok(
   "WordDoc.page must emit inert CSP",
 );
 
-// 4. SheetDoc: huge range formula guard (MAX_RANGE_CELLS) + inert CSP on page().
-assert.equal(ui.SheetDoc.value([["1", "2"]], "SUM(A1:B1)"), 3);
-assert.equal(ui.SheetDoc.value([["1"]], "SUM(A1:ZZZ999999)"), null);
-const sheetPage = ui.SheetDoc.page({ sheets: [{ name: "Sheet1", rows: [["1"]] }] });
+// 4. SheetDoc: inert CSP on page() + HTML escaping (formulas evaluated server-side via ironcalc).
+const sheetPage = ui.SheetDoc.page({ sheets: [{ name: "Sheet1", rows: [["1"], ["<script>alert(1)</script>"]] }] });
 assert.ok(
   sheetPage.includes('http-equiv="Content-Security-Policy"') && sheetPage.includes("default-src 'none'"),
   "SheetDoc.page must emit inert CSP",
 );
+assert.ok(!sheetPage.includes("<script>alert(1)</script>"), "SheetDoc.page must escape cell HTML");
 
 // 5. SlideDoc: inert CSP on page().
 const slidePage = ui.SlideDoc.page({ slides: [{ layout: "text", title: "Deck", text: "Slide" }] });

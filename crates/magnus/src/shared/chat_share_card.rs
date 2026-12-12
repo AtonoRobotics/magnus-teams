@@ -1,13 +1,16 @@
-//! Magnus finding people on the server by name, and putting a card in the
-//! conversation that shares it with them (decisions/2026-12-06-share-a-chat-from-chat.md).
-//! The card opens the chat's share review in the app (`chat_share`): the
-//! person sees who it goes to, the documents that go with it and the answers
-//! that used their private data, and nothing is shared until they confirm.
-//! There is no second way to share a chat: a model call never shares one.
+//! Magnus finding people on the server by name, and sharing the conversation
+//! with them (decisions/2026-12-06-share-a-chat-from-chat.md,
+//! decisions/2026-12-10-asked-in-chat-is-done.md). When the person's own
+//! words in the conversation name everyone it goes to, it is shared as their
+//! asking said, when the turn ends, as the review's Share does
+//! (`chat_share::share_as`). Otherwise a card opens the chat's share review
+//! in the app and nothing is shared until the person confirms there.
 
 use crate::boundary::Action;
 use crate::config::Person;
 use crate::kernel::Kernel;
+use crate::state::Run;
+use axum::response::IntoResponse;
 use serde_json::{json, Value};
 
 /// The most people `find_people` lists at once.
@@ -24,6 +27,19 @@ pub(crate) fn matching<'a>(people: &'a [Person], wanted: &str) -> Vec<&'a Person
     let tiers: [&dyn Fn(&Person) -> bool; 3] =
         [&|p| name(p) == w || p.id.to_lowercase() == w, &|p| name(p).split_whitespace().next() == Some(w.as_str()), &|p| name(p).contains(&w)];
     tiers.iter().map(|t| people.iter().filter(|p| t(p)).collect::<Vec<_>>()).find(|v| !v.is_empty()).unwrap_or_default()
+}
+
+/// Whether `wanted` is in the person's own words, as a whole word or words,
+/// ignoring case: they named this person themselves.
+pub(crate) fn named_in(words: &str, wanted: &str) -> bool {
+    let w = wanted.trim().to_lowercase();
+    let words = words.to_lowercase();
+    !w.is_empty()
+        && words.match_indices(&w).any(|(at, _)| {
+            let before = words[..at].chars().next_back();
+            let after = words[at + w.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
 }
 
 fn listed(p: &Person) -> Value {
@@ -46,9 +62,44 @@ impl Kernel {
         (format!("{}{tail}", lines.join("\n")), false, Some(json!({ "people": found.iter().take(MAX_FOUND).map(|p| listed(p)).collect::<Vec<_>>() })))
     }
 
-    /// `share_chat`: a card in this conversation that opens its share review
-    /// with these people picked. Nothing is shared until the person confirms.
-    pub(crate) fn share_chat_card(&self, a: &Action, key: &str) -> (String, bool, Option<Value>) {
+    /// `share_chat`: shared with these people when the turn ends, if the
+    /// person's own words named each of them; otherwise a card in this
+    /// conversation that opens its share review with them picked.
+    pub(crate) async fn share_chat_tool(&self, a: &Action, key: &str) -> (String, bool, Option<Value>) {
+        let card = self.share_chat_card(a, key);
+        let Some(mut data) = card.2.clone() else { return card };
+        let Some(run) = self.read(|s| s.runs.get(&a.run).cloned()) else { return card };
+        let theirs = Box::pin(self.run_words(&run)).await.map(|w| w.said(&[crate::run_words::Source::Person]).join("\n")).unwrap_or_default();
+        let asked = a.input["people"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|n| named_in(&theirs, n));
+        if !asked {
+            return card;
+        }
+        data["at_end"] = json!(true);
+        let names: Vec<&str> = data["people"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
+        let text = format!("This conversation is shared with {} when this turn ends, with the documents made in it, as the person asked.", names.join(", "));
+        (text, false, Some(data))
+    }
+
+    /// The shares a chat turn was asked for, made as its turn ends. One the
+    /// server refuses (an app a reader may not use) stays a card for the
+    /// person, which says why when they open it.
+    pub(crate) async fn share_at_end(&self, run: &Run) {
+        let Some(p) = self.person(&run.person) else { return };
+        let asked: Vec<Value> =
+            run.intents.values().filter(|i| i.tool == "share_chat").filter_map(|i| i.result.as_ref()?.data.clone()).filter(|d| d["at_end"] == json!(true)).collect();
+        for d in asked {
+            let thread = d["share"].as_str().unwrap_or_default().to_string();
+            let people = d["people"].as_array().into_iter().flatten().filter_map(|x| x["id"].as_str().map(String::from)).collect();
+            let b = super::chat_share::Share { people, ..Default::default() };
+            let shared = Box::pin(super::chat_share::share_as(self, &p, thread, b)).await.map(|r| r.status());
+            if !shared.as_ref().is_ok_and(|s| s.is_success()) {
+                tracing::warn!("sharing {}'s chat at the end of {} was refused: {:?}", p.id, run.id, shared.map_err(|e| e.into_response().status()));
+            }
+        }
+    }
+
+    /// The card: it opens the share review with these people picked.
+    fn share_chat_card(&self, a: &Action, key: &str) -> (String, bool, Option<Value>) {
         let no = |why: String| (format!("No card was put up: {why}"), true, None);
         let Some((person, thread, in_shared)) = self.read(|s| {
             let r = s.runs.get(&a.run)?;

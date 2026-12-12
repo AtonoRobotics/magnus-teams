@@ -20,6 +20,17 @@ const Microphone = (() => {
     }
   }
   return {
+    /**
+     * The language the person speaks, as speech to text names it ("en"):
+     * the system's own. Told it, speech to text does not guess from a few
+     * words, which it often got wrong. Null when the system does not say.
+     * @returns {?string}
+     */
+    language() {
+      const tag = typeof navigator !== "undefined" ? String(navigator.language || "") : "";
+      const lang = tag.split(/[-_]/)[0].toLowerCase();
+      return /^[a-z]{2,3}$/.test(lang) ? lang : null;
+    },
     /** A stream from the microphone, or an error saying what to do. @param {boolean | MediaTrackConstraints} audio */
     async open(audio = true) {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Magnus cannot hear you: this app has no microphone on this system.");

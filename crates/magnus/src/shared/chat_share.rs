@@ -191,21 +191,27 @@ async fn preview(State(k): K, h: HeaderMap, Path(thread): Path<String>) -> ApiRe
     Ok(Json(json!({ "private_answers": private, "documents": documents, "project": project })).into_response())
 }
 
-#[derive(Deserialize)]
-struct Share {
+#[derive(Deserialize, Default)]
+pub(crate) struct Share {
     /// The people it goes to, on its own.
     #[serde(default)]
-    people: Vec<String>,
+    pub people: Vec<String>,
     /// Into the shared project its project became, for its members.
     #[serde(default)]
-    into_project: bool,
+    pub into_project: bool,
     /// The answers that used the person's private data stay out.
     #[serde(default)]
-    leave_out: bool,
+    pub leave_out: bool,
 }
 
 async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): Json<Share>) -> ApiResult {
     let p = who(&k, &h).await?;
+    share_as(&k, &p, thread, b).await
+}
+
+/// Share `p`'s chat `thread` as the review's Share does: from the app, or
+/// when a chat turn the person asked to share ends (`share_chat`).
+pub(crate) async fn share_as(k: &Kernel, p: &Person, thread: String, b: Share) -> ApiResult {
     if let Some((ws, channel)) = k.read(|s| s.shared.shared_chat(&p.id, &thread)) {
         return Ok((StatusCode::CONFLICT, Json(json!({ "error": "this chat is shared already", "workspace": ws, "channel": channel }))).into_response());
     }
@@ -213,17 +219,17 @@ async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): J
     {
         return refuse(StatusCode::CONFLICT, "Magnus is still working in this chat: share it once it has answered");
     }
-    let Some(said) = said(&k, &p.id, &thread).await? else { return refuse(StatusCode::NOT_FOUND, "no such chat") };
+    let Some(said) = said(k, &p.id, &thread).await? else { return refuse(StatusCode::NOT_FOUND, "no such chat") };
     if said.is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "this chat has nothing in it to share");
     }
     let title = excerpt(&said[0].text).chars().take(MAX_NAME_CHARS).collect::<String>();
     // Who it goes to: the shared project's members, or the people picked.
     let (ws, made) = if b.into_project {
-        let Some((ws, _)) = project_of(&k, &thread) else { return refuse(StatusCode::BAD_REQUEST, "this chat's project is not shared") };
+        let Some((ws, _)) = project_of(k, &thread) else { return refuse(StatusCode::BAD_REQUEST, "this chat's project is not shared") };
         (ws, false)
     } else {
-        if crate::people::rights(&p).held_to_guest_limits() {
+        if crate::people::rights(p).held_to_guest_limits() {
             return refuse(StatusCode::FORBIDDEN, "guests cannot share a chat");
         }
         let people: Vec<&String> = b.people.iter().filter(|x| **x != p.id).collect();
@@ -245,29 +251,29 @@ async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): J
             .collect()
     };
     let going: Vec<&Said> = said.iter().filter(|x| !(b.leave_out && x.magnus && !x.private.is_empty())).collect();
-    let documents = docs(&k, &p.id, &thread);
+    let documents = docs(k, &p.id, &thread);
     let (docs_going, docs_out): (Vec<&Doc>, Vec<&Doc>) = documents.iter().partition(|d| !(b.leave_out && !d.private.is_empty()));
     let doc_apps: Vec<String> = docs_going.iter().flat_map(|d| d.private.iter().cloned()).collect();
-    if let Some(why) = barred(&k, &readers, going.iter().flat_map(|x| x.private.iter()).chain(doc_apps.iter())) {
+    if let Some(why) = barred(k, &readers, going.iter().flat_map(|x| x.private.iter()).chain(doc_apps.iter())) {
         return refuse(StatusCode::FORBIDDEN, why);
     }
 
     if made {
-        send(&k, &p, Change::Created { workspace: ws.clone(), name: title.clone(), owner: p.id.clone() }).await?;
+        send(k, p, Change::Created { workspace: ws.clone(), name: title.clone(), owner: p.id.clone() }).await?;
     }
     let channel = new_id();
-    send(&k, &p, Change::Channel { workspace: ws.clone(), channel: channel.clone(), name: title }).await?;
+    send(k, p, Change::Channel { workspace: ws.clone(), channel: channel.clone(), name: title }).await?;
     for x in &said {
         let left_out = b.leave_out && x.magnus && !x.private.is_empty();
         let text = if left_out {
-            let apps: Vec<String> = x.private.iter().map(|a| app_name(&k, a)).collect();
+            let apps: Vec<String> = x.private.iter().map(|a| app_name(k, a)).collect();
             format!("An answer that used {}'s {} was left out.", p.name, apps.join(", "))
         } else {
             x.text.clone()
         };
         let sender = if x.magnus { crate::agent_id::of(&p.id) } else { p.id.clone() };
         let message = Message { id: new_id(), sender, text, thread: None, at: x.at };
-        send(&k, &p, Change::Message { workspace: ws.clone(), channel: channel.clone(), message }).await?;
+        send(k, p, Change::Message { workspace: ws.clone(), channel: channel.clone(), message }).await?;
     }
     // Its documents go with it: the members open and co-edit them there.
     let lines: Vec<String> = docs_going
@@ -277,11 +283,11 @@ async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): J
         .collect();
     if !lines.is_empty() {
         let message = Message { id: new_id(), sender: p.id.clone(), text: format!("Documents in this chat:\n{}", lines.join("\n")), thread: None, at: chrono::Utc::now() };
-        send(&k, &p, Change::Message { workspace: ws.clone(), channel: channel.clone(), message }).await?;
+        send(k, p, Change::Message { workspace: ws.clone(), channel: channel.clone(), message }).await?;
     }
     if made {
         for person in &readers {
-            membership(&k, &p, Role::Owner, &ws, &person.id, Some(Role::Member)).await?;
+            membership(k, p, Role::Owner, &ws, &person.id, Some(Role::Member)).await?;
         }
     }
     let actor = format!("person:{}", p.id);
@@ -292,7 +298,7 @@ async fn share(State(k): K, h: HeaderMap, Path(thread): Path<String>, Json(b): J
     if !shared.is_empty() {
         k.emit_all(shared).await?;
     }
-    send(&k, &p, Change::ChatShared { workspace: ws.clone(), channel: channel.clone(), person: p.id.clone(), thread, alone: made }).await?;
+    send(k, p, Change::ChatShared { workspace: ws.clone(), channel: channel.clone(), person: p.id.clone(), thread, alone: made }).await?;
     Ok(Json(json!({ "workspace": ws, "channel": channel })).into_response())
 }
 

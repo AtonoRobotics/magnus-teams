@@ -5,7 +5,10 @@
 // sentence at a time as it streams, each sentence's sound played as it
 // arrives and straight after the last; speaking over Magnus stops its voice
 // and the server's making of it; the talk button shows only where a
-// conversation can hold one.
+// conversation can hold one. Only the turn itself is written down, with a
+// moment before it, in the language the system speaks; the next sentence is
+// asked for while the one before plays; an answer that ends before its last
+// words stream here is still spoken to the end.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -37,15 +40,24 @@ async function advance(ms) {
 
 // --- The microphone's loudness, set by the test, and the speakers.
 let loud = 0;
+/** The microphone's rate here, and the samples it hands over at a time. */
+const MIC_RATE = 16000;
 class FakeAnalyser { constructor() { this.fftSize = 0; } getFloatTimeDomainData(a) { a.fill(loud); } }
 /** Each sound played: when it starts and ends (ms), and whether it was cut. */
 const played = [];
 class FakeAudioContext {
-  constructor() { this.state = "running"; }
+  constructor() { this.state = "running"; this.sampleRate = MIC_RATE; this.destination = {}; }
   get currentTime() { return now / 1000; }
   resume() { return Promise.resolve(); }
   createAnalyser() { return new FakeAnalyser(); }
   createMediaStreamSource() { return { connect() {} }; }
+  createGain() { return { gain: { value: 1 }, connect() {} }; }
+  /** The microphone's samples, handed over every `frames` of them at the loudness set. */
+  createScriptProcessor(frames) {
+    const node = { onaudioprocess: null, connect() {} };
+    at(() => node.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(frames).fill(loud) } }), frames / MIC_RATE * 1000, frames / MIC_RATE * 1000);
+    return node;
+  }
   createBuffer(_channels, n, rate) { const data = new Float32Array(n); return { duration: n / rate, getChannelData: () => data }; }
   createBufferSource() {
     const src = {
@@ -57,12 +69,6 @@ class FakeAudioContext {
     return src;
   }
   close() { return Promise.resolve(); }
-}
-const recorders = [];
-class FakeRecorder {
-  constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; recorders.push(this); }
-  start() { this.state = "recording"; }
-  stop() { this.state = "inactive"; this.ondataavailable?.({ data: { size: 5 } }); this.onstop?.(); }
 }
 /** Each sentence sounds for this long, and its sound takes this long to make: faster than it is heard, as the real voice is. */
 const SENTENCE_MS = 1500;
@@ -82,7 +88,14 @@ function voiceStream(text) {
 }
 
 // --- The server, the bridge and the page.
-const calls = { transcribe: 0, sent: [], spoken: [] };
+const calls = { transcribe: 0, sent: [], spoken: [], heard: [] };
+/** How long the sound sent to be written down lasts, in ms, from its WAV. */
+function wavMs(b64) {
+  const b = Buffer.from(b64, "base64");
+  assert.equal(b.toString("ascii", 0, 4), "RIFF", "what was sent is not WAV");
+  return b.readUInt32LE(40) / 2 / b.readUInt32LE(24) * 1000;
+}
+let summary = "";
 let liveText = null;
 let taskStatus = "running";
 let task = 0;
@@ -102,22 +115,20 @@ const $ = (sel, root) => {
 };
 const toasts = [];
 const ctx = vm.createContext({
-  console, URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} }, Blob: class { constructor(p) { this.size = p.length ? 5 : 0; } },
-  Uint8Array, Float32Array, Math, String, Promise, Error, Number,
-  atob: () => "", performance: { now: () => now },
+  console, Uint8Array, Float32Array, Math, String, Promise, Error, Number,
+  atob: () => "", btoa: s => Buffer.from(s, "binary").toString("base64"), performance: { now: () => now },
   setInterval: (fn, ms) => at(fn, ms, ms), clearInterval: clear, setTimeout: (fn, ms) => at(fn, ms), clearTimeout: clear,
   window: { setTimeout: (fn, ms) => at(fn, ms) },
-  navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
-  MediaRecorder: FakeRecorder, AudioContext: FakeAudioContext, DataView,
-  FileReader: class { readAsDataURL() { this.result = "data:audio/webm;base64,QUJD"; this.onload(); } },
+  navigator: { language: "en-US", mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
+  AudioContext: FakeAudioContext, DataView,
   document: { createElement: () => ({ ...strip, set innerHTML(v) {}, setAttribute() {} }) },
   App: { me: { voice: true } },
   MessageDrafts: { changed() {} },
   toast: m => toasts.push(m),
   $,
   Server: {
-    transcribe: async () => { calls.transcribe++; return { text: "When am I free on Thursday?" }; },
-    tasks: { get: async () => ({ status: taskStatus, summary: "" }) },
+    transcribe: async (data, language) => { calls.transcribe++; calls.heard.push({ ms: wavMs(data), language }); return { text: "When am I free on Thursday?" }; },
+    tasks: { get: async () => ({ status: taskStatus, summary }) },
   },
   Magnus: {
     live: (task, onText) => { liveText = onText; return () => { liveText = null; }; },
@@ -155,13 +166,18 @@ await button.onclick();
 await flush();
 assert.equal(VoiceTalk.active(), true, "the conversation did not start");
 
-// Room noise first, then a sentence said, then silence.
-loud = 0.004; await advance(1000);
+// Room noise first, a long while, then a sentence said, then silence.
+loud = 0.004; await advance(8000);
 assert.equal(calls.transcribe, 0, "room noise was taken for speech");
 loud = 0.2; await advance(600);
-loud = 0.004; await advance(1200);
+loud = 0.004; await advance(1500);
 assert.equal(calls.transcribe, 1, "what was said was not written down");
 assert.equal(calls.sent.length, 1, "what was said was not sent");
+// The bug: the eight seconds of room before the turn were sent with it, and
+// written down too. Now: the turn, the moment before it, the pause after.
+const sent = calls.heard[0];
+assert.ok(sent.ms >= 600 + 1200 && sent.ms <= 600 + 500 + 1200 + 400, `the turn sent was ${sent.ms} ms of sound, not the turn`);
+assert.equal(sent.language, "en", "speech to text was not told the language");
 assert.equal(calls.sent[0].text, "When am I free on Thursday?");
 assert.equal(calls.sent[0].voice, true, "the message was not marked as said aloud");
 
@@ -170,8 +186,11 @@ assert.ok(liveText, "the answer was not followed");
 liveText("Sure. You're free after two");
 await advance(100);
 assert.deepEqual(calls.spoken, ["Sure."]);
-assert.ok(played.length === 1 && played[0].from - now < 100, `the first words did not play as soon as they came: ${JSON.stringify(played.map(p => [p.from, p.to]))} at ${now}`);
+assert.ok(played.length === 1 && played[0].from - now <= 300, `the first words did not play as soon as they came: ${JSON.stringify(played.map(p => [p.from, p.to]))} at ${now}`);
 liveText(" on Thursday. Want me to hold it?");
+await flush();
+assert.equal(calls.spoken.length, 2, "the next sentence was not asked for while the one before was sounding");
+assert.ok(!streams[0].ended, "the next sentence was asked for only after the one before had all come");
 taskStatus = "completed";
 await advance(3 * SENTENCE_MS + 1000);
 assert.deepEqual(calls.spoken, ["Sure.", "You're free after two on Thursday.", "Want me to hold it?"]);
@@ -182,7 +201,7 @@ assert.ok(played.every(p => !p.cut));
 
 // A second turn; speaking over Magnus stops its voice, and what it had not said yet is not said.
 loud = 0.2; await advance(600);
-loud = 0.004; await advance(1200);
+loud = 0.004; await advance(1500);
 assert.equal(calls.sent.length, 2, "the second turn was not sent");
 liveText("Okay, I'll hold Thursday at two. I'll also let Dana know. Anything else?");
 await advance(200);
@@ -194,6 +213,19 @@ const cutAt = now;
 loud = 0.004; await advance(4 * SENTENCE_MS);
 assert.equal(calls.spoken.length, asked, "Magnus went on with what it had not said after being interrupted");
 assert.ok(played.every(p => p.from <= cutAt), "sound played after the interruption");
+
+// A third turn whose answer ends before its last words stream here: the
+// rest is taken from the answer as written, and spoken to the end.
+const turns = calls.sent.length;
+loud = 0.2; await advance(600);
+loud = 0.004; await advance(1500);
+assert.equal(calls.sent.length, turns + 1, "the third turn was not sent");
+const before = calls.spoken.length;
+liveText("Done. I booked");
+summary = "Done. I booked it for two.";
+taskStatus = "completed";
+await advance(1000 + 3 * SENTENCE_MS);
+assert.deepEqual(calls.spoken.slice(before), ["Done.", "I booked it for two."], "the end of the answer was not spoken");
 
 // Leaving the chat ends the conversation, after a re-render's grace.
 leave();

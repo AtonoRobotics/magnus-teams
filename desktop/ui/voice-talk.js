@@ -6,6 +6,11 @@
 // Magnus stops its voice. The thread shows every turn as text, as always.
 // One conversation is held at a time; it outlives a re-render of the
 // composer that started it, and ends when the person leaves the chat.
+// What is written down is only the person's turn: the microphone's sound is
+// kept from a moment before they start to after they stop, as 16 kHz WAV.
+// A recorder that ran between turns had sent up to twenty seconds of room
+// and of Magnus's own voice before each turn, and Whisper wrote those down
+// too, or lost the person's words among them.
 "use strict";
 
 /** Loudness over the room's own, as a ratio, that counts as speech. */
@@ -16,8 +21,14 @@ const TALK_MIN_LEVEL = 0.012;
 const TALK_OVER_VOICE_RATIO = 2.2;
 /** How often the microphone's level is read. */
 const TALK_TICK_MS = 50;
-/** Silence after speech that ends what the person says. */
-const TALK_END_SILENCE_MS = 900;
+/** Silence after speech that ends what the person says: a pause to think is not the end. */
+const TALK_END_SILENCE_MS = 1200;
+/** Sound kept from before speech was noticed, so its first word is whole. */
+const TALK_PRE_ROLL_MS = 500;
+/** Samples the microphone hands over at a time. */
+const TALK_TAP_FRAMES = 2048;
+/** The rate a turn is sent at: Whisper hears 16 kHz. */
+const TALK_SEND_RATE_HZ = 16000;
 /** Speech shorter than this is a noise, not a turn. */
 const TALK_MIN_SPEECH_MS = 300;
 /** A gap this long before speech is long enough means it was a noise. */
@@ -26,8 +37,6 @@ const TALK_NOISE_GAP_MS = 250;
 const TALK_BARGE_IN_MS = 280;
 /** The longest one turn is recorded. */
 const TALK_MAX_TURN_MS = 120_000;
-/** A quiet recording starts over this often, so it never grows. */
-const TALK_IDLE_RESTART_MS = 20_000;
 /** How often the answer's state is read while it is written. */
 const TALK_POLL_MS = 1000;
 /** How long a conversation waits for its composer to come back after a re-render. */
@@ -79,6 +88,41 @@ function talkSentences(text, all) {
   return { sentences, used };
 }
 
+/**
+ * `chunks` of float samples at `rate`, as 16-bit mono WAV at
+ * `TALK_SEND_RATE_HZ`: each sample sent is the mean of those it stands for.
+ * @param {Float32Array[]} chunks @param {number} rate
+ */
+function talkWav(chunks, rate) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(total);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const step = Math.max(1, rate / TALK_SEND_RATE_HZ), out = Math.floor(total / step);
+  const sendRate = Math.round(rate / step);
+  const bytes = new Uint8Array(44 + out * 2), v = new DataView(bytes.buffer);
+  const text = (/** @type {number} */ at, /** @type {string} */ t) => { for (let i = 0; i < t.length; i++) bytes[at + i] = t.charCodeAt(i); };
+  text(0, "RIFF"); v.setUint32(4, 36 + out * 2, true); text(8, "WAVE");
+  text(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sendRate, true); v.setUint32(28, sendRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  text(36, "data"); v.setUint32(40, out * 2, true);
+  for (let i = 0; i < out; i++) {
+    const from = Math.floor(i * step), to = Math.max(from + 1, Math.floor((i + 1) * step));
+    let sum = 0;
+    for (let j = from; j < to; j++) sum += all[j];
+    const x = Math.max(-1, Math.min(1, sum / (to - from)));
+    v.setInt16(44 + i * 2, Math.round(x * 32767), true);
+  }
+  return bytes;
+}
+
+/** Bytes as base64. @param {Uint8Array} bytes */
+function talkBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 /** What speech to text writes for silence or a cough. @param {string} text */
 function talkIsNoise(text) {
   return !/[\p{L}\p{N}]/u.test(text) || /^\W*(thank you|thanks for watching|you|bye)\W*$/i.test(text) || /^\s*[[(].*[\])]\s*$/.test(text);
@@ -91,7 +135,7 @@ const VoiceTalk = (() => {
   let host = null;
   let leaving = 0;
 
-  const supported = () => typeof App !== "undefined" && !!App.me?.voice && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined" && typeof AudioContext !== "undefined";
+  const supported = () => typeof App !== "undefined" && !!App.me?.voice && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== "undefined" && typeof AudioContext.prototype.createScriptProcessor === "function";
 
   function render() {
     if (!host) return;
@@ -140,21 +184,21 @@ const VoiceTalk = (() => {
     return Math.sqrt(sum / s.samples.length);
   }
 
-  function record() {
-    const r = new MediaRecorder(s.stream);
-    const parts = /** @type {Blob[]} */ ([]);
-    r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
-    r.start();
-    s.rec = { r, parts, at: performance.now() };
+  /** The microphone's sound as it comes: kept whole in a turn, else only its last moment. @param {AudioProcessingEvent} e */
+  function capture(e) {
+    if (!s) return;
+    s.pcm.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    s.kept += TALK_TAP_FRAMES;
+    if (s.voiceFrom || s.heard) return;
+    const pre = s.rate * TALK_PRE_ROLL_MS / 1000;
+    while (s.pcm.length > 1 && s.kept - s.pcm[0].length >= pre) s.kept -= /** @type {Float32Array} */ (s.pcm.shift()).length;
   }
 
-  /** Stop recording; what was said, if it was a turn. @param {boolean} keep */
-  function cut(keep) {
-    const was = s.rec;
-    s.rec = null;
-    if (!was || was.r.state === "inactive") return;
-    if (keep) was.r.onstop = () => heard(new Blob(was.parts, { type: was.r.mimeType || "audio/webm" }));
-    was.r.stop();
+  /** The turn heard so far, sent to be written down; listening starts afresh. */
+  function cut() {
+    const chunks = s.pcm;
+    s.pcm = []; s.kept = 0;
+    if (chunks.length) heard(talkWav(chunks, s.rate));
   }
 
   function tick() {
@@ -173,23 +217,19 @@ const VoiceTalk = (() => {
       s.heard = true;
       settle();
     }
-    if (!s.rec) record();
-    if (s.heard && (now - s.voiceAt > TALK_END_SILENCE_MS || now - s.rec.at > TALK_MAX_TURN_MS)) {
+    if (s.heard && (now - s.voiceAt > TALK_END_SILENCE_MS || now - s.voiceFrom > TALK_MAX_TURN_MS)) {
       s.heard = false; s.voiceFrom = 0;
-      cut(true); record(); settle();
-    } else if (!s.heard && now - s.rec.at > TALK_IDLE_RESTART_MS) {
-      cut(false); record();
+      cut(); settle();
     }
   }
 
-  /** What the person said: written down, then sent as their message. @param {Blob} audio */
-  async function heard(audio) {
+  /** What the person said: written down, then sent as their message. @param {Uint8Array} wav */
+  async function heard(wav) {
     const mine = s;
-    if (!mine || !audio.size) return;
+    if (!mine) return;
     mine.writing++; settle();
     try {
-      const data = await new Promise((ok, bad) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(",")[1] || ""); f.onerror = bad; f.readAsDataURL(audio); });
-      const said = String((await Server.transcribe(/** @type {string} */ (data)))?.text || "").trim();
+      const said = String((await Server.transcribe(talkBase64(wav), Microphone.language()))?.text || "").trim();
       if (s !== mine || !said || talkIsNoise(said)) return;
       await send(said);
     } catch (err) {
@@ -235,6 +275,10 @@ const VoiceTalk = (() => {
       try { t = await Server.tasks.get(task); } catch { return; }
       if (s?.answer !== a || t?.status === "running") return;
       a.stop();
+      // The answer can end before the last of it has streamed here: what
+      // was not yet heard is taken from the answer as written.
+      const whole = String(t?.summary || "");
+      if (a.text && whole.length > a.text.length && whole.startsWith(a.text)) a.text = whole;
       take(true);
       if (!a.spoke) { const said = talkSpeakable(String(t?.summary || t?.status_line || "")); if (said) say(said); }
       a.done = true;
@@ -269,8 +313,15 @@ const VoiceTalk = (() => {
     const ctx = new AudioContext();
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
-    ctx.createMediaStreamSource(stream).connect(analyser);
-    s = { stream, ctx, analyser, samples: new Float32Array(analyser.fftSize), floor: 0.01, state: "listening", rec: null, heard: false, voiceFrom: 0, voiceAt: 0, writing: 0, answer: null, speaker: VoicePlayer.speaker({ onChange: () => settle() }), timer: 0 };
+    const source = ctx.createMediaStreamSource(stream);
+    source.connect(analyser);
+    // The microphone's samples, handed over as they come; it sounds nowhere.
+    const tap = ctx.createScriptProcessor(TALK_TAP_FRAMES, 1, 1);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    source.connect(tap); tap.connect(mute); mute.connect(ctx.destination);
+    s = { stream, ctx, analyser, samples: new Float32Array(analyser.fftSize), floor: 0.01, state: "listening", rate: ctx.sampleRate, pcm: [], kept: 0, heard: false, voiceFrom: 0, voiceAt: 0, writing: 0, answer: null, speaker: VoicePlayer.speaker({ onChange: () => settle() }), timer: 0, tap };
+    tap.onaudioprocess = capture;
     s.timer = setInterval(tick, TALK_TICK_MS);
     render();
   }
@@ -281,7 +332,7 @@ const VoiceTalk = (() => {
     hushAnswer();
     clearInterval(was.timer);
     s = null;
-    if (was.rec && was.rec.r.state !== "inactive") was.rec.r.stop();
+    was.tap.onaudioprocess = null;
     was.stream.getTracks().forEach((/** @type {MediaStreamTrack} */ t) => t.stop());
     was.ctx.close().catch(() => {});
     render();
