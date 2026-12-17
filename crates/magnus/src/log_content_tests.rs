@@ -37,6 +37,21 @@ fn content_leaves_the_record_and_joins_back_as_written() {
 }
 
 #[test]
+fn a_record_whose_content_was_deleted_never_stops_the_load() {
+    // Production 2026-12-14: a removed task's notice had lost its text, and
+    // every start after stopped on "missing field `text`".
+    let notice = serde_json::to_value(Ev::Notice { run: "r".into(), step: 3, text: "PRIVATE".into() }).unwrap();
+    let (record, content) = split(notice);
+    assert!(content.is_some(), "a notice's text is content");
+    assert!(matches!(parse_stored(1, &join(record, None)), Ok(Some(Ev::Notice { .. }))), "a notice reads without its text");
+    // A record that no longer reads once its content is gone is skipped.
+    let gone = json!({ "kind": "notice", "run": "r", "content": { "bytes": 7, "sha256": "00" } });
+    assert!(matches!(parse_stored(2, &gone), Ok(None)));
+    // Any other record that does not read still stops the load.
+    assert!(parse_stored(3, &json!({ "kind": "notice", "run": "r" })).is_err());
+}
+
+#[test]
 fn evidence_content_is_deletable_and_replays_after_deletion() {
     for change in [
         crate::evidence::Change::ReadBack {

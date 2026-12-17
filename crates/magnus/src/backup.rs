@@ -107,7 +107,7 @@ pub fn check(v: &Value) -> Result<(usize, i64)> {
         // As the log loads it: its content put back, and a kind from a later
         // release skipped.
         let body = crate::log::join(e["body"].clone(), Some(e["content"].clone()).filter(|c| !c.is_null()));
-        let Some(ev) = crate::log::parse_event(&body).with_context(|| format!("event {seq} does not parse"))? else { continue };
+        let Some(ev) = crate::log::parse_stored(seq, &body)? else { continue };
         let at = chrono::DateTime::parse_from_rfc3339(e["at"].as_str().unwrap_or_default()).with_context(|| format!("event {seq} has no time"))?.with_timezone(&chrono::Utc);
         state.apply(&crate::log::Event { seq, at, actor: e["actor"].as_str().unwrap_or_default().into(), ev });
     }

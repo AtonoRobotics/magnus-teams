@@ -462,7 +462,7 @@ impl Log {
         let mut out = Vec::with_capacity(rows.len());
         for r in rows {
             let seq: i64 = r.get(0);
-            let Some(ev) = parse_event(&join(r.get(3), r.get(4))).with_context(|| format!("event {seq} does not parse"))? else {
+            let Some(ev) = parse_stored(seq, &join(r.get(3), r.get(4)))? else {
                 continue;
             };
             out.push(Event { seq, at: r.get(1), actor: r.get(2), ev });
@@ -492,13 +492,30 @@ impl Log {
             let body = join(r.get(3), r.get(4));
             let seq: i64 = r.get(0);
             self.saw(seq);
-            let Some(ev) = parse_event(&body).with_context(|| format!("event {seq} does not parse"))? else {
-                tracing::warn!("event {seq} is a kind this release does not know ({}); skipped", body["kind"]);
+            let Some(ev) = parse_stored(seq, &body)? else {
+                tracing::warn!("event {seq} ({}) skipped", body["kind"]);
                 continue;
             };
             out.push(Event { seq, at: r.get(1), actor: r.get(2), ev });
         }
         Ok(out)
+    }
+}
+
+/// An event as the log holds it, its content joined back (`join`). A record
+/// whose content was deleted (a removed task, an erasure) keeps its
+/// `content` hash and reads without the fields the deletion took. If it no
+/// longer reads, it is skipped: the work it belonged to is gone, and one
+/// removal must not stop the server from starting (2026-12-14: a notice
+/// without its text did, for three days). A kind from a later release is
+/// skipped too (`parse_event`); anything else that does not read stops.
+pub fn parse_stored(seq: i64, body: &Value) -> Result<Option<Ev>> {
+    match parse_event(body) {
+        Err(e) if body.get("content").is_some() => {
+            tracing::warn!("event {seq} ({}) does not read without its deleted content: {e}", body["kind"]);
+            Ok(None)
+        }
+        r => r.with_context(|| format!("event {seq} does not parse")),
     }
 }
 
