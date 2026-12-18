@@ -163,3 +163,20 @@ fn a_cell_the_engine_refuses_is_named() {
     assert!(problem(&book).is_some_and(|p| p.contains("A1:B1")), "{:?}", problem(&book));
     assert!(!write(&book).is_empty(), "what slips by is still kept as its values");
 }
+
+/// Production 2026-12-17: a file without `<cellStyles>` (Excel needs none)
+/// panicked the engine, and the task reading it died at every start. It
+/// reads whole now.
+#[test]
+fn a_file_without_cell_styles_reads() {
+    let file = write(&wb(json!({ "sheets": [{ "name": "Loads", "rows": [["Week", "Loads"], ["1", 12]] }] })));
+    let parts = crate::artifact::ooxml::package::Zip::open(&file).expect("a package");
+    let styles = parts.text("xl/styles.xml").expect("styles");
+    let start = styles.find("<cellStyles").expect("the engine writes cell styles");
+    let end = styles.find("</cellStyles>").expect("closed") + "</cellStyles>".len();
+    let bare = format!("{}{}", &styles[..start], &styles[end..]);
+    let entries: Vec<(String, Vec<u8>)> =
+        parts.names().map(|n| (n.to_string(), if n == "xl/styles.xml" { bare.clone().into_bytes() } else { parts.bytes(n).expect("a part") })).collect();
+    let back = read(&crate::artifact::ooxml::zip(&entries)).expect("it reads as a spreadsheet");
+    assert_eq!(shown(&back, 0, 1, 1), "12");
+}

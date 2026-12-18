@@ -303,7 +303,22 @@ pub fn write(wb: &Workbook) -> Vec<u8> {
 
 /// The spreadsheet in an .xlsx file's bytes, if it is one: each cell what
 /// was typed in it, what it shows and its look.
+/// A file the engine cannot read is not a spreadsheet to it, whether it
+/// says so or panics: a foreign file never takes down the task reading it
+/// (2026-12-17: one without `<cellStyles>` did, at every start).
 pub fn read(bytes: &[u8]) -> Option<Workbook> {
+    let fixed = super::xlsx_repair::repaired(bytes);
+    let bytes = fixed.as_deref().unwrap_or(bytes);
+    match std::panic::catch_unwind(|| read_book(bytes)) {
+        Ok(book) => book,
+        Err(_) => {
+            tracing::warn!("the spreadsheet engine failed on a file ({} bytes); it is not read as a spreadsheet", bytes.len());
+            None
+        }
+    }
+}
+
+fn read_book(bytes: &[u8]) -> Option<Workbook> {
     let book = ironcalc::import::load_from_xlsx_bytes(bytes, BOOK_NAME, LOCALE, TIMEZONE).ok()?;
     let mut m = Model::from_workbook(book, LANGUAGE).ok()?;
     m.evaluate();

@@ -23,6 +23,7 @@ pub mod slides;
 pub mod word;
 pub mod word_theme;
 pub mod xlsx;
+mod xlsx_repair;
 
 pub use docx::{docx, DOCX_TYPE};
 pub use parts::Parts;
