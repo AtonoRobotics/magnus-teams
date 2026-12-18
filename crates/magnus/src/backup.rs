@@ -219,20 +219,36 @@ impl Kernel {
         let devices = crate::person_stores::take_devices(&self.cfg)?;
         let cfg = self.cfg.clone();
         let shared_files = tokio::task::spawn_blocking(move || crate::shared::pack_files(&cfg)).await??;
-        let doc = json!({
-            "format": FORMAT, "made_at": made, "through_seq": through, "scrubbed_through": scrubbed, "events": rows,
-            "vault": { "key": B64.encode(vault_key), "secrets": secrets },
-            "databases": databases, "accounts": accounts, "devices": devices, "team_files": shared_files,
-        });
-        let dbs = doc["databases"].as_array().map(|d| d.len()).unwrap_or(0);
+        let events = rows.len();
+        let dbs = databases.len();
+        // Each part moved in, not copied (as `json!` would): the backup holds
+        // one copy of the log at a time.
+        let mut doc = serde_json::Map::new();
+        for (k, v) in [
+            ("format", json!(FORMAT)),
+            ("made_at", json!(made)),
+            ("through_seq", json!(through)),
+            ("scrubbed_through", json!(scrubbed)),
+            ("events", Value::Array(rows)),
+            ("vault", json!({ "key": B64.encode(vault_key), "secrets": secrets })),
+            ("databases", Value::Array(databases)),
+            ("accounts", accounts),
+            ("devices", devices),
+            ("team_files", Value::Array(shared_files)),
+        ] {
+            doc.insert(k.into(), v);
+        }
+        let doc = Value::Object(doc);
         let accounts = if doc.get("accounts").is_some() { ", the accounts tables read back" } else { "" };
         let cfg = self.cfg.clone();
         let file = format!("magnus-{}.backup", made.format("%Y%m%dT%H%M%S%.3fZ"));
         let file_for_write = file.clone();
         let (cipher, byte_len, dir, path) = tokio::task::spawn_blocking(move || -> Result<(XChaCha20Poly1305, usize, std::path::PathBuf, std::path::PathBuf)> {
             let plain = serde_json::to_vec(&doc)?;
+            drop(doc);
             let cipher = key(&cfg, true)?;
             let bytes = seal(&cipher, &plain)?;
+            drop(plain);
             let dir = cfg.backup_dir();
             std::fs::create_dir_all(&dir)?;
             #[cfg(unix)]
@@ -245,12 +261,17 @@ impl Kernel {
             Ok((cipher, bytes.len(), dir, path))
         })
         .await??;
-        self.emit(actor, Ev::BackupMade { file: file.clone(), through_seq: through, events: rows.len(), bytes: byte_len }).await?;
+        self.emit(actor, Ev::BackupMade { file: file.clone(), through_seq: through, events, bytes: byte_len }).await?;
         // The restore test, on the file as written.
         let checked = tokio::task::spawn_blocking(move || std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| open(&cipher, &b)).and_then(|v| check(&v)))
             .await
             .map_err(anyhow::Error::from)
             .and_then(|r| r);
+        // What the backup read and freed goes back to the system, or the
+        // server keeps it, and grows by it with every backup (`memory`).
+        let held = crate::memory::resident_bytes();
+        crate::memory::give_back();
+        tracing::info!("backup {file}: memory given back, {:?} -> {:?} bytes resident", held, crate::memory::resident_bytes());
         let (ok, detail) = match &checked {
             Ok((n, last)) => (true, format!("restored in memory: {n} events through {last}, every secret decrypts, {dbs} databases read back{accounts}")),
             Err(e) => (false, format!("{e:#}")),
@@ -270,7 +291,7 @@ impl Kernel {
             None => (None, None),
         };
         Ok(json!({
-            "file": file, "through_seq": through, "events": rows.len(), "bytes": byte_len,
+            "file": file, "through_seq": through, "events": events, "bytes": byte_len,
             "restored": ok, "detail": detail, "removed": removed, "copied": copied, "copy_detail": copy_detail,
         }))
     }

@@ -120,6 +120,7 @@ impl Kernel {
         for e in log.load().await? {
             state.apply(&e);
         }
+        crate::memory::give_back();
         let vault = Arc::new(Vault::open(&cfg.server.state_dir)?);
         vault.bind_unbound()?;
         if state.vault.kill_switch() {
