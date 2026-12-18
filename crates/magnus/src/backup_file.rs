@@ -7,7 +7,8 @@
 //! does not open). Each chunk is one byte saying whether it is the last, its
 //! sealed length and the sealed bytes. Inside is one JSON record per line:
 //! `{"header": {format, made_at}}`, `{"event": row}` for each event in
-//! order, `{"rest": {vault, databases, accounts, devices, team_files}}`, and
+//! order, `{"rest": {...}}` (the vault, databases, accounts, devices and
+//! shared files: `REST`), and
 //! `{"end": {events, through_seq, scrubbed_through}}`.
 //!
 //! A format 1 file (one sealed JSON document) still reads, whole, as it was
@@ -32,7 +33,7 @@ const MORE: u8 = 0;
 const LAST: u8 = 1;
 
 /// The fields of a backup other than its events: its header and end, and
-/// the rest (`vault`, `databases`, `accounts`, `devices`, `team_files`), as
+/// the rest (`REST`: the vault, databases, accounts, devices, shared files), as
 /// one document without `events`, in the shape `person_stores` and the
 /// restore read.
 pub(crate) type Doc = Value;
@@ -248,7 +249,7 @@ fn read_up_to(r: &mut impl Read, buf: &mut [u8]) -> Result<usize> {
 }
 
 /// The fields of a backup's `rest` record, of a document.
-pub(crate) const REST: &[&str] = &["vault", "databases", "accounts", "devices", "team_files"];
+pub(crate) const REST: &[&str] = &["vault", "databases", "accounts", "devices", crate::backup::SHARED_FILES];
 /// The fields of a backup's `end` record.
 pub(crate) const END: &[&str] = &["events", "through_seq", "scrubbed_through"];
 

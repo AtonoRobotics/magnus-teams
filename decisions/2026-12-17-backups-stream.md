@@ -6,7 +6,7 @@ Choice: format 2 (`MAGNUS-BACKUP-2`, `backup_file.rs`):
 - **Layout:** JSON lines (a header, one line per event, the rest, an end that counts the events), sealed in chunks of 1 MiB with the STREAM construction under the same backup key. Each chunk's "last" flag is sealed with it, so a reordered, changed or cut-off file does not open.
 - **Writing:** the log streams from one repeatable-read snapshot into the file through a queue of at most 256 rows.
 - **Reading:** the check, the scrub (read once to see whether anything goes, rewritten beside the file only if it does) and the restore read it one event at a time.
-- **What stays whole:** only the rest (vault, accounts, devices, team files, database dumps) is held at once.
+- **What stays whole:** only the rest (vault, accounts, devices, shared files, database dumps) is held at once.
 
 Format 1 files still read, whole, and a scrub that changes one writes it in format 2. They age out within `keep_days`.
 

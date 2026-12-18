@@ -26,6 +26,8 @@ const MAGIC_V1: &[u8] = b"MAGNUS-BACKUP-1\n";
 const FORMAT_V1: &str = "magnus-backup/1";
 /// Rows of the log on their way from the database to the backup file, at most.
 const DUMP_QUEUE_ROWS: usize = 256;
+/// The field that holds the shared projects' files (`shared::pack_files`), named so since format 1.
+pub(crate) const SHARED_FILES: &str = "team_files";
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 #[path = "backup_restore.rs"]
@@ -308,7 +310,7 @@ impl Kernel {
                 ("databases", Value::Array(databases)),
                 ("accounts", accounts),
                 ("devices", devices),
-                ("team_files", Value::Array(shared_files)),
+                (SHARED_FILES, Value::Array(shared_files)),
             ]
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))

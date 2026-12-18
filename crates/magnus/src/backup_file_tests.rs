@@ -7,7 +7,7 @@ fn cipher() -> XChaCha20Poly1305 {
 
 fn doc() -> Value {
     json!({ "made_at": "2026-12-17T00:00:00Z", "through_seq": 3000, "scrubbed_through": 12,
-        "vault": { "key": "k", "secrets": "{}" }, "databases": [], "accounts": null, "devices": {}, "team_files": [] })
+        "vault": { "key": "k", "secrets": "{}" }, "databases": [], "accounts": null, "devices": {} })
 }
 
 fn event(seq: i64) -> Value {
