@@ -202,7 +202,7 @@ async fn a_backup_left_holding_an_erased_persons_content_does_not_restore_it() {
     // The disaster: the log, its content and the vault are gone; the backup
     // that still holds Bob's words is restored.
     app.kill().await;
-    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
+    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events CASCADE").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
     let out = std::process::Command::new(magnus_invariants::server::bin("magnus-test-server"))
         .args(["restore", "--config"])
@@ -232,7 +232,7 @@ async fn remove_a_task(alice: &Api, words: &str) {
 /// is restored into empty ones.
 async fn restore_from(app: &mut TestServer, file: &std::path::Path) {
     app.kill().await;
-    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
+    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events CASCADE").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
     let out = std::process::Command::new(magnus_invariants::server::bin("magnus-test-server"))
         .args(["restore", "--config"])

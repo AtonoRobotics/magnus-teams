@@ -47,7 +47,7 @@ async fn a_backup_restores_the_log_and_the_vault_after_both_are_lost() {
     let before = alice.tasks().await;
     // The disaster: the log, its content and the vault are gone. The backups and their key are kept.
     app.kill().await;
-    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
+    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events CASCADE").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
 
     let (config, admin) = (app.dir.path().join("magnus.toml"), app.db.admin_url());
@@ -98,7 +98,7 @@ async fn a_database_the_server_depends_on_comes_back_from_the_backup() {
 
     // The disaster takes the log, the vault and the identity provider's data.
     app.kill().await;
-    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
+    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events CASCADE").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
     idp.admin().await.batch_execute("DROP TABLE realm").await.unwrap();
 
@@ -166,7 +166,7 @@ async fn the_servers_accounts_come_back_from_the_backup() {
 
     // The disaster takes the log, the vault and the accounts tables.
     app.kill().await;
-    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events, public.account_people, public.account_passwords, public.account_totp, public.account_totp_steps, public.account_statuses, public.account_roles, public.account_invites, public.account_sessions, public.account_machine_codes").await.unwrap();
+    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events, public.account_people, public.account_passwords, public.account_totp, public.account_totp_steps, public.account_statuses, public.account_roles, public.account_invites, public.account_sessions, public.account_machine_codes CASCADE").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
 
     let file = app.state_dir.join("backups").join(b["file"].as_str().unwrap());

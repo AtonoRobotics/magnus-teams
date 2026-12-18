@@ -91,7 +91,7 @@ async fn each_persons_content_is_walled_from_everyone_else_in_the_database() {
     let file = app.state_dir.join("backups").join(b["file"].as_str().unwrap());
     app.kill().await;
     drop(kernel);
-    admin.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
+    admin.batch_execute("DROP TABLE public.content, public.events CASCADE").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
     let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["restore", "--config"])

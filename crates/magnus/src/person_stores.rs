@@ -239,16 +239,24 @@ pub fn drop_erased(doc: &mut Value, erased: &Erased) -> Result<bool> {
 fn drop_content(doc: &mut Value, erased: &Erased) -> bool {
     let mut changed = false;
     for e in doc["events"].as_array_mut().into_iter().flatten() {
-        if e["content"].is_null() && e["salt"].is_null() {
-            continue;
-        }
-        if e["seq"].as_i64().is_some_and(|q| erased.names_event(q, &e["at"])) {
-            e["content"] = Value::Null;
-            e["salt"] = Value::Null;
-            changed = true;
-        }
+        changed |= drop_event_content(e, erased);
     }
     changed
+}
+
+/// Take one backed-up event's content out if it was erased; whether it was.
+/// A backup read a piece at a time (`backup_file`) takes its events' content
+/// out one by one, and the other stores with `drop_erased`.
+pub fn drop_event_content(e: &mut Value, erased: &Erased) -> bool {
+    if e["content"].is_null() && e["salt"].is_null() {
+        return false;
+    }
+    if e["seq"].as_i64().is_some_and(|q| erased.names_event(q, &e["at"])) {
+        e["content"] = Value::Null;
+        e["salt"] = Value::Null;
+        return true;
+    }
+    false
 }
 
 fn lockout_person(counter: &str) -> Option<&str> {

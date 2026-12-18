@@ -31,6 +31,7 @@ pub(crate) mod authorised_read;
 pub mod auto_review;
 pub mod background_work;
 pub mod backup;
+pub(crate) mod backup_file;
 pub mod boundary;
 pub mod brokered;
 pub mod browser;

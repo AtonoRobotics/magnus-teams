@@ -35,6 +35,15 @@ pub struct Event {
     pub ev: Ev,
 }
 
+/// What `Log::dump_each` gave: how many events, the last, and the last
+/// removal applied to them.
+#[derive(Clone, Copy, Debug)]
+pub struct Dumped {
+    pub events: usize,
+    pub through_seq: i64,
+    pub scrubbed_through: i64,
+}
+
 pub async fn connect(url: &str) -> Result<Client> {
     let (client, conn) = tokio_postgres::connect(url, NoTls).await.with_context(|| "connect to Postgres")?;
     tokio::spawn(async move {
@@ -470,18 +479,38 @@ impl Log {
         Ok(out)
     }
 
-    /// Every row as stored, with its content and salt, for a backup.
-    pub async fn dump(&self) -> Result<Vec<Value>> {
+    /// Every row as stored, with its content and salt, for a backup: one at
+    /// a time into `to`, from one snapshot of the log (its own connection to
+    /// `url`), never all at once (2026-12-14: a backup holding the whole log
+    /// ran the server out of memory). The content of every event a removal
+    /// in that snapshot names is left out (a deletion recorded and not done
+    /// yet), and the backup says it has had them all (`scrubbed_through`).
+    pub async fn dump_each(&self, url: &str, to: tokio::sync::mpsc::Sender<Value>) -> Result<Dumped> {
+        use futures::TryStreamExt;
+        let mut c = connect(url).await?;
+        let tx = c.build_transaction().isolation_level(tokio_postgres::IsolationLevel::RepeatableRead).read_only(true).start().await?;
+        let removals = tx.query("SELECT seq, body->'seqs' FROM public.events WHERE kind = 'removed'", &[]).await?;
+        let scrubbed_through = removals.iter().map(|r| r.get::<_, i64>(0)).max().unwrap_or(0);
+        let removed: std::collections::HashSet<i64> = removals.iter().flat_map(|r| serde_json::from_value::<Vec<i64>>(r.get(1)).unwrap_or_default()).collect();
+        drop(removals);
         let sql = format!("SELECT e.seq, e.at, e.kind, e.actor, e.run_id, e.body, c.salt, c.body FROM {} ORDER BY e.seq", self.rows());
-        let rows = self.readers.get().await?.query(&sql, &[]).await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                let at: DateTime<Utc> = r.get(1);
-                let salt: Option<Vec<u8>> = r.get(6);
-                json!({ "seq": r.get::<_, i64>(0), "at": at.to_rfc3339(), "kind": r.get::<_, String>(2), "actor": r.get::<_, String>(3), "run_id": r.get::<_, Option<String>>(4), "body": r.get::<_, Value>(5), "salt": salt.map(hex::encode), "content": r.get::<_, Option<Value>>(7) })
-            })
-            .collect())
+        let rows = tx.query_raw(&sql, std::iter::empty::<&(dyn tokio_postgres::types::ToSql + Sync)>()).await?;
+        futures::pin_mut!(rows);
+        let mut d = Dumped { events: 0, through_seq: 0, scrubbed_through };
+        while let Some(r) = rows.try_next().await? {
+            let seq: i64 = r.get(0);
+            let at: DateTime<Utc> = r.get(1);
+            let (salt, content) = match removed.contains(&seq) {
+                true => (None, None),
+                false => (r.get::<_, Option<Vec<u8>>>(6), r.get::<_, Option<Value>>(7)),
+            };
+            let row = json!({ "seq": seq, "at": at.to_rfc3339(), "kind": r.get::<_, String>(2), "actor": r.get::<_, String>(3), "run_id": r.get::<_, Option<String>>(4), "body": r.get::<_, Value>(5), "salt": salt.map(hex::encode), "content": content });
+            to.send(row).await.map_err(|_| anyhow::anyhow!("the backup's writer stopped"))?;
+            d.events += 1;
+            d.through_seq = seq;
+        }
+        tx.commit().await?;
+        Ok(d)
     }
 
     pub async fn load(&self) -> Result<Vec<Event>> {

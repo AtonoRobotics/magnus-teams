@@ -58,7 +58,7 @@ async fn a_removed_task_takes_its_notes_and_answers_and_leaves_the_backups() {
 
     // The backup made before still restores, without the removed content.
     app.kill().await;
-    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events").await.unwrap();
+    app.db.admin().await.batch_execute("DROP TABLE public.content, public.events CASCADE").await.unwrap();
     std::fs::remove_dir_all(app.state_dir.join("vault")).unwrap();
     let out = std::process::Command::new(bin("magnus-test-server"))
         .args(["restore", "--config"])

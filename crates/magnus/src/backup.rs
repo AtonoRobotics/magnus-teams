@@ -7,7 +7,8 @@
 //! database and state directory.
 //!
 //! The file is XChaCha20-Poly1305 under the backup key (`[backup] key_file`),
-//! which is not the vault's key. Whoever holds the file and that key holds
+//! which is not the vault's key, written and read a chunk at a time
+//! (`backup_file`). Whoever holds the file and that key holds
 //! the server's history and secrets, so the key belongs off the server.
 
 use crate::config::Config;
@@ -21,9 +22,15 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
-const MAGIC: &[u8] = b"MAGNUS-BACKUP-1\n";
-const FORMAT: &str = "magnus-backup/1";
+const MAGIC_V1: &[u8] = b"MAGNUS-BACKUP-1\n";
+const FORMAT_V1: &str = "magnus-backup/1";
+/// Rows of the log on their way from the database to the backup file, at most.
+const DUMP_QUEUE_ROWS: usize = 256;
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
+
+#[path = "backup_restore.rs"]
+mod restoring;
+pub use restoring::restore;
 
 fn key(cfg: &Config, create: bool) -> Result<XChaCha20Poly1305> {
     let path = cfg.backup_key_file();
@@ -74,32 +81,42 @@ fn key(cfg: &Config, create: bool) -> Result<XChaCha20Poly1305> {
     XChaCha20Poly1305::new_from_slice(&k).map_err(|_| anyhow::anyhow!("backup key"))
 }
 
-fn seal(cipher: &XChaCha20Poly1305, plain: &[u8]) -> Result<Vec<u8>> {
+/// A format 1 backup, written by releases before 2026-12-17 (and by tests,
+/// to show those still read): one sealed document.
+#[cfg(test)]
+pub(crate) fn seal_v1(cipher: &XChaCha20Poly1305, plain: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0u8; 24];
     rand::rngs::OsRng.fill_bytes(&mut nonce);
     let ct = cipher.encrypt(XNonce::from_slice(&nonce), plain).map_err(|_| anyhow::anyhow!("encrypt the backup"))?;
-    Ok([MAGIC, &nonce[..], &ct].concat())
+    Ok([MAGIC_V1, &nonce[..], &ct].concat())
 }
 
-fn open(cipher: &XChaCha20Poly1305, file: &[u8]) -> Result<Value> {
-    let body = file.strip_prefix(MAGIC).context("not a Magnus backup")?;
+/// A format 1 backup, whole (`backup_file` reads both formats).
+pub(crate) fn open_v1(cipher: &XChaCha20Poly1305, file: &[u8]) -> Result<Value> {
+    let body = file.strip_prefix(MAGIC_V1).context("not a Magnus backup")?;
     anyhow::ensure!(body.len() > 24, "the backup is truncated");
     let plain = cipher.decrypt(XNonce::from_slice(&body[..24]), &body[24..]).map_err(|_| anyhow::anyhow!("the backup does not decrypt with this key"))?;
     let v: Value = serde_json::from_slice(&plain)?;
-    anyhow::ensure!(v["format"] == FORMAT, "unknown backup format {}", v["format"]);
+    anyhow::ensure!(v["format"] == FORMAT_V1, "unknown backup format {}", v["format"]);
     Ok(v)
 }
 
-/// Restore a backup in memory: every event parses and replays in order,
-/// and every vault secret decrypts with the backed-up vault key.
-pub fn check(v: &Value) -> Result<(usize, i64)> {
-    let mut state = crate::state::State::default();
-    let mut last = 0i64;
-    let events = v["events"].as_array().context("no events")?;
-    for e in events {
+/// Restore a backup in memory, an event at a time: every event parses and
+/// replays in order; then (`finish`) every vault secret decrypts with the
+/// backed-up vault key, and the databases and other stores read back.
+#[derive(Default)]
+pub(crate) struct Check {
+    state: crate::state::State,
+    last: i64,
+    events: usize,
+}
+
+impl Check {
+    pub(crate) fn event(&mut self, e: &Value) -> Result<()> {
         let seq = e["seq"].as_i64().context("an event without seq")?;
-        anyhow::ensure!(seq > last, "events out of order at {seq}");
-        last = seq;
+        anyhow::ensure!(seq > self.last, "events out of order at {seq}");
+        self.last = seq;
+        self.events += 1;
         if !e["content"].is_null() {
             let salt_ok = e["salt"].as_str().filter(|s| !s.is_empty()).and_then(|s| hex::decode(s).ok()).is_some();
             anyhow::ensure!(salt_ok, "event {seq} has no valid salt");
@@ -107,10 +124,43 @@ pub fn check(v: &Value) -> Result<(usize, i64)> {
         // As the log loads it: its content put back, and a kind from a later
         // release skipped.
         let body = crate::log::join(e["body"].clone(), Some(e["content"].clone()).filter(|c| !c.is_null()));
-        let Some(ev) = crate::log::parse_stored(seq, &body)? else { continue };
+        let Some(ev) = crate::log::parse_stored(seq, &body)? else { return Ok(()) };
         let at = chrono::DateTime::parse_from_rfc3339(e["at"].as_str().unwrap_or_default()).with_context(|| format!("event {seq} has no time"))?.with_timezone(&chrono::Utc);
-        state.apply(&crate::log::Event { seq, at, actor: e["actor"].as_str().unwrap_or_default().into(), ev });
+        self.state.apply(&crate::log::Event { seq, at, actor: e["actor"].as_str().unwrap_or_default().into(), ev });
+        Ok(())
     }
+
+    /// The rest of the backup, `v` (with or without its events), after
+    /// every event: how many there were, and the last.
+    pub(crate) fn finish(self, v: &Value) -> Result<(usize, i64)> {
+        let (events, last) = (self.events, self.last);
+        drop(self.state);
+        finish_check(v, events, last)
+    }
+}
+
+/// Check a backup file of either format, a piece at a time; its document
+/// without events (`backup_file::Doc`), how many events and the last.
+pub(crate) fn check_file(cipher: &XChaCha20Poly1305, path: &Path) -> Result<(Value, usize, i64)> {
+    let mut c = Check::default();
+    let doc = crate::backup_file::read(cipher, path, |p| match p {
+        crate::backup_file::Part::Event(e) => c.event(&e),
+        crate::backup_file::Part::Header(_) => Ok(()),
+    })?;
+    let (n, last) = c.finish(&doc)?;
+    Ok((doc, n, last))
+}
+
+/// Restore a whole backup document in memory (`Check`).
+pub fn check(v: &Value) -> Result<(usize, i64)> {
+    let mut c = Check::default();
+    for e in v["events"].as_array().context("no events")? {
+        c.event(e)?;
+    }
+    c.finish(v)
+}
+
+fn finish_check(v: &Value, events: usize, last: i64) -> Result<(usize, i64)> {
     anyhow::ensure!(v["through_seq"].as_i64() == Some(last), "the backup ends at {last}, not at {}", v["through_seq"]);
     let vk = B64.decode(v["vault"]["key"].as_str().unwrap_or_default())?;
     crate::vault::check(&vk, v["vault"]["secrets"].as_str().unwrap_or("{}"))?;
@@ -123,7 +173,7 @@ pub fn check(v: &Value) -> Result<(usize, i64)> {
     // The accounts tables and the paired devices, when the backup holds
     // them (#466).
     crate::person_stores::check(v)?;
-    Ok((events.len(), last))
+    Ok((events, last))
 }
 
 /// A database the backup holds: its name, its URL without the password (for
@@ -199,18 +249,46 @@ impl Kernel {
         // Its time is when it starts, before anything is read: an erasure
         // after this reaches it (`person_stores`), however long the dumps take.
         let made = chrono::Utc::now();
-        let mut rows = self.log.dump().await?;
-        let through = rows.last().map(|r| r["seq"].as_i64().unwrap_or(0)).unwrap_or(0);
-        // Every removal in the dump applies to it: content whose deletion
-        // was recorded but had not happened yet is left out, and the backup
-        // says it has had them all (`scrub_backups`).
-        let removed: std::collections::HashSet<i64> =
-            rows.iter().filter(|r| r["kind"] == "removed").flat_map(|r| r["body"]["seqs"].as_array().cloned().unwrap_or_default()).filter_map(|q| q.as_i64()).collect();
-        let scrubbed = rows.iter().filter(|r| r["kind"] == "removed").filter_map(|r| r["seq"].as_i64()).max().unwrap_or(0);
-        for r in rows.iter_mut().filter(|r| r["seq"].as_i64().is_some_and(|q| removed.contains(&q))) {
-            r["content"] = Value::Null;
-            r["salt"] = Value::Null;
-        }
+        let file = format!("magnus-{}.backup", made.format("%Y%m%dT%H%M%S%.3fZ"));
+        let cfg = self.cfg.clone();
+        let (cipher, dir) = tokio::task::spawn_blocking(move || -> Result<(XChaCha20Poly1305, std::path::PathBuf)> {
+            let cipher = key(&cfg, true)?;
+            let dir = cfg.backup_dir();
+            std::fs::create_dir_all(&dir)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+            }
+            Ok((cipher, dir))
+        })
+        .await??;
+        let path = dir.join(&file);
+        // The log goes into the file as it is read, a row at a time; the
+        // rest after it (`backup_file`).
+        let (rows_tx, mut rows_rx) = tokio::sync::mpsc::channel::<Value>(DUMP_QUEUE_ROWS);
+        let (doc_tx, doc_rx) = tokio::sync::oneshot::channel::<Value>();
+        let (c, p) = (cipher.clone(), path.clone());
+        let writer = tokio::task::spawn_blocking(move || -> Result<u64> {
+            let mut w = crate::backup_file::Writer::create(&c, &p)?;
+            w.header(&json!(made))?;
+            while let Some(e) = rows_rx.blocking_recv() {
+                w.event(&e)?;
+            }
+            let doc = doc_rx.blocking_recv().context("the backup was given up")?;
+            w.finish(&doc)
+        });
+        let dumped = match self.log.dump_each(&self.cfg.database.url, rows_tx).await {
+            Ok(d) => d,
+            Err(e) => {
+                drop(doc_tx);
+                // The writer's own failure, when it stopped first, is the reason.
+                return Err(match writer.await {
+                    Ok(Err(w)) => w.context("write the backup"),
+                    _ => e,
+                });
+            }
+        };
         let (vault_key, secrets) = self.vault.raw()?;
         let cfg = self.cfg.clone();
         let databases = tokio::task::spawn_blocking(move || dump_databases(&cfg)).await??;
@@ -219,54 +297,30 @@ impl Kernel {
         let devices = crate::person_stores::take_devices(&self.cfg)?;
         let cfg = self.cfg.clone();
         let shared_files = tokio::task::spawn_blocking(move || crate::shared::pack_files(&cfg)).await??;
-        let events = rows.len();
         let dbs = databases.len();
-        // Each part moved in, not copied (as `json!` would): the backup holds
-        // one copy of the log at a time.
-        let mut doc = serde_json::Map::new();
-        for (k, v) in [
-            ("format", json!(FORMAT)),
-            ("made_at", json!(made)),
-            ("through_seq", json!(through)),
-            ("scrubbed_through", json!(scrubbed)),
-            ("events", Value::Array(rows)),
-            ("vault", json!({ "key": B64.encode(vault_key), "secrets": secrets })),
-            ("databases", Value::Array(databases)),
-            ("accounts", accounts),
-            ("devices", devices),
-            ("team_files", Value::Array(shared_files)),
-        ] {
-            doc.insert(k.into(), v);
-        }
-        let doc = Value::Object(doc);
+        // Each part moved in, not copied (as `json!` would).
+        let doc = Value::Object(
+            [
+                ("made_at", json!(made)),
+                ("through_seq", json!(dumped.through_seq)),
+                ("scrubbed_through", json!(dumped.scrubbed_through)),
+                ("vault", json!({ "key": B64.encode(vault_key), "secrets": secrets })),
+                ("databases", Value::Array(databases)),
+                ("accounts", accounts),
+                ("devices", devices),
+                ("team_files", Value::Array(shared_files)),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+        );
         let accounts = if doc.get("accounts").is_some() { ", the accounts tables read back" } else { "" };
-        let cfg = self.cfg.clone();
-        let file = format!("magnus-{}.backup", made.format("%Y%m%dT%H%M%S%.3fZ"));
-        let file_for_write = file.clone();
-        let (cipher, byte_len, dir, path) = tokio::task::spawn_blocking(move || -> Result<(XChaCha20Poly1305, usize, std::path::PathBuf, std::path::PathBuf)> {
-            let plain = serde_json::to_vec(&doc)?;
-            drop(doc);
-            let cipher = key(&cfg, true)?;
-            let bytes = seal(&cipher, &plain)?;
-            drop(plain);
-            let dir = cfg.backup_dir();
-            std::fs::create_dir_all(&dir)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-            }
-            let path = dir.join(&file_for_write);
-            crate::vault::write_private(&path, &bytes)?;
-            Ok((cipher, bytes.len(), dir, path))
-        })
-        .await??;
+        doc_tx.send(doc).map_err(|_| anyhow::anyhow!("the backup's writer stopped"))?;
+        let byte_len = usize::try_from(writer.await??)?;
+        let (through, events) = (dumped.through_seq, dumped.events);
         self.emit(actor, Ev::BackupMade { file: file.clone(), through_seq: through, events, bytes: byte_len }).await?;
-        // The restore test, on the file as written.
-        let checked = tokio::task::spawn_blocking(move || std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| open(&cipher, &b)).and_then(|v| check(&v)))
-            .await
-            .map_err(anyhow::Error::from)
-            .and_then(|r| r);
+        // The restore test, on the file as written, a piece at a time.
+        let checked = tokio::task::spawn_blocking(move || check_file(&cipher, &path).map(|(_, n, last)| (n, last))).await.map_err(anyhow::Error::from).and_then(|r| r);
         // What the backup read and freed goes back to the system, or the
         // server keeps it, and grows by it with every backup (`memory`).
         let held = crate::memory::resident_bytes();
@@ -430,22 +484,48 @@ impl Kernel {
 /// person (`person_stores`), and mark it as having had the removals
 /// through `latest`; whether it was rewritten. `done` is the last removal
 /// it had, once it is read.
+///
+/// A piece at a time: read once to see whether anything goes, and only
+/// then written again beside it and put in its place (in format 2).
 fn scrub_one(cipher: &XChaCha20Poly1305, path: &Path, erased: &crate::person_stores::Erased, latest: i64, done: &mut i64) -> Result<bool> {
-    let mut v = open(cipher, &std::fs::read(path)?)?;
-    *done = v["scrubbed_through"].as_i64().unwrap_or(0);
-    let dropped = crate::person_stores::drop_erased(&mut v, erased)?;
-    if !dropped && *done >= latest {
+    use crate::backup_file::Part;
+    let mut drops = false;
+    let mut doc = crate::backup_file::read(cipher, path, |p| {
+        if let Part::Event(mut e) = p {
+            drops |= crate::person_stores::drop_event_content(&mut e, erased);
+        }
+        Ok(())
+    })?;
+    *done = doc["scrubbed_through"].as_i64().unwrap_or(0);
+    drops |= crate::person_stores::drop_erased(&mut doc, erased)?;
+    if !drops && *done >= latest {
         return Ok(false);
     }
-    v["scrubbed_through"] = json!(latest.max(*done));
-    crate::vault::write_private(path, &seal(cipher, &serde_json::to_vec(&v)?)?)?;
+    doc["scrubbed_through"] = json!(latest.max(*done));
+    let mut w = crate::backup_file::Writer::create(cipher, path)?;
+    crate::backup_file::read(cipher, path, |p| match p {
+        Part::Header(h) => w.header(&h["made_at"]),
+        Part::Event(mut e) => {
+            crate::person_stores::drop_event_content(&mut e, erased);
+            w.event(&e)
+        }
+    })?;
+    w.finish(&doc)?;
     Ok(true)
 }
 
-/// A backup file as it reads under the backup key.
+/// A backup file as it reads under the backup key, whole, its events in it.
 #[cfg(test)]
 pub(crate) fn read(cfg: &Config, path: &Path) -> Result<Value> {
-    open(&key(cfg, false)?, &std::fs::read(path)?)
+    let mut events = vec![];
+    let mut doc = crate::backup_file::read(&key(cfg, false)?, path, |p| {
+        if let crate::backup_file::Part::Event(e) = p {
+            events.push(e);
+        }
+        Ok(())
+    })?;
+    doc["events"] = Value::Array(events);
+    Ok(doc)
 }
 
 pub(crate) fn backing_up() -> &'static tokio::sync::Mutex<()> {
@@ -546,123 +626,6 @@ fn to_std_or(wait: chrono::Duration, fallback_secs: u32) -> std::time::Duration 
     wait.to_std().unwrap_or(std::time::Duration::from_secs(fallback_secs as u64))
 }
 
-/// `magnus restore`: a backup into an empty event log and an empty vault.
-pub async fn restore(cfg: &Config, admin_url: &str, from: &Path) -> Result<(usize, i64)> {
-    let cfg_c = cfg.clone();
-    let from_p = from.to_path_buf();
-    let (v, n, last) = tokio::task::spawn_blocking(move || -> Result<(Value, usize, i64)> {
-        let cipher = key(&cfg_c, false)?;
-        let v = open(&cipher, &std::fs::read(&from_p).with_context(|| format!("read {}", from_p.display()))?)?;
-        let (n, last) = check(&v)?;
-        // A backup that could not be rewritten after a removal (an erasure)
-        // still holds what was removed: it is left out here too, from every
-        // store that holds a person (#195, `person_stores`).
-        let erased = crate::person_stores::for_restore(&cfg_c, &from_p)?;
-        let mut v = v;
-        crate::person_stores::drop_erased(&mut v, &erased)?;
-        Ok((v, n, last))
-    })
-    .await??;
-    let devices = crate::person_stores::devices_file(&v)?;
-    let devices_path = crate::devices::file(&cfg.server.state_dir);
-    let devices_dir = devices_path.parent().map(Path::to_path_buf).unwrap_or_else(|| cfg.server.state_dir.clone());
-    let old_devices = std::fs::read(&devices_path).ok();
-    let vault_dir = cfg.server.state_dir.join("vault");
-    if vault_dir.join("secrets.json").exists() || vault_dir.join("sealed").exists() || vault_dir.join("revoking.json").exists() {
-        bail!("{} already holds vault state; restore into an empty state directory", vault_dir.display());
-    }
-    crate::log::migrate(admin_url, &cfg.database.url, None).await?;
-    let admin = crate::log::connect(admin_url).await?;
-    let mut db = admin;
-    // No kernel may run on the log while it is restored: it would keep its
-    // empty state and its vault key, and write over the restored ones.
-    crate::log::hold(&db).await.context("a kernel is running on this event log; stop it before restoring")?;
-    let tx = db.transaction().await?;
-    let have: i64 = tx.query_one("SELECT (SELECT count(*) FROM public.events) + (SELECT count(*) FROM public.content)", &[]).await?.get(0);
-    if have > 0 {
-        bail!("the event log and its content already hold {have} rows; restore into empty ones");
-    }
-    for e in v["events"].as_array().into_iter().flatten() {
-        let at = chrono::DateTime::parse_from_rfc3339(e["at"].as_str().unwrap_or_default())?.with_timezone(&chrono::Utc);
-        tx.execute(
-            "INSERT INTO public.events (seq, at, kind, actor, run_id, body) OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6)",
-            &[&e["seq"].as_i64(), &at, &e["kind"].as_str(), &e["actor"].as_str(), &e["run_id"].as_str(), &e["body"]],
-        )
-        .await?;
-        if !e["content"].is_null() {
-            let salt_hex = e["salt"].as_str().filter(|s| !s.is_empty()).with_context(|| format!("event {} has no salt", e["seq"]))?;
-            let salt = hex::decode(salt_hex).with_context(|| format!("event {} has invalid salt", e["seq"]))?;
-            tx.execute("INSERT INTO public.content (seq, salt, body) VALUES ($1, $2, $3)", &[&e["seq"].as_i64(), &salt, &e["content"]]).await?;
-        }
-    }
-    if last > 0 {
-        tx.execute("SELECT setval(pg_get_serial_sequence('public.events', 'seq'), $1)", &[&last]).await?;
-    }
-    // The backup does not say whose each row is; the events do.
-    tx.batch_execute(crate::log::CONTENT_OWNERS).await?;
-    tx.batch_execute(crate::shared::missions::OPEN_WEB_OWNERS).await?;
-    tx.batch_execute(&crate::knowledge_owner::owners_sql()).await?;
-    // The vault first, then the log's commit: a vault that cannot be
-    // written leaves the log empty, so the restore can be run again; a
-    // commit that fails takes the written vault back out.
-    let write_vault = || -> Result<()> {
-        std::fs::create_dir_all(&vault_dir)?;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&vault_dir, std::fs::Permissions::from_mode(0o700))?;
-        crate::vault::write_private(&vault_dir.join("key"), &B64.decode(v["vault"]["key"].as_str().unwrap_or_default())?)?;
-        crate::vault::write_private(&vault_dir.join("secrets.json"), v["vault"]["secrets"].as_str().unwrap_or("{}").as_bytes())?;
-        // The paired devices, so a paired computer is not refused after a
-        // restore until it is paired again.
-        if let Some(d) = &devices {
-            std::fs::create_dir_all(&devices_dir)?;
-            std::fs::set_permissions(&devices_dir, std::fs::Permissions::from_mode(0o700))?;
-            crate::vault::write_private(&devices_path, d)?;
-        }
-        Ok(())
-    };
-    // The databases the server depends on, while the log's transaction is
-    // still open: one that cannot be put back leaves the log empty, so the
-    // restore can be run again (#296).
-    let (c, w) = (cfg.clone(), v.clone());
-    tokio::task::spawn_blocking(move || restore_databases(&c, &w)).await??;
-    let (c, w) = (cfg.clone(), v.clone());
-    tokio::task::spawn_blocking(move || crate::shared::unpack_files(&c, &w)).await??;
-    // The accounts tables likewise (#466), without a session: emptied and
-    // loaded on their own connection (a data load cannot run inside the
-    // log's transaction, and must not meet rows a run before it left),
-    // while the log's transaction is still open.
-    crate::person_stores::put_back_accounts(cfg, &v).await?;
-    let old_key = std::fs::read(vault_dir.join("key")).ok();
-    let undo = || {
-        let _ = std::fs::remove_file(vault_dir.join("secrets.json"));
-        match &old_devices {
-            Some(d) => {
-                let _ = crate::vault::write_private(&devices_path, d);
-            }
-            None => {
-                let _ = std::fs::remove_file(&devices_path);
-            }
-        }
-        match &old_key {
-            Some(k) => {
-                let _ = crate::vault::write_private(&vault_dir.join("key"), k);
-            }
-            None => {
-                let _ = std::fs::remove_file(vault_dir.join("key"));
-            }
-        }
-    };
-    if let Err(e) = write_vault() {
-        undo();
-        return Err(e.context("write the restored vault"));
-    }
-    if let Err(e) = tx.commit().await {
-        undo();
-        return Err(anyhow::Error::from(e).context("commit the restored log"));
-    }
-    Ok((n, last))
-}
-
 /// The backups as the owner's Settings and the admin's Operations show
 /// them: where, how often, how long kept, the latest and whether it
 /// restored, the off-host copy, and backups still holding removed content.
@@ -755,7 +718,7 @@ mod tests {
     #[test]
     fn check_rejects_content_event_without_valid_salt() {
         let doc = json!({
-            "format": FORMAT,
+            "format": FORMAT_V1,
             "through_seq": 1,
             "events": [{
                 "seq": 1,
