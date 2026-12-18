@@ -18,7 +18,7 @@ async fn a_person_deleted_keeps_no_roles_and_takes_only_their_own_sign_ins() {
     // Someone whose name ends the way a sign-in of Bob's does.
     let mut spec = Spec::default();
     let mut ops = spec.people.iter().find(|p| p.id == "carol").unwrap().clone();
-    (ops.id, ops.name, ops.token) = ("ops__bob".into(), "ops__bob".into(), format!("tok-ops-{}", std::process::id()));
+    (ops.id, ops.name, ops.token) = ("ops_bob".into(), "ops_bob".into(), format!("tok-ops-{}", std::process::id()));
     spec.people.push(ops);
     let mut app = TestServer::start(spec, &m).await;
     let kc = Keycloak::start().await;
@@ -28,9 +28,9 @@ async fn a_person_deleted_keeps_no_roles_and_takes_only_their_own_sign_ins() {
     assert_eq!(st, 200, "{v}");
     let mut bob = app.api("bob");
     bob.token = v["token"].as_str().unwrap().to_string();
-    let (alice, ops) = (app.api("alice"), app.api("ops__bob"));
+    let (alice, ops) = (app.api("alice"), app.api("ops_bob"));
 
-    // The owner makes Bob an admin; Bob and ops__bob each sign in to an app.
+    // The owner makes Bob an admin; Bob and ops_bob each sign in to an app.
     assert_eq!(alice.put("/v1/people/bob/roles", json!({ "roles": ["admin"] })).await.0.as_u16(), 204);
     assert_eq!(roles(&alice, "bob").await["roles"], json!(["admin"]));
     // Bob also signs in to an app whose name ends in `_`, as names may.
@@ -49,7 +49,7 @@ async fn a_person_deleted_keeps_no_roles_and_takes_only_their_own_sign_ins() {
     // Root deletes Bob, as the console names him: by his Keycloak account.
     let (_, people) = control(&app, "GET", "/v1/people", Value::Null).await;
     let sub = people["people"].as_object().unwrap().keys().next().expect("bob's account is bound").clone();
-    let (st, v) = control(&app, "POST", &format!("/v1/people/{sub}/erase"), json!({ "actor": "admin:root" })).await;
+    let (st, v) = control(&app, "POST", &format!("/v1/people/{sub}/erase"), json!({ "actor": "console" })).await;
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["sign_ins_revoked"], 2, "bob's two sign-ins, and only his: {v}");
     assert!(!notes.state.lock().unwrap().revoked.is_empty(), "bob's sign-in to notes_ was not revoked at the app");
@@ -59,9 +59,9 @@ async fn a_person_deleted_keeps_no_roles_and_takes_only_their_own_sign_ins() {
     let after = roles(&alice, "bob").await;
     assert_eq!(after["roles_from"], "config", "{after}");
     assert!(!after["roles"].as_array().unwrap().iter().any(|r| r == "admin"), "bob is still an admin after he was deleted: {after}");
-    // ops__bob's sign-in was not Bob's.
+    // ops_bob's sign-in was not Bob's.
     let (_, c) = ops.get("/v1/connectors/calendar").await;
-    assert_eq!(c["state"], "connected", "deleting bob ended ops__bob's sign-in: {c}");
+    assert_eq!(c["state"], "connected", "deleting bob ended ops_bob's sign-in: {c}");
 }
 
 /// Bob as he signs in at the realm now: the account Keycloak has for him.
@@ -124,7 +124,7 @@ async fn erased_while_a_backup_is_stuck(app: &mut TestServer, kc: &Keycloak) -> 
     let stuck = ReadOnly::new(&dir);
     let (_, people) = control(app, "GET", "/v1/people", Value::Null).await;
     let sub = people["people"].as_object().unwrap().keys().next().expect("bob's account is bound").clone();
-    let (st, v) = control(app, "POST", &format!("/v1/people/{sub}/erase"), json!({ "actor": "admin:root" })).await;
+    let (st, v) = control(app, "POST", &format!("/v1/people/{sub}/erase"), json!({ "actor": "console" })).await;
     assert_eq!(st, 200, "{v}");
     assert!(v["content_removed"].as_u64().unwrap_or(0) > 0, "bob had no content to erase: {v}");
     assert!(!app.db.dump().await.contains(BOB_WORDS), "bob's words are still in the store");

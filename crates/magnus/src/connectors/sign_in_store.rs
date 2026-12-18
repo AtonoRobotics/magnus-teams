@@ -142,12 +142,20 @@ impl AccountRef {
     /// The app and account a vault name is a sign-in of, exactly as `name`
     /// writes it; None for anything else (an organisation's key, the old
     /// shared sign-in, a card).
+    ///
+    /// An app's name holds no `__` but may end in `_`, and an account's key
+    /// never starts with one (`accounts::valid_person_id`), so the `__`
+    /// between them is the last two of the first run of underscores: Bob's
+    /// sign-in to `notes_` is `connector_notes___bob`, not `notes` and `_bob`.
     pub(crate) fn of_name(name: &str) -> Option<(String, AccountRef)> {
-        let (app, rest) = name.strip_prefix("connector_")?.split_once("__")?;
-        if app.is_empty() {
+        let rest = name.strip_prefix("connector_")?;
+        let run = rest.find("__")?;
+        let key_at = run + rest[run..].bytes().take_while(|b| *b == b'_').count();
+        let app = &rest[..key_at - 2];
+        if app.is_empty() || app.contains("__") {
             return None;
         }
-        Some((app.to_string(), AccountRef::of_key(rest)?))
+        Some((app.to_string(), AccountRef::of_key(&rest[key_at..])?))
     }
 
     /// The person whose own account it is; None for a shared project's.

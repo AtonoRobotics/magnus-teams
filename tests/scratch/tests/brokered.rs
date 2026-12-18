@@ -235,7 +235,7 @@ async fn disconnecting_erasing_and_the_kill_switch_stop_the_persons_microvm() {
 
     let (_, people) = control(&app, "GET", "/v1/people", Value::Null).await;
     let sub = people["people"].as_object().unwrap().keys().next().expect("carol's account is bound").clone();
-    let (st, v) = control(&app, "POST", &format!("/v1/people/{sub}/erase"), json!({ "actor": "admin:root" })).await;
+    let (st, v) = control(&app, "POST", &format!("/v1/people/{sub}/erase"), json!({ "actor": "console" })).await;
     assert_eq!(st, 200, "{v}");
     assert_eq!(running(&app.state_dir), 1, "deleting carol left her microVM running");
     assert!(app.logs().contains("testapp: stopped carol's microVM"));

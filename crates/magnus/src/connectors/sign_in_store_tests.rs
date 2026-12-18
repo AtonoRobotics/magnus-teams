@@ -74,6 +74,20 @@ fn the_account_of_a_sign_in_is_read_from_its_name() {
     assert_eq!(SignInOwner::Project("w1".into()).key(), crate::shared::sign_in::owner_key("w1"));
 }
 
+/// An app's name may end in `_`: Bob's sign-in to `notes_` is Bob's, so
+/// erasing him revokes it (it was read as `_bob`'s, and left behind).
+#[test]
+fn a_sign_in_to_an_app_ending_in_an_underscore_is_its_owners() {
+    let name = crate::connectors::connection_name("notes_", "bob");
+    assert_eq!(name, "connector_notes___bob");
+    assert_eq!(AccountRef::of_name(&name), Some(("notes_".into(), AccountRef::primary("bob"))));
+    assert!(crate::forget::their_sign_in(&name, "bob"));
+    let slotted = AccountRef::new(SignInOwner::Person("bob".into()), Some(crate::connectors::AccountSlot::parse("work").unwrap()));
+    assert_eq!(AccountRef::of_name(&slotted.name("notes__")), None, "an app's name holds no `__`");
+    assert_eq!(AccountRef::of_name(&slotted.name("notes_")), Some(("notes_".into(), slotted)));
+    assert!(!crate::accounts::valid_person_id("_bob"), "a person id starting with `_` could not be told from Bob");
+}
+
 #[test]
 fn account_slots_parse_cleanly_and_forget_covers_all_slots_of_a_person() {
     use super::AccountSlot;
